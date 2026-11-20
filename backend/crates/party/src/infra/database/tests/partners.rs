@@ -32,6 +32,7 @@ fn page() -> PageRequest {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn register_saves_the_partner_with_its_address(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -65,6 +66,7 @@ async fn register_saves_the_partner_with_its_address(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn update_clears_the_address(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -103,6 +105,7 @@ async fn update_clears_the_address(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_partner_frees_its_document(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -150,6 +153,7 @@ async fn a_removed_partner_frees_its_document(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_filters_by_type_and_search(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -236,6 +240,7 @@ async fn list_filters_by_type_and_search(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -284,6 +289,7 @@ async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn update_never_brings_back_a_removed_partner(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -311,6 +317,7 @@ async fn update_never_brings_back_a_removed_partner(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_of_a_purged_partner_enqueues_nothing(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
