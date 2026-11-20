@@ -27,7 +27,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Entrada | `MovementKind::Entry` |
 | Saída | `MovementKind::Exit` |
 | Transferência | `MovementKind::Transfer` |
-| Transferência entre companhias | a `Transfer` whose destination line is in another company |
+| Transferência entre empresas | a `Transfer` whose destination line is in another company |
 | Objetivo da transferência (compra, venda, correção) | `TransferPurpose` |
 | Ajuste | `MovementKind::Adjustment` |
 | Perda | `MovementKind::Loss` |

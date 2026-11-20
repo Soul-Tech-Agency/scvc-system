@@ -163,6 +163,8 @@ pub enum UseCaseError {
 }
 ```
 
+With the `postgres` feature, the kernel implements `From<sqlx::Error> for RepositoryError`, so repositories just use `?`: a unique violation becomes `Conflict` with the constraint's name, and any other error `Unexpected`, keeping it as the source. Modules never write this conversion themselves.
+
 With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody`, which derives `ToSchema`, so every module's OpenAPI can reference it.
 
 | Error | Status | `code` | `message` |
@@ -177,7 +179,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `RepositoryError::Conflict` | 409 | `conflict` | Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente. |
 | `RepositoryError::Unexpected` | 500 | `internal` | Erro interno. Tente novamente. |
 | input rejected by an extractor | 400 | `bad_request` | Requisição inválida. |
-| no active company (`Actor` extractor) | 400 | `company_required` | Selecione uma companhia. |
+| no active company (`Actor` extractor) | 400 | `company_required` | Selecione uma empresa. |
 
 ## HTTP extractors (feature `http`)
 
@@ -255,6 +257,7 @@ pub struct InboxEntry {
 ```
 
 - `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole.
+- `EventEnvelope` implements `Debug` by hand and never prints the payload (only `id`, `event_type`, `occurred_at`, `request_id`, `actor`, and `sensitive`), so logging an envelope can't leak a code or personal data.
 - A subscriber handles one event type. Its `name()` is stable and unique: `<module>.<EventType>` (`weighing.PartnerPurged`). Its inbox entry is `InboxEntry { event_id: event.id, subscriber: self.name() }`.
 - `handle` returns an error to have the event delivered again later. An error message never includes the payload.
 
@@ -373,20 +376,34 @@ pub mod inbox {
 - `claim`, `delete`, and `retry` are used only by `app`'s dispatcher, inside its transaction:
 
 ```sql
-SELECT payload FROM outbox.events
+SELECT id, event_type, payload FROM outbox.events
 WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1)
 ORDER BY created_at, id
 LIMIT $2
 FOR UPDATE SKIP LOCKED;
-
-UPDATE outbox.events SET
-  attempts        = attempts + 1,
-  last_error      = $2,
-  next_attempt_at = now() + LEAST(power(2, attempts) * interval '5 seconds', interval '1 hour'),
-  failed_at       = CASE WHEN attempts + 1 >= 10 THEN now() END,
-  payload         = CASE WHEN attempts + 1 >= 10 AND sensitive THEN '{}'::jsonb ELSE payload END
-WHERE id = $1;
 ```
+
+- `claim` reads `payload` as a `serde_json::Value` and decodes each row into an `EventEnvelope` on its own, so one bad row never blocks the others. A row that doesn't decode is left out of the result and, in the same transaction, marked failed (`attempts = attempts + 1`, `failed_at = now()`, `last_error = 'undecodable envelope'`, and its payload cleared to `'{}'` if it is sensitive); it is logged at `error` level with its id and type only.
+
+- `retry` records a failed delivery:
+
+```sql
+UPDATE outbox.events e SET
+  attempts        = e.attempts + 1,
+  last_error      = CASE WHEN e.sensitive THEN 'sensitive event failed' ELSE $2 END,
+  next_attempt_at = now() + LEAST(power(2, e.attempts) * interval '5 seconds', interval '1 hour'),
+  failed_at       = CASE WHEN e.attempts + 1 >= 10 OR s.expired THEN now() END,
+  payload         = CASE WHEN e.sensitive AND (e.attempts + 1 >= 10 OR s.expired) THEN '{}'::jsonb ELSE e.payload END
+FROM (
+  SELECT id,
+         sensitive AND COALESCE((payload->'payload'->>'expires_at')::timestamptz <= now(), false) AS expired
+  FROM outbox.events WHERE id = $1
+) s
+WHERE e.id = s.id;
+```
+
+- A sensitive event's `last_error` is never the subscriber's message, which could hold data from the payload; the dispatcher's log for it also carries only the id and type.
+- Every sensitive event carries `expires_at` in its payload (`LoginCodeRequested` does). On the first failed attempt after it, the payload is cleared and the event is marked failed at once: the secret is useless by then, and `requeue` never takes it back. Without an `expires_at`, it is cleared at the 10th attempt.
 
 - `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with `SELECT pg_notify('outbox', '')`:
 
