@@ -43,14 +43,13 @@ impl CompanyRepository for FakeParty {
             .iter()
             .filter(|c| {
                 c.deleted_at().is_none()
-                    && c
-                        .members()
+                    && c.members()
                         .iter()
                         .any(|m| m.user_id() == user_id && m.is_active())
             })
             .cloned()
             .collect();
-        companies.sort_by(|a, b| (b.created_at(), b.id()).cmp(&(a.created_at(), a.id())));
+        companies.sort_by_key(|c| std::cmp::Reverse((c.created_at(), c.id())));
         Ok(paginate(companies, page))
     }
 

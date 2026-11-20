@@ -3,7 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::visible_to;
+use super::without_phone;
 use crate::application::repositories::{MemberDetails, MemberRepository};
 
 pub(crate) struct GetMemberRequest {
@@ -38,7 +38,7 @@ impl GetMemberUseCase {
             .ok_or(UseCaseError::NotFound("member"))?;
 
         Ok(GetMemberResponse {
-            data: visible_to(actor, details),
+            data: without_phone(details),
         })
     }
 }
@@ -85,14 +85,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_owner_sees_name_email_and_phone() {
+    async fn an_owner_sees_name_and_email_but_not_the_phone() {
         let setup = setup();
         let usecase = GetMemberUseCase::new(setup.fake.clone());
 
         let details = usecase
             .handle(
                 &owner(setup.company.id(), setup.owner_id),
-                GetMemberRequest { id: setup.member_id },
+                GetMemberRequest {
+                    id: setup.member_id,
+                },
             )
             .await
             .unwrap()
@@ -100,7 +102,7 @@ mod tests {
 
         assert_eq!(details.name, "Ana");
         assert_eq!(details.email.as_str(), "bia@example.com");
-        assert!(details.phone.is_some());
+        assert!(details.phone.is_none());
     }
 
     #[tokio::test]
@@ -111,7 +113,9 @@ mod tests {
         let details = usecase
             .handle(
                 &restricted(setup.company.id(), Uuid::now_v7(), &["member:read"]),
-                GetMemberRequest { id: setup.member_id },
+                GetMemberRequest {
+                    id: setup.member_id,
+                },
             )
             .await
             .unwrap()
@@ -129,7 +133,9 @@ mod tests {
         let result = usecase
             .handle(
                 &restricted(setup.company.id(), Uuid::now_v7(), &[]),
-                GetMemberRequest { id: setup.member_id },
+                GetMemberRequest {
+                    id: setup.member_id,
+                },
             )
             .await;
 
@@ -144,7 +150,9 @@ mod tests {
         let result = usecase
             .handle(
                 &owner(Uuid::now_v7(), setup.owner_id),
-                GetMemberRequest { id: setup.member_id },
+                GetMemberRequest {
+                    id: setup.member_id,
+                },
             )
             .await;
 
@@ -162,7 +170,9 @@ mod tests {
         let result = usecase
             .handle(
                 &owner(setup.company.id(), setup.owner_id),
-                GetMemberRequest { id: setup.member_id },
+                GetMemberRequest {
+                    id: setup.member_id,
+                },
             )
             .await;
 

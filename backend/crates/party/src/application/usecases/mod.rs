@@ -54,9 +54,7 @@ pub(crate) mod support {
 
     pub(crate) fn rule_code<T>(result: &Result<T, UseCaseError>) -> Option<&'static str> {
         match result {
-            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule { code, .. })) => {
-                Some(code)
-            }
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule { code, .. })) => Some(code),
             _ => None,
         }
     }

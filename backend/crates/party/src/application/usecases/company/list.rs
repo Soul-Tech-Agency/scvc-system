@@ -70,7 +70,10 @@ mod tests {
         fake.add_company(company(Uuid::now_v7()));
         let usecase = ListCompaniesUseCase::new(fake);
 
-        let response = usecase.handle(&user_caller(user_id), request()).await.unwrap();
+        let response = usecase
+            .handle(&user_caller(user_id), request())
+            .await
+            .unwrap();
 
         assert_eq!(response.meta.total, 2);
         let ids: Vec<Uuid> = response.data.iter().map(Company::id).collect();
@@ -90,7 +93,10 @@ mod tests {
         fake.add_company(left);
         let usecase = ListCompaniesUseCase::new(fake);
 
-        let response = usecase.handle(&user_caller(user_id), request()).await.unwrap();
+        let response = usecase
+            .handle(&user_caller(user_id), request())
+            .await
+            .unwrap();
 
         assert!(response.data.is_empty());
     }

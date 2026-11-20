@@ -101,7 +101,12 @@ mod tests {
 
         assert!(removed.deleted_at().is_some());
         let stored = fake.company(owned.id()).unwrap();
-        assert!(!stored.members().iter().any(|m| m.user_id() == user.id() && m.is_active()));
+        assert!(
+            !stored
+                .members()
+                .iter()
+                .any(|m| m.user_id() == user.id() && m.is_active())
+        );
         assert_eq!(stored.version(), owned.version() + 1);
     }
 

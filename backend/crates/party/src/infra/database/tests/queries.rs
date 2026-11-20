@@ -37,7 +37,10 @@ async fn find_membership_gives_role_permissions_and_kind(pool: PgPool) {
             vec![Permission::new("partner:read", crate::PERMISSIONS).unwrap()],
         )
         .unwrap();
-    companies.save(&loaded, &action(loaded.id()), &[]).await.unwrap();
+    companies
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
 
     let of_owner = find_membership(&pool, company.id(), owner.id())
         .await
@@ -71,12 +74,24 @@ async fn a_removed_company_has_no_membership_contacts_or_summary(pool: PgPool) {
     let company = company(owner.id());
     registered_company(&pool, &company).await;
 
-    assert_eq!(find_companies(&pool, &[company.id()]).await.unwrap().len(), 1);
-    assert_eq!(find_member_contacts(&pool, company.id()).await.unwrap().len(), 1);
+    assert_eq!(
+        find_companies(&pool, &[company.id()]).await.unwrap().len(),
+        1
+    );
+    assert_eq!(
+        find_member_contacts(&pool, company.id())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 
     let mut loaded = companies.find_by_id(company.id()).await.unwrap().unwrap();
     loaded.remove(Utc::now());
-    companies.save(&loaded, &action(loaded.id()), &[]).await.unwrap();
+    companies
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
 
     assert!(
         find_membership(&pool, company.id(), owner.id())
@@ -84,8 +99,18 @@ async fn a_removed_company_has_no_membership_contacts_or_summary(pool: PgPool) {
             .unwrap()
             .is_none()
     );
-    assert!(find_companies(&pool, &[company.id()]).await.unwrap().is_empty());
-    assert!(find_member_contacts(&pool, company.id()).await.unwrap().is_empty());
+    assert!(
+        find_companies(&pool, &[company.id()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        find_member_contacts(&pool, company.id())
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -126,7 +151,10 @@ async fn find_member_contacts_flags_owners(pool: PgPool) {
 async fn find_user_by_contact_includes_unconfirmed_users(pool: PgPool) {
     let users = PgUserRepository::new(pool.clone());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
-    users.register(&pending, &action(pending.id()), &[]).await.unwrap();
+    users
+        .register(&pending, &action(pending.id()), &[])
+        .await
+        .unwrap();
     let confirmed = bia(&pool).await;
 
     let by_email = find_user_by_contact(
@@ -198,7 +226,10 @@ async fn partner_queries_filter_by_company_and_removal(pool: PgPool) {
         },
     )
     .unwrap();
-    partners.register(&partner, &action(partner.id())).await.unwrap();
+    partners
+        .register(&partner, &action(partner.id()))
+        .await
+        .unwrap();
 
     let summaries = find_partners(&pool, company.id(), &[partner.id()])
         .await
@@ -219,7 +250,12 @@ async fn partner_queries_filter_by_company_and_removal(pool: PgPool) {
             .unwrap()
             .is_empty()
     );
-    assert!(find_partners(&pool, company.id(), &[]).await.unwrap().is_empty());
+    assert!(
+        find_partners(&pool, company.id(), &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(
         find_partner_details(&pool, company.id(), &[])
             .await
@@ -229,7 +265,10 @@ async fn partner_queries_filter_by_company_and_removal(pool: PgPool) {
 
     let mut removed = partner.clone();
     removed.remove(Utc::now());
-    partners.update(&removed, &action(removed.id())).await.unwrap();
+    partners
+        .update(&removed, &action(removed.id()))
+        .await
+        .unwrap();
 
     assert!(
         find_partners(&pool, company.id(), &[partner.id()])

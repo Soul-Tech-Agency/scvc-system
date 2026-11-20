@@ -30,7 +30,10 @@ mod tests {
 
     #[test]
     fn removes_punctuation_and_collapses_spaces() {
-        assert_eq!(normalize_name("  Silva & Filhos,  Ltda.  "), "silva filhos ltda");
+        assert_eq!(
+            normalize_name("  Silva & Filhos,  Ltda.  "),
+            "silva filhos ltda"
+        );
     }
 
     #[test]

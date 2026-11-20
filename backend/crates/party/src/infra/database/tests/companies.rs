@@ -35,7 +35,12 @@ async fn register_saves_the_company_with_its_owner(pool: PgPool) {
     assert_eq!(found.version(), 0);
     assert_eq!(found.members().len(), 1);
     assert!(found.is_owner(owner.id()));
-    assert!(repository.exists_document(company.document()).await.unwrap());
+    assert!(
+        repository
+            .exists_document(company.document())
+            .await
+            .unwrap()
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -58,7 +63,10 @@ async fn save_keeps_members_and_permissions(pool: PgPool) {
             ],
         )
         .unwrap();
-    repository.save(&loaded, &action(loaded.id()), &[]).await.unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
 
     let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
     let permissions: Vec<&str> = stored
@@ -83,7 +91,10 @@ async fn save_deletes_a_purged_member(pool: PgPool) {
     let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
     let member_id = member_of(&loaded, member.id());
     loaded.purge_member(member_id).unwrap();
-    repository.save(&loaded, &action(loaded.id()), &[]).await.unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
 
     let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
     assert!(stored.member(member_id).is_none());
@@ -100,7 +111,10 @@ async fn save_with_a_stale_version_is_a_conflict(pool: PgPool) {
     let mut second = first.clone();
 
     first.rename("Primeiro").unwrap();
-    repository.save(&first, &action(first.id()), &[]).await.unwrap();
+    repository
+        .save(&first, &action(first.id()), &[])
+        .await
+        .unwrap();
     second.rename("Segundo").unwrap();
     let result = repository
         .save(&second, &action(second.id()), &[super::event(owner.id())])
@@ -109,7 +123,11 @@ async fn save_with_a_stale_version_is_a_conflict(pool: PgPool) {
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
     let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
     assert_eq!(stored.name(), "Primeiro");
-    assert!(!outbox_types(&pool).await.contains(&"UserRemoved".to_string()));
+    assert!(
+        !outbox_types(&pool)
+            .await
+            .contains(&"UserRemoved".to_string())
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -120,10 +138,18 @@ async fn a_removed_company_is_kept_for_its_users_but_not_found(pool: PgPool) {
     registered_company(&pool, &company).await;
     let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
     loaded.remove(Utc::now());
-    repository.save(&loaded, &action(loaded.id()), &[]).await.unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
 
     assert!(repository.find_by_id(company.id()).await.unwrap().is_none());
-    assert!(!repository.exists_document(company.document()).await.unwrap());
+    assert!(
+        !repository
+            .exists_document(company.document())
+            .await
+            .unwrap()
+    );
     let of_user = repository.find_by_user(owner.id()).await.unwrap();
     assert_eq!(of_user.len(), 1);
     assert!(of_user[0].is_owner(owner.id()));
@@ -163,7 +189,10 @@ async fn list_by_member_pages_the_active_memberships(pool: PgPool) {
 
     second = repository.find_by_id(second.id()).await.unwrap().unwrap();
     second.remove(Utc::now());
-    repository.save(&second, &action(second.id()), &[]).await.unwrap();
+    repository
+        .save(&second, &action(second.id()), &[])
+        .await
+        .unwrap();
     let page = repository
         .list_by_member(owner.id(), &PageRequest::new(None, None).unwrap())
         .await

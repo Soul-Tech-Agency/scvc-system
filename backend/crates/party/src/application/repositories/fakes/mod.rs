@@ -53,7 +53,11 @@ impl FakeParty {
     }
 
     pub(crate) fn company(&self, id: Uuid) -> Option<Company> {
-        self.state().companies.iter().find(|c| c.id() == id).cloned()
+        self.state()
+            .companies
+            .iter()
+            .find(|c| c.id() == id)
+            .cloned()
     }
 
     pub(crate) fn partner(&self, id: Uuid) -> Option<Partner> {

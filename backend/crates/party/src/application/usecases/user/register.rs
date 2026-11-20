@@ -49,7 +49,11 @@ impl RegisterUserUseCase {
         if self.user_repository.exists_phone(user.phone()).await? {
             return Err(DomainError::rule("phone_in_use", PHONE_IN_USE).into());
         }
-        if self.user_repository.exists_document(user.document()).await? {
+        if self
+            .user_repository
+            .exists_document(user.document())
+            .await?
+        {
             return Err(DomainError::rule("document_in_use", DOCUMENT_IN_USE).into());
         }
 
@@ -136,7 +140,11 @@ mod tests {
     #[tokio::test]
     async fn rejects_an_email_in_use() {
         let fake = FakeParty::new();
-        fake.add_user(user_with("ana@example.com", "+5511988887777", "11222333000181"));
+        fake.add_user(user_with(
+            "ana@example.com",
+            "+5511988887777",
+            "11222333000181",
+        ));
         let usecase = RegisterUserUseCase::new(fake.clone());
 
         let result = usecase.handle(&anonymous(), request()).await;
@@ -148,7 +156,11 @@ mod tests {
     #[tokio::test]
     async fn rejects_a_phone_in_use() {
         let fake = FakeParty::new();
-        fake.add_user(user_with("bia@example.com", "+5514999999999", "11222333000181"));
+        fake.add_user(user_with(
+            "bia@example.com",
+            "+5514999999999",
+            "11222333000181",
+        ));
         let usecase = RegisterUserUseCase::new(fake.clone());
 
         let result = usecase.handle(&anonymous(), request()).await;
@@ -159,7 +171,11 @@ mod tests {
     #[tokio::test]
     async fn rejects_a_document_in_use() {
         let fake = FakeParty::new();
-        fake.add_user(user_with("bia@example.com", "+5511988887777", "52998224725"));
+        fake.add_user(user_with(
+            "bia@example.com",
+            "+5511988887777",
+            "52998224725",
+        ));
         let usecase = RegisterUserUseCase::new(fake.clone());
 
         let result = usecase.handle(&anonymous(), request()).await;
@@ -194,7 +210,10 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(UseCaseError::Domain(DomainError::Invalid { field: "email", .. }))
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "email",
+                ..
+            }))
         ));
     }
 }

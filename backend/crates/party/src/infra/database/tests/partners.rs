@@ -276,5 +276,9 @@ async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(addresses, 0);
-    assert!(outbox_types(&pool).await.contains(&"PartnerPurged".to_string()));
+    assert!(
+        outbox_types(&pool)
+            .await
+            .contains(&"PartnerPurged".to_string())
+    );
 }

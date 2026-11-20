@@ -54,7 +54,10 @@ async fn list_leaves_out_removed_members(pool: PgPool) {
 
     let mut loaded = companies.find_by_id(company.id()).await.unwrap().unwrap();
     loaded.remove_user(member.id(), Utc::now()).unwrap();
-    companies.save(&loaded, &action(loaded.id()), &[]).await.unwrap();
+    companies
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
 
     let page = repository
         .list(company.id(), &PageRequest::new(None, None).unwrap())

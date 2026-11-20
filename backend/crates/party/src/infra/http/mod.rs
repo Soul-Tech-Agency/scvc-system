@@ -111,10 +111,7 @@ pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> R
         update_user: user::update::UpdateUserUseCase::new(users.clone()),
         remove_user: user::remove::RemoveUserUseCase::new(users.clone(), companies.clone()),
         purge_user: user::purge::PurgeUserUseCase::new(users.clone(), companies.clone()),
-        register_company: company::register::RegisterCompanyUseCase::new(
-            companies.clone(),
-            users,
-        ),
+        register_company: company::register::RegisterCompanyUseCase::new(companies.clone(), users),
         list_companies: company::list::ListCompaniesUseCase::new(companies.clone()),
         get_company: company::get::GetCompanyUseCase::new(companies.clone()),
         update_company: company::update::UpdateCompanyUseCase::new(companies.clone()),
@@ -126,10 +123,7 @@ pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> R
             members.clone(),
             permission_catalog,
         ),
-        remove_member: member::remove::RemoveMemberUseCase::new(
-            companies.clone(),
-            members.clone(),
-        ),
+        remove_member: member::remove::RemoveMemberUseCase::new(companies.clone(), members.clone()),
         purge_member: member::purge::PurgeMemberUseCase::new(companies, members),
         register_partner: partner::register::RegisterPartnerUseCase::new(partners.clone()),
         list_partners: partner::list::ListPartnersUseCase::new(partners.clone()),
@@ -146,10 +140,7 @@ pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> R
             get(users::get).patch(users::update).delete(users::remove),
         )
         .route("/me/purge", post(users::purge))
-        .route(
-            "/companies",
-            post(companies::register).get(companies::list),
-        )
+        .route("/companies", post(companies::register).get(companies::list))
         .route(
             "/company",
             get(companies::get)

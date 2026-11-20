@@ -76,7 +76,9 @@ mod tests {
         fake.add_user(user.clone());
         let usecase = GetUserUseCase::new(fake);
 
-        let result = usecase.handle(&user_caller(user.id()), GetUserRequest).await;
+        let result = usecase
+            .handle(&user_caller(user.id()), GetUserRequest)
+            .await;
 
         assert!(is_not_found(&result));
     }

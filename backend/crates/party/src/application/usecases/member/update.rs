@@ -5,7 +5,7 @@ use shared_kernel::value_objects::Permission;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{snapshot, visible_to};
+use super::{snapshot, without_phone};
 use crate::application::repositories::{CompanyRepository, MemberDetails, MemberRepository};
 use crate::enterprise::value_objects::Role;
 
@@ -106,7 +106,7 @@ impl UpdateMemberUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("member"))?;
         Ok(UpdateMemberResponse {
-            data: visible_to(actor, details),
+            data: without_phone(details),
         })
     }
 }
@@ -215,7 +215,12 @@ mod tests {
         assert!(allowed.is_ok());
         assert!(is_forbidden(&escalated));
         assert_eq!(
-            setup.stored().member(setup.member_id).unwrap().permissions().len(),
+            setup
+                .stored()
+                .member(setup.member_id)
+                .unwrap()
+                .permissions()
+                .len(),
             1
         );
     }
@@ -225,7 +230,9 @@ mod tests {
         let setup = setup(Role::Restricted);
         let actor = restricted(setup.company.id(), Uuid::now_v7(), &["member:update"]);
 
-        let result = usecase(&setup).handle(&actor, promote(setup.member_id)).await;
+        let result = usecase(&setup)
+            .handle(&actor, promote(setup.member_id))
+            .await;
 
         assert!(is_forbidden(&result));
     }
@@ -235,7 +242,9 @@ mod tests {
         let setup = setup(Role::Owner);
         let actor = restricted(setup.company.id(), Uuid::now_v7(), crate::PERMISSIONS);
 
-        let result = usecase(&setup).handle(&actor, demote(setup.member_id)).await;
+        let result = usecase(&setup)
+            .handle(&actor, demote(setup.member_id))
+            .await;
 
         assert!(is_forbidden(&result));
         assert!(setup.stored().is_owner(setup.user_id));

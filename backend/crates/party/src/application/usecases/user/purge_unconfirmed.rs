@@ -34,22 +34,15 @@ impl PurgeUnconfirmedUsersUseCase {
         require_system(caller)?;
 
         let cutoff = Utc::now() - Duration::hours(CONFIRMATION_WINDOW_HOURS);
-        let users = self
-            .user_repository
-            .find_unconfirmed_before(cutoff)
-            .await?;
+        let users = self.user_repository.find_unconfirmed_before(cutoff).await?;
 
         let mut purged = 0;
         for user in users {
-            let action = ActionPerformed::new(
-                caller,
-                "party.user.purge_unconfirmed",
-                "user",
-                user.id(),
-            )
-            .before(snapshot(&user))
-            .personal_fields(PERSONAL_FIELDS)
-            .subject_ids([user.id()]);
+            let action =
+                ActionPerformed::new(caller, "party.user.purge_unconfirmed", "user", user.id())
+                    .before(snapshot(&user))
+                    .personal_fields(PERSONAL_FIELDS)
+                    .subject_ids([user.id()]);
             let event = EventEnvelope::new(caller, &UserPurged { user_id: user.id() });
             match self
                 .user_repository

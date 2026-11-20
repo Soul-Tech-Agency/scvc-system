@@ -73,7 +73,7 @@ impl PartnerRepository for FakeParty {
             .filter(|p| matches(p, filter))
             .cloned()
             .collect();
-        partners.sort_by(|a, b| (b.created_at(), b.id()).cmp(&(a.created_at(), a.id())));
+        partners.sort_by_key(|p| std::cmp::Reverse((p.created_at(), p.id())));
         Ok(paginate(partners, page))
     }
 

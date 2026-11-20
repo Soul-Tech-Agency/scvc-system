@@ -5,7 +5,6 @@ pub(crate) mod remove;
 pub(crate) mod update;
 
 use serde_json::{Value, json};
-use shared_kernel::Actor;
 
 use crate::application::repositories::MemberDetails;
 use crate::enterprise::entities::Member;
@@ -21,10 +20,8 @@ pub(crate) fn snapshot(member: &Member) -> Value {
     })
 }
 
-fn visible_to(actor: &Actor, mut details: MemberDetails) -> MemberDetails {
-    if !actor.is_owner() {
-        details.phone = None;
-    }
+fn without_phone(mut details: MemberDetails) -> MemberDetails {
+    details.phone = None;
     details
 }
 

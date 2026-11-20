@@ -279,9 +279,7 @@ pub(crate) async fn update(
                 document: body.document,
                 types: body.types,
                 state_registration: body.state_registration,
-                address: body
-                    .address
-                    .map(|address| address.map(AddressFields::from)),
+                address: body.address.map(|address| address.map(AddressFields::from)),
             },
         )
         .await?;

@@ -84,7 +84,11 @@ mod tests {
         }
     }
 
-    async fn names(fake: Arc<FakeParty>, company_id: Uuid, request: ListPartnersRequest) -> Vec<String> {
+    async fn names(
+        fake: Arc<FakeParty>,
+        company_id: Uuid,
+        request: ListPartnersRequest,
+    ) -> Vec<String> {
         let actor = restricted(company_id, Uuid::now_v7(), &["partner:read"]);
         ListPartnersUseCase::new(fake)
             .handle(&actor, request)
@@ -99,10 +103,30 @@ mod tests {
     fn seeded() -> (Arc<FakeParty>, Uuid) {
         let fake = FakeParty::new();
         let company_id = Uuid::now_v7();
-        fake.add_partner(partner(company_id, "JOÃO Pereira", "52998224725", &[PartnerType::Producer]));
-        fake.add_partner(partner(company_id, "Transportes Rápidos", "11222333000181", &[PartnerType::Carrier]));
-        fake.add_partner(partner(Uuid::now_v7(), "João de Outra Empresa", "52998224725", &[PartnerType::Producer]));
-        let mut removed = partner(company_id, "João Removido", "12ABC34501DE35", &[PartnerType::Producer]);
+        fake.add_partner(partner(
+            company_id,
+            "JOÃO Pereira",
+            "52998224725",
+            &[PartnerType::Producer],
+        ));
+        fake.add_partner(partner(
+            company_id,
+            "Transportes Rápidos",
+            "11222333000181",
+            &[PartnerType::Carrier],
+        ));
+        fake.add_partner(partner(
+            Uuid::now_v7(),
+            "João de Outra Empresa",
+            "52998224725",
+            &[PartnerType::Producer],
+        ));
+        let mut removed = partner(
+            company_id,
+            "João Removido",
+            "12ABC34501DE35",
+            &[PartnerType::Producer],
+        );
         removed.remove(Utc::now());
         fake.add_partner(removed);
         (fake, company_id)
@@ -115,7 +139,11 @@ mod tests {
         let names = names(fake, company_id, request(None, None)).await;
 
         assert_eq!(names.len(), 2);
-        assert!(!names.iter().any(|n| n.contains("Outra") || n.contains("Removido")));
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.contains("Outra") || n.contains("Removido"))
+        );
     }
 
     #[tokio::test]
@@ -150,7 +178,10 @@ mod tests {
         let usecase = ListPartnersUseCase::new(FakeParty::new());
 
         let result = usecase
-            .handle(&restricted(Uuid::now_v7(), Uuid::now_v7(), &[]), request(None, None))
+            .handle(
+                &restricted(Uuid::now_v7(), Uuid::now_v7(), &[]),
+                request(None, None),
+            )
             .await;
 
         assert!(is_forbidden(&result));

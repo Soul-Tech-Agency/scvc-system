@@ -52,7 +52,10 @@ mod tests {
         let usecase = GetCompanyUseCase::new(fake);
 
         let found = usecase
-            .handle(&restricted(company.id(), Uuid::now_v7(), &[]), GetCompanyRequest)
+            .handle(
+                &restricted(company.id(), Uuid::now_v7(), &[]),
+                GetCompanyRequest,
+            )
             .await
             .unwrap();
 
@@ -68,7 +71,10 @@ mod tests {
         let usecase = GetCompanyUseCase::new(fake);
 
         let result = usecase
-            .handle(&restricted(company.id(), Uuid::now_v7(), &[]), GetCompanyRequest)
+            .handle(
+                &restricted(company.id(), Uuid::now_v7(), &[]),
+                GetCompanyRequest,
+            )
             .await;
 
         assert!(is_not_found(&result));

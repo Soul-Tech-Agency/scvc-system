@@ -74,17 +74,37 @@ async fn the_unique_index_rejects_a_second_active_email(pool: PgPool) {
 async fn confirm_writes_once_per_inbox_entry(pool: PgPool) {
     let repository = PgUserRepository::new(pool.clone());
     let mut user = user_with("ana@example.com", "+5514999999999", "52998224725");
-    repository.register(&user, &action(user.id()), &[]).await.unwrap();
+    repository
+        .register(&user, &action(user.id()), &[])
+        .await
+        .unwrap();
     user.confirm(Utc::now());
     let entry = InboxEntry {
         event_id: Uuid::now_v7(),
         subscriber: "party.UserConfirmed",
     };
 
-    assert!(repository.confirm(&user, &entry, &action(user.id())).await.unwrap());
-    assert!(!repository.confirm(&user, &entry, &action(user.id())).await.unwrap());
+    assert!(
+        repository
+            .confirm(&user, &entry, &action(user.id()))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repository
+            .confirm(&user, &entry, &action(user.id()))
+            .await
+            .unwrap()
+    );
 
-    assert!(repository.find_by_id(user.id()).await.unwrap().unwrap().is_confirmed());
+    assert!(
+        repository
+            .find_by_id(user.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .is_confirmed()
+    );
     assert_eq!(outbox_types(&pool).await.len(), 2);
     assert!(!repository.record_inbox(&entry).await.unwrap());
 }
@@ -93,7 +113,10 @@ async fn confirm_writes_once_per_inbox_entry(pool: PgPool) {
 async fn finds_users_unconfirmed_before_the_cutoff(pool: PgPool) {
     let repository = PgUserRepository::new(pool.clone());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
-    repository.register(&pending, &action(pending.id()), &[]).await.unwrap();
+    repository
+        .register(&pending, &action(pending.id()), &[])
+        .await
+        .unwrap();
     bia(&pool).await;
 
     let before = repository
@@ -105,7 +128,10 @@ async fn finds_users_unconfirmed_before_the_cutoff(pool: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(before.iter().map(User::id).collect::<Vec<_>>(), vec![pending.id()]);
+    assert_eq!(
+        before.iter().map(User::id).collect::<Vec<_>>(),
+        vec![pending.id()]
+    );
     assert!(none.is_empty());
 }
 
@@ -113,22 +139,43 @@ async fn finds_users_unconfirmed_before_the_cutoff(pool: PgPool) {
 async fn purge_unconfirmed_skips_a_confirmed_user(pool: PgPool) {
     let repository = PgUserRepository::new(pool.clone());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
-    repository.register(&pending, &action(pending.id()), &[]).await.unwrap();
+    repository
+        .register(&pending, &action(pending.id()), &[])
+        .await
+        .unwrap();
     let confirmed = bia(&pool).await;
 
-    assert!(repository
-        .purge_unconfirmed(&pending, &action(pending.id()), &[event(pending.id())])
-        .await
-        .unwrap());
-    assert!(!repository
-        .purge_unconfirmed(&confirmed, &action(confirmed.id()), &[event(confirmed.id())])
-        .await
-        .unwrap());
+    assert!(
+        repository
+            .purge_unconfirmed(&pending, &action(pending.id()), &[event(pending.id())])
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repository
+            .purge_unconfirmed(
+                &confirmed,
+                &action(confirmed.id()),
+                &[event(confirmed.id())]
+            )
+            .await
+            .unwrap()
+    );
 
     assert!(repository.find_by_id(pending.id()).await.unwrap().is_none());
-    assert!(repository.find_by_id(confirmed.id()).await.unwrap().is_some());
+    assert!(
+        repository
+            .find_by_id(confirmed.id())
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(
-        outbox_types(&pool).await.iter().filter(|t| *t == "UserRemoved").count(),
+        outbox_types(&pool)
+            .await
+            .iter()
+            .filter(|t| *t == "UserRemoved")
+            .count(),
         1
     );
 }
@@ -150,12 +197,22 @@ async fn remove_writes_the_user_and_its_memberships(pool: PgPool) {
     loaded[0].remove_user(member.id(), Utc::now()).unwrap();
     member.remove(Utc::now());
     users
-        .remove(&member, &loaded, &action(member.id()), &[event(member.id())])
+        .remove(
+            &member,
+            &loaded,
+            &action(member.id()),
+            &[event(member.id())],
+        )
         .await
         .unwrap();
 
     let stored = companies.find_by_id(company.id()).await.unwrap().unwrap();
-    assert!(!stored.members().iter().any(|m| m.user_id() == member.id() && m.is_active()));
+    assert!(
+        !stored
+            .members()
+            .iter()
+            .any(|m| m.user_id() == member.id() && m.is_active())
+    );
     assert_eq!(stored.version(), 1);
     assert!(users.find_by_id(member.id()).await.unwrap().is_none());
 }
@@ -175,7 +232,10 @@ async fn remove_writes_nothing_when_a_company_changed(pool: PgPool) {
     let mut stale = companies.find_by_user(member.id()).await.unwrap();
     let mut renamed = stale[0].clone();
     renamed.rename("Outro nome").unwrap();
-    companies.save(&renamed, &action(renamed.id()), &[]).await.unwrap();
+    companies
+        .save(&renamed, &action(renamed.id()), &[])
+        .await
+        .unwrap();
 
     stale[0].remove_user(member.id(), Utc::now()).unwrap();
     member.remove(Utc::now());
@@ -183,9 +243,19 @@ async fn remove_writes_nothing_when_a_company_changed(pool: PgPool) {
         .remove(&member, &stale, &action(member.id()), &[event(member.id())])
         .await;
 
-    assert!(matches!(result, Err(shared_kernel::RepositoryError::Conflict(_))));
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
     assert!(users.find_by_id(member.id()).await.unwrap().is_some());
-    assert_eq!(outbox_types(&pool).await.iter().filter(|t| *t == "UserRemoved").count(), 0);
+    assert_eq!(
+        outbox_types(&pool)
+            .await
+            .iter()
+            .filter(|t| *t == "UserRemoved")
+            .count(),
+        0
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -204,7 +274,12 @@ async fn purge_deletes_the_user_and_every_membership(pool: PgPool) {
     let mut loaded = companies.find_by_user(member.id()).await.unwrap();
     loaded[0].purge_user(member.id()).unwrap();
     users
-        .purge(&member, &loaded, &action(member.id()), &[event(member.id())])
+        .purge(
+            &member,
+            &loaded,
+            &action(member.id()),
+            &[event(member.id())],
+        )
         .await
         .unwrap();
 

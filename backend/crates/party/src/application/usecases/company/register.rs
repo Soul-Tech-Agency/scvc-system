@@ -62,10 +62,11 @@ impl RegisterCompanyUseCase {
             return Err(DomainError::rule("document_in_use", DOCUMENT_IN_USE).into());
         }
 
-        let action = ActionPerformed::new(caller, "party.company.register", "company", company.id())
-            .after(snapshot_with_members(&company))
-            .personal_fields(PERSONAL_FIELDS)
-            .subject_ids([user_id]);
+        let action =
+            ActionPerformed::new(caller, "party.company.register", "company", company.id())
+                .after(snapshot_with_members(&company))
+                .personal_fields(PERSONAL_FIELDS)
+                .subject_ids([user_id]);
         self.company_repository
             .register(&company, &action, &[])
             .await?;
@@ -81,9 +82,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::FakeParty;
-    use crate::application::usecases::support::{
-        anonymous, is_forbidden, rule_code, user_caller,
-    };
+    use crate::application::usecases::support::{anonymous, is_forbidden, rule_code, user_caller};
     use crate::enterprise::entities::User;
     use crate::enterprise::entities::company::tests::company;
     use crate::enterprise::entities::user::tests::user;

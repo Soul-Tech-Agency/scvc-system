@@ -7,10 +7,7 @@ use crate::application::repositories::{MemberDetails, MemberRepository};
 use crate::enterprise::entities::Member;
 
 fn details(state: &State, member: &Member) -> Option<MemberDetails> {
-    let user = state
-        .users
-        .iter()
-        .find(|u| u.id() == member.user_id())?;
+    let user = state.users.iter().find(|u| u.id() == member.user_id())?;
     Some(MemberDetails {
         member: member.clone(),
         name: user.name().to_string(),

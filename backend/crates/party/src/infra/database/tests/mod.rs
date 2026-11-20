@@ -36,7 +36,12 @@ pub(super) async fn outbox_types(pool: &PgPool) -> Vec<String> {
         .unwrap()
 }
 
-pub(super) async fn confirmed_user(pool: &PgPool, email: &str, phone: &str, document: &str) -> User {
+pub(super) async fn confirmed_user(
+    pool: &PgPool,
+    email: &str,
+    phone: &str,
+    document: &str,
+) -> User {
     let mut user = user_with(email, phone, document);
     user.confirm(Utc::now());
     PgUserRepository::new(pool.clone())
@@ -62,8 +67,5 @@ pub(super) async fn registered_company(pool: &PgPool, company: &Company) {
 }
 
 pub(super) fn event(user_id: Uuid) -> EventEnvelope {
-    EventEnvelope::new(
-        &caller(),
-        &shared_kernel::events::UserRemoved { user_id },
-    )
+    EventEnvelope::new(&caller(), &shared_kernel::events::UserRemoved { user_id })
 }

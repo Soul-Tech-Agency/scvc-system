@@ -105,7 +105,7 @@ pub(crate) struct MemberListResponse {
     tag = "party",
     params(PageQuery),
     responses(
-        (status = 200, description = "Os membros da empresa ativa; o telefone só para o dono", body = MemberListResponse),
+        (status = 200, description = "Os membros da empresa ativa", body = MemberListResponse),
         (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
@@ -140,7 +140,7 @@ pub(crate) async fn list(
     tag = "party",
     params(("id" = Uuid, Path, description = "Id do membro")),
     responses(
-        (status = 200, description = "O membro; o telefone só para o dono", body = MemberResponse),
+        (status = 200, description = "O membro", body = MemberResponse),
         (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
