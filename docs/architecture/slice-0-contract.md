@@ -142,6 +142,7 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 | Compute the IP (`CLIENT_IP_HEADER` rules, parsed as `IpAddr`, else the connection address) and the `User-Agent`; insert `ClientInfo` before the rate limit | `app` middleware (it reuses `ClientInfo` for the rate limit and `RequestHandled`) |
 | `Authorization: Bearer` present: the key is used and the cookie ignored (no `CurrentSession`, no CSRF check) | `app` middleware |
 | A key whose company `find_companies` doesn't return (removed): 401 | `app` middleware |
+| Rate limit: `POST /users` shares the `/auth/*` limiter (20 per minute per IP, 429 `too_many_requests`) | `app` middleware (user decision, 2026-11-20) |
 
 **In `auth`'s handlers**
 
@@ -177,26 +178,43 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 
 - Schema names are unique across the workspace: `<Action><Entity>Body` for request bodies, `<Entity>Data` for an item, `<Entity>Response` (`{ data }`) and `<Entity>ListResponse` (`{ data, meta }`). Entity names don't repeat between `party` and `auth`, so merged specs don't overwrite each other.
 - Security scheme names, declared by `app`: `session` and `integration_key`. Anonymous routes (`POST /users`, `POST /auth/codes`, `POST /auth/sessions`) declare `security(())`; user-only routes `session`; company routes both. Each module's `ApiDoc` lists the kernel's `ErrorBody` and `PageMeta`; `app` adds `X-Company-Id`.
-- `GET /companies` items have `owner: bool` (for the company picker). Member items include the user's `name` (see question 3 for e-mail and phone).
+- `GET /companies` items have `owner: bool` (for the company picker).
 - `System`-only usecases check `matches!(caller.kind(), CallerKind::System)` and otherwise return `Forbidden("system")`.
 
-**Rule error codes** (codes decided; the pt-BR texts are proposals, see question 4)
+**Rule error codes** (decided by the user, 2026-11-20). Users read "empresa", never "companhia".
 
-| Code | Kind | When | Proposed message |
+| Code | Kind | When | Message |
 |---|---|---|---|
-| `last_owner` | `Rule` | a member change would leave the company without an owner | A companhia precisa ter pelo menos um dono. |
-| `sole_owner` | `Rule` | user `remove`/`purge` while the only owner of a company | Você é o único dono de uma companhia. Defina outro dono antes de excluir sua conta. |
-| `email_in_use`, `phone_in_use`, `document_in_use` | `Rule` | sign-up (see question 2) | Este e-mail / telefone / CPF ou CNPJ já está cadastrado. |
-| `document_in_use` | `Rule` | company or partner register | Já existe uma companhia / um parceiro com este CPF ou CNPJ. |
-| `name_in_use` | `Rule` | integration key name taken | Já existe uma chave com este nome. |
+| `last_owner` | `Rule` | a member change would leave the company without an owner | A empresa precisa ter pelo menos um dono. |
+| `sole_owner` | `Rule` | user `remove`/`purge` while the only owner of one or more companies, removed ones included (until purged) | Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta. With several, all names: "das empresas {A}, {B} e {C}". |
+| `email_in_use`, `phone_in_use`, `document_in_use` | `Rule` | sign-up (`POST /users`), one code per field taken, checked in that order | **placeholder** until the Maestro sends the text: "Este e-mail já está cadastrado." / "Este telefone já está cadastrado." / "Este CPF ou CNPJ já está cadastrado." |
+| `document_in_use` | `Rule` | company register | Já existe uma empresa com este CPF ou CNPJ. |
+| `document_in_use` | `Rule` | partner register and update | Já existe um parceiro com este CPF ou CNPJ. |
+| `name_in_use` | `Rule` | integration key register and update | Já existe uma chave com este nome. |
 | `invalid_code` | `Rule` | as in `auth`'s doc | (from the doc) |
 
 Privilege escalation (granting a permission one lacks, a `Restricted` member touching an owner) is 403 `forbidden`.
 
-**Questions for the user** (business rules; not decided here)
+**User decisions (2026-11-20)**
 
-1. **Company list with `removed=true`**: it exists only to ask for the purge of a removed company (#22). Leave it out of #0? Recommendation: leave it out.
-2. **Sign-up with an e-mail, phone, or document already registered**: say which one is taken (clearer, but reveals that the person has an account, which login hides on purpose), or one generic message? Recommendation: say which, since the document is unique anyway and support handles disputes.
-3. **Members list**: show each member's e-mail and phone to anyone with `member:read`, or only the name? Recommendation: name and e-mail.
-4. **Texts**: approve or reword the proposed messages in the table above.
-5. **Removing one's account while the only owner of a removed company**: does `sole_owner` also block it (the removed company could still be purged by its owners in #22)? Recommendation: yes, block it.
+- Out of #0: `GET /companies?removed=true` (#22), member `register` (#1), contact change (#2), notifications (#3), audit (#4), company purge and export (#14/#22), so also the purge request in company `get`.
+- Sign-up says which field is taken (table above).
+- Member `get`/`list` items: `name` and `email` for anyone with `member:read`; `phone` only for callers who can manage members, as `Option` (absent otherwise), in the same schema. **Open:** the exact permission; the Maestro will send it. Until then S1 leaves `phone` always `None`.
+
+**Still open (waiting for the Maestro):** the sign-up texts of `email_in_use`, `phone_in_use`, `document_in_use`, and the permission that shows a member's phone.
+
+## 6. Kernel technical decisions (S0a/S0b, 2026-11-20)
+
+Answers to Backend Dev A's questions. Items marked **change** are work for the kernel owner.
+
+| # | Question | Decision |
+|---|---|---|
+| a | `[lints.cargo] unused_dependencies = "allow"` in `party`, `auth`, `app` | OK as a scaffold. Each crate's owner removes the table in the task where the crate's code first compiles against its deps; `backend-qa` rejects a crate that still has it at the end of the slice. |
+| b | `rand` 0.10 (`OsRng` is now `rand::rngs::SysRng`) | Keep 0.10. `SysRng` is the operating system's generator that `auth`'s doc means by `OsRng`. |
+| c | `EventEnvelope::new` returns `Self`, payload serialization failure becomes `null` | Keep `Self` (the signature the docs fix). Event payloads are plain structs whose serialization can't fail; each event has a round-trip test. A `null` payload would fail decoding and end as a failed event, not be lost. |
+| d | `CallerKind` JSON | Frozen as is: `{"type":"anonymous"}`, `{"type":"user","id":"<uuid>"}`, `{"type":"integration","id":"<uuid>"}`, `{"type":"system"}`. It is stored in the outbox and read by `audit`, so it only grows (new variants), never changes. |
+| e | Validation the docs don't spell out | Accepted: `Phone` (no `+`: 10 or 11 Brazilian digits; `+55`: 10 or 11 after the code; other `+`: E.164, 8 to 15 digits); `Document` accepts only `.` `-` `/` and space as mask; `Address` error fields `address.<field>`; `Permission` resource in snake_case. **Change:** `Address` state is trimmed and uppercased before the check (`sp` → `SP`), like `Document` uppercases. |
+| f | Handler without `Caller` → 500; `ApiJson` without a JSON `Content-Type` → 400 | Both accepted. |
+| g | `sqlx::Error` → `RepositoryError` and the `DomainError` helpers | **Change:** expose it as `impl From<sqlx::Error> for RepositoryError` (feature `postgres`), so modules write `?`; the private `repository_error` goes. Keep `DomainError::invalid` and `DomainError::rule`. |
+| h | A corrupted outbox row blocks `claim` | **Change:** `claim` selects `id, event_type, payload` as `serde_json::Value` and decodes each row on its own. A row that doesn't decode gets, in the same transaction, `failed_at = now()`, `last_error = 'undecodable envelope'`, and is left out of the result; it is logged at `error` with id and type only. The signature stays `Result<Vec<EventEnvelope>, RepositoryError>`. |
+| i | sqlx TLS | Add `tls-rustls-ring-webpki` to the workspace `sqlx` features: pure Rust (no OpenSSL in the image), with bundled root certificates. Whether TLS is used is then only `sslmode` in `DATABASE_URL`. **Open for the user:** does production Postgres require TLS? |
