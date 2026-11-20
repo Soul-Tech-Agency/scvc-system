@@ -425,4 +425,73 @@ mod tests {
         assert!(!text.contains(response.data.token_hash()));
         assert!(!text.contains(&sent.code));
     }
+
+    fn stored_code(user_id: Uuid, purpose: LoginCodePurpose, code: &str) -> LoginCode {
+        LoginCode::new(
+            user_id,
+            purpose,
+            None,
+            Channel::Email,
+            "ana@example.com".into(),
+            hash_code(config().code_secret(), code).unwrap(),
+            Utc::now(),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_contact_change_code_never_opens_a_session() {
+        let setup = setup();
+        let user = setup.users.add("ana@example.com", "+5514999999999", true);
+        setup.codes.insert(stored_code(
+            user.id,
+            LoginCodePurpose::ContactChange,
+            "123456",
+        ));
+
+        let result = login(&setup, "ana@example.com", "123456").await;
+
+        assert!(is_invalid_code(&result));
+        assert!(setup.sessions.actions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_sign_up_code_does_not_work_once_the_user_is_confirmed() {
+        let setup = setup();
+        let user = setup.users.add("ana@example.com", "+5514999999999", true);
+        setup
+            .codes
+            .insert(stored_code(user.id, LoginCodePurpose::SignUp, "123456"));
+
+        let result = login(&setup, "ana@example.com", "123456").await;
+
+        assert!(is_invalid_code(&result));
+    }
+
+    #[tokio::test]
+    async fn a_login_code_publishes_no_user_confirmed() {
+        let setup = setup();
+        let user = setup.users.add("ana@example.com", "+5514999999999", true);
+        setup
+            .codes
+            .insert(stored_code(user.id, LoginCodePurpose::Login, "123456"));
+
+        let result = login(&setup, "ana@example.com", "123456").await;
+
+        assert!(result.is_ok());
+        assert!(setup.sessions.events.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_code_is_checked_against_the_normalized_contact() {
+        let setup = setup();
+        let user = setup.users.add("ana@example.com", "+5514999999999", true);
+        setup
+            .codes
+            .insert(stored_code(user.id, LoginCodePurpose::Login, "012345"));
+
+        let result = login(&setup, "  ANA@Example.com ", "012345").await;
+
+        assert!(result.is_ok());
+    }
 }
