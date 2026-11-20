@@ -142,6 +142,7 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 | Compute the IP (`CLIENT_IP_HEADER` rules, parsed as `IpAddr`, else the connection address) and the `User-Agent`; insert `ClientInfo` before the rate limit | `app` middleware (it reuses `ClientInfo` for the rate limit and `RequestHandled`) |
 | `Authorization: Bearer` present: the key is used and the cookie ignored (no `CurrentSession`, no CSRF check) | `app` middleware |
 | A key whose company `find_companies` doesn't return (removed): 401 | `app` middleware |
+| Rate limit: `POST /users` shares the `/auth/*` limiter (20 per minute per IP, 429 `too_many_requests`) | `app` middleware (user decision, 2026-11-20) |
 
 **In `auth`'s handlers**
 
