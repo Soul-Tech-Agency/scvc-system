@@ -179,7 +179,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `RepositoryError::Conflict` | 409 | `conflict` | Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente. |
 | `RepositoryError::Unexpected` | 500 | `internal` | Erro interno. Tente novamente. |
 | input rejected by an extractor | 400 | `bad_request` | Requisição inválida. |
-| no active company (`Actor` extractor) | 400 | `company_required` | Selecione uma companhia. |
+| no active company (`Actor` extractor) | 400 | `company_required` | Selecione uma empresa. |
 
 ## HTTP extractors (feature `http`)
 

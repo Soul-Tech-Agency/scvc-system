@@ -24,7 +24,7 @@ rand = "0.10.4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
-sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "uuid", "chrono", "json", "migrate", "sqlx-toml", "macros"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "uuid", "chrono", "json", "migrate", "sqlx-toml", "macros", "tls-rustls-ring-webpki"] }
 subtle = "2.6.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }

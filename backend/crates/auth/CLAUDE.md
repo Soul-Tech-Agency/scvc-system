@@ -17,7 +17,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Confirmar cadastro | `LoginCodePurpose::SignUp` |
 | Entrar | `LoginCodePurpose::Login` |
 | Confirmar novo e-mail ou telefone | `LoginCodePurpose::ContactChange` |
-| Confirmar o pedido para apagar a companhia | `LoginCodePurpose::CompanyPurge` |
+| Confirmar o pedido para apagar a empresa | `LoginCodePurpose::CompanyPurge` |
 | Sessão | `Session` |
 | Sair | end the current session |
 | Sair de todos os dispositivos | end all sessions |
@@ -158,16 +158,16 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | anyone with a valid code | `POST /auth/sessions`; confirms the code (`SignUp` or `Login` only), creates the session, and sets the cookie; a `SignUp` code also publishes `UserConfirmed` |
-| list | the user themselves | their active sessions (not ended, not expired), never the token |
-| remove | the user themselves | ends one of their sessions; `DELETE /auth/sessions/current` ends the current one (logout) |
-| remove_all | the user themselves | ends all of their sessions ("sair de todos os dispositivos"); a usecase of its own, `RemoveAllSessionsUseCase` |
+| list | the user themselves | `GET /auth/sessions`; their active sessions (not ended, not expired), never the token |
+| remove | the user themselves | `DELETE /auth/sessions/{id}`; ends one of their sessions; `DELETE /auth/sessions/current` ends the current one (logout) |
+| remove_all | the user themselves | `DELETE /auth/sessions`; ends all of their sessions ("sair de todos os dispositivos"); a usecase of its own, `RemoveAllSessionsUseCase` |
 | get / update / purge | — | not exposed |
 
 ### IntegrationKey
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `integration_key:create` | name unique within the company; see the rules for a key's permissions; the response has `data` (the key without the secret) and `key` (the full key, the only time it is shown) |
+| register | owner or `integration_key:create` | name unique within the company (`DomainError::Rule` with code `name_in_use`, "Já existe uma chave com este nome."); see the rules for a key's permissions; the response has `data` (the key without the secret) and `key` (the full key, the only time it is shown) |
 | get / list | owner or `integration_key:read` | never returns the secret |
 | update | owner or `integration_key:update` | only the name and the permissions can change; see the rules for a key's permissions |
 | remove | owner or `integration_key:delete` | revokes the key |

@@ -6,7 +6,7 @@ publish.workspace = true
 
 [features]
 default = []
-postgres = ["dep:sqlx"]
+postgres = ["dep:sqlx", "dep:tracing"]
 http = ["dep:axum", "dep:tracing", "dep:utoipa"]
 
 [dependencies]

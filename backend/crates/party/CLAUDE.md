@@ -14,8 +14,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Business term (pt-BR) | Code name |
 |---|---|
 | Usuário | `User` |
-| Companhia | `Company` |
-| Tipo de companhia (fazenda, cerealista) | `CompanyKind` (shared_kernel) |
+| Empresa | `Company` |
+| Tipo de empresa (fazenda, cerealista) | `CompanyKind` (shared_kernel) |
 | Membro | `Member` |
 | Dono | `Role::Owner` |
 | Restringido | `Role::Restricted` |
@@ -24,7 +24,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Tipo de parceiro | `PartnerType` (shared_kernel) |
 | Documento (CPF ou CNPJ) | `Document` (shared_kernel) |
 | Troca de e-mail ou telefone | `ContactChange` |
-| Pedido para apagar a companhia | `CompanyPurgeRequest` |
+| Pedido para apagar a empresa | `CompanyPurgeRequest` |
 
 ## Entities
 
@@ -135,6 +135,7 @@ Exported in `pub const PERMISSIONS`:
 ```
 company:update
 member:create   member:read   member:update   member:delete
+member_contact:read
 partner:create  partner:read  partner:update  partner:delete
 ```
 
@@ -152,11 +153,11 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | anyone (sign-up) | unique email, phone, and document; creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
+| register | anyone (sign-up) | unique email, phone, and document, each checked on its own: a taken one gets `DomainError::Rule` with code `email_in_use` ("Este e-mail já está cadastrado. Entre com o código que enviaremos para ele."), `phone_in_use` ("Este telefone já está cadastrado. Entre com o código que enviaremos para ele por WhatsApp."), or `document_in_use` ("Este CPF já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o suporte.", with "CNPJ" instead of "CPF" for a CNPJ); the response never shows which e-mail or phone belongs to that document; rate-limited per IP like `/auth/*` (see Middleware in `app/CLAUDE.md`); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
 | get | the user themselves | |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
-| remove | the user themselves | blocked if they are the only owner of any company; also removes their memberships; publishes `UserRemoved` |
+| remove | the user themselves | blocked if they are the only owner of any company, including a removed company not yet purged: `DomainError::Rule` with code `sole_owner` ("Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta.", with every such company's name when there are several); also removes their memberships; publishes `UserRemoved` |
 | purge | the user themselves | same block as `remove`; deletes the user and their memberships; publishes `UserPurged` |
 | confirm | `System` only | `ConfirmUserUseCase`, called by the `UserConfirmed` subscriber; sets `confirmed_at` |
 | request_contact_change | the user themselves | `RequestContactChangeUseCase`; see Contact change |
@@ -167,7 +168,7 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
+| register | any authenticated user | document unique in the system (`DomainError::Rule` with code `document_in_use`, "Já existe uma empresa com este CPF ou CNPJ."); the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
 | get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`), for the frontend's banner |
 | list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, so they can ask for their purge (see Purging a company) |
 | update | owner or `company:update` | only the name can change; the document and the kind are immutable |
@@ -183,16 +184,16 @@ Actions on one's own user don't depend on company permissions.
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. A contact that matches no user, or only a removed or unconfirmed one, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro."). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
-| get / list | owner or `member:read` | |
-| update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules |
-| remove | owner or `member:delete` | cannot leave the company without an owner; any member can remove their own membership (leave the company), as long as they aren't the last owner |
+| get / list | owner or `member:read` | each member's name and e-mail; the phone only to the owner, to a member holding `member_contact:read` (a `Restricted` member has it only when granted), and to the member themselves for their own phone |
+| update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules; cannot leave the company without an owner (`DomainError::Rule` with code `last_owner`, "A empresa precisa ter pelo menos um dono.") |
+| remove | owner or `member:delete` | cannot leave the company without an owner (`last_owner`, as in `update`); any member can remove their own membership (leave the company), as long as they aren't the last owner |
 | purge | owner only | same rules as `remove` |
 
 ### Partner
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `partner:create` | document unique within the company; at least one type, no duplicates; the state registration and the address are optional |
+| register | owner or `partner:create` | document unique within the company (`DomainError::Rule` with code `document_in_use`, "Já existe um parceiro com este CPF ou CNPJ."); at least one type, no duplicates; the state registration and the address are optional |
 | get / list | owner or `partner:read` | `list` filters: `type`, and `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation) |
 | update | owner or `partner:update` | same rules as `register` |
 | remove | owner or `partner:delete` | |
@@ -233,9 +234,9 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
 
 The platform doesn't keep a purged company's data: the owner who asks gets a .zip with all of it, and only then is it deleted. A code confirms the request, and any owner can cancel it for 24 hours.
 
-1. **Request** (`POST /company/purge`, owner only), with the `channel` for the code (`email` or `whatsapp`). It saves a `CompanyPurgeRequest` as `AwaitingCode`, replacing the company's previous one awaiting a code (with one `Scheduled`, it is `DomainError::Rule` with code `purge_already_scheduled`, "Já existe um pedido para apagar esta companhia."), and publishes `CompanyPurgeRequested`, with the owner's own e-mail or phone as `destination`. It answers 202 with the request.
+1. **Request** (`POST /company/purge`, owner only), with the `channel` for the code (`email` or `whatsapp`). It saves a `CompanyPurgeRequest` as `AwaitingCode`, replacing the company's previous one awaiting a code (with one `Scheduled`, it is `DomainError::Rule` with code `purge_already_scheduled`, "Já existe um pedido para apagar esta empresa."), and publishes `CompanyPurgeRequested`, with the owner's own e-mail or phone as `destination`. It answers 202 with the request.
 2. **Confirmation:** `auth` sends a `CompanyPurge` code there, and the owner confirms it in `auth` (see Company purge confirmation in `crates/auth/CLAUDE.md`), which publishes `CompanyPurgeConfirmed`. `ConfirmCompanyPurgeUseCase` schedules the request if it is still `AwaitingCode`, of that user, who is still one of the company's owners (the company itself may be removed; see A removed company below): `Scheduled`, with `purge_at` 24 hours later, publishing `CompanyPurgeScheduled`; `notification` tells every owner. Otherwise, it records only the inbox entry.
-3. **The 24 hours:** the company works as usual for every member, and what they register then also goes into the .zip. Company `get` returns the scheduled request, so the frontend shows every member a banner ("Esta companhia será apagada em {dd/mm/aaaa} às {HH:mm}.") and every owner a button to cancel. Any owner cancels it (`POST /company/purge/cancel`): `Canceled`, with `canceled_by`, publishing `CompanyPurgeCanceled`; `notification` tells every owner. A request still `AwaitingCode` can be canceled too, without a message.
+3. **The 24 hours:** the company works as usual for every member, and what they register then also goes into the .zip. Company `get` returns the scheduled request, so the frontend shows every member a banner ("Esta empresa será apagada em {dd/mm/aaaa} às {HH:mm}.") and every owner a button to cancel. Any owner cancels it (`POST /company/purge/cancel`): `Canceled`, with `canceled_by`, publishing `CompanyPurgeCanceled`; `notification` tells every owner. A request still `AwaitingCode` can be canceled too, without a message.
 4. **Start:** `StartScheduledCompanyPurgesUseCase` takes the `Scheduled` requests whose `purge_at` has passed. If whoever asked is no longer an owner, the request becomes `Canceled` (without `canceled_by`), publishing `CompanyPurgeCanceled`. Otherwise, in one transaction: it removes the company, as company `remove` does (publishing `CompanyRemoved`, so its integration keys are revoked and nobody opens it again), sets the request to `Exporting`, and publishes `CompanyExportRequested`, with the current owners' ids, for `data_export` to build the .zip. From here it can't be canceled.
 5. **Purge:** on `CompanyExportReady`, `PurgeCompanyUseCase` deletes the company, its members, its partners, and its purge request, and publishes `CompanyPurged`; every module then deletes its data. The purge never runs without that event: if the export fails, the company stays removed until it succeeds.
 
@@ -261,7 +262,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `find_companies(ids)` | `Vec<CompanySummary>` (`id`, `name`, `document`, `kind`) of the companies that exist and are not removed | `app`, for the kind of an integration key's company, and `inventory` and `fiscal`, through their `CompanyDirectory` ports |
 | `find_user_by_contact(contact)` | `Option<UserSummary>` (`id`, `email`, `phone`, `confirmed`) of a user that is not removed, found by e-mail or phone | `auth`, through its `UserDirectory` port |
 | `find_user_contacts(ids)` | `Vec<UserContact>` (`user_id`, `name`, `email`, `phone`) of the users that exist and are not removed | `notification`, through its `RecipientDirectory` port, for messages about a company already removed |
-| `export_company(company_id)` | the company's files for its data export, in `companhia/`: `companhia.csv` (name, document, kind, created at), `membros.csv` (user id, name, e-mail, phone, role, permissions), and `parceiros.csv` (id, name, document, phone, types, state registration, address), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `empresa/`: `empresa.csv` (name, document, kind, created at), `membros.csv` (user id, name, e-mail, phone, role, permissions), and `parceiros.csv` (id, name, document, phone, types, state registration, address), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 

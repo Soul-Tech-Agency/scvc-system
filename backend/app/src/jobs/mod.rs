@@ -1,1 +1,144 @@
+use std::sync::Arc;
+use std::time::Duration;
 
+use async_trait::async_trait;
+use shared_kernel::UseCaseError;
+use sqlx::PgPool;
+use sqlx::Postgres;
+use sqlx::pool::PoolConnection;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+
+pub const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
+
+#[async_trait]
+pub trait Job: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn lock_key(&self) -> i64;
+    fn period(&self) -> Duration;
+    async fn run(&self) -> Result<String, UseCaseError>;
+}
+
+pub fn spawn(
+    pool: PgPool,
+    jobs: Vec<Arc<dyn Job>>,
+    shutdown: watch::Receiver<bool>,
+) -> Vec<JoinHandle<()>> {
+    jobs.into_iter()
+        .map(|job| {
+            let pool = pool.clone();
+            let mut shutdown = shutdown.clone();
+            tokio::spawn(async move {
+                let mut interval = tokio::time::interval(job.period());
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tokio::select! {
+                        _ = shutdown.changed() => break,
+                        _ = interval.tick() => run_once(&pool, job.as_ref()).await,
+                    }
+                }
+            })
+        })
+        .collect()
+}
+
+pub async fn run_once(pool: &PgPool, job: &dyn Job) {
+    let mut conn = match pool.acquire().await {
+        Ok(conn) => conn,
+        Err(error) => {
+            tracing::error!(job = job.name(), error = %error, "job could not get a connection");
+            return;
+        }
+    };
+    match try_lock(&mut conn, job.lock_key()).await {
+        Ok(true) => {}
+        Ok(false) => {
+            tracing::debug!(job = job.name(), "job is running elsewhere, skipped");
+            return;
+        }
+        Err(error) => {
+            tracing::error!(job = job.name(), error = %error, "job could not take its lock");
+            return;
+        }
+    }
+
+    match job.run().await {
+        Ok(outcome) => tracing::info!(job = job.name(), outcome, "job finished"),
+        Err(error) => tracing::error!(job = job.name(), error = %error, "job failed"),
+    }
+
+    if let Err(error) = unlock(&mut conn, job.lock_key()).await {
+        tracing::error!(job = job.name(), error = %error, "job could not release its lock");
+        drop(conn.detach());
+    }
+}
+
+async fn try_lock(conn: &mut PoolConnection<Postgres>, key: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(key)
+        .fetch_one(&mut **conn)
+        .await
+}
+
+async fn unlock(conn: &mut PoolConnection<Postgres>, key: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT pg_advisory_unlock($1)")
+        .bind(key)
+        .fetch_one(&mut **conn)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    struct Counter {
+        runs: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl Job for Counter {
+        fn name(&self) -> &'static str {
+            "counter"
+        }
+
+        fn lock_key(&self) -> i64 {
+            42
+        }
+
+        fn period(&self) -> Duration {
+            DAILY
+        }
+
+        async fn run(&self) -> Result<String, UseCaseError> {
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            Ok("done".into())
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn runs_when_the_lock_is_free_and_releases_it(pool: PgPool) {
+        let job = Counter {
+            runs: AtomicUsize::new(0),
+        };
+
+        run_once(&pool, &job).await;
+        run_once(&pool, &job).await;
+
+        assert_eq!(job.runs.load(Ordering::SeqCst), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn skips_when_another_instance_holds_the_lock(pool: PgPool) {
+        let job = Counter {
+            runs: AtomicUsize::new(0),
+        };
+        let mut holder = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut holder, 42).await.unwrap());
+
+        run_once(&pool, &job).await;
+
+        assert_eq!(job.runs.load(Ordering::SeqCst), 0);
+    }
+}

@@ -16,7 +16,7 @@ The A1 certificate lasts one year. When it expires, the company can't issue note
 
 All point to [fiscal, Certificate expiry warning](../../../backend/crates/fiscal/CLAUDE.md#certificate-expiry-warning) unless noted.
 
-- **AC-1** Given a certificate that expires on 13/11/2026, when the daily job runs on 14/10/2026 (Brasília), then every owner of the company gets an e-mail with subject "Certificado digital vence em 30 dias" and a WhatsApp: "O certificado digital A1 da companhia {company_name} vence em 30 dias (13/11/2026). Sem um certificado válido, não é possível emitir notas fiscais. Envie o novo certificado no {app_name}." ([notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
+- **AC-1** Given a certificate that expires on 13/11/2026, when the daily job runs on 14/10/2026 (Brasília), then every owner of the company gets an e-mail with subject "Certificado digital vence em 30 dias" and a WhatsApp: "O certificado digital A1 da empresa {company_name} vence em 30 dias (13/11/2026). Sem um certificado válido, não é possível emitir notas fiscais. Envie o novo certificado no {app_name}." ([notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
 - **AC-2** The same happens at 15, 7, and 1 day before ("vence amanhã") and on the day ("vence hoje").
 - **AC-3** Given the job runs twice on the same day, then each owner gets the warning once.
 - **AC-4** Given the job didn't run on the 30-day mark, when it runs the next day, then the owners get the warning with 29 days.
