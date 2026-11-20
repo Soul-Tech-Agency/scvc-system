@@ -79,8 +79,8 @@ impl IntoResponse for UseCaseError {
             UseCaseError::Conflict { code, message } => {
                 error_response(StatusCode::CONFLICT, code, &message, None)
             }
-            UseCaseError::Gateway { service, source } => {
-                tracing::error!(service, error = %source, "gateway call failed");
+            UseCaseError::Gateway { service, .. } => {
+                tracing::error!(service, "gateway call failed");
                 error_response(
                     StatusCode::BAD_GATEWAY,
                     "gateway_error",
