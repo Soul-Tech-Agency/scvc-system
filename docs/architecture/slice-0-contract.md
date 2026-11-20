@@ -177,7 +177,7 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 
 - Schema names are unique across the workspace: `<Action><Entity>Body` for request bodies, `<Entity>Data` for an item, `<Entity>Response` (`{ data }`) and `<Entity>ListResponse` (`{ data, meta }`). Entity names don't repeat between `party` and `auth`, so merged specs don't overwrite each other.
 - Security scheme names, declared by `app`: `session` and `integration_key`. Anonymous routes (`POST /users`, `POST /auth/codes`, `POST /auth/sessions`) declare `security(())`; user-only routes `session`; company routes both. Each module's `ApiDoc` lists the kernel's `ErrorBody` and `PageMeta`; `app` adds `X-Company-Id`.
-- `GET /companies` items have `owner: bool` (for the company picker). Member items include the user's `name` (see question 3 for e-mail and phone).
+- `GET /companies` items have `owner: bool` (for the company picker).
 - `System`-only usecases check `matches!(caller.kind(), CallerKind::System)` and otherwise return `Forbidden("system")`.
 
 **Rule error codes** (decided by the user, 2026-11-20). Users read "empresa", never "companhia".
@@ -194,10 +194,10 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 
 Privilege escalation (granting a permission one lacks, a `Restricted` member touching an owner) is 403 `forbidden`.
 
-**Questions for the user** (business rules; not decided here)
+**User decisions (2026-11-20)**
 
-1. **Company list with `removed=true`**: it exists only to ask for the purge of a removed company (#22). Leave it out of #0? Recommendation: leave it out.
-2. **Sign-up with an e-mail, phone, or document already registered**: say which one is taken (clearer, but reveals that the person has an account, which login hides on purpose), or one generic message? Recommendation: say which, since the document is unique anyway and support handles disputes.
-3. **Members list**: show each member's e-mail and phone to anyone with `member:read`, or only the name? Recommendation: name and e-mail.
-4. **Texts**: approve or reword the proposed messages in the table above.
-5. **Removing one's account while the only owner of a removed company**: does `sole_owner` also block it (the removed company could still be purged by its owners in #22)? Recommendation: yes, block it.
+- Out of #0: `GET /companies?removed=true` (#22), member `register` (#1), contact change (#2), notifications (#3), audit (#4), company purge and export (#14/#22), so also the purge request in company `get`.
+- Sign-up says which field is taken (table above).
+- Member `get`/`list` items: `name` and `email` for anyone with `member:read`; `phone` only for callers who can manage members, as `Option` (absent otherwise), in the same schema. **Open:** the exact permission; the Maestro will send it. Until then S1 leaves `phone` always `None`.
+
+**Still open (waiting for the Maestro):** the sign-up texts of `email_in_use`, `phone_in_use`, `document_in_use`, and the permission that shows a member's phone.
