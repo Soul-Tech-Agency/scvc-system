@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 
-use super::without_phone;
+use super::visible_to;
 use crate::application::repositories::{MemberDetails, MemberRepository};
 
 pub(crate) struct ListMembersRequest {
@@ -36,7 +36,11 @@ impl ListMembersUseCase {
             .await?;
 
         Ok(ListMembersResponse {
-            data: page.items.into_iter().map(without_phone).collect(),
+            data: page
+                .items
+                .into_iter()
+                .map(|details| visible_to(actor, details))
+                .collect(),
             meta: PageMeta::new(&request.page, page.total),
         })
     }
@@ -79,7 +83,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.meta.total, 2);
-        assert!(response.data.iter().all(|d| d.phone.is_none()));
+        assert!(response.data.iter().all(|d| d.phone.is_some()));
     }
 
     #[tokio::test]

@@ -8,9 +8,11 @@ use super::{PERSONAL_FIELDS, snapshot};
 use crate::application::repositories::UserRepository;
 use crate::enterprise::entities::User;
 
-const EMAIL_IN_USE: &str = "Este e-mail já está cadastrado.";
-const PHONE_IN_USE: &str = "Este telefone já está cadastrado.";
-const DOCUMENT_IN_USE: &str = "Este CPF ou CNPJ já está cadastrado.";
+const EMAIL_IN_USE: &str =
+    "Este e-mail já está cadastrado. Entre com o código que enviaremos para ele.";
+const PHONE_IN_USE: &str =
+    "Este telefone já está cadastrado. Entre com o código que enviaremos para ele por WhatsApp.";
+const DOCUMENT_IN_USE: &str = "Este CPF/CNPJ já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o administrador da empresa.";
 
 pub(crate) struct RegisterUserRequest {
     pub(crate) name: String,

@@ -26,6 +26,7 @@ pub const PERMISSIONS: &[&str] = &[
     "member:read",
     "member:update",
     "member:delete",
+    "member_contact:read",
     "partner:create",
     "partner:read",
     "partner:update",

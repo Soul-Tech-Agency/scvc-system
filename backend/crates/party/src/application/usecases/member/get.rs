@@ -3,7 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::without_phone;
+use super::visible_to;
 use crate::application::repositories::{MemberDetails, MemberRepository};
 
 pub(crate) struct GetMemberRequest {
@@ -38,7 +38,7 @@ impl GetMemberUseCase {
             .ok_or(UseCaseError::NotFound("member"))?;
 
         Ok(GetMemberResponse {
-            data: without_phone(details),
+            data: visible_to(actor, details),
         })
     }
 }
@@ -85,7 +85,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_owner_sees_name_and_email_but_not_the_phone() {
+    async fn an_owner_sees_name_email_and_phone() {
         let setup = setup();
         let usecase = GetMemberUseCase::new(setup.fake.clone());
 
@@ -102,7 +102,50 @@ mod tests {
 
         assert_eq!(details.name, "Ana");
         assert_eq!(details.email.as_str(), "bia@example.com");
-        assert!(details.phone.is_none());
+        assert!(details.phone.is_some());
+    }
+
+    #[tokio::test]
+    async fn member_contact_read_sees_the_phone() {
+        let setup = setup();
+        let usecase = GetMemberUseCase::new(setup.fake.clone());
+
+        let details = usecase
+            .handle(
+                &restricted(
+                    setup.company.id(),
+                    Uuid::now_v7(),
+                    &["member:read", "member_contact:read"],
+                ),
+                GetMemberRequest {
+                    id: setup.member_id,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(details.phone.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_member_sees_their_own_phone() {
+        let setup = setup();
+        let member_user_id = setup.company.member(setup.member_id).unwrap().user_id();
+        let usecase = GetMemberUseCase::new(setup.fake.clone());
+
+        let details = usecase
+            .handle(
+                &restricted(setup.company.id(), member_user_id, &["member:read"]),
+                GetMemberRequest {
+                    id: setup.member_id,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(details.phone.is_some());
     }
 
     #[tokio::test]

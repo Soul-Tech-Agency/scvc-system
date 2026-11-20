@@ -5,7 +5,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{snapshot, without_phone};
+use super::{snapshot, visible_to};
 use crate::application::repositories::{CompanyRepository, MemberDetails, MemberRepository};
 use crate::enterprise::value_objects::Role;
 
@@ -73,7 +73,7 @@ impl RemoveMemberUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("member"))?;
         Ok(RemoveMemberResponse {
-            data: without_phone(details),
+            data: visible_to(actor, details),
         })
     }
 }
