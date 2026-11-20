@@ -155,4 +155,14 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 
 ## 4. Data access
 
+**Decision: runtime queries with `FromRow`, no `query!` macros.** Reason: agents compile without a database most of the time, and a shared `.sqlx` offline cache would conflict across parallel worktrees.
+
+- `sqlx::query_as::<_, XRow>(SQL).bind(..)` and `sqlx::query(SQL)`, with private `#[derive(FromRow)]` row structs in `infra/database`. Never `query!`, `query_as!`, or `query_scalar!`; no `.sqlx/` folder, no `SQLX_OFFLINE`, no `cargo sqlx prepare`. `sqlx::migrate!()` is fine (it reads files, not the database).
+- SQL is a `&'static str`. Optional filters use `($1::text IS NULL OR ...)`, not string building, so `AssertSqlSafe` stays in the kernel's `inbox` only.
+- Kernel enums are stored as `TEXT` and read as `String`, converted with `as_str()` / `FromStr`; value objects are rebuilt with their constructors. No `sqlx::Type` derives on kernel types. A stored value that fails to convert is `RepositoryError::Unexpected`.
+- `TEXT[]` (partner types, nothing else in this slice) is read as `Vec<String>`.
+- Errors: `is_unique_violation()` becomes `RepositoryError::Conflict(constraint name)`; anything else `Unexpected`.
+- A uniqueness the user should see with its own code (e-mail, phone, or document in use) is checked by the usecase through a repository `exists_*` method before writing, returning the rule error; the unique index stays as the race guard (generic 409).
+- Because SQL isn't checked at compile time, every `Pg*Repository` and every public query has `#[sqlx::test]` tests against the local Postgres (`DATABASE_URL`), run only at validation. They apply the crate's own migrations through a `pub(crate) static MIGRATOR: Migrator = sqlx::migrate!();` that `migrate` also uses.
+
 ## 5. Other decisions and open questions
