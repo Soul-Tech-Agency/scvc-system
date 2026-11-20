@@ -204,10 +204,10 @@ impl SessionRepository for PgSessionRepository {
         inbox: Option<&InboxEntry>,
     ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await.map_err(db_error)?;
-        if let Some(entry) = inbox {
-            if !inbox::record(&mut tx, INBOX, entry).await? {
-                return Ok(false);
-            }
+        if let Some(entry) = inbox
+            && !inbox::record(&mut tx, INBOX, entry).await?
+        {
+            return Ok(false);
         }
         sqlx::query(
             "UPDATE auth.sessions SET ended_at = $2 \

@@ -141,10 +141,10 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
         events: &[EventEnvelope],
         inbox: Option<&InboxEntry>,
     ) -> Result<bool, RepositoryError> {
-        if let Some(inbox) = inbox {
-            if !self.record(inbox) {
-                return Ok(false);
-            }
+        if let Some(inbox) = inbox
+            && !self.record(inbox)
+        {
+            return Ok(false);
         }
         self.codes.lock().unwrap().push(code.clone());
         self.actions.lock().unwrap().push(action.clone());

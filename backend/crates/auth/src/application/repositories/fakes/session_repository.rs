@@ -142,10 +142,10 @@ impl SessionRepository for FakeSessionRepository {
         action: &ActionPerformed,
         inbox: Option<&InboxEntry>,
     ) -> Result<bool, RepositoryError> {
-        if let Some(inbox) = inbox {
-            if !self.record(inbox) {
-                return Ok(false);
-            }
+        if let Some(inbox) = inbox
+            && !self.record(inbox)
+        {
+            return Ok(false);
         }
         for session in self.sessions.lock().unwrap().iter_mut() {
             if session.user_id() == user_id && session.is_active(now) {
