@@ -3,7 +3,7 @@ use shared_kernel::value_objects::{Email, Phone};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{corrupt, repository_error};
+use super::corrupt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Contact {
@@ -48,8 +48,7 @@ pub async fn find_user_by_contact(
     let row = sqlx::query_as::<_, UserSummaryRow>(sql)
         .bind(value)
         .fetch_optional(pool)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     row.map(|row| {
         Ok(UserSummary {
             id: row.id,
@@ -92,8 +91,7 @@ pub async fn find_user_contacts(
     let rows = sqlx::query_as::<_, UserContactRow>(FIND_USER_CONTACTS)
         .bind(ids)
         .fetch_all(pool)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     rows.into_iter()
         .map(|row| {
             Ok(UserContact {

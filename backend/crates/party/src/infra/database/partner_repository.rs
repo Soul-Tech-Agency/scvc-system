@@ -6,7 +6,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::application::queries::{AddressRow, corrupt, parse_types, repository_error};
+use crate::application::queries::{AddressRow, corrupt, parse_types};
 use crate::application::repositories::{PartnerFilter, PartnerRepository};
 use crate::enterprise::entities::{Partner, PartnerFields};
 
@@ -117,8 +117,7 @@ impl PgPartnerRepository {
             .bind(id)
             .bind(include_removed)
             .fetch_optional(&self.pool)
-            .await
-            .map_err(repository_error)?
+            .await?
             .map(PartnerRow::into_partner)
             .transpose()
     }
@@ -132,8 +131,7 @@ async fn save_address(conn: &mut PgConnection, partner: &Partner) -> Result<(), 
     sqlx::query(DELETE_ADDRESS)
         .bind(partner.id())
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     if let Some(address) = partner.address() {
         sqlx::query(INSERT_ADDRESS)
             .bind(partner.id())
@@ -146,8 +144,7 @@ async fn save_address(conn: &mut PgConnection, partner: &Partner) -> Result<(), 
             .bind(address.state())
             .bind(address.zip())
             .execute(&mut *conn)
-            .await
-            .map_err(repository_error)?;
+            .await?;
     }
     Ok(())
 }
@@ -166,7 +163,7 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(except)
             .fetch_one(&self.pool)
             .await
-            .map_err(repository_error)
+            .map_err(RepositoryError::from)
     }
 
     async fn find_by_id(
@@ -200,16 +197,14 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         let total: i64 = sqlx::query_scalar(COUNT)
             .bind(company_id)
             .bind(partner_type)
             .bind(filter.name.as_deref())
             .bind(filter.document_prefix.as_deref())
             .fetch_one(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         Ok(Page {
             items: rows
                 .into_iter()
@@ -224,7 +219,7 @@ impl PartnerRepository for PgPartnerRepository {
         partner: &Partner,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query(INSERT)
             .bind(partner.id())
             .bind(partner.company_id())
@@ -237,11 +232,10 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(partner.created_at())
             .bind(partner.deleted_at())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         save_address(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 
     async fn update(
@@ -249,7 +243,7 @@ impl PartnerRepository for PgPartnerRepository {
         partner: &Partner,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query(UPDATE)
             .bind(partner.id())
             .bind(partner.company_id())
@@ -261,11 +255,10 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(partner.state_registration())
             .bind(partner.deleted_at())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         save_address(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 
     async fn purge(
@@ -274,14 +267,13 @@ impl PartnerRepository for PgPartnerRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query(DELETE)
             .bind(partner.id())
             .bind(partner.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 }
