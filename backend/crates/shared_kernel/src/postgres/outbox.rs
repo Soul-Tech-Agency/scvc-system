@@ -1,8 +1,6 @@
 use sqlx::PgConnection;
-use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::repository_error;
 use crate::error::RepositoryError;
 use crate::events::{ActionPerformed, EventEnvelope};
 
@@ -32,8 +30,8 @@ pub async fn claim(
     event_types: &[String],
     limit: i64,
 ) -> Result<Vec<EventEnvelope>, RepositoryError> {
-    let rows: Vec<Json<EventEnvelope>> = sqlx::query_scalar(
-        "SELECT payload FROM outbox.events \
+    let rows: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT id, event_type, payload FROM outbox.events \
          WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1) \
          ORDER BY created_at, id \
          LIMIT $2 \
@@ -42,36 +40,64 @@ pub async fn claim(
     .bind(event_types)
     .bind(limit)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(repository_error)?;
+    .await?;
 
-    Ok(rows.into_iter().map(|Json(envelope)| envelope).collect())
+    let mut envelopes = Vec::with_capacity(rows.len());
+    let mut undecodable = Vec::new();
+    for (id, event_type, payload) in rows {
+        match serde_json::from_value::<EventEnvelope>(payload) {
+            Ok(envelope) => envelopes.push(envelope),
+            Err(_) => {
+                tracing::error!(event_id = %id, event_type = %event_type, "undecodable outbox envelope");
+                undecodable.push(id);
+            }
+        }
+    }
+
+    if !undecodable.is_empty() {
+        sqlx::query(
+            "UPDATE outbox.events SET \
+               attempts   = attempts + 1, \
+               failed_at  = now(), \
+               last_error = 'undecodable envelope', \
+               payload    = CASE WHEN sensitive THEN '{}'::jsonb ELSE payload END \
+             WHERE id = ANY($1)",
+        )
+        .bind(&undecodable)
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    Ok(envelopes)
 }
 
 pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryError> {
     sqlx::query("DELETE FROM outbox.events WHERE id = $1")
         .bind(id)
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     Ok(())
 }
 
 pub async fn retry(conn: &mut PgConnection, id: Uuid, error: &str) -> Result<(), RepositoryError> {
     sqlx::query(
-        "UPDATE outbox.events SET \
-           attempts        = attempts + 1, \
-           last_error      = $2, \
-           next_attempt_at = now() + LEAST(power(2, attempts) * interval '5 seconds', interval '1 hour'), \
-           failed_at       = CASE WHEN attempts + 1 >= 10 THEN now() END, \
-           payload         = CASE WHEN attempts + 1 >= 10 AND sensitive THEN '{}'::jsonb ELSE payload END \
-         WHERE id = $1",
+        "UPDATE outbox.events e SET \
+           attempts        = e.attempts + 1, \
+           last_error      = CASE WHEN e.sensitive THEN 'sensitive event failed' ELSE $2 END, \
+           next_attempt_at = now() + LEAST(power(2, e.attempts) * interval '5 seconds', interval '1 hour'), \
+           failed_at       = CASE WHEN e.attempts + 1 >= 10 OR s.expired THEN now() END, \
+           payload         = CASE WHEN e.sensitive AND (e.attempts + 1 >= 10 OR s.expired) THEN '{}'::jsonb ELSE e.payload END \
+         FROM ( \
+           SELECT id, \
+                  sensitive AND COALESCE((payload->'payload'->>'expires_at')::timestamptz <= now(), false) AS expired \
+           FROM outbox.events WHERE id = $1 \
+         ) s \
+         WHERE e.id = s.id",
     )
     .bind(id)
     .bind(error)
     .execute(&mut *conn)
-    .await
-    .map_err(repository_error)?;
+    .await?;
     Ok(())
 }
 
@@ -93,8 +119,7 @@ pub async fn requeue(
     .bind(id)
     .bind(event_type)
     .execute(&mut *conn)
-    .await
-    .map_err(repository_error)?;
+    .await?;
     notify(conn).await?;
     Ok(result.rows_affected())
 }
@@ -125,28 +150,463 @@ async fn insert<'a>(
     .bind(payloads)
     .bind(sensitive)
     .execute(&mut *conn)
-    .await
-    .map_err(repository_error)?;
+    .await?;
     Ok(())
 }
 
 async fn notify(conn: &mut PgConnection) -> Result<(), RepositoryError> {
     sqlx::query("SELECT pg_notify('outbox', '')")
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::{Duration, Utc};
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::actor::Caller;
+    use crate::events::{LoginCodeRequested, UserConfirmed, UserPurged};
+    use crate::value_objects::{Channel, LoginCodePurpose};
+
+    const MIGRATION: &str =
+        include_str!("../../../../app/migrations/20261120000000_create_outbox_events.up.sql");
+
+    async fn setup(pool: &PgPool) {
+        sqlx::raw_sql("CREATE SCHEMA outbox")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(MIGRATION).execute(pool).await.unwrap();
+    }
+
+    fn confirmed() -> EventEnvelope {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: Uuid::now_v7(),
+            },
+        )
+    }
+
+    fn login_code(expires_in: Duration) -> EventEnvelope {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &LoginCodeRequested {
+                user_id: Uuid::now_v7(),
+                purpose: LoginCodePurpose::Login,
+                channel: Channel::Email,
+                destination: "ana@example.com".into(),
+                code: "123456".into(),
+                expires_at: Utc::now() + expires_in,
+            },
+        )
+    }
+
+    fn types(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[derive(Debug, PartialEq, sqlx::FromRow)]
+    struct Row {
+        attempts: i32,
+        last_error: Option<String>,
+        failed: bool,
+        payload: serde_json::Value,
+        sensitive: bool,
+    }
+
+    async fn row(pool: &PgPool, id: Uuid) -> Option<Row> {
+        sqlx::query_as(
+            "SELECT attempts, last_error, failed_at IS NOT NULL AS failed, payload, sensitive \
+             FROM outbox.events WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn make_due(pool: &PgPool, id: Uuid) {
+        sqlx::query("UPDATE outbox.events SET next_attempt_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn enqueue_writes_the_action_and_the_events_whole(pool: PgPool) {
+        setup(&pool).await;
+        let actor = Caller::system(None);
+        let action = ActionPerformed::new(&actor, "party.user.confirm", "user", Uuid::now_v7());
+        let event = confirmed();
+        let sensitive = login_code(Duration::minutes(10));
+        let mut conn = pool.acquire().await.unwrap();
+
+        enqueue(&mut conn, &action, &[event.clone(), sensitive.clone()])
+            .await
+            .unwrap();
+
+        let stored = row(&pool, event.id).await.unwrap();
+        assert_eq!(stored.payload, serde_json::to_value(&event).unwrap());
+        assert!(!stored.sensitive);
+        assert!(row(&pool, sensitive.id).await.unwrap().sensitive);
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn enqueue_events_with_nothing_writes_nothing(pool: PgPool) {
+        setup(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+
+        enqueue_events(&mut conn, &[]).await.unwrap();
+
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_returns_due_events_of_the_given_types_in_order(pool: PgPool) {
+        setup(&pool).await;
+        let first = confirmed();
+        let second = confirmed();
+        let other = EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        );
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, &[first.clone(), second.clone(), other])
+            .await
+            .unwrap();
+
+        let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 20)
+            .await
+            .unwrap();
+
+        assert_eq!(claimed, vec![first, second]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_respects_the_limit(pool: PgPool) {
+        setup(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, &[confirmed(), confirmed(), confirmed()])
+            .await
+            .unwrap();
+
+        let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 2)
+            .await
+            .unwrap();
+
+        assert_eq!(claimed.len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_skips_rows_locked_by_another_transaction(pool: PgPool) {
+        setup(&pool).await;
+        let event = confirmed();
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+        let mut holder = pool.begin().await.unwrap();
+        assert_eq!(
+            claim(&mut holder, &types(&["UserConfirmed"]), 20)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 20)
+            .await
+            .unwrap();
+
+        assert!(claimed.is_empty());
+    }
+
+    async fn insert_raw(pool: &PgPool, id: Uuid, payload: serde_json::Value, sensitive: bool) {
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload, sensitive) VALUES ($1, 'UserConfirmed', $2, $3)",
+        )
+        .bind(id)
+        .bind(payload)
+        .bind(sensitive)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_marks_an_undecodable_row_failed_and_returns_the_others(pool: PgPool) {
+        setup(&pool).await;
+        let good = confirmed();
+        let bad = Uuid::now_v7();
+        let mut conn = pool.acquire().await.unwrap();
+        insert_raw(&pool, bad, serde_json::json!({ "broken": true }), false).await;
+        enqueue_events(&mut conn, std::slice::from_ref(&good))
+            .await
+            .unwrap();
+
+        let mut tx = pool.begin().await.unwrap();
+        let claimed = claim(&mut tx, &types(&["UserConfirmed"]), 20)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        assert_eq!(claimed, vec![good]);
+        let stored = row(&pool, bad).await.unwrap();
+        assert_eq!(stored.attempts, 1);
+        assert!(stored.failed);
+        assert_eq!(stored.last_error.as_deref(), Some("undecodable envelope"));
+        assert_eq!(stored.payload, serde_json::json!({ "broken": true }));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_clears_an_undecodable_sensitive_row(pool: PgPool) {
+        setup(&pool).await;
+        let bad = Uuid::now_v7();
+        insert_raw(&pool, bad, serde_json::json!({ "code": "123456" }), true).await;
+        let mut conn = pool.acquire().await.unwrap();
+
+        let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 20)
+            .await
+            .unwrap();
+
+        assert!(claimed.is_empty());
+        let stored = row(&pool, bad).await.unwrap();
+        assert!(stored.failed);
+        assert_eq!(stored.payload, serde_json::json!({}));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn delete_removes_the_event(pool: PgPool) {
+        setup(&pool).await;
+        let event = confirmed();
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+
+        delete(&mut conn, event.id).await.unwrap();
+
+        assert_eq!(row(&pool, event.id).await, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn retry_records_the_error_and_postpones_the_event(pool: PgPool) {
+        setup(&pool).await;
+        let event = confirmed();
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+
+        retry(&mut conn, event.id, "party.UserConfirmed: timeout")
+            .await
+            .unwrap();
+
+        let stored = row(&pool, event.id).await.unwrap();
+        assert_eq!(stored.attempts, 1);
+        assert_eq!(
+            stored.last_error.as_deref(),
+            Some("party.UserConfirmed: timeout")
+        );
+        assert!(!stored.failed);
+        assert!(
+            claim(&mut conn, &types(&["UserConfirmed"]), 20)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn retry_marks_failed_at_the_tenth_attempt(pool: PgPool) {
+        setup(&pool).await;
+        let event = confirmed();
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+
+        for attempt in 1..=10 {
+            retry(&mut conn, event.id, "boom").await.unwrap();
+            assert_eq!(row(&pool, event.id).await.unwrap().failed, attempt == 10);
+        }
+
+        let stored = row(&pool, event.id).await.unwrap();
+        assert_eq!(stored.payload, serde_json::to_value(&event).unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn retry_never_stores_the_message_of_a_sensitive_event(pool: PgPool) {
+        setup(&pool).await;
+        let event = login_code(Duration::minutes(10));
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+
+        retry(
+            &mut conn,
+            event.id,
+            "could not send 123456 to ana@example.com",
+        )
+        .await
+        .unwrap();
+
+        let stored = row(&pool, event.id).await.unwrap();
+        assert_eq!(stored.last_error.as_deref(), Some("sensitive event failed"));
+        assert!(!stored.failed);
+        assert_eq!(stored.payload, serde_json::to_value(&event).unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn retry_clears_an_expired_sensitive_event_at_once(pool: PgPool) {
+        setup(&pool).await;
+        let event = login_code(-Duration::seconds(1));
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+
+        retry(&mut conn, event.id, "boom").await.unwrap();
+
+        let stored = row(&pool, event.id).await.unwrap();
+        assert_eq!(stored.attempts, 1);
+        assert!(stored.failed);
+        assert_eq!(stored.payload, serde_json::json!({}));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn retry_clears_a_sensitive_event_at_the_tenth_attempt(pool: PgPool) {
+        setup(&pool).await;
+        let event = login_code(Duration::hours(1));
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+
+        for _ in 0..9 {
+            retry(&mut conn, event.id, "boom").await.unwrap();
+        }
+        assert!(!row(&pool, event.id).await.unwrap().failed);
+        retry(&mut conn, event.id, "boom").await.unwrap();
+
+        let stored = row(&pool, event.id).await.unwrap();
+        assert!(stored.failed);
+        assert_eq!(stored.payload, serde_json::json!({}));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn requeue_puts_failed_events_back_by_id_or_type(pool: PgPool) {
+        setup(&pool).await;
+        let by_id = confirmed();
+        let by_type = EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        );
+        let untouched = confirmed();
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(
+            &mut conn,
+            &[by_id.clone(), by_type.clone(), untouched.clone()],
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE outbox.events SET failed_at = now(), attempts = 10, last_error = 'x'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(requeue(&mut conn, Some(by_id.id), None).await.unwrap(), 1);
+        assert_eq!(
+            requeue(&mut conn, None, Some("UserPurged")).await.unwrap(),
+            1
+        );
+
+        for id in [by_id.id, by_type.id] {
+            let stored = row(&pool, id).await.unwrap();
+            assert_eq!(
+                (stored.attempts, stored.last_error, stored.failed),
+                (0, None, false)
+            );
+        }
+        assert!(row(&pool, untouched.id).await.unwrap().failed);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn requeue_never_takes_back_sensitive_events(pool: PgPool) {
+        setup(&pool).await;
+        let event = login_code(-Duration::seconds(1));
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+        retry(&mut conn, event.id, "boom").await.unwrap();
+
+        assert_eq!(requeue(&mut conn, Some(event.id), None).await.unwrap(), 0);
+        assert!(row(&pool, event.id).await.unwrap().failed);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn requeued_event_is_claimed_again(pool: PgPool) {
+        setup(&pool).await;
+        let event = confirmed();
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+        for _ in 0..10 {
+            retry(&mut conn, event.id, "boom").await.unwrap();
+        }
+        make_due(&pool, event.id).await;
+        assert!(
+            claim(&mut conn, &types(&["UserConfirmed"]), 20)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        requeue(&mut conn, None, Some("UserConfirmed"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            claim(&mut conn, &types(&["UserConfirmed"]), 20)
+                .await
+                .unwrap(),
+            vec![event]
+        );
+    }
+}
+
+#[cfg(test)]
+mod qa_tests {
     use sqlx::postgres::PgListener;
     use sqlx::{PgPool, Row};
     use uuid::Uuid;
 
     use super::*;
     use crate::actor::Caller;
-    use crate::events::{CompanyRemoved, LoginCodeRequested, PartnerPurged, UserPurged};
+    use crate::events::{LoginCodeRequested, PartnerPurged, UserPurged};
     use crate::value_objects::{Channel, LoginCodePurpose};
 
     async fn create_table(pool: &PgPool) {
@@ -183,15 +643,6 @@ mod tests {
         )
     }
 
-    fn company_removed() -> EventEnvelope {
-        EventEnvelope::new(
-            &caller(),
-            &CompanyRemoved {
-                company_id: Uuid::now_v7(),
-            },
-        )
-    }
-
     fn login_code() -> EventEnvelope {
         EventEnvelope::new(
             &caller(),
@@ -201,7 +652,7 @@ mod tests {
                 channel: Channel::Email,
                 destination: "ana@example.com".into(),
                 code: "123456".into(),
-                expires_at: chrono::Utc::now(),
+                expires_at: chrono::Utc::now() + chrono::Duration::minutes(10),
             },
         )
     }
@@ -250,48 +701,11 @@ mod tests {
             .unwrap()
     }
 
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn enqueue_writes_the_action_and_the_events(pool: PgPool) {
-        create_table(&pool).await;
-        let action = action();
-        let event = user_purged();
-        let mut conn = pool.acquire().await.unwrap();
-
-        enqueue(&mut conn, &action, std::slice::from_ref(&event))
-            .await
-            .unwrap();
-
-        let claimed = claim_all(&pool, &["ActionPerformed", "UserPurged"]).await;
-        assert_eq!(claimed.len(), 2);
-        let audit = claimed
-            .iter()
-            .find(|envelope| envelope.event_type == "ActionPerformed")
-            .unwrap();
-        assert_eq!(audit.decode::<ActionPerformed>().ok(), Some(action));
-        assert!(claimed.contains(&event));
+    async fn fail(pool: &PgPool, id: Uuid) {
+        retry_times(pool, id, 10).await;
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn enqueue_stores_the_whole_envelope_type_and_sensitive_flag(pool: PgPool) {
-        create_table(&pool).await;
-        let event = login_code();
-
-        insert_events(&pool, std::slice::from_ref(&event)).await;
-
-        let stored = row(&pool, event.id).await;
-        assert_eq!(stored.get::<String, _>("event_type"), "LoginCodeRequested");
-        assert!(stored.get::<bool, _>("sensitive"));
-        assert_eq!(
-            stored.get::<serde_json::Value, _>("payload"),
-            serde_json::to_value(&event).unwrap()
-        );
-        assert_eq!(stored.get::<i32, _>("attempts"), 0);
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_is_rolled_back_with_the_transaction(pool: PgPool) {
         create_table(&pool).await;
         let mut tx = pool.begin().await.unwrap();
@@ -303,7 +717,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_notifies_the_dispatcher_on_commit(pool: PgPool) {
         create_table(&pool).await;
         let mut listener = PgListener::connect_with(&pool).await.unwrap();
@@ -321,17 +734,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn enqueue_events_with_no_events_writes_nothing(pool: PgPool) {
-        create_table(&pool).await;
-
-        insert_events(&pool, &[]).await;
-
-        assert_eq!(count(&pool).await, 0);
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_of_an_existing_id_is_a_conflict(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -344,36 +746,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn claim_takes_only_the_requested_types(pool: PgPool) {
-        create_table(&pool).await;
-        let wanted = user_purged();
-        insert_events(&pool, &[wanted.clone(), company_removed()]).await;
-
-        let claimed = claim_all(&pool, &["UserPurged"]).await;
-
-        assert_eq!(claimed, vec![wanted]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn claim_orders_by_creation_and_respects_the_limit(pool: PgPool) {
-        create_table(&pool).await;
-        let first = user_purged();
-        let second = user_purged();
-        let third = user_purged();
-        insert_events(&pool, std::slice::from_ref(&first)).await;
-        insert_events(&pool, std::slice::from_ref(&second)).await;
-        insert_events(&pool, std::slice::from_ref(&third)).await;
-        let mut conn = pool.acquire().await.unwrap();
-
-        let claimed = claim(&mut conn, &types(&["UserPurged"]), 2).await.unwrap();
-
-        assert_eq!(claimed, vec![first, second]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_skips_events_waiting_for_a_retry(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -384,7 +756,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_skips_failed_events(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -400,66 +771,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn claim_skips_events_locked_by_another_transaction(pool: PgPool) {
-        create_table(&pool).await;
-        let first = user_purged();
-        let second = user_purged();
-        insert_events(&pool, &[first.clone(), second.clone()]).await;
-        let mut holder = pool.begin().await.unwrap();
-        let held = claim(&mut holder, &types(&["UserPurged"]), 1)
-            .await
-            .unwrap();
-        let mut other = pool.begin().await.unwrap();
-
-        let claimed = claim(&mut other, &types(&["UserPurged"]), 10)
-            .await
-            .unwrap();
-
-        assert_eq!(held.len(), 1);
-        assert_eq!(claimed.len(), 1);
-        assert_ne!(held[0].id, claimed[0].id);
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn delete_removes_the_event(pool: PgPool) {
-        create_table(&pool).await;
-        let kept = user_purged();
-        let removed = user_purged();
-        insert_events(&pool, &[kept.clone(), removed.clone()]).await;
-        let mut conn = pool.acquire().await.unwrap();
-
-        delete(&mut conn, removed.id).await.unwrap();
-
-        assert_eq!(claim_all(&pool, &["UserPurged"]).await, vec![kept]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn retry_records_the_error_and_delays_the_next_attempt(pool: PgPool) {
-        create_table(&pool).await;
-        let event = user_purged();
-        insert_events(&pool, std::slice::from_ref(&event)).await;
-
-        retry_times(&pool, event.id, 1).await;
-
-        let stored = row(&pool, event.id).await;
-        assert_eq!(stored.get::<i32, _>("attempts"), 1);
-        assert_eq!(
-            stored.get::<Option<String>, _>("last_error").as_deref(),
-            Some("subscriber failed")
-        );
-        assert!(stored.get::<bool, _>("delayed"));
-        assert!(
-            stored
-                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("failed_at")
-                .is_none()
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_backs_off_exponentially_up_to_one_hour(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -482,7 +793,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_caps_the_delay_at_one_hour(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -506,102 +816,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn retry_fails_the_event_on_the_tenth_attempt(pool: PgPool) {
-        create_table(&pool).await;
-        let event = user_purged();
-        insert_events(&pool, std::slice::from_ref(&event)).await;
-
-        retry_times(&pool, event.id, 9).await;
-        let ninth = row(&pool, event.id).await;
-        retry_times(&pool, event.id, 1).await;
-        let tenth = row(&pool, event.id).await;
-
-        assert!(
-            ninth
-                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("failed_at")
-                .is_none()
-        );
-        assert_eq!(tenth.get::<i32, _>("attempts"), 10);
-        assert!(
-            tenth
-                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("failed_at")
-                .is_some()
-        );
-        assert_eq!(
-            tenth.get::<serde_json::Value, _>("payload"),
-            serde_json::to_value(&event).unwrap()
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn retry_clears_a_sensitive_payload_when_it_fails(pool: PgPool) {
-        create_table(&pool).await;
-        let event = login_code();
-        insert_events(&pool, std::slice::from_ref(&event)).await;
-
-        retry_times(&pool, event.id, 9).await;
-        let ninth = row(&pool, event.id).await;
-        retry_times(&pool, event.id, 1).await;
-        let tenth = row(&pool, event.id).await;
-
-        assert_eq!(
-            ninth.get::<serde_json::Value, _>("payload"),
-            serde_json::to_value(&event).unwrap()
-        );
-        assert_eq!(
-            tenth.get::<serde_json::Value, _>("payload"),
-            serde_json::json!({})
-        );
-    }
-
-    async fn fail(pool: &PgPool, id: Uuid) {
-        retry_times(pool, id, 10).await;
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn requeue_by_id_puts_only_that_failed_event_back(pool: PgPool) {
-        create_table(&pool).await;
-        let target = user_purged();
-        let other = user_purged();
-        insert_events(&pool, &[target.clone(), other.clone()]).await;
-        fail(&pool, target.id).await;
-        fail(&pool, other.id).await;
-        let mut conn = pool.acquire().await.unwrap();
-
-        let requeued = requeue(&mut conn, Some(target.id), None).await.unwrap();
-
-        assert_eq!(requeued, 1);
-        let stored = row(&pool, target.id).await;
-        assert_eq!(stored.get::<i32, _>("attempts"), 0);
-        assert!(stored.get::<Option<String>, _>("last_error").is_none());
-        assert!(!stored.get::<bool, _>("delayed"));
-        assert_eq!(claim_all(&pool, &["UserPurged"]).await, vec![target]);
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn requeue_by_type_puts_back_every_failed_event_of_that_type(pool: PgPool) {
-        create_table(&pool).await;
-        let first = user_purged();
-        let second = user_purged();
-        let other = company_removed();
-        insert_events(&pool, &[first.clone(), second.clone(), other.clone()]).await;
-        for id in [first.id, second.id, other.id] {
-            fail(&pool, id).await;
-        }
-        let mut conn = pool.acquire().await.unwrap();
-
-        let requeued = requeue(&mut conn, None, Some("UserPurged")).await.unwrap();
-
-        assert_eq!(requeued, 2);
-        assert!(claim_all(&pool, &["CompanyRemoved"]).await.is_empty());
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_with_id_and_type_needs_both_to_match(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -617,27 +831,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
-    async fn requeue_never_puts_back_a_sensitive_event(pool: PgPool) {
-        create_table(&pool).await;
-        let event = login_code();
-        insert_events(&pool, std::slice::from_ref(&event)).await;
-        fail(&pool, event.id).await;
-        let mut conn = pool.acquire().await.unwrap();
-
-        let requeued = requeue(&mut conn, Some(event.id), None).await.unwrap();
-
-        assert_eq!(requeued, 0);
-        assert!(
-            row(&pool, event.id)
-                .await
-                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("failed_at")
-                .is_some()
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_ignores_events_that_did_not_fail(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -652,7 +845,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_notifies_the_dispatcher(pool: PgPool) {
         create_table(&pool).await;
         let event = EventEnvelope::new(
@@ -675,5 +867,70 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(notification.channel(), "outbox");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn retry_keeps_a_sensitive_event_that_has_not_expired(pool: PgPool) {
+        create_table(&pool).await;
+        let event = login_code();
+        insert_events(&pool, std::slice::from_ref(&event)).await;
+
+        retry_times(&pool, event.id, 1).await;
+
+        let stored = row(&pool, event.id).await;
+        assert!(
+            stored
+                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("failed_at")
+                .is_none()
+        );
+        assert_eq!(
+            stored.get::<serde_json::Value, _>("payload"),
+            serde_json::to_value(&event).unwrap()
+        );
+        assert_eq!(
+            stored.get::<Option<String>, _>("last_error").as_deref(),
+            Some("sensitive event failed")
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn retry_clears_a_sensitive_event_without_expiry_only_at_the_tenth_attempt(pool: PgPool) {
+        create_table(&pool).await;
+        let id = Uuid::now_v7();
+        let mut envelope = user_purged();
+        envelope.id = id;
+        envelope.sensitive = true;
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload, sensitive) VALUES ($1, 'Secret', $2, true)",
+        )
+        .bind(id)
+        .bind(serde_json::to_value(&envelope).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        retry_times(&pool, id, 9).await;
+        let ninth = row(&pool, id).await;
+        retry_times(&pool, id, 1).await;
+        let tenth = row(&pool, id).await;
+
+        assert!(
+            ninth
+                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("failed_at")
+                .is_none()
+        );
+        assert_ne!(
+            ninth.get::<serde_json::Value, _>("payload"),
+            serde_json::json!({})
+        );
+        assert!(
+            tenth
+                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("failed_at")
+                .is_some()
+        );
+        assert_eq!(
+            tenth.get::<serde_json::Value, _>("payload"),
+            serde_json::json!({})
+        );
     }
 }

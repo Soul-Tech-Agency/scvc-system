@@ -1,6 +1,5 @@
 use sqlx::{AssertSqlSafe, PgConnection};
 
-use super::repository_error;
 use crate::error::RepositoryError;
 use crate::events::InboxEntry;
 
@@ -16,8 +15,7 @@ pub async fn record(
         .bind(entry.event_id)
         .bind(entry.subscriber)
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     Ok(result.rows_affected() == 1)
 }
 
@@ -28,12 +26,11 @@ pub async fn contains(
 ) -> Result<bool, RepositoryError> {
     let sql =
         format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE event_id = $1 AND subscriber = $2)");
-    sqlx::query_scalar(AssertSqlSafe(sql))
+    Ok(sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(entry.event_id)
         .bind(entry.subscriber)
         .fetch_one(&mut *conn)
-        .await
-        .map_err(repository_error)
+        .await?)
 }
 
 #[cfg(test)]
@@ -68,7 +65,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn record_returns_true_the_first_time(pool: PgPool) {
         create_table(&pool).await;
         let mut conn = pool.acquire().await.unwrap();
@@ -81,7 +77,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn record_returns_false_for_the_same_entry_again(pool: PgPool) {
         create_table(&pool).await;
         let entry = entry("party.UserConfirmed");
@@ -99,7 +94,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn record_keeps_each_subscriber_of_an_event_apart(pool: PgPool) {
         create_table(&pool).await;
         let first = entry("party.UserConfirmed");
@@ -116,7 +110,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn record_is_rolled_back_with_the_transaction(pool: PgPool) {
         create_table(&pool).await;
         let entry = entry("party.UserConfirmed");
@@ -129,7 +122,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn contains_is_false_before_and_true_after_record(pool: PgPool) {
         create_table(&pool).await;
         let entry = entry("notification.LoginCodeRequested");
@@ -144,7 +136,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn contains_checks_the_subscriber_too(pool: PgPool) {
         create_table(&pool).await;
         let recorded = entry("party.UserConfirmed");
@@ -159,7 +150,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn record_on_a_missing_table_is_unexpected(pool: PgPool) {
         let mut conn = pool.acquire().await.unwrap();
 

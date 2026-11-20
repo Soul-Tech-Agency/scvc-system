@@ -79,8 +79,8 @@ impl IntoResponse for UseCaseError {
             UseCaseError::Conflict { code, message } => {
                 error_response(StatusCode::CONFLICT, code, &message, None)
             }
-            UseCaseError::Gateway { service, source } => {
-                tracing::error!(service, error = %source, "gateway call failed");
+            UseCaseError::Gateway { service, .. } => {
+                tracing::error!(service, "gateway call failed");
                 error_response(
                     StatusCode::BAD_GATEWAY,
                     "gateway_error",
@@ -202,7 +202,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Actor {
             Some(_) => Err(error_response(
                 StatusCode::BAD_REQUEST,
                 "company_required",
-                "Selecione uma companhia.",
+                "Selecione uma empresa.",
                 None,
             )),
         }
@@ -521,7 +521,7 @@ mod tests {
 
         let (status, json) = read(rejection).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(json, body("company_required", "Selecione uma companhia."));
+        assert_eq!(json, body("company_required", "Selecione uma empresa."));
     }
 
     #[test]
@@ -549,7 +549,7 @@ mod tests {
 
         let (status, json) = read(rejection).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(json, body("company_required", "Selecione uma companhia."));
+        assert_eq!(json, body("company_required", "Selecione uma empresa."));
     }
 
     #[tokio::test]

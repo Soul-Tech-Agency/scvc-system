@@ -6,6 +6,8 @@ pub use audit::{ActionPerformed, RequestHandled};
 pub use auth::{LoginCodeRequested, UserConfirmed};
 pub use party::{CompanyRemoved, PartnerPurged, UserPurged, UserRegistered, UserRemoved};
 
+use std::fmt;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -18,7 +20,7 @@ pub trait Event: Serialize + DeserializeOwned {
     const SENSITIVE: bool = false;
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventEnvelope {
     pub id: Uuid,
     pub event_type: String,
@@ -49,6 +51,19 @@ impl EventEnvelope {
             sensitive: E::SENSITIVE,
             payload: serde_json::to_value(event).unwrap_or_default(),
         }
+    }
+}
+
+impl fmt::Debug for EventEnvelope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventEnvelope")
+            .field("id", &self.id)
+            .field("event_type", &self.event_type)
+            .field("occurred_at", &self.occurred_at)
+            .field("request_id", &self.request_id)
+            .field("actor", &self.actor)
+            .field("sensitive", &self.sensitive)
+            .finish_non_exhaustive()
     }
 }
 
@@ -151,6 +166,27 @@ mod tests {
 
         assert!(envelope.sensitive);
         assert_eq!(envelope.event_type, "LoginCodeRequested");
+    }
+
+    #[test]
+    fn debug_never_prints_the_payload() {
+        let event = LoginCodeRequested {
+            user_id: Uuid::now_v7(),
+            purpose: LoginCodePurpose::Login,
+            channel: Channel::Email,
+            destination: "ana@example.com".into(),
+            code: "654321".into(),
+            expires_at: Utc::now(),
+        };
+        let envelope = EventEnvelope::new(&Caller::system(None), &event);
+
+        let output = format!("{envelope:?}");
+
+        assert!(!output.contains("654321"));
+        assert!(!output.contains("ana@example.com"));
+        assert!(!output.contains("payload"));
+        assert!(output.contains(&envelope.id.to_string()));
+        assert!(output.contains("LoginCodeRequested"));
     }
 
     #[test]

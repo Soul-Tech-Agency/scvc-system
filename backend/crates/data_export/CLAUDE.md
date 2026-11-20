@@ -13,7 +13,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 | Business term (pt-BR) | Code name |
 |---|---|
-| Exportação dos dados da companhia | `CompanyExport` |
+| Exportação dos dados da empresa | `CompanyExport` |
 | Arquivo .zip | the export's file (`ExportFile`) |
 
 ## How an export works
@@ -31,7 +31,7 @@ One .zip, named `<company name>-<document>-<yyyy-mm-dd>.zip` (the name with lett
 | Folder | From | Files |
 |---|---|---|
 | `/` | this module | `LEIA-ME.txt`: the company, when it was exported, what each folder holds, the formats below, and that keeping the notes' XML for 5 years is the company's legal duty |
-| `companhia/` | `party` | the company, its members (with their e-mails and phones), and its partners |
+| `empresa/` | `party` | the company, its members (with their e-mails and phones), and its partners |
 | `estoque/` | `inventory` | products, harvests, movements and their lines, balances |
 | `balanca/` | `weighing` | scales, tickets, participants, discounts, corrections, scale codes |
 | `financeiro/` | `finance` | accounts, transactions, categories, titles, installments, settlements, contracts, fixations, links, purchases, sales, withdrawals, input purchases, the lousa's history, freight, settings |
