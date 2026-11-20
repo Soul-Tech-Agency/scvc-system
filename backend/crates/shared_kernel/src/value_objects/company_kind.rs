@@ -8,7 +8,7 @@ pub enum CompanyKind {
     GrainMerchant,
 }
 
-text_enum!(CompanyKind, "kind", "Tipo de companhia inválido.", {
+text_enum!(CompanyKind, "kind", "Tipo de empresa inválido.", {
     Farm => "farm",
     GrainMerchant => "grain_merchant",
 });

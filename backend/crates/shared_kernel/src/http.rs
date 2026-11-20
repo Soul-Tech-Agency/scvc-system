@@ -202,7 +202,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Actor {
             Some(_) => Err(error_response(
                 StatusCode::BAD_REQUEST,
                 "company_required",
-                "Selecione uma companhia.",
+                "Selecione uma empresa.",
                 None,
             )),
         }
@@ -521,7 +521,7 @@ mod tests {
 
         let (status, json) = read(rejection).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(json, body("company_required", "Selecione uma companhia."));
+        assert_eq!(json, body("company_required", "Selecione uma empresa."));
     }
 
     #[test]
