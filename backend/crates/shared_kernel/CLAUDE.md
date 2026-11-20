@@ -257,6 +257,7 @@ pub struct InboxEntry {
 ```
 
 - `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole.
+- `EventEnvelope` implements `Debug` by hand and never prints the payload (only `id`, `event_type`, `occurred_at`, `request_id`, `actor`, and `sensitive`), so logging an envelope can't leak a code or personal data.
 - A subscriber handles one event type. Its `name()` is stable and unique: `<module>.<EventType>` (`weighing.PartnerPurged`). Its inbox entry is `InboxEntry { event_id: event.id, subscriber: self.name() }`.
 - `handle` returns an error to have the event delivered again later. An error message never includes the payload.
 
