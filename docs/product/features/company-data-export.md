@@ -43,18 +43,18 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 
 - **AC-1** Given an owner asks to purge with `channel: email`, then the answer is 202, nothing changes in the company, and a code goes to the owner's e-mail ([party](../../../backend/crates/party/CLAUDE.md#purging-a-company), [auth](../../../backend/crates/auth/CLAUDE.md#company-purge-confirmation)).
 - **AC-2** Given a `Restricted` member, when they ask, then 403.
-- **AC-3** Given the right code, when the owner confirms it, then the request is `Scheduled` for 24 hours later, and every owner gets "A companhia {company_name} será apagada em {dd/mm/aaaa}" by e-mail and WhatsApp ([notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
+- **AC-3** Given the right code, when the owner confirms it, then the request is `Scheduled` for 24 hours later, and every owner gets "A empresa {company_name} será apagada em {dd/mm/aaaa}" by e-mail and WhatsApp ([notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
 - **AC-4** Given a wrong or expired code, then 422 `invalid_code`, and nothing is scheduled; a `CompanyPurge` code never logs anyone in.
 - **AC-5** Given a scheduled purge, then company `get` returns `purge_at`, and every member can keep working; what they register goes into the .zip.
 - **AC-6** Given a scheduled purge, when any owner cancels it within the 24 hours, then it is `Canceled`, every owner is told, and nothing is deleted.
 - **AC-7** Given a scheduled purge, when another owner asks again, then 422 `purge_already_scheduled`.
 - **AC-8** Given the 24 hours passed and whoever asked is no longer an owner, then the purge is canceled, and the owners are told.
 - **AC-9** Given the 24 hours passed, then the company disappears from every member's list, its integration keys stop working, and the purge can't be canceled anymore.
-- **AC-10** When the .zip is saved, the company's data is deleted in every module; the owner who asked gets "Os dados da companhia {company_name} estão prontos"; the other owners get "A companhia {company_name} foi apagada".
+- **AC-10** When the .zip is saved, the company's data is deleted in every module; the owner who asked gets "Os dados da empresa {company_name} estão prontos"; the other owners get "A empresa {company_name} foi apagada".
 - **AC-11** Given building the .zip fails, then nothing is deleted, and it is retried on the next run.
-- **AC-12** The .zip has `LEIA-ME.txt` and the folders `companhia/`, `estoque/`, `balanca/` (grain merchants), `financeiro/`, `fiscal/`, and `auditoria/`, with each module's files; every issued note's authorized XML and DANFE, and the cancellation XML of a canceled note; never the certificate, keys, sessions, codes, or request records ([data_export, Contents](../../../backend/crates/data_export/CLAUDE.md#contents)).
+- **AC-12** The .zip has `LEIA-ME.txt` and the folders `empresa/`, `estoque/`, `balanca/` (grain merchants), `financeiro/`, `fiscal/`, and `auditoria/`, with each module's files; every issued note's authorized XML and DANFE, and the cancellation XML of a canceled note; never the certificate, keys, sessions, codes, or request records ([data_export, Contents](../../../backend/crates/data_export/CLAUDE.md#contents)).
 - **AC-13** Opening `balanca/tickets.csv` in Excel shows pt-BR headers, accents, and decimal commas correctly ([data_export, Format](../../../backend/crates/data_export/CLAUDE.md#format)).
-- **AC-14** `companhia/membros.csv` has each member's e-mail and phone.
+- **AC-14** `empresa/membros.csv` has each member's e-mail and phone.
 - **AC-15** After the purge, the company's change records in the audit keep who did what and when, but no `before` or `after` ([audit](../../../backend/crates/audit/CLAUDE.md#anonymization)).
 - **AC-16** Only the owner who asked lists and downloads the export, logged in; anyone else gets 404. After 30 days, the download gets 404 and the file is gone from storage.
 
