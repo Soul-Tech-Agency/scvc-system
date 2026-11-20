@@ -282,3 +282,30 @@ async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
             .contains(&"PartnerPurged".to_string())
     );
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn update_never_brings_back_a_removed_partner(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let mut partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
+    let stale = partner.clone();
+    partner.remove(Utc::now());
+    repository
+        .update(&partner, &action(partner.id()))
+        .await
+        .unwrap();
+
+    let result = repository.update(&stale, &action(stale.id())).await;
+
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    assert!(
+        repository
+            .find_by_id(company_id, partner.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

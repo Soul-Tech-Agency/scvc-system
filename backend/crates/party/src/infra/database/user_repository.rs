@@ -65,7 +65,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
 
 const UPDATE: &str = "
 UPDATE party.users SET name = $2, confirmed_at = $3, deleted_at = $4
-WHERE id = $1";
+WHERE id = $1 AND deleted_at IS NULL";
 
 const CONFIRM: &str = "
 UPDATE party.users SET confirmed_at = $2
@@ -242,12 +242,16 @@ impl UserRepository for PgUserRepository {
 }
 
 async fn update_user(conn: &mut sqlx::PgConnection, user: &User) -> Result<(), RepositoryError> {
-    sqlx::query(UPDATE)
+    let updated = sqlx::query(UPDATE)
         .bind(user.id())
         .bind(user.name())
         .bind(user.confirmed_at())
         .bind(user.deleted_at())
         .execute(conn)
-        .await?;
+        .await?
+        .rows_affected();
+    if updated == 0 {
+        return Err(RepositoryError::Conflict("users_deleted_at".into()));
+    }
     Ok(())
 }

@@ -87,7 +87,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)";
 const UPDATE: &str = "
 UPDATE party.partners SET name = $3, normalized_name = $4, phone = $5, document = $6, types = $7,
   state_registration = $8, deleted_at = $9
-WHERE id = $1 AND company_id = $2";
+WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL";
 
 const DELETE_ADDRESS: &str = "DELETE FROM party.partner_addresses WHERE partner_id = $1";
 
@@ -244,7 +244,7 @@ impl PartnerRepository for PgPartnerRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(UPDATE)
+        let updated = sqlx::query(UPDATE)
             .bind(partner.id())
             .bind(partner.company_id())
             .bind(partner.name())
@@ -255,7 +255,11 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(partner.state_registration())
             .bind(partner.deleted_at())
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
+        if updated == 0 {
+            return Err(RepositoryError::Conflict("partners_deleted_at".into()));
+        }
         save_address(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         Ok(tx.commit().await?)

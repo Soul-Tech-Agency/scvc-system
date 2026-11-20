@@ -294,3 +294,24 @@ async fn purge_deletes_the_user_and_every_membership(pool: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn update_never_brings_back_a_removed_user(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let mut user = ana(&pool).await;
+    let mut stale = user.clone();
+    user.remove(Utc::now());
+    users
+        .remove(&user, &[], &action(user.id()), &[])
+        .await
+        .unwrap();
+
+    stale.rename("Outro nome").unwrap();
+    let result = users.update(&stale, &action(stale.id())).await;
+
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    assert!(users.find_by_id(user.id()).await.unwrap().is_none());
+}
