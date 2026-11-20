@@ -166,3 +166,37 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 - Because SQL isn't checked at compile time, every `Pg*Repository` and every public query has `#[sqlx::test]` tests against the local Postgres (`DATABASE_URL`), run only at validation. They apply the crate's own migrations through a `pub(crate) static MIGRATOR: Migrator = sqlx::migrate!();` that `migrate` also uses.
 
 ## 5. Other decisions and open questions
+
+**Coordination**
+
+- S1 owns `crates/party`, S2 `crates/auth`, S3 `app`. Each adds its own crate to the workspace `members` and any new shared dependency to `[workspace.dependencies]`, reusing the versions there; the Maestro resolves the one-line `Cargo.toml` and `Cargo.lock` conflicts.
+- S1's and S2's first commit is the `lib.rs` surface of sections 1–3 with `todo!()` bodies, so the Maestro can merge it early and S3 compiles against it.
+- Events in this slice (kernel, from S0a): `UserRegistered`, `UserConfirmed`, `UserRemoved`, `UserPurged`, `CompanyRemoved`, `PartnerPurged`, `LoginCodeRequested`, `ActionPerformed`, `RequestHandled`. `LoginCodeRequested`, `PartnerPurged`, and `ActionPerformed` have no subscriber until #2–#4, so they wait in the outbox: expected, not a defect.
+
+**HTTP and OpenAPI**
+
+- Schema names are unique across the workspace: `<Action><Entity>Body` for request bodies, `<Entity>Data` for an item, `<Entity>Response` (`{ data }`) and `<Entity>ListResponse` (`{ data, meta }`). Entity names don't repeat between `party` and `auth`, so merged specs don't overwrite each other.
+- Security scheme names, declared by `app`: `session` and `integration_key`. Anonymous routes (`POST /users`, `POST /auth/codes`, `POST /auth/sessions`) declare `security(())`; user-only routes `session`; company routes both. Each module's `ApiDoc` lists the kernel's `ErrorBody` and `PageMeta`; `app` adds `X-Company-Id`.
+- `GET /companies` items have `owner: bool` (for the company picker). Member items include the user's `name` (see question 3 for e-mail and phone).
+- `System`-only usecases check `matches!(caller.kind(), CallerKind::System)` and otherwise return `Forbidden("system")`.
+
+**Rule error codes** (codes decided; the pt-BR texts are proposals, see question 4)
+
+| Code | Kind | When | Proposed message |
+|---|---|---|---|
+| `last_owner` | `Rule` | a member change would leave the company without an owner | A companhia precisa ter pelo menos um dono. |
+| `sole_owner` | `Rule` | user `remove`/`purge` while the only owner of a company | Você é o único dono de uma companhia. Defina outro dono antes de excluir sua conta. |
+| `email_in_use`, `phone_in_use`, `document_in_use` | `Rule` | sign-up (see question 2) | Este e-mail / telefone / CPF ou CNPJ já está cadastrado. |
+| `document_in_use` | `Rule` | company or partner register | Já existe uma companhia / um parceiro com este CPF ou CNPJ. |
+| `name_in_use` | `Rule` | integration key name taken | Já existe uma chave com este nome. |
+| `invalid_code` | `Rule` | as in `auth`'s doc | (from the doc) |
+
+Privilege escalation (granting a permission one lacks, a `Restricted` member touching an owner) is 403 `forbidden`.
+
+**Questions for the user** (business rules; not decided here)
+
+1. **Company list with `removed=true`**: it exists only to ask for the purge of a removed company (#22). Leave it out of #0? Recommendation: leave it out.
+2. **Sign-up with an e-mail, phone, or document already registered**: say which one is taken (clearer, but reveals that the person has an account, which login hides on purpose), or one generic message? Recommendation: say which, since the document is unique anyway and support handles disputes.
+3. **Members list**: show each member's e-mail and phone to anyone with `member:read`, or only the name? Recommendation: name and e-mail.
+4. **Texts**: approve or reword the proposed messages in the table above.
+5. **Removing one's account while the only owner of a removed company**: does `sole_owner` also block it (the removed company could still be purged by its owners in #22)? Recommendation: yes, block it.
