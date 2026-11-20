@@ -152,11 +152,11 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | anyone (sign-up) | unique email, phone, and document; creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
+| register | anyone (sign-up) | unique email, phone, and document, each checked on its own: a taken one gets `DomainError::Rule` with code `email_in_use`, `phone_in_use`, or `document_in_use`; rate-limited per IP like `/auth/*` (see Middleware in `app/CLAUDE.md`); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
 | get | the user themselves | |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
-| remove | the user themselves | blocked if they are the only owner of any company; also removes their memberships; publishes `UserRemoved` |
+| remove | the user themselves | blocked if they are the only owner of any company, including a removed company not yet purged: `DomainError::Rule` with code `sole_owner` ("Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta.", with every such company's name when there are several); also removes their memberships; publishes `UserRemoved` |
 | purge | the user themselves | same block as `remove`; deletes the user and their memberships; publishes `UserPurged` |
 | confirm | `System` only | `ConfirmUserUseCase`, called by the `UserConfirmed` subscriber; sets `confirmed_at` |
 | request_contact_change | the user themselves | `RequestContactChangeUseCase`; see Contact change |
@@ -167,7 +167,7 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
+| register | any authenticated user | document unique in the system (`DomainError::Rule` with code `document_in_use`, "Já existe uma empresa com este CPF ou CNPJ."); the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
 | get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`), for the frontend's banner |
 | list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, so they can ask for their purge (see Purging a company) |
 | update | owner or `company:update` | only the name can change; the document and the kind are immutable |
@@ -183,16 +183,16 @@ Actions on one's own user don't depend on company permissions.
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. A contact that matches no user, or only a removed or unconfirmed one, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro."). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
-| get / list | owner or `member:read` | |
-| update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules |
-| remove | owner or `member:delete` | cannot leave the company without an owner; any member can remove their own membership (leave the company), as long as they aren't the last owner |
+| get / list | owner or `member:read` | each member's name and e-mail; the phone only for callers who can manage members |
+| update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules; cannot leave the company without an owner (`DomainError::Rule` with code `last_owner`, "A empresa precisa ter pelo menos um dono.") |
+| remove | owner or `member:delete` | cannot leave the company without an owner (`last_owner`, as in `update`); any member can remove their own membership (leave the company), as long as they aren't the last owner |
 | purge | owner only | same rules as `remove` |
 
 ### Partner
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `partner:create` | document unique within the company; at least one type, no duplicates; the state registration and the address are optional |
+| register | owner or `partner:create` | document unique within the company (`DomainError::Rule` with code `document_in_use`, "Já existe um parceiro com este CPF ou CNPJ."); at least one type, no duplicates; the state registration and the address are optional |
 | get / list | owner or `partner:read` | `list` filters: `type`, and `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation) |
 | update | owner or `partner:update` | same rules as `register` |
 | remove | owner or `partner:delete` | |
