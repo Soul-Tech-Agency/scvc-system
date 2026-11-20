@@ -1,0 +1,318 @@
+use std::str::FromStr;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::value_objects::{Channel, LoginCodePurpose};
+use shared_kernel::{inbox, outbox};
+use sqlx::{FromRow, PgPool};
+use uuid::Uuid;
+
+use super::{INBOX, corrupt};
+use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::enterprise::entities::login_code::{LoginCode, LoginCodeFields};
+
+pub(crate) struct PgLoginCodeRepository {
+    pool: PgPool,
+}
+
+impl PgLoginCodeRepository {
+    pub(crate) fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[derive(FromRow)]
+struct LoginCodeRow {
+    id: Uuid,
+    user_id: Uuid,
+    purpose: String,
+    purge_request_id: Option<Uuid>,
+    channel: String,
+    destination: String,
+    code_hash: String,
+    attempts: i16,
+    expires_at: DateTime<Utc>,
+    used_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+impl TryFrom<LoginCodeRow> for LoginCode {
+    type Error = RepositoryError;
+
+    fn try_from(row: LoginCodeRow) -> Result<Self, Self::Error> {
+        LoginCode::restore(LoginCodeFields {
+            id: row.id,
+            user_id: row.user_id,
+            purpose: LoginCodePurpose::from_str(&row.purpose).map_err(corrupt)?,
+            purge_request_id: row.purge_request_id,
+            channel: Channel::from_str(&row.channel).map_err(corrupt)?,
+            destination: row.destination,
+            code_hash: row.code_hash,
+            attempts: row.attempts,
+            expires_at: row.expires_at,
+            used_at: row.used_at,
+            created_at: row.created_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+#[async_trait]
+impl LoginCodeRepository for PgLoginCodeRepository {
+    async fn count_since(
+        &self,
+        destination: &str,
+        since: DateTime<Utc>,
+    ) -> Result<i64, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM auth.login_codes WHERE destination = $1 AND created_at > $2",
+        )
+        .bind(destination)
+        .bind(since)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn find_latest(
+        &self,
+        user_id: Uuid,
+        purpose: LoginCodePurpose,
+    ) -> Result<Option<LoginCode>, RepositoryError> {
+        sqlx::query_as::<_, LoginCodeRow>(
+            "SELECT id, user_id, purpose, purge_request_id, channel, destination, code_hash, \
+                    attempts, expires_at, used_at, created_at \
+             FROM auth.login_codes \
+             WHERE user_id = $1 AND purpose = $2 \
+             ORDER BY created_at DESC, id DESC \
+             LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(purpose.as_str())
+        .fetch_optional(&self.pool)
+        .await?
+        .map(LoginCode::try_from)
+        .transpose()
+    }
+
+    async fn register(
+        &self,
+        code: &LoginCode,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+        inbox: Option<&InboxEntry>,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(entry) = inbox
+            && !inbox::record(&mut tx, INBOX, entry).await?
+        {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO auth.login_codes \
+               (id, user_id, purpose, purge_request_id, channel, destination, code_hash, \
+                attempts, expires_at, used_at, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(code.id())
+        .bind(code.user_id())
+        .bind(code.purpose().as_str())
+        .bind(code.purge_request_id())
+        .bind(code.channel().as_str())
+        .bind(code.destination())
+        .bind(code.code_hash())
+        .bind(code.attempts())
+        .bind(code.expires_at())
+        .bind(code.used_at())
+        .bind(code.created_at())
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn record_inbox(&self, entry: &InboxEntry) -> Result<bool, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        inbox::record(&mut conn, INBOX, entry).await
+    }
+
+    async fn add_attempt(&self, id: Uuid) -> Result<bool, RepositoryError> {
+        let result = sqlx::query(
+            "UPDATE auth.login_codes SET attempts = attempts + 1 \
+             WHERE id = $1 AND used_at IS NULL AND attempts < 5",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Duration;
+    use shared_kernel::Caller;
+
+    use super::*;
+    use crate::infra::database::test_support::{create_outbox, outbox_types};
+
+    fn code(user_id: Uuid, destination: &str, created_at: DateTime<Utc>) -> LoginCode {
+        LoginCode::new(
+            user_id,
+            LoginCodePurpose::Login,
+            None,
+            Channel::Email,
+            destination.into(),
+            "hash".into(),
+            created_at,
+        )
+        .unwrap()
+    }
+
+    fn action(code: &LoginCode) -> ActionPerformed {
+        ActionPerformed::new(
+            &Caller::system(None),
+            "auth.login_code.register",
+            "login_code",
+            code.id(),
+        )
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn registers_and_finds_the_latest_code(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let older = code(
+            user_id,
+            "ana@example.com",
+            Utc::now() - Duration::minutes(2),
+        );
+        let newer = code(user_id, "ana@example.com", Utc::now());
+
+        assert!(
+            repository
+                .register(&older, &action(&older), &[], None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repository
+                .register(&newer, &action(&newer), &[], None)
+                .await
+                .unwrap()
+        );
+
+        let found = repository
+            .find_latest(user_id, LoginCodePurpose::Login)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.id(), newer.id());
+        assert_eq!(found.destination(), "ana@example.com");
+        assert!(
+            repository
+                .find_latest(user_id, LoginCodePurpose::SignUp)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            outbox_types(&pool).await,
+            vec!["ActionPerformed", "ActionPerformed"]
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn register_with_a_recorded_inbox_writes_nothing(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.UserRegistered",
+        };
+        assert!(repository.record_inbox(&entry).await.unwrap());
+        let code = code(Uuid::now_v7(), "ana@example.com", Utc::now());
+
+        assert!(
+            !repository
+                .register(&code, &action(&code), &[], Some(&entry))
+                .await
+                .unwrap()
+        );
+        assert!(
+            repository
+                .find_latest(code.user_id(), LoginCodePurpose::Login)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(!repository.record_inbox(&entry).await.unwrap());
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn counts_codes_per_destination_since_a_time(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool);
+        let now = Utc::now();
+        for (destination, minutes) in [
+            ("a@example.com", 5),
+            ("a@example.com", 50),
+            ("b@example.com", 5),
+        ] {
+            let code = code(
+                Uuid::now_v7(),
+                destination,
+                now - Duration::minutes(minutes),
+            );
+            repository
+                .register(&code, &action(&code), &[], None)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(
+            repository
+                .count_since("a@example.com", now - Duration::minutes(10))
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            repository
+                .count_since("a@example.com", now - Duration::hours(1))
+                .await
+                .unwrap(),
+            2
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn add_attempt_stops_at_five(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool);
+        let code = code(Uuid::now_v7(), "ana@example.com", Utc::now());
+        repository
+            .register(&code, &action(&code), &[], None)
+            .await
+            .unwrap();
+
+        for _ in 0..5 {
+            assert!(repository.add_attempt(code.id()).await.unwrap());
+        }
+
+        assert!(!repository.add_attempt(code.id()).await.unwrap());
+        let found = repository
+            .find_latest(code.user_id(), LoginCodePurpose::Login)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.attempts(), 5);
+    }
+}
