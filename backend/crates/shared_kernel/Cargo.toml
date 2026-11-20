@@ -6,8 +6,8 @@ publish.workspace = true
 
 [features]
 default = []
-postgres = []
-http = ["dep:utoipa"]
+postgres = ["dep:sqlx"]
+http = ["dep:axum", "dep:tracing", "dep:utoipa"]
 
 [dependencies]
 async-trait.workspace = true
@@ -16,6 +16,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
+axum = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
 utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
