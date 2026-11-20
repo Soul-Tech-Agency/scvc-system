@@ -180,15 +180,16 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 - `GET /companies` items have `owner: bool` (for the company picker). Member items include the user's `name` (see question 3 for e-mail and phone).
 - `System`-only usecases check `matches!(caller.kind(), CallerKind::System)` and otherwise return `Forbidden("system")`.
 
-**Rule error codes** (codes decided; the pt-BR texts are proposals, see question 4)
+**Rule error codes** (decided by the user, 2026-11-20). Users read "empresa", never "companhia".
 
-| Code | Kind | When | Proposed message |
+| Code | Kind | When | Message |
 |---|---|---|---|
-| `last_owner` | `Rule` | a member change would leave the company without an owner | A companhia precisa ter pelo menos um dono. |
-| `sole_owner` | `Rule` | user `remove`/`purge` while the only owner of a company | Você é o único dono de uma companhia. Defina outro dono antes de excluir sua conta. |
-| `email_in_use`, `phone_in_use`, `document_in_use` | `Rule` | sign-up (see question 2) | Este e-mail / telefone / CPF ou CNPJ já está cadastrado. |
-| `document_in_use` | `Rule` | company or partner register | Já existe uma companhia / um parceiro com este CPF ou CNPJ. |
-| `name_in_use` | `Rule` | integration key name taken | Já existe uma chave com este nome. |
+| `last_owner` | `Rule` | a member change would leave the company without an owner | A empresa precisa ter pelo menos um dono. |
+| `sole_owner` | `Rule` | user `remove`/`purge` while the only owner of one or more companies, removed ones included (until purged) | Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta. With several, all names: "das empresas {A}, {B} e {C}". |
+| `email_in_use`, `phone_in_use`, `document_in_use` | `Rule` | sign-up (`POST /users`), one code per field taken, checked in that order | **placeholder** until the Maestro sends the text: "Este e-mail já está cadastrado." / "Este telefone já está cadastrado." / "Este CPF ou CNPJ já está cadastrado." |
+| `document_in_use` | `Rule` | company register | Já existe uma empresa com este CPF ou CNPJ. |
+| `document_in_use` | `Rule` | partner register and update | Já existe um parceiro com este CPF ou CNPJ. |
+| `name_in_use` | `Rule` | integration key register and update | Já existe uma chave com este nome. |
 | `invalid_code` | `Rule` | as in `auth`'s doc | (from the doc) |
 
 Privilege escalation (granting a permission one lacks, a `Restricted` member touching an owner) is 403 `forbidden`.
