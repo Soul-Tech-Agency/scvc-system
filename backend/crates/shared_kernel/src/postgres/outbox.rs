@@ -2,7 +2,6 @@ use sqlx::PgConnection;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::repository_error;
 use crate::error::RepositoryError;
 use crate::events::{ActionPerformed, EventEnvelope};
 
@@ -43,7 +42,7 @@ pub async fn claim(
     .bind(limit)
     .fetch_all(&mut *conn)
     .await
-    .map_err(repository_error)?;
+    ?;
 
     Ok(rows.into_iter().map(|Json(envelope)| envelope).collect())
 }
@@ -53,7 +52,7 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryE
         .bind(id)
         .execute(&mut *conn)
         .await
-        .map_err(repository_error)?;
+        ?;
     Ok(())
 }
 
@@ -71,7 +70,7 @@ pub async fn retry(conn: &mut PgConnection, id: Uuid, error: &str) -> Result<(),
     .bind(error)
     .execute(&mut *conn)
     .await
-    .map_err(repository_error)?;
+    ?;
     Ok(())
 }
 
@@ -94,7 +93,7 @@ pub async fn requeue(
     .bind(event_type)
     .execute(&mut *conn)
     .await
-    .map_err(repository_error)?;
+    ?;
     notify(conn).await?;
     Ok(result.rows_affected())
 }
@@ -126,7 +125,7 @@ async fn insert<'a>(
     .bind(sensitive)
     .execute(&mut *conn)
     .await
-    .map_err(repository_error)?;
+    ?;
     Ok(())
 }
 
@@ -134,6 +133,6 @@ async fn notify(conn: &mut PgConnection) -> Result<(), RepositoryError> {
     sqlx::query("SELECT pg_notify('outbox', '')")
         .execute(&mut *conn)
         .await
-        .map_err(repository_error)?;
+        ?;
     Ok(())
 }
