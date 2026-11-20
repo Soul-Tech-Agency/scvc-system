@@ -40,8 +40,14 @@ impl MemberRow {
         let permissions = self
             .permissions
             .iter()
-            .map(|value| Permission::new(value, catalog).map_err(corrupt))
-            .collect::<Result<Vec<_>, _>>()?;
+            .filter_map(|value| match Permission::new(value, catalog) {
+                Ok(permission) => Some(permission),
+                Err(_) => {
+                    tracing::warn!(member_id = %self.id, permission = %value, "stored permission is not in the catalog");
+                    None
+                }
+            })
+            .collect();
         Ok(Member::restore(
             self.id,
             self.company_id,

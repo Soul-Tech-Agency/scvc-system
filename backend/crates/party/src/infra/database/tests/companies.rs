@@ -81,6 +81,52 @@ async fn save_keeps_members_and_permissions(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn a_stored_permission_left_out_of_the_catalog_is_skipped(pool: PgPool) {
+    let repository = PgCompanyRepository::new(pool.clone(), catalog());
+    let owner = ana(&pool).await;
+    let member = bia(&pool).await;
+    let company = with_member(company(owner.id()), member.id(), Role::Restricted);
+    registered_company(&pool, &company).await;
+    let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+    let member_id = member_of(&loaded, member.id());
+    loaded
+        .change_member_access(
+            member_id,
+            Role::Restricted,
+            vec![
+                Permission::new("partner:read", crate::PERMISSIONS).unwrap(),
+                Permission::new("member:read", crate::PERMISSIONS).unwrap(),
+            ],
+        )
+        .unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
+    let narrowed: Vec<&'static str> = crate::PERMISSIONS
+        .iter()
+        .copied()
+        .filter(|p| *p != "member:read")
+        .collect();
+    let narrowed_repository = PgCompanyRepository::new(pool.clone(), narrowed.into());
+
+    let stored = narrowed_repository
+        .find_by_id(company.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let permissions: Vec<&str> = stored
+        .member(member_id)
+        .unwrap()
+        .permissions()
+        .iter()
+        .map(|p| p.as_str())
+        .collect();
+    assert_eq!(permissions, vec!["partner:read"]);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 async fn save_deletes_a_purged_member(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
