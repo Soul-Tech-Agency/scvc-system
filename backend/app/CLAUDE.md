@@ -56,7 +56,7 @@ From the outermost layer in:
 1. **Request id:** a new UUID per request, returned in `X-Request-Id`.
 2. **Audit:** produces `RequestHandled` (see below).
 3. **CORS:** only `ALLOWED_ORIGINS`, with credentials. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
-4. **Rate limit:** at most 20 requests per minute per IP on `/auth/*`; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
+4. **Rate limit:** at most 20 requests per minute per IP on `/auth/*` and on `POST /users` (sign-up); above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
 5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`. A request with neither is anonymous.
 6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
 7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
