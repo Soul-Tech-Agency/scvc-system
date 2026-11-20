@@ -1,8 +1,16 @@
+mod user_confirmed;
+
 use std::sync::Arc;
 
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
-pub(crate) fn subscribers(_pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    todo!()
+use crate::application::usecases::user::confirm::ConfirmUserUseCase;
+use crate::infra::database::PgUserRepository;
+
+pub(crate) fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+    let users = Arc::new(PgUserRepository::new(pool));
+    vec![Arc::new(user_confirmed::UserConfirmedSubscriber::new(
+        ConfirmUserUseCase::new(users),
+    ))]
 }
