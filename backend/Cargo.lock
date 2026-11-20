@@ -97,6 +97,7 @@ dependencies = [
  "sqlx",
  "subtle",
  "tokio",
+ "tower",
  "tracing",
  "utoipa",
  "uuid",
