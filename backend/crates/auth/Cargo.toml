@@ -24,6 +24,7 @@ subtle.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+tower.workspace = true
 
 [lints.cargo]
 unused_dependencies = "allow"

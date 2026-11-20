@@ -12,6 +12,7 @@ use subtle::ConstantTimeEq;
 const CODE_SPACE: u32 = 1_000_000;
 const CODE_LENGTH: usize = 6;
 const SECRET_BYTES: usize = 32;
+const SECRET_LENGTH: usize = 43;
 
 pub(crate) fn generate_code() -> Result<String, UseCaseError> {
     let zone = u32::MAX - u32::MAX % CODE_SPACE;
@@ -25,6 +26,13 @@ pub(crate) fn generate_code() -> Result<String, UseCaseError> {
 
 pub(crate) fn is_code_format(code: &str) -> bool {
     code.len() == CODE_LENGTH && code.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+pub(crate) fn is_secret_format(value: &str) -> bool {
+    value.len() == SECRET_LENGTH
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 pub(crate) fn generate_secret() -> Result<String, UseCaseError> {
@@ -98,6 +106,15 @@ mod tests {
         assert_eq!(URL_SAFE_NO_PAD.decode(&secret).unwrap().len(), 32);
         assert!(!secret.contains('.'));
         assert_ne!(secret, generate_secret().unwrap());
+    }
+
+    #[test]
+    fn secret_format_accepts_only_generated_secrets() {
+        assert!(is_secret_format(&generate_secret().unwrap()));
+        assert!(!is_secret_format(""));
+        assert!(!is_secret_format(&"a".repeat(42)));
+        assert!(!is_secret_format(&format!("{}=", "a".repeat(42))));
+        assert!(!is_secret_format(&"a".repeat(44)));
     }
 
     #[test]
