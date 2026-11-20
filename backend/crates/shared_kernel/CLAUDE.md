@@ -163,6 +163,8 @@ pub enum UseCaseError {
 }
 ```
 
+With the `postgres` feature, the kernel implements `From<sqlx::Error> for RepositoryError`, so repositories just use `?`: a unique violation becomes `Conflict` with the constraint's name, and any other error `Unexpected`, keeping it as the source. Modules never write this conversion themselves.
+
 With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody`, which derives `ToSchema`, so every module's OpenAPI can reference it.
 
 | Error | Status | `code` | `message` |
