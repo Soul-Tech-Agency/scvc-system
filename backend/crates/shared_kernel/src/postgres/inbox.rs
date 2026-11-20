@@ -1,6 +1,5 @@
 use sqlx::{AssertSqlSafe, PgConnection};
 
-use super::repository_error;
 use crate::error::RepositoryError;
 use crate::events::InboxEntry;
 
@@ -16,8 +15,7 @@ pub async fn record(
         .bind(entry.event_id)
         .bind(entry.subscriber)
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     Ok(result.rows_affected() == 1)
 }
 
@@ -28,10 +26,9 @@ pub async fn contains(
 ) -> Result<bool, RepositoryError> {
     let sql =
         format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE event_id = $1 AND subscriber = $2)");
-    sqlx::query_scalar(AssertSqlSafe(sql))
+    Ok(sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(entry.event_id)
         .bind(entry.subscriber)
         .fetch_one(&mut *conn)
-        .await
-        .map_err(repository_error)
+        .await?)
 }

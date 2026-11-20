@@ -24,7 +24,7 @@ Each points to [party, Member usecases](../../../backend/crates/party/CLAUDE.md#
 - **AC-4** Given a `Restricted` member with `member:create` and `ticket:read` only, when they add someone with `ticket:update`, then it is refused (privilege escalation; [party, permissions](../../../backend/crates/party/CLAUDE.md#this-modules-permissions)).
 - **AC-5** Given a `Restricted` member, when they try to add someone as `owner`, then it is refused: making an owner is owner only.
 - **AC-6** Given Ana is already a member, when she is added again, then the answer is 409 and nothing changes.
-- **AC-7** Given Ana was added to "Cerealista Boa Safra", then she gets an e-mail with subject "Você foi adicionado à companhia Cerealista Boa Safra" and a WhatsApp: "Você foi adicionado à companhia Cerealista Boa Safra no {app_name}. Para acessar, entre com o seu e-mail ou telefone." ([notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
+- **AC-7** Given Ana was added to "Cerealista Boa Safra", then she gets an e-mail with subject "Você foi adicionado à empresa Cerealista Boa Safra" and a WhatsApp: "Você foi adicionado à empresa Cerealista Boa Safra no {app_name}. Para acessar, entre com o seu e-mail ou telefone." ([notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
 - **AC-8** Given Ana was removed from the company before the message went out, then nothing is sent.
 - **AC-9** The change is audited (`party.member.register`), with Ana in `subject_ids`; each message is a `Delivery`.
 
