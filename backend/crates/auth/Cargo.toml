@@ -15,7 +15,6 @@ sqlx.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
-axum-extra.workspace = true
 base64.workspace = true
 hmac.workspace = true
 rand.workspace = true
@@ -24,6 +23,4 @@ subtle.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
-
-[lints.cargo]
-unused_dependencies = "allow"
+tower.workspace = true
