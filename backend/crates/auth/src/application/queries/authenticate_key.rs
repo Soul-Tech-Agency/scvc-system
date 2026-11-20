@@ -97,6 +97,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn authenticates_an_active_key(pool: PgPool) {
         create_outbox(&pool).await;
         let (full, key) = create(&pool).await;
@@ -112,6 +113,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn rejects_a_wrong_secret(pool: PgPool) {
         create_outbox(&pool).await;
         let (_, key) = create(&pool).await;
@@ -122,6 +124,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn rejects_a_revoked_key(pool: PgPool) {
         create_outbox(&pool).await;
         let (full, mut key) = create(&pool).await;
@@ -144,6 +147,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn a_malformed_key_is_none(pool: PgPool) {
         for key in [
             "",

@@ -69,6 +69,7 @@ mod tests {
     use crate::infra::database::test_support::{create_outbox, outbox_types};
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn sends_a_sign_up_code_once(pool: PgPool) {
         create_outbox(&pool).await;
         let codes = Arc::new(PgLoginCodeRepository::new(pool.clone()));

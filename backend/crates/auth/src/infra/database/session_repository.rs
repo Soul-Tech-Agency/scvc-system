@@ -354,6 +354,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn register_uses_the_code_once_and_publishes_events(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -394,6 +395,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn a_duplicate_token_is_a_conflict(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -411,6 +413,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn lists_active_sessions_newest_first(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -439,6 +442,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn ends_one_session(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -458,6 +462,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn ends_all_sessions_once_per_event(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -501,6 +506,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn purges_a_users_codes_and_sessions(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -547,6 +553,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn cleans_up_old_codes_and_long_finished_sessions(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());

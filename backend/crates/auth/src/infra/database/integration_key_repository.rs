@@ -283,6 +283,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn registers_finds_and_lists_keys_of_the_company(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool.clone());
@@ -314,6 +315,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn names_are_unique_among_active_keys_of_a_company(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool);
@@ -359,6 +361,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn updates_and_revokes_only_active_keys(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool);
@@ -387,6 +390,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn revokes_every_key_of_a_company_once_per_event(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool);

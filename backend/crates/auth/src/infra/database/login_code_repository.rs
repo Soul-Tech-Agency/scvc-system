@@ -181,6 +181,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn registers_and_finds_the_latest_code(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgLoginCodeRepository::new(pool.clone());
@@ -226,6 +227,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn register_with_a_recorded_inbox_writes_nothing(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgLoginCodeRepository::new(pool.clone());
@@ -253,6 +255,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn counts_codes_per_destination_since_a_time(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgLoginCodeRepository::new(pool);
@@ -290,6 +293,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn add_attempt_stops_at_five(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgLoginCodeRepository::new(pool);
