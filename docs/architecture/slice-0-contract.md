@@ -118,6 +118,41 @@ pub trait UserDirectory: Send + Sync {
 
 ## 3. Seams between the middleware and the modules
 
+`auth` owns the cookie and defines the two extension types; `app` fills them. Both are exported from `auth`'s `lib.rs`:
+
+```rust
+pub const SESSION_COOKIE: &str = "session";
+pub fn expired_session_cookie() -> HeaderValue;          // session=; Max-Age=0; same attributes
+
+#[derive(Clone, Copy)]
+pub struct CurrentSession { pub id: Uuid }               // only when a session cookie authenticated
+
+#[derive(Clone, Default)]
+pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }   // every request
+```
+
+**Who does what**
+
+| Step | Owner |
+|---|---|
+| Set the cookie on `POST /auth/sessions` (`HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`) | `auth` handler |
+| Clear it on `DELETE /auth/sessions/current`, on `DELETE /auth/sessions/{id}` when `id` is the current session, and on `DELETE /auth/sessions` (end all) | `auth` handler, with `expired_session_cookie()` |
+| Read the cookie, call `authenticate_session`, insert `Caller` and `CurrentSession` | `app` middleware |
+| Cookie that doesn't authenticate: 401 `unauthenticated` **plus** `expired_session_cookie()`, so the browser drops it and the next `/auth/codes` works | `app` middleware |
+| Compute the IP (`CLIENT_IP_HEADER` rules, parsed as `IpAddr`, else the connection address) and the `User-Agent`; insert `ClientInfo` before the rate limit | `app` middleware (it reuses `ClientInfo` for the rate limit and `RequestHandled`) |
+| `Authorization: Bearer` present: the key is used and the cookie ignored (no `CurrentSession`, no CSRF check) | `app` middleware |
+| A key whose company `find_companies` doesn't return (removed): 401 | `app` middleware |
+
+**In `auth`'s handlers**
+
+- Handlers take `Option<Extension<CurrentSession>>` and `Option<Extension<ClientInfo>>`, so the router also works in tests without `app`'s middleware.
+- Usecase requests carry them as plain data: `RegisterSessionRequest { contact, code, ip: Option<String>, user_agent: Option<String> }` and `RemoveSessionRequest { id }`, `RemoveAllSessionsRequest {}`, `ListSessionsRequest { current_session_id: Option<Uuid>, page }`.
+- `DELETE /auth/sessions/current`: the handler reads `CurrentSession`; the usecase first runs `caller.require_user()?` (so an integration key gets 403), and a missing session id is `Unauthenticated`.
+- The session token goes only into `Set-Cookie`, never into a body. `auth` truncates `user_agent` to 512 characters before storing it.
+- Session list items have `current: bool`. The same `current_session_id` field serves `ConfirmContactChangeUseCase` in #2 (ends every session but the current one).
+
+**Routes `auth` adds where its doc is silent:** `DELETE /auth/sessions` ends all of the user's sessions, the current one included ("sair de todos os dispositivos"); `GET /auth/sessions` lists; `DELETE /auth/sessions/{id}` ends one. Integration keys follow the standard routes at `/integration-keys`.
+
 ## 4. Data access
 
 ## 5. Other decisions and open questions
