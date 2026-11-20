@@ -198,8 +198,8 @@ mod tests {
             .unwrap()
     }
 
-    #[test]
-    fn takes_only_event_types_with_subscribers() {
+    #[tokio::test]
+    async fn takes_only_event_types_with_subscribers() {
         let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
         let dispatcher = Dispatcher::new(
             pool,
