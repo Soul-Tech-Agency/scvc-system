@@ -375,12 +375,16 @@ pub mod inbox {
 - `claim`, `delete`, and `retry` are used only by `app`'s dispatcher, inside its transaction:
 
 ```sql
-SELECT payload FROM outbox.events
+SELECT id, event_type, payload FROM outbox.events
 WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1)
 ORDER BY created_at, id
 LIMIT $2
 FOR UPDATE SKIP LOCKED;
+```
 
+- `claim` reads `payload` as a `serde_json::Value` and decodes each row into an `EventEnvelope` on its own, so one bad row never blocks the others. A row that doesn't decode is left out of the result and, in the same transaction, marked failed (`attempts = attempts + 1`, `failed_at = now()`, `last_error = 'undecodable envelope'`, and its payload cleared to `'{}'` if it is sensitive); it is logged at `error` level with its id and type only.
+
+```sql
 UPDATE outbox.events SET
   attempts        = attempts + 1,
   last_error      = $2,
