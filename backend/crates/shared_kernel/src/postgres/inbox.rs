@@ -15,8 +15,7 @@ pub async fn record(
         .bind(entry.event_id)
         .bind(entry.subscriber)
         .execute(&mut *conn)
-        .await
-        ?;
+        .await?;
     Ok(result.rows_affected() == 1)
 }
 
@@ -32,5 +31,4 @@ pub async fn contains(
         .bind(entry.subscriber)
         .fetch_one(&mut *conn)
         .await?)
-        
 }
