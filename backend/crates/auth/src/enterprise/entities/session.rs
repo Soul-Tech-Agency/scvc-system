@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -36,6 +36,7 @@ impl Session {
         user_agent: Option<String>,
         now: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
+        let now = now.trunc_subsecs(6);
         let user_agent =
             user_agent.map(|value| value.chars().take(MAX_USER_AGENT_LENGTH).collect());
         Self::restore(SessionFields {
@@ -111,7 +112,7 @@ impl Session {
 
     pub fn end(&mut self, now: DateTime<Utc>) {
         if self.ended_at.is_none() {
-            self.ended_at = Some(now);
+            self.ended_at = Some(now.trunc_subsecs(6));
         }
     }
 }
@@ -133,7 +134,7 @@ mod tests {
 
     #[test]
     fn new_session_lasts_thirty_days() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let session = session(None, now);
 
         assert_eq!(session.created_at(), now);
@@ -174,7 +175,7 @@ mod tests {
 
     #[test]
     fn expired_session_is_not_active() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let session = session(None, now - Duration::days(30));
 
         assert!(!session.is_active(now));
@@ -182,7 +183,7 @@ mod tests {
 
     #[test]
     fn ended_session_is_not_active() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let mut session = session(None, now);
 
         session.end(now);
@@ -193,7 +194,7 @@ mod tests {
 
     #[test]
     fn ending_twice_keeps_the_first_time() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let mut session = session(None, now);
 
         session.end(now);

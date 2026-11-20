@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::Permission;
 use uuid::Uuid;
@@ -41,6 +41,7 @@ impl IntegrationKey {
         created_by: Uuid,
         now: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
+        let now = now.trunc_subsecs(6);
         Self::restore(IntegrationKeyFields {
             id: Uuid::now_v7(),
             company_id,
@@ -122,7 +123,7 @@ impl IntegrationKey {
 
     pub fn revoke(&mut self, now: DateTime<Utc>) {
         if self.revoked_at.is_none() {
-            self.revoked_at = Some(now);
+            self.revoked_at = Some(now.trunc_subsecs(6));
         }
     }
 }
@@ -288,7 +289,7 @@ mod tests {
 
     #[test]
     fn revoke_keeps_the_first_time() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let mut key = key("Balança", vec![permission("partner:read")]).unwrap();
 
         key.revoke(now);

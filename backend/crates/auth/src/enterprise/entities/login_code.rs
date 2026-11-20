@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 use uuid::Uuid;
@@ -45,6 +45,7 @@ impl LoginCode {
         code_hash: String,
         now: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
+        let now = now.trunc_subsecs(6);
         Self::restore(LoginCodeFields {
             id: Uuid::now_v7(),
             user_id,
@@ -181,7 +182,7 @@ mod tests {
 
     #[test]
     fn new_code_expires_in_ten_minutes_with_no_attempts() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let code = LoginCode::new(
             Uuid::now_v7(),
             LoginCodePurpose::Login,
@@ -270,7 +271,7 @@ mod tests {
 
     #[test]
     fn expired_code_cannot_be_tried() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let code = LoginCode::restore(fields(0, None, now)).unwrap();
 
         assert!(!code.can_be_tried(now));
@@ -278,7 +279,7 @@ mod tests {
 
     #[test]
     fn used_code_cannot_be_tried() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let code = LoginCode::restore(fields(0, Some(now), now + Duration::minutes(5))).unwrap();
 
         assert!(!code.can_be_tried(now));
@@ -286,7 +287,7 @@ mod tests {
 
     #[test]
     fn code_with_five_attempts_cannot_be_tried() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let code = LoginCode::restore(fields(5, None, now + Duration::minutes(5))).unwrap();
 
         assert!(!code.can_be_tried(now));
@@ -294,7 +295,7 @@ mod tests {
 
     #[test]
     fn code_with_four_attempts_can_still_be_tried() {
-        let now = Utc::now();
+        let now = Utc::now().trunc_subsecs(6);
         let code = LoginCode::restore(fields(4, None, now + Duration::minutes(5))).unwrap();
 
         assert!(code.can_be_tried(now));
