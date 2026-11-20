@@ -1,3 +1,5 @@
 #[cfg(test)]
 pub(crate) mod fakes;
-mod traits;
+pub(crate) mod traits;
+
+pub(crate) use traits::*;
