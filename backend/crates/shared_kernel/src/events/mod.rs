@@ -211,15 +211,25 @@ mod tests {
 
     #[test]
     fn only_login_code_requested_is_sensitive() {
-        assert!(LoginCodeRequested::SENSITIVE);
-        assert!(!UserRegistered::SENSITIVE);
-        assert!(!UserConfirmed::SENSITIVE);
-        assert!(!UserRemoved::SENSITIVE);
-        assert!(!UserPurged::SENSITIVE);
-        assert!(!CompanyRemoved::SENSITIVE);
-        assert!(!PartnerPurged::SENSITIVE);
-        assert!(!ActionPerformed::SENSITIVE);
-        assert!(!RequestHandled::SENSITIVE);
+        let sensitive = [
+            (LoginCodeRequested::TYPE, LoginCodeRequested::SENSITIVE),
+            (UserRegistered::TYPE, UserRegistered::SENSITIVE),
+            (UserConfirmed::TYPE, UserConfirmed::SENSITIVE),
+            (UserRemoved::TYPE, UserRemoved::SENSITIVE),
+            (UserPurged::TYPE, UserPurged::SENSITIVE),
+            (CompanyRemoved::TYPE, CompanyRemoved::SENSITIVE),
+            (PartnerPurged::TYPE, PartnerPurged::SENSITIVE),
+            (ActionPerformed::TYPE, ActionPerformed::SENSITIVE),
+            (RequestHandled::TYPE, RequestHandled::SENSITIVE),
+        ];
+
+        let flagged: Vec<&str> = sensitive
+            .iter()
+            .filter(|(_, sensitive)| *sensitive)
+            .map(|(name, _)| *name)
+            .collect();
+
+        assert_eq!(flagged, vec!["LoginCodeRequested"]);
     }
 
     #[test]
