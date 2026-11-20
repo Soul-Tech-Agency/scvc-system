@@ -79,4 +79,67 @@ mod tests {
             }))
         );
     }
+
+    #[test]
+    fn user_removed_payload_has_the_user_id() {
+        let user_id = Uuid::now_v7();
+
+        assert_eq!(
+            serde_json::to_value(UserRemoved { user_id }).ok(),
+            Some(json!({ "user_id": user_id }))
+        );
+    }
+
+    #[test]
+    fn user_purged_payload_has_the_user_id() {
+        let user_id = Uuid::now_v7();
+
+        assert_eq!(
+            serde_json::to_value(UserPurged { user_id }).ok(),
+            Some(json!({ "user_id": user_id }))
+        );
+    }
+
+    #[test]
+    fn company_removed_payload_has_the_company_id() {
+        let company_id = Uuid::now_v7();
+
+        assert_eq!(
+            serde_json::to_value(CompanyRemoved { company_id }).ok(),
+            Some(json!({ "company_id": company_id }))
+        );
+    }
+
+    #[test]
+    fn partner_purged_payload_has_partner_and_company() {
+        let partner_id = Uuid::now_v7();
+        let company_id = Uuid::now_v7();
+
+        assert_eq!(
+            serde_json::to_value(PartnerPurged {
+                partner_id,
+                company_id
+            })
+            .ok(),
+            Some(json!({ "partner_id": partner_id, "company_id": company_id }))
+        );
+    }
+
+    #[test]
+    fn user_registered_reads_its_payload() {
+        let user_id = Uuid::now_v7();
+
+        let event = serde_json::from_value::<UserRegistered>(json!({
+            "user_id": user_id,
+            "email": "ana@example.com",
+            "phone": "+5514999999999",
+            "confirmation_channel": "email"
+        }))
+        .ok();
+
+        assert_eq!(
+            event.map(|e| (e.user_id, e.confirmation_channel)),
+            Some((user_id, Channel::Email))
+        );
+    }
 }

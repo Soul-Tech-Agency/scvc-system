@@ -331,4 +331,69 @@ mod tests {
             Some(serde_json::json!({ "type": "anonymous" }))
         );
     }
+
+    #[test]
+    fn require_accepts_a_granted_permission() {
+        let actor = Actor::user(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            false,
+            permissions(&["partner:create"]),
+        );
+
+        assert!(actor.require("partner:create").is_ok());
+    }
+
+    #[test]
+    fn integration_without_the_permission_is_forbidden() {
+        let actor = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            permissions(&["ticket:create"]),
+        );
+
+        assert!(matches!(
+            actor.require("ticket:delete"),
+            Err(UseCaseError::Forbidden("ticket:delete"))
+        ));
+    }
+
+    #[test]
+    fn system_actor_has_no_user() {
+        let actor = Actor::system(Some(Uuid::now_v7()), Uuid::now_v7());
+
+        assert_eq!(actor.user_id(), None);
+        assert!(matches!(
+            actor.caller().require_user(),
+            Err(UseCaseError::Forbidden("user"))
+        ));
+    }
+
+    #[test]
+    fn system_caller_keeps_the_request_id() {
+        let request_id = Uuid::now_v7();
+
+        let caller = Caller::system(Some(request_id));
+
+        assert_eq!(caller.request_id(), Some(request_id));
+        assert_eq!(caller.user_id(), None);
+    }
+
+    #[test]
+    fn caller_kind_round_trips_through_json() {
+        for kind in [
+            CallerKind::Anonymous,
+            CallerKind::User(Uuid::now_v7()),
+            CallerKind::Integration(Uuid::now_v7()),
+            CallerKind::System,
+        ] {
+            let restored = serde_json::to_value(kind)
+                .ok()
+                .and_then(|value| serde_json::from_value::<CallerKind>(value).ok());
+
+            assert_eq!(restored, Some(kind));
+        }
+    }
 }

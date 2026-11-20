@@ -156,4 +156,86 @@ mod tests {
         assert!(!envelope.sensitive);
         assert_eq!(envelope.decode::<ActionPerformed>().ok(), Some(action));
     }
+
+    #[test]
+    fn envelope_of_an_action_from_a_caller_keeps_its_request() {
+        let request_id = Uuid::now_v7();
+        let caller = Caller::new(Some(request_id), CallerKind::Anonymous);
+
+        let envelope =
+            ActionPerformed::new(&caller, "party.user.register", "user", Uuid::now_v7()).envelope();
+
+        assert_eq!(envelope.request_id, Some(request_id));
+        assert_eq!(envelope.actor, CallerKind::Anonymous);
+    }
+
+    #[test]
+    fn new_starts_without_personal_fields_or_subjects() {
+        let action = ActionPerformed::new(&Caller::system(None), "a.b.c", "b", Uuid::now_v7());
+
+        assert!(action.personal_fields.is_empty());
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[test]
+    fn personal_fields_keep_one_path_per_element() {
+        let action = ActionPerformed::new(&Caller::system(None), "a.b.c", "b", Uuid::now_v7())
+            .personal_fields(vec![
+                "/participants/0/name".to_string(),
+                "/participants/1/name".to_string(),
+            ]);
+
+        assert_eq!(
+            action.personal_fields,
+            vec!["/participants/0/name", "/participants/1/name"]
+        );
+    }
+
+    #[test]
+    fn request_handled_round_trips_through_json() {
+        let event = RequestHandled {
+            request_id: Uuid::now_v7(),
+            actor: CallerKind::User(Uuid::now_v7()),
+            company_id: Some(Uuid::now_v7()),
+            method: "GET".into(),
+            route: "/partners".into(),
+            params: json!({ "page": "1" }),
+            status: 200,
+            duration_ms: 12,
+            ip: Some("10.0.0.1".into()),
+            user_agent: None,
+        };
+
+        let restored = serde_json::to_value(&event)
+            .ok()
+            .and_then(|value| serde_json::from_value::<RequestHandled>(value).ok());
+
+        assert_eq!(restored, Some(event));
+    }
+
+    #[test]
+    fn request_handled_envelope_is_not_sensitive() {
+        let request_id = Uuid::now_v7();
+        let event = RequestHandled {
+            request_id,
+            actor: CallerKind::Anonymous,
+            company_id: None,
+            method: "POST".into(),
+            route: "/sessions".into(),
+            params: json!({}),
+            status: 401,
+            duration_ms: 3,
+            ip: None,
+            user_agent: None,
+        };
+
+        let envelope = EventEnvelope::new(
+            &Caller::new(Some(request_id), CallerKind::Anonymous),
+            &event,
+        );
+
+        assert_eq!(envelope.event_type, "RequestHandled");
+        assert!(!envelope.sensitive);
+        assert_eq!(envelope.decode::<RequestHandled>().ok(), Some(event));
+    }
 }

@@ -67,4 +67,21 @@ mod tests {
             })
         ));
     }
+
+    #[test]
+    fn deserializes_from_the_stored_text() {
+        for (value, text) in all() {
+            assert_eq!(
+                serde_json::from_value::<LoginCodePurpose>(serde_json::json!(text)).ok(),
+                Some(value)
+            );
+        }
+    }
+
+    #[test]
+    fn display_gives_the_stored_text() {
+        for (value, text) in all() {
+            assert_eq!(value.to_string(), text);
+        }
+    }
 }

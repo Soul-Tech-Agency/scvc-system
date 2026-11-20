@@ -167,4 +167,91 @@ mod tests {
 
         assert_eq!(restored, Some(envelope));
     }
+
+    #[test]
+    fn new_sets_occurred_at_to_now_and_a_v7_id() {
+        let before = Utc::now();
+
+        let envelope = EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        );
+
+        let after = Utc::now();
+        assert!(envelope.occurred_at >= before && envelope.occurred_at <= after);
+        assert_eq!(envelope.id.get_version_num(), 7);
+    }
+
+    #[test]
+    fn new_serializes_the_event_as_the_payload() {
+        let company_id = Uuid::now_v7();
+
+        let envelope = EventEnvelope::new(&Caller::system(None), &CompanyRemoved { company_id });
+
+        assert_eq!(
+            envelope.payload,
+            serde_json::json!({ "company_id": company_id })
+        );
+    }
+
+    #[test]
+    fn every_event_type_is_its_name() {
+        assert_eq!(UserRegistered::TYPE, "UserRegistered");
+        assert_eq!(UserConfirmed::TYPE, "UserConfirmed");
+        assert_eq!(UserRemoved::TYPE, "UserRemoved");
+        assert_eq!(UserPurged::TYPE, "UserPurged");
+        assert_eq!(CompanyRemoved::TYPE, "CompanyRemoved");
+        assert_eq!(PartnerPurged::TYPE, "PartnerPurged");
+        assert_eq!(LoginCodeRequested::TYPE, "LoginCodeRequested");
+        assert_eq!(ActionPerformed::TYPE, "ActionPerformed");
+        assert_eq!(RequestHandled::TYPE, "RequestHandled");
+    }
+
+    #[test]
+    fn only_login_code_requested_is_sensitive() {
+        assert!(LoginCodeRequested::SENSITIVE);
+        assert!(!UserRegistered::SENSITIVE);
+        assert!(!UserConfirmed::SENSITIVE);
+        assert!(!UserRemoved::SENSITIVE);
+        assert!(!UserPurged::SENSITIVE);
+        assert!(!CompanyRemoved::SENSITIVE);
+        assert!(!PartnerPurged::SENSITIVE);
+        assert!(!ActionPerformed::SENSITIVE);
+        assert!(!RequestHandled::SENSITIVE);
+    }
+
+    #[test]
+    fn envelope_serializes_its_fields_in_snake_case() {
+        let envelope = EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        );
+
+        let value = serde_json::to_value(&envelope).ok();
+        let keys: Option<Vec<String>> = value
+            .as_ref()
+            .and_then(|v| v.as_object())
+            .map(|object| object.keys().cloned().collect());
+
+        assert_eq!(
+            keys,
+            Some(
+                [
+                    "actor",
+                    "event_type",
+                    "id",
+                    "occurred_at",
+                    "payload",
+                    "request_id",
+                    "sensitive"
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
+    }
 }
