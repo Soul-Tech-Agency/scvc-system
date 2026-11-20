@@ -175,12 +175,15 @@ impl UserRepository for PgUserRepository {
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
-        sqlx::query(CONFIRM)
+        let confirmed = sqlx::query(CONFIRM)
             .bind(user.id())
             .bind(user.confirmed_at())
             .execute(&mut *tx)
-            .await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+            .await?
+            .rows_affected();
+        if confirmed > 0 {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
         tx.commit().await?;
         Ok(true)
     }

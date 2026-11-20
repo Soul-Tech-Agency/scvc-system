@@ -112,6 +112,39 @@ async fn confirm_writes_once_per_inbox_entry(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn confirm_of_a_confirmed_user_records_only_the_inbox_entry(pool: PgPool) {
+    let repository = PgUserRepository::new(pool.clone());
+    let mut user = user_with("ana@example.com", "+5514999999999", "52998224725");
+    repository
+        .register(&user, &action(user.id()), &[])
+        .await
+        .unwrap();
+    user.confirm(Utc::now());
+    let first = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.UserConfirmed",
+    };
+    let second = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.UserConfirmed",
+    };
+    repository
+        .confirm(&user, &first, &action(user.id()))
+        .await
+        .unwrap();
+
+    assert!(
+        repository
+            .confirm(&user, &second, &action(user.id()))
+            .await
+            .unwrap()
+    );
+
+    assert_eq!(outbox_types(&pool).await.len(), 2);
+    assert!(!repository.record_inbox(&second).await.unwrap());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 async fn finds_users_unconfirmed_before_the_cutoff(pool: PgPool) {
     let repository = PgUserRepository::new(pool.clone());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
