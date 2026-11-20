@@ -1,5 +1,4 @@
 use sqlx::PgConnection;
-use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::error::RepositoryError;
@@ -31,8 +30,8 @@ pub async fn claim(
     event_types: &[String],
     limit: i64,
 ) -> Result<Vec<EventEnvelope>, RepositoryError> {
-    let rows: Vec<Json<EventEnvelope>> = sqlx::query_scalar(
-        "SELECT payload FROM outbox.events \
+    let rows: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT id, event_type, payload FROM outbox.events \
          WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1) \
          ORDER BY created_at, id \
          LIMIT $2 \
@@ -43,7 +42,33 @@ pub async fn claim(
     .fetch_all(&mut *conn)
     .await?;
 
-    Ok(rows.into_iter().map(|Json(envelope)| envelope).collect())
+    let mut envelopes = Vec::with_capacity(rows.len());
+    let mut undecodable = Vec::new();
+    for (id, event_type, payload) in rows {
+        match serde_json::from_value::<EventEnvelope>(payload) {
+            Ok(envelope) => envelopes.push(envelope),
+            Err(_) => {
+                tracing::error!(event_id = %id, event_type = %event_type, "undecodable outbox envelope");
+                undecodable.push(id);
+            }
+        }
+    }
+
+    if !undecodable.is_empty() {
+        sqlx::query(
+            "UPDATE outbox.events SET \
+               attempts   = attempts + 1, \
+               failed_at  = now(), \
+               last_error = 'undecodable envelope', \
+               payload    = CASE WHEN sensitive THEN '{}'::jsonb ELSE payload END \
+             WHERE id = ANY($1)",
+        )
+        .bind(&undecodable)
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    Ok(envelopes)
 }
 
 pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryError> {
@@ -312,6 +337,60 @@ mod tests {
             .unwrap();
 
         assert!(claimed.is_empty());
+    }
+
+    async fn insert_raw(pool: &PgPool, id: Uuid, payload: serde_json::Value, sensitive: bool) {
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload, sensitive) VALUES ($1, 'UserConfirmed', $2, $3)",
+        )
+        .bind(id)
+        .bind(payload)
+        .bind(sensitive)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_marks_an_undecodable_row_failed_and_returns_the_others(pool: PgPool) {
+        setup(&pool).await;
+        let good = confirmed();
+        let bad = Uuid::now_v7();
+        let mut conn = pool.acquire().await.unwrap();
+        insert_raw(&pool, bad, serde_json::json!({ "broken": true }), false).await;
+        enqueue_events(&mut conn, std::slice::from_ref(&good))
+            .await
+            .unwrap();
+
+        let mut tx = pool.begin().await.unwrap();
+        let claimed = claim(&mut tx, &types(&["UserConfirmed"]), 20)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        assert_eq!(claimed, vec![good]);
+        let stored = row(&pool, bad).await.unwrap();
+        assert_eq!(stored.attempts, 1);
+        assert!(stored.failed);
+        assert_eq!(stored.last_error.as_deref(), Some("undecodable envelope"));
+        assert_eq!(stored.payload, serde_json::json!({ "broken": true }));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_clears_an_undecodable_sensitive_row(pool: PgPool) {
+        setup(&pool).await;
+        let bad = Uuid::now_v7();
+        insert_raw(&pool, bad, serde_json::json!({ "code": "123456" }), true).await;
+        let mut conn = pool.acquire().await.unwrap();
+
+        let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 20)
+            .await
+            .unwrap();
+
+        assert!(claimed.is_empty());
+        let stored = row(&pool, bad).await.unwrap();
+        assert!(stored.failed);
+        assert_eq!(stored.payload, serde_json::json!({}));
     }
 
     #[sqlx::test(migrations = false)]
