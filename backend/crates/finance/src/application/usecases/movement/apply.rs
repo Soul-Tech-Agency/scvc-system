@@ -549,6 +549,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_removed_product_still_names_the_title() {
+        let s = setup();
+        s.fake
+            .set_settings(Settings::restore(s.company_id, 1000, Some(250)).unwrap());
+        s.ports.remove_product(s.company_id, s.corn);
+
+        s.apply(s.movement(
+            MovementKind::Exit,
+            vec![s.change(Some(s.producer), -6_000_000)],
+        ))
+        .await
+        .unwrap();
+
+        let withdrawal = s.fake.state().withdrawals[0].clone();
+        let title = s
+            .fake
+            .title_of(TitleOrigin::Withdrawal(withdrawal.id()))
+            .unwrap();
+        assert!(
+            title
+                .description()
+                .starts_with("Taxa de secagem e limpeza de Milho em ")
+        );
+    }
+
+    #[tokio::test]
     async fn without_a_fee_the_withdrawal_waits() {
         let s = setup();
 

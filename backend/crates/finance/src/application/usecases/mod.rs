@@ -119,7 +119,7 @@ pub(crate) async fn product(
         .find(company_id, &[id])
         .await?
         .into_iter()
-        .find(|p| p.id == id)
+        .find(|p| p.id == id && !p.removed)
         .ok_or(UseCaseError::NotFound("product"))
 }
 

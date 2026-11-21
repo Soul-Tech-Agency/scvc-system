@@ -230,4 +230,32 @@ mod tests {
         assert_eq!(rule_code(&not_grain), Some("product_not_grain"));
         assert_eq!(invalid_field(&future), Some("effective_at"));
     }
+
+    #[tokio::test]
+    async fn a_removed_product_is_not_found() {
+        let fake = FakeFinance::new();
+        let ports = FakePorts::new();
+        let company_id = Uuid::now_v7();
+        let corn = ports.add_grain(company_id);
+        ports.remove_product(company_id, corn);
+
+        let result = RegisterBoardPriceUseCase::new(
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            ports.ports(),
+        )
+        .handle(
+            &owner(company_id),
+            RegisterBoardPriceRequest {
+                product_id: corn,
+                effective_at: None,
+                price_per_sack: 1,
+            },
+        )
+        .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
+    }
 }

@@ -112,7 +112,7 @@ impl RegisterInputPurchaseUseCase {
         for id in &ids {
             let product = products
                 .iter()
-                .find(|p| p.id == *id)
+                .find(|p| p.id == *id && !p.removed)
                 .ok_or(UseCaseError::NotFound("product"))?;
             if product.category == GRAIN {
                 return Err(product_is_grain().into());
@@ -423,5 +423,20 @@ mod tests {
         assert_eq!(invalid_field(&neither), Some("installments"));
         assert_eq!(invalid_field(&both), Some("installments"));
         assert!(s.fake.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_product_is_not_found() {
+        let s = setup().await;
+        s.ports.remove_product(s.company_id, s.diesel);
+
+        let result = usecase(&s)
+            .handle(
+                &owner(s.company_id),
+                request(&s, Some(&[("2026-04-09", 650_000)]), None),
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
     }
 }

@@ -387,4 +387,16 @@ pub(crate) mod tests {
         assert_eq!(rule_code(&not_grain), Some("product_not_grain"));
         assert!(s.fake.events().is_empty());
     }
+
+    #[tokio::test]
+    async fn a_removed_product_is_not_found() {
+        let s = setup();
+        s.ports.remove_product(s.company_id, s.corn);
+
+        let result = usecase(&s)
+            .handle(&owner(s.company_id), request(&s, 1_000, false, None))
+            .await;
+
+        assert!(is_not_found(&result));
+    }
 }

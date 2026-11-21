@@ -67,6 +67,7 @@ impl FakePorts {
                 name: name.into(),
                 category: category.into(),
                 subcategory: subcategory.map(str::to_string),
+                removed: false,
             },
         );
         id
@@ -74,6 +75,12 @@ impl FakePorts {
 
     pub(crate) fn add_grain(&self, company_id: Uuid) -> Uuid {
         self.add_product(company_id, "Milho", "grain", Some("corn"))
+    }
+
+    pub(crate) fn remove_product(&self, company_id: Uuid, product_id: Uuid) {
+        if let Some(product) = self.state().products.get_mut(&(company_id, product_id)) {
+            product.removed = true;
+        }
     }
 
     pub(crate) fn add_harvest(&self, company_id: Uuid, crop: &str) -> Uuid {
