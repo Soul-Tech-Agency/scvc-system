@@ -259,4 +259,20 @@ All of it is W1-W's, in `backend/app/`.
 
 ## 8. Migrations
 
+Each module has its own schema and its own `_sqlx_migrations` table (`sqlx.toml`), so versions can't clash across modules; the blocks below keep the order readable and leave room. A new migration takes the next free minute in its module's block (rename the file `sqlx migrate add -r` creates).
+
+| Schema | `sqlx.toml` table | Block reserved | Already used |
+|---|---|---|---|
+| `outbox` (`app`) | `outbox._sqlx_migrations` | `20261120000000`–`20261120005900` | `20261120000000` |
+| `party` | `party._sqlx_migrations` | `20261120000000`–`20261120115900` | `20261120000000` |
+| `auth` | `auth._sqlx_migrations` | `20261120120000`–`20261120235900` | `20261120120000` |
+| `notification` | `notification._sqlx_migrations` | `20261121010000`–`20261121015900` | — |
+| `audit` | `audit._sqlx_migrations` | `20261121020000`–`20261121025900` | — |
+| `inventory` | `inventory._sqlx_migrations` | `20261121030000`–`20261121035900` | — |
+
+- Each new module's first migration (`<block start>_create_<module>_tables`) creates every table of its doc, its inbox, and its indexes. The tables are empty then, so plain `CREATE INDEX` is fine; later indexes on large tables follow the `CONCURRENTLY` rule.
+- `inventory`'s first migration runs `CREATE EXTENSION IF NOT EXISTS btree_gist` (a trusted extension: the database owner can create it).
+- `audit`'s first migration creates the partitioned parents only; partitions come from `EnsurePartitionsUseCase` (section 5).
+- Every migration starts with `SET LOCAL lock_timeout = '5s'` and has its down file.
+
 ## 9. Questions for the user
