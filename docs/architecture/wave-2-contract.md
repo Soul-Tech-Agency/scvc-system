@@ -129,6 +129,32 @@ pub async fn find_tickets(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Resu
 
 ## 5. Scale automation integration
 
+The automation (outside this repository) is a program with an `auth` integration key; nothing new in `auth`.
+
+- **Key:** an owner (or a member with `integration_key:create`) creates it at `POST /integration-keys` with `permissions: ["ticket:create"]` (plus `scale:read`, if the automation lists its scales). The full key `<id>.<secret>` is shown once; it is revoked with `DELETE /integration-keys/{id}`.
+- **Call:** `POST /tickets` with `Authorization: Bearer <id>.<secret>` and no `X-Company-Id` (the key's company is the active one; the header is ignored). A key of a farm gets 404 (`weighing` serves only `GrainMerchant`). The `/auth/*` rate limit doesn't apply.
+- **Body** (`RegisterTicketBody`):
+
+```json
+{ "scale_id": "uuid", "external_id": "string", "scale_code": "string", "direction": "inbound | outbound",
+  "tare_weight_kg": 15000, "gross_weight_kg": 48000,
+  "first_weighing_at": "2026-10-13T14:20:00-03:00", "second_weighing_at": "2026-10-13T15:05:00-03:00",
+  "tractor_plate": "ABC1D23", "trailer_plates": ["XYZ9K87"],
+  "product": { "external_id": "12", "name": "MILHO" },
+  "participants": [ { "partner_type": "producer", "external_id": "15", "name": "MARCO" } ],
+  "discounts": [ { "external_id": "1", "name": "UMIDADE", "measured_value": "18.0", "discount_percentage": "4.5", "weight_kg": 1485 } ],
+  "third_party": false }
+```
+
+  Only the first eight fields are required; the others may be absent or `null`. Unknown fields are rejected (`deny_unknown_fields`, 400), so a typo never passes silently.
+- **Answers:** 201 with the ticket when created; 200 with the existing ticket, as it is now, for a resend with identical data; 409 `ticket_conflict`; 404 when the scale isn't the key's company's or is removed; 422 `invalid` (with `field`) for a broken invariant; 403 without `ticket:create`; 401 for a bad key.
+- **`sent_fingerprint`:** SHA-256 (lowercase hex) of the canonical JSON of the request after normalization, fixed now so #7 and #8 never change it:
+  - fields in this order: `scale_id`, `external_id`, `scale_code`, `direction`, `tare_weight_kg`, `gross_weight_kg`, `first_weighing_at`, `second_weighing_at`, `tractor_plate`, `trailer_plates`, `product`, `participants`, `discounts`, `third_party`;
+  - strings trimmed; plates normalized (`Plate`); times in UTC as `YYYY-MM-DDTHH:MM:SSZ` (sub-seconds dropped); decimals normalized (no trailing zeros, `18.0` → `"18"`); absent and `null` written as `null`, an absent list as `[]`, an absent `third_party` as `false`;
+  - `participants` sorted by `partner_type`, `discounts` by `external_id`; no whitespace in the JSON.
+  - A resend matches when its fingerprint equals `sent_fingerprint`, or the fingerprint of the ticket's current data built the same way.
+- **Concurrency:** two identical sends at once: unique `(scale_id, external_id)` plus `INSERT ... ON CONFLICT DO NOTHING`, then the loser reads the winner's ticket and compares fingerprints.
+
 ## 6. finance
 
 ## 7. Additions to inventory and notification
