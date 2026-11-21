@@ -369,6 +369,14 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 `PartnerPurged` is not consumed: movements and balances keep the partner id as history.
 
+**Technical notes on the consumed events**
+
+- Audit actions of the movements they write: `inventory.movement.post_ticket_stock`, `inventory.movement.reverse_ticket_stock`, `inventory.movement.register_purchase_transfer`, and `inventory.movement.register_input_purchase_entries` (one per entry). An answer without a movement writes no `ActionPerformed`.
+- A ticket's or a purchase's quantity not above 0, or above the maximum, is a rejection with code `invalid_quantity` (`TicketStockRejected`, `PurchaseRejected`), never an error.
+- An outbound ticket's `counterparty_id`, when set, is checked with `PartnerDirectory` right after the owner: a partner missing in the company is a rejection with code `counterparty_not_found`.
+- An input purchase has no rejection event: a bad quantity or cost, or a product that doesn't exist in the company (a removed one still exists), returns an error, so the event is retried and ends failed for the operator (an open question to the user in `docs/architecture/wave-2-contract.md`).
+- An `occurred_at` in the future becomes now for tickets, purchases, and input purchases. A ticket's `harvest_id` is ignored for a product outside `Grain`.
+
 ## Tables
 
 All tables live in the `inventory` schema (see Migrations in `backend/CLAUDE.md`) and follow Table design in `backend/CLAUDE.md`.

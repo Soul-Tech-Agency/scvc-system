@@ -416,3 +416,27 @@ async fn register_upserts_the_aliases_in_the_canonical_order(pool: PgPool) {
     assert!(producer.is_ok());
     assert!(second.is_ok());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_ticket_participant_uses_an_alias_of_its_own_type(pool: PgPool) {
+    let company = Uuid::now_v7();
+    let scale = saved_scale(&pool, company).await;
+    let ticket = registered(&pool, company, scale.id(), "1").await;
+    let producer_alias = ticket.participants()[0].alias_id;
+
+    let result = sqlx::query(
+        "UPDATE weighing.ticket_participants SET partner_type = 'driver' WHERE ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .execute(&pool)
+    .await;
+
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.as_database_error().and_then(|e| e.constraint()),
+        Some("ticket_participants_alias_fkey")
+    );
+    assert_eq!(ticket.participants()[0].partner_type, PartnerType::Producer);
+    assert_ne!(producer_alias, Uuid::nil());
+}

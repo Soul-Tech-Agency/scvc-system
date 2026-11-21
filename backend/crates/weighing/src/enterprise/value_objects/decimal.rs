@@ -9,8 +9,7 @@ pub(crate) fn checked_decimal(
     field: &'static str,
     max: Decimal,
 ) -> Result<Decimal, DomainError> {
-    let value = value.normalize();
-    if value.scale() > 3 {
+    if value.normalize().scale() > 3 {
         return Err(DomainError::invalid(
             field,
             "Use no máximo 3 casas decimais.",
@@ -22,6 +21,8 @@ pub(crate) fn checked_decimal(
             format!("O valor deve estar entre 0 e {max}."),
         ));
     }
+    let mut value = value;
+    value.rescale(3);
     Ok(value)
 }
 
@@ -36,12 +37,12 @@ mod tests {
     }
 
     #[test]
-    fn accepts_three_places_within_the_range_and_drops_trailing_zeros() {
+    fn accepts_three_places_within_the_range_and_keeps_the_column_scale() {
         assert_eq!(
-            checked_decimal(decimal("18.000"), "measured_value", MAX_MEASURED_VALUE)
+            checked_decimal(decimal("18.0"), "measured_value", MAX_MEASURED_VALUE)
                 .unwrap()
                 .to_string(),
-            "18"
+            "18.000"
         );
         assert!(
             checked_decimal(decimal("999999.999"), "measured_value", MAX_MEASURED_VALUE).is_ok()
