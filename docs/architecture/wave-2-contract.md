@@ -381,5 +381,7 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 | `category_in_use` | A categoria está em uso. |
 | `invalid_quantity` (ticket stock) | A quantidade do ticket é inválida. |
 | `counterparty_not_found` (ticket stock) | O cliente do ticket não está cadastrado nesta empresa. |
+| `harvest_crop_mismatch` (purchase register) | A safra não é da cultura do produto. |
+| `withdrawal_not_open` (withdrawal update, cancel) | Esta retirada foi cancelada ou desfeita e não pode mudar. |
 
 3. **An input purchase `inventory` can't register** (an item whose product doesn't exist in the company, or a bad quantity or cost; `finance` validates both, so only a bug or a purge in between causes it). Today the event fails and only the operator sees it; `finance` keeps the purchase `Registered` and its payable. Should `inventory` answer with a rejection event, and `finance` then cancel the input purchase and its payable (or mark it `Reverted` when the payable has settlements, as for a purchase)? This adds an event and a `finance` subscriber. **Provisional:** the failed event, for the operator.
