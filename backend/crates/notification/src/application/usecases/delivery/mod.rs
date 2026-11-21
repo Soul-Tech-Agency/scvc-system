@@ -8,7 +8,7 @@ use chrono::Utc;
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::value_objects::Channel;
-use shared_kernel::{Origin, UseCaseError};
+use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::gateways::message_gateway::{Message, MessageGateway};
@@ -50,7 +50,7 @@ impl Sender {
 
     async fn deliver(
         &self,
-        origin: &(impl Origin + Sync),
+        caller: &Caller,
         inbox: &InboxEntry,
         targets: Vec<Target>,
         content: &Content,
@@ -85,7 +85,7 @@ impl Sender {
                 provider_message_id,
                 sent_at: Utc::now(),
             })?;
-            let action = ActionPerformed::new(origin, ACTION, "delivery", delivery.id())
+            let action = ActionPerformed::new(caller, ACTION, "delivery", delivery.id())
                 .after(snapshot(&delivery))
                 .personal_fields(PERSONAL_FIELDS)
                 .subject_ids([delivery.user_id()]);

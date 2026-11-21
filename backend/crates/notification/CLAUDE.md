@@ -126,7 +126,7 @@ None: `PERMISSIONS` is empty, and the module has no routes.
 | purge_user | `System` only | `PurgeUserDeliveriesUseCase`, called by the `UserPurged` subscriber; deletes the user's deliveries |
 | get / list / register / update / remove / purge | — | not exposed |
 
-Every delivery saved records an `ActionPerformed` (`notification.delivery.register`), with `personal_fields` `["/destination"]` and the recipient in `subject_ids`.
+Every delivery saved records an `ActionPerformed` (`notification.delivery.register`), with `personal_fields` `["/destination"]` and the recipient in `subject_ids`. It is built from the `System` caller without a company, even for a message about a company, so it never reaches the company's audit, where `change_record:read` would show the member's e-mail or phone without `member_contact:read`.
 
 ## Events
 

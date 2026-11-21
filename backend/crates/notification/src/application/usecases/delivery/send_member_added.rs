@@ -73,7 +73,7 @@ impl SendMemberAddedUseCase {
         };
         let data = self
             .sender
-            .deliver(actor, &request.inbox, targets, &content)
+            .deliver(actor.caller(), &request.inbox, targets, &content)
             .await?;
 
         Ok(SendMemberAddedResponse { data })
@@ -175,9 +175,27 @@ mod tests {
             state
                 .actions
                 .iter()
-                .all(|a| a.company_id == Some(setup.company_id)
-                    && a.subject_ids == vec![setup.person.user_id])
+                .all(|a| a.company_id.is_none() && a.subject_ids == vec![setup.person.user_id])
         );
+    }
+
+    #[tokio::test]
+    async fn the_delivery_audit_has_no_company_so_the_company_never_sees_the_destination() {
+        let setup = Setup::new();
+
+        setup
+            .usecase()
+            .handle(&setup.actor(), setup.request(setup.person.user_id))
+            .await
+            .unwrap();
+
+        let state = setup.repository.state();
+        assert_eq!(state.actions.len(), 2);
+        for action in &state.actions {
+            assert_eq!(action.company_id, None);
+            assert_eq!(action.actor, shared_kernel::CallerKind::System);
+            assert_eq!(action.personal_fields, vec!["/destination"]);
+        }
     }
 
     #[tokio::test]
