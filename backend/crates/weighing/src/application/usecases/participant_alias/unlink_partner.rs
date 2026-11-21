@@ -48,6 +48,7 @@ impl UnlinkPartnerUseCase {
                         partner_id,
                     )
                     .after(json!({ "participant_aliases": count }))
+                    .subject_ids([partner_id])
                 }),
                 &request.inbox,
             )
@@ -126,6 +127,7 @@ mod tests {
         assert_eq!(action.action, "weighing.partner_purged");
         assert_eq!(action.entity_id, partner);
         assert_eq!(action.after, Some(json!({ "participant_aliases": 1 })));
+        assert_eq!(action.subject_ids, vec![partner]);
         assert!(is_forbidden(&user));
     }
 }
