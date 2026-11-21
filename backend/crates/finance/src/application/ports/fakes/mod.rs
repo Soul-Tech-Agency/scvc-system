@@ -20,6 +20,7 @@ pub(crate) struct Directory {
     pub(crate) tickets: HashMap<(Uuid, Uuid), TicketInfo>,
     pub(crate) harvests: HashMap<(Uuid, Uuid), String>,
     pub(crate) stock: HashMap<(Uuid, Uuid, Option<Uuid>, Option<Uuid>), i64>,
+    pub(crate) product_lookups: Vec<Vec<Uuid>>,
 }
 
 #[derive(Default)]
@@ -138,7 +139,8 @@ impl ProductCatalog for FakePorts {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<CatalogProduct>, UseCaseError> {
-        let state = self.state();
+        let mut state = self.state();
+        state.product_lookups.push(ids.to_vec());
         Ok(ids
             .iter()
             .filter_map(|id| state.products.get(&(company_id, *id)).cloned())
