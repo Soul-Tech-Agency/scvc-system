@@ -38,8 +38,8 @@ impl RequestTicketStockUseCase {
             match self.request(&actor, ticket_id).await {
                 Ok(true) => requested += 1,
                 Ok(false) => {}
-                Err(error) => {
-                    tracing::error!(%ticket_id, error = %error, "failed to request the ticket stock")
+                Err(_) => {
+                    tracing::error!(%ticket_id, %company_id, "failed to request the ticket stock")
                 }
             }
         }
