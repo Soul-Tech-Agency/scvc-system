@@ -214,6 +214,10 @@ Users and companies don't follow the standard routes, because they act on the lo
 | company request_purge, cancel_purge (the active company) | `POST /company/purge` (202), `POST /company/purge/cancel` |
 | company request_purge, cancel_purge (a removed company the user owns) | `POST /companies/{id}/purge` (202), `POST /companies/{id}/purge/cancel` |
 
+## A partner's several CNPJs
+
+Decided (2026-11-21): a partner can have several CNPJs (filiais). When paying for grain or fixing the saca's price, the user chooses which of the partner's CNPJs receives the payment and appears on the note. This is about partners only: the company's own CNPJs stay separate companies (see Transfer between companies in `crates/inventory/CLAUDE.md`). How the CNPJs are registered and where they are chosen is Pending 2.
+
 ## Contact change
 
 A user's e-mail or phone changes only after the user confirms a code sent to the new contact. `party` keeps the pending change, and `auth` owns the code, as in sign-up.
@@ -312,3 +316,4 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 ## Pending (do not implement until defined)
 
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
+2. **A partner's several CNPJs:** decided that they exist (see A partner's several CNPJs); open: how they are registered (one partner with several documents, each with its state registration, address, and legal name), which documents are allowed, uniqueness, removal, and the existing partners' data. Questions in `docs/product/features/branches.md` (at the repository root). Until decided, a partner keeps exactly one document.
