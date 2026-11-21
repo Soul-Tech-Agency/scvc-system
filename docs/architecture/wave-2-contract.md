@@ -17,6 +17,32 @@ What `weighing`, `finance`, the additions to `inventory` and `notification`, and
 
 ## 2. Owners of the shared files and the slice plan
 
+One writer per crate and per shared file. Owners: Backend Dev A (kernel and `inventory`), Backend Dev B (`notification`), two new developers for `weighing` and `finance`, and the `app` developer.
+
+| File | Owner | Notes |
+|---|---|---|
+| `backend/Cargo.toml`, `backend/Cargo.lock`, `backend/deny.toml` | **W2-K** | adds `weighing` and `finance` to `members`, `rust_decimal` (with `serde-str`) and the `sqlx` feature `rust_decimal`; later needs go back to W2-K's owner; the Maestro regenerates `Cargo.lock` on merge conflicts |
+| `crates/shared_kernel/**` and its `CLAUDE.md` catalog | **W2-K** | section 3 |
+| Skeletons of `crates/weighing` and `crates/finance` (`Cargo.toml` with every dependency they need, `sqlx.toml`, folders, `lib.rs` with sections 4 and 6's signatures and `todo!()` bodies) | **W2-K** | so W2-W compiles at once |
+| the rest of `crates/weighing` | W2-G | |
+| the rest of `crates/finance` | W2-F | |
+| `crates/inventory/**` | W2-I (Backend Dev A) | section 7 |
+| `crates/notification/**` | W2-N (Backend Dev B) | section 7 |
+| `backend/app/**`, `backend/openapi.json`, `.env.example` | **W2-W** | section 8 |
+
+**Slices**
+
+| Slice | Owner (proposed) | Depends on | Content |
+|---|---|---|---|
+| W2-K | Backend Dev A | — | kernel events and value object (section 3), the two skeletons, Cargo and `deny` |
+| W2-G | Backend Dev C | W2-K | `weighing` (sections 4 and 5) |
+| W2-F | Backend Dev D | W2-K | `finance` (section 6) |
+| W2-I | Backend Dev A | W2-K | `inventory` additions (section 7) |
+| W2-N | Backend Dev B | W2-K | `notification` addition (section 7) |
+| W2-W | the `app` developer (S3) | W2-K to start; all others merged to finish | section 8 |
+
+W2-K goes first and is small. Then W2-G, W2-F, W2-I, W2-N, and W2-W run in parallel; every cross-module call goes through a port with a fake, so no slice waits for another to test. The flows that cross modules (a ticket reaching the stock and becoming a sale or a withdrawal; a purchase moving grain) are checked once all are merged, by `backend-qa` on the integration branch. Each slice goes through `backend-qa`; `security-qa` reviews the wave as a whole (the integration key surface of section 5 in particular).
+
 ## 3. shared_kernel additions
 
 ## 4. weighing
