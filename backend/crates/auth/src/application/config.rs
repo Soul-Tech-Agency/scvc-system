@@ -1,24 +1,9 @@
 use std::fmt;
 use std::sync::Arc;
 
+use shared_kernel::DomainError;
+
 const MIN_SECRET_BYTES: usize = 32;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuthConfigError {
-    secret_bytes: usize,
-}
-
-impl fmt::Display for AuthConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "auth code secret must have at least {MIN_SECRET_BYTES} bytes, got {}",
-            self.secret_bytes
-        )
-    }
-}
-
-impl std::error::Error for AuthConfigError {}
 
 #[derive(Clone)]
 pub struct AuthConfig {
@@ -27,11 +12,12 @@ pub struct AuthConfig {
 }
 
 impl AuthConfig {
-    pub fn new(code_secret: Vec<u8>, log_codes: bool) -> Result<Self, AuthConfigError> {
+    pub fn new(code_secret: Vec<u8>, log_codes: bool) -> Result<Self, DomainError> {
         if code_secret.len() < MIN_SECRET_BYTES {
-            return Err(AuthConfigError {
-                secret_bytes: code_secret.len(),
-            });
+            return Err(DomainError::invalid(
+                "code_secret",
+                "O segredo dos códigos precisa ter pelo menos 32 bytes.",
+            ));
         }
         Ok(Self {
             code_secret: code_secret.into(),
@@ -74,12 +60,7 @@ mod tests {
 
     #[test]
     fn rejects_a_secret_shorter_than_32_bytes() {
-        let error = AuthConfig::new(vec![7; 31], false).unwrap_err();
-
-        assert_eq!(
-            error.to_string(),
-            "auth code secret must have at least 32 bytes, got 31"
-        );
+        assert!(AuthConfig::new(vec![7; 31], false).is_err());
         assert!(AuthConfig::new(vec![7; 32], false).is_ok());
     }
 }

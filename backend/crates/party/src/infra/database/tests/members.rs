@@ -68,3 +68,19 @@ async fn list_leaves_out_removed_members(pool: PgPool) {
     assert_eq!(page.total, 1);
     assert_eq!(page.items[0].member.user_id(), owner.id());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_member_list_has_an_index_by_company(pool: PgPool) {
+    let definition: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = 'party' AND indexname = 'members_company_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        definition,
+        "CREATE INDEX members_company_idx ON party.members USING btree (company_id, created_at, id)"
+    );
+}
