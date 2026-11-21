@@ -554,28 +554,31 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 |---|---|
 | `finance.accounts` | accounts; unique `(company_id, name)` among those not removed |
 | `finance.bank_accounts` | the bank details of each `bank` account, 1:1 (primary key `account_id`) |
-| `finance.transactions` | transactions; `origin`, `origin_id`, and `category_id`, with a `CHECK` that `category_id` is set only for `manual`; indexes on `(account_id, occurred_on)` and `(origin, origin_id)` |
-| `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set |
-| `finance.installments` | installments; primary key `(title_id, number)` |
-| `finance.settlements` | settlements |
+| `finance.transactions` | transactions; `origin`, `origin_id`, and `category_id`, with a `CHECK` that `category_id` is set only for `manual`; indexes on `(company_id, occurred_on DESC, created_at DESC, id DESC)`, `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL` (the balance), and `(origin, origin_id)` |
+| `finance.titles` | titles; with `version`, written with `WHERE version = $v` by every change to its installments or settlements; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed; `next_due_on` (the earliest `due_on` not fully settled, `NULL` when all are), kept in the same transaction as installments and settlements; indexes on `(company_id, next_due_on, id)` (the list's order, `next_due_on` nulls last) and `(company_id, partner_id)` |
+| `finance.installments` | installments; primary key `(title_id, number)`; `settled` stored, `CHECK (settled BETWEEN 0 AND amount)` |
+| `finance.settlements` | settlements; `CHECK`s `amount > 0`, `interest >= 0`, `discount >= 0`, `amount + interest - discount > 0`; indexes on `(company_id, settled_on DESC, id DESC)`, `(title_id)`, `(account_id)` |
 | `finance.contracts` | contracts; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
-| `finance.purchases` | purchases |
+| `finance.purchases` | purchases; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, producer_id)` |
 | `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
 | `finance.purchase_items` | the items of each purchase |
-| `finance.sales` | sales; unique `movement_id` |
+| `finance.sales` | sales; unique `movement_id`; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
 | `finance.sale_items` | the items of each sale |
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
 | `finance.settings` | one row per company |
-| `finance.freights` | freights; index on `ticket_id` |
+| `finance.freights` | freights; indexes on `(company_id, created_at DESC, id DESC)`, `(company_id, ticket_id)`, and `(company_id, carrier_id)` |
 | `finance.freight_payments` | the payment of each freight the company pays, 1:1 (primary key `freight_id`) |
-| `finance.withdrawals` | withdrawals; unique `movement_id` |
+| `finance.withdrawals` | withdrawals; unique `movement_id`; indexes on `(company_id, withdrawn_on DESC, id DESC)` and `(company_id, producer_id)` |
 | `finance.withdrawal_charges` | the fee of each withdrawal that has one, 1:1 (primary key `withdrawal_id`) |
-| `finance.input_purchases` | input purchases |
+| `finance.input_purchases` | input purchases; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, supplier_id)` |
 | `finance.input_purchase_items` | the items of each input purchase |
 | `finance.categories` | categories; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
 | `finance.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
+
+- Account `remove` and `purge` take `FOR UPDATE` on the account before checking it; every write of a transaction takes `FOR SHARE` on its account(s), by id.
+- Freight `value` is rounded to the cent with `rust_decimal`'s `MidpointAwayFromZero`, then converted with `i64::try_from`. Decimals are checked against their column (at most 3 places, within `NUMERIC(12,3)`) before the database, as `DomainError::Invalid`.
 
 ## Pending (do not implement until defined)
 
