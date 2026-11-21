@@ -413,6 +413,12 @@ All tables live in the `weighing` schema (see Migrations in `backend/CLAUDE.md`)
 - Every change of `ticket_stock` is guarded: `UPDATE ... WHERE stock_status = $expected` on a ticket not removed; 0 rows affected means another writer got there first, and the usecase does nothing more. `remove` and `purge` take `FOR UPDATE` on the ticket before checking its status.
 - Aliases are upserted in a fixed order (the product, the participants by `(partner_type, external_id)`, the discounts by `external_id`), rewriting a row only when its name changed (`... DO UPDATE ... WHERE name IS DISTINCT FROM EXCLUDED.name`).
 - Decimals are checked against their column (at most 3 places, within `NUMERIC(9,3)` or `NUMERIC(6,3)`) before the database, as `DomainError::Invalid`.
+- `ticket_participants (company_id, alias_id, partner_type)` references `participant_aliases (company_id, id, partner_type)`, which has `UNIQUE (company_id, id, partner_type)`, so a participant always points to an alias of its own type.
+- Size limits on what `register` receives, after trimming, as `DomainError::Invalid` with the field: codes (`external_id`, `scale_code`, and the codes of the product, participants, and discounts) up to 64 characters; names up to 200; each plate up to 10 after normalization; at most 5 trailer plates, 5 participants, and 30 discounts.
+- `revert` clears `stock_rejection`, like `repost`.
+- The stock job takes at most 500 tickets per run, each in its own transaction; a ticket that fails is logged (its id and company only) and skipped, and the run goes on.
+- `PATCH /participant-aliases/{id}`: an absent field means no change; `partner_id: null` unlinks, and linking a partner or setting `own_stock` clears the other.
+- Audit actions: `weighing.ticket.register`, `.request_stock`, `.repost`, `.revert`, `.apply_stock_result`, and `weighing.scale.alert_awaiting`.
 
 ## Pending (do not implement until defined)
 
