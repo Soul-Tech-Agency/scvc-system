@@ -54,13 +54,15 @@ const UPDATE_PURCHASE: &str = "
 UPDATE finance.purchases SET status = $3, version = version + 1
 WHERE company_id = $1 AND id = $2 AND status = $4 AND version = $5";
 
-const DELETE_SPOT: &str = "DELETE FROM finance.purchase_spot_prices WHERE purchase_id = $1";
+const DELETE_SPOT: &str =
+    "DELETE FROM finance.purchase_spot_prices WHERE company_id = $1 AND purchase_id = $2";
 
 const INSERT_SPOT: &str = "
 INSERT INTO finance.purchase_spot_prices (purchase_id, company_id, board_price_id, board_price, premium)
 VALUES ($1, $2, $3, $4, $5)";
 
-const DELETE_PURCHASE_ITEMS: &str = "DELETE FROM finance.purchase_items WHERE purchase_id = $1";
+const DELETE_PURCHASE_ITEMS: &str =
+    "DELETE FROM finance.purchase_items WHERE company_id = $1 AND purchase_id = $2";
 
 const INSERT_PURCHASE_ITEM: &str = "
 INSERT INTO finance.purchase_items (purchase_id, line, company_id, quantity, price_per_sack, board_price_id, value)
@@ -75,7 +77,8 @@ const UPDATE_SALE: &str = "
 UPDATE finance.sales SET buyer_id = $3, price_per_sack = $4, status = $5, version = version + 1
 WHERE company_id = $1 AND id = $2 AND status = $6 AND version = $7";
 
-const DELETE_SALE_ITEMS: &str = "DELETE FROM finance.sale_items WHERE sale_id = $1";
+const DELETE_SALE_ITEMS: &str =
+    "DELETE FROM finance.sale_items WHERE company_id = $1 AND sale_id = $2";
 
 const INSERT_SALE_ITEM: &str = "
 INSERT INTO finance.sale_items (sale_id, line, company_id, quantity, price_per_sack, fixation_id, board_price_id, value)
@@ -89,7 +92,8 @@ const UPDATE_WITHDRAWAL: &str = "
 UPDATE finance.withdrawals SET status = $3, version = version + 1
 WHERE company_id = $1 AND id = $2 AND status = $4 AND version = $5";
 
-const DELETE_CHARGE: &str = "DELETE FROM finance.withdrawal_charges WHERE withdrawal_id = $1";
+const DELETE_CHARGE: &str =
+    "DELETE FROM finance.withdrawal_charges WHERE company_id = $1 AND withdrawal_id = $2";
 
 const INSERT_CHARGE: &str = "
 INSERT INTO finance.withdrawal_charges (withdrawal_id, company_id, fee_per_sack, value)
@@ -116,7 +120,8 @@ SET carrier_id = $3, terms = $4, company_pays = $5, informed_value = $6, deleted
     version = version + 1
 WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL AND version = $8";
 
-const DELETE_FREIGHT_PAYMENT: &str = "DELETE FROM finance.freight_payments WHERE freight_id = $1";
+const DELETE_FREIGHT_PAYMENT: &str =
+    "DELETE FROM finance.freight_payments WHERE company_id = $1 AND freight_id = $2";
 
 const INSERT_FREIGHT_PAYMENT: &str = "
 INSERT INTO finance.freight_payments (freight_id, company_id, method, rate, measure, value, due_on)
@@ -334,10 +339,12 @@ async fn write_purchase(
                 return Ok(None);
             }
             sqlx::query(DELETE_SPOT)
+                .bind(purchase.company_id())
                 .bind(purchase.id())
                 .execute(&mut *conn)
                 .await?;
             sqlx::query(DELETE_PURCHASE_ITEMS)
+                .bind(purchase.company_id())
                 .bind(purchase.id())
                 .execute(&mut *conn)
                 .await?;
@@ -427,6 +434,7 @@ async fn write_sale(
                 return Ok(None);
             }
             sqlx::query(DELETE_SALE_ITEMS)
+                .bind(sale.company_id())
                 .bind(sale.id())
                 .execute(&mut *conn)
                 .await?;
@@ -484,6 +492,7 @@ async fn write_withdrawal(
             )
             .await?;
             sqlx::query(DELETE_CHARGE)
+                .bind(withdrawal.company_id())
                 .bind(withdrawal.id())
                 .execute(&mut *conn)
                 .await?;
@@ -594,6 +603,7 @@ async fn write_freight(
             )
             .await?;
             sqlx::query(DELETE_FREIGHT_PAYMENT)
+                .bind(freight.company_id())
                 .bind(freight.id())
                 .execute(&mut *conn)
                 .await?;

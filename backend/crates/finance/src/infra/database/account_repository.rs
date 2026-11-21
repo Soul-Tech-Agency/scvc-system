@@ -91,7 +91,8 @@ const UPDATE: &str = "
 UPDATE finance.accounts SET name = $3, kind = $4, opening_balance = $5, opening_on = $6, deleted_at = $7
 WHERE company_id = $1 AND id = $2";
 
-const DELETE_BANK: &str = "DELETE FROM finance.bank_accounts WHERE account_id = $1";
+const DELETE_BANK: &str =
+    "DELETE FROM finance.bank_accounts WHERE company_id = $1 AND account_id = $2";
 
 const INSERT_BANK: &str = "
 INSERT INTO finance.bank_accounts (account_id, company_id, bank_code, branch, number)
@@ -108,9 +109,10 @@ const HAS_TRANSACTIONS: &str =
 const BALANCE: &str = "
 SELECT (a.opening_balance + COALESCE((
   SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
-  FROM finance.transactions t WHERE t.account_id = a.id AND t.deleted_at IS NULL
+  FROM finance.transactions t
+  WHERE t.company_id = a.company_id AND t.account_id = a.id AND t.deleted_at IS NULL
 ), 0))::BIGINT
-FROM finance.accounts a WHERE a.id = $1";
+FROM finance.accounts a WHERE a.company_id = $1 AND a.id = $2";
 
 const DELETE: &str = "DELETE FROM finance.accounts WHERE company_id = $1 AND id = $2";
 
@@ -163,6 +165,7 @@ async fn has_transactions(conn: &mut PgConnection, id: Uuid) -> Result<bool, Rep
 
 async fn write_bank(conn: &mut PgConnection, account: &Account) -> Result<(), RepositoryError> {
     sqlx::query(DELETE_BANK)
+        .bind(account.company_id())
         .bind(account.id())
         .execute(&mut *conn)
         .await?;
@@ -302,6 +305,7 @@ impl AccountRepository for PgAccountRepository {
             return Ok(Outcome::Refused(Refusal::AccountNotFound));
         }
         let balance: i64 = sqlx::query_scalar(BALANCE)
+            .bind(account.company_id())
             .bind(account.id())
             .fetch_one(&mut *tx)
             .await?;

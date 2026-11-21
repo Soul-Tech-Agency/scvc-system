@@ -105,8 +105,10 @@ WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL
 FOR UPDATE";
 
 const IN_USE: &str = "
-SELECT EXISTS (SELECT 1 FROM finance.titles WHERE category_id = $1 AND deleted_at IS NULL)
-    OR EXISTS (SELECT 1 FROM finance.transactions WHERE category_id = $1 AND deleted_at IS NULL)";
+SELECT EXISTS (SELECT 1 FROM finance.titles WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)
+    OR EXISTS (
+      SELECT 1 FROM finance.transactions WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL
+    )";
 
 const REPORT: &str = "
 SELECT c.id, c.company_id, c.name, c.kind, c.system_key, c.created_at, c.deleted_at,
@@ -338,6 +340,7 @@ impl CategoryRepository for PgCategoryRepository {
             return Ok(Outcome::Refused(Refusal::CategoryNotFound));
         }
         let in_use: bool = sqlx::query_scalar(IN_USE)
+            .bind(category.company_id())
             .bind(category.id())
             .fetch_one(&mut *tx)
             .await?;

@@ -72,9 +72,9 @@ const LOCK: &str =
     "SELECT id FROM finance.board_prices WHERE company_id = $1 AND id = $2 FOR UPDATE";
 
 const IN_USE: &str = "
-SELECT EXISTS (SELECT 1 FROM finance.purchase_spot_prices WHERE board_price_id = $1)
-    OR EXISTS (SELECT 1 FROM finance.purchase_items WHERE board_price_id = $1)
-    OR EXISTS (SELECT 1 FROM finance.sale_items WHERE board_price_id = $1)";
+SELECT EXISTS (SELECT 1 FROM finance.purchase_spot_prices WHERE company_id = $1 AND board_price_id = $2)
+    OR EXISTS (SELECT 1 FROM finance.purchase_items WHERE company_id = $1 AND board_price_id = $2)
+    OR EXISTS (SELECT 1 FROM finance.sale_items WHERE company_id = $1 AND board_price_id = $2)";
 
 const DELETE: &str = "DELETE FROM finance.board_prices WHERE company_id = $1 AND id = $2";
 
@@ -170,6 +170,7 @@ impl BoardPriceRepository for PgBoardPriceRepository {
             return Ok(Outcome::Refused(Refusal::BoardPriceNotFound));
         }
         let in_use: bool = sqlx::query_scalar(IN_USE)
+            .bind(board_price.company_id())
             .bind(board_price.id())
             .fetch_one(&mut *tx)
             .await?;
