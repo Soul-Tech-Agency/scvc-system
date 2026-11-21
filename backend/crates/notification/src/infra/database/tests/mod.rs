@@ -11,6 +11,17 @@ use crate::enterprise::entities::Delivery;
 use crate::enterprise::entities::delivery::tests::fields;
 use crate::enterprise::value_objects::Template;
 
+const OUTBOX_MIGRATION: &str =
+    include_str!("../../../../../../app/migrations/20261120000000_create_outbox_events.up.sql");
+
+async fn create_outbox(pool: &PgPool) {
+    sqlx::raw_sql("CREATE SCHEMA outbox")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(OUTBOX_MIGRATION).execute(pool).await.unwrap();
+}
+
 fn action(entity_id: Uuid) -> ActionPerformed {
     ActionPerformed::new(
         &Caller::system(None),
@@ -42,9 +53,10 @@ async fn saved(repository: &PgDeliveryRepository, delivery: Delivery) -> Deliver
     delivery
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn register_saves_the_delivery_with_its_action(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgDeliveryRepository::new(pool.clone());
     let event_id = Uuid::now_v7();
     let user_id = Uuid::now_v7();
@@ -83,9 +95,10 @@ async fn register_saves_the_delivery_with_its_action(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_second_delivery_for_the_same_event_user_and_channel_is_a_conflict(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgDeliveryRepository::new(pool.clone());
     let event_id = Uuid::now_v7();
     let user_id = Uuid::now_v7();
@@ -105,9 +118,10 @@ async fn a_second_delivery_for_the_same_event_user_and_channel_is_a_conflict(poo
     assert_eq!(outbox_types(&pool).await.len(), 1);
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn the_table_rejects_an_unknown_channel_or_template(pool: PgPool) {
+    create_outbox(&pool).await;
     let insert = |channel: &'static str, template: &'static str| {
         sqlx::query(
             "INSERT INTO notification.deliveries (id, event_id, user_id, channel, destination, template, sent_at)
@@ -130,9 +144,10 @@ async fn the_table_rejects_an_unknown_channel_or_template(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn record_inbox_writes_once(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgDeliveryRepository::new(pool.clone());
     let entry = entry("notification.LoginCodeRequested");
 
@@ -142,9 +157,10 @@ async fn record_inbox_writes_once(pool: PgPool) {
     assert!(repository.is_processed(&entry).await.unwrap());
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_user_deletes_only_their_deliveries_once_per_event(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgDeliveryRepository::new(pool.clone());
     let event_id = Uuid::now_v7();
     let user_id = Uuid::now_v7();
