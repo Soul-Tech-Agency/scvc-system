@@ -102,6 +102,11 @@ async fn run(
     auth_config: auth::AuthConfig,
     gateway: Arc<dyn notification::MessageGateway>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if config.app_env == AppEnv::Development {
+        tracing::warn!(
+            "APP_ENV=development: messages and access codes go to the log instead of being sent; never use it in production"
+        );
+    }
     let pool = PgPoolOptions::new()
         .max_connections(config.database_max_connections)
         .connect(&config.database_url)
