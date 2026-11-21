@@ -133,6 +133,11 @@ Questions 1 to 3 of the first version are answered (section 0). Still open:
 2. **Rates from 2027:** who provides each state's and municipality's IBS rate and the CBS rate until the calculator carries them: the accountant, per company, in the system?
 3. **Producer purchases:** should the system compute the presumed credit of a purchase from a rural producer who isn't a taxpayer, or check the IBS/CBS of the notes received? The calculator does neither alone; it would be a new feature.
 4. **Sending data out:** is calling the Receita's online calculator acceptable (sale values and codes, no personal data, but the company's operations), as a fallback when ours is down? The recommendation is no.
+5. **MEI:** a company with `tax_regime` `Mei` is outside both calculators. Refuse its notes with a message (provisional), or issue without IBS/CBS values? Does any client issue as MEI?
+6. **Option for the regular IBS/CBS regime:** may a Simples company in the system have opted to pay IBS and CBS in the regular regime? If so, the profile gets that option (section 11), set by the owner with the accountant.
+7. **The Simples rates of each month:** who types the month's effective-rate line from the PGDAS-D (the owner, the accountant), and may a note use the calculator's first-bracket rates when the month's line is missing (provisional: no, the note is refused)?
+8. **Simples in 2026:** does a Simples company's NF-e carry the IBS/CBS values already in 2026, or only from 2027? A question for the accountant; the calculator answers whatever date it gets.
+9. **Texts** of the new rule codes (`tax_calculation_refused`, `tax_calculator_unavailable`, `simples_rates_missing`): the placeholders in sections 12 and 13 until approved.
 
 ## 10. Deployment: two calculators, one image
 
