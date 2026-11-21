@@ -56,6 +56,28 @@ There is **no field for the producer's regime or the buyer's profile**: they dec
 
 ## 5. Coverage for grain
 
+Read from the calculator's tables built from release 1.7.2 (scripts up to `V0073`), valid on 2026-11-21. The reductions apply to CBS and both IBS parts alike.
+
+| Case | `cClassTrib` (CST) | Reduction | NCMs it accepts |
+|---|---|---|---|
+| Taxed in full | `000001` (000) | none | any |
+| Agricultural products in natura | `200036` (200) | 60% | not limited by NCM (it depends on the product being in natura) |
+| Food for human consumption, LC 214 Annex VII | `200034` (200) | 60% | chapters 07, 10, 12... (soy 1201, corn 1005, wheat 1001, sorghum 1007 all pass the check) |
+| Agricultural inputs, Annex IX | `200038` (200) | 60% | idem |
+| Agricultural inputs with deferral, Annex IX | `515001` (515) | 60%, and the rest deferred | idem |
+| Basic basket, Annex I (rice, beans, flours) | `200003` (200) | 100% | only the listed NCMs (e.g., rice 1006.30, beans 0713.33); **not** soy, corn, or wheat in grain |
+| Supply by a rural producer who isn't a taxpayer | `410014` (410) | no IBS/CBS on the note | any |
+| Supply by an agricultural cooperative to a member outside the regular regime; cooperatives in the specific regime | `200054`, `200020` (200) | 100% | — |
+| Exports | `410004`, `550001`, `400001`... | no tax / suspension | — |
+
+What the calculator does **not** decide or cover for this business:
+
+- **Which of these applies.** The same NCM (corn) passes the check for `000001`, `200034`, `200036`, `200038`, and `515001`: the destination of the grain (food, feed, input, resale), the buyer's profile, and whether the producer opted into the regular regime pick the line. That is the accountant's rule (`TaxRule`), as today.
+- **Whether a rural producer is a taxpayer** (revenue limit, the option to join the regular regime) and the **presumed credit** of who buys from a non-taxpayer producer: that is the buyer's period assessment (apuração), which the calculator says it doesn't do.
+- **ICMS** (deferral, interstate rates, the ICMS of each state), **PIS/COFINS** in 2026, and **Funrural**: none is computed.
+- **Storage services** (the withdrawal fee, the storage fee) are services with an NBS and, if the company issues service notes, an NFS-e; the system issues none today. The DANFSe generator would only matter then.
+- **Sales to be priced (a fixar), complementary notes, returns of stored grain, transfers** (`fiscal` Pending, backlog #15, #19, #20): the calculator computes whatever classification it receives, but which one each takes is still open.
+
 ## 6. Reform timeline
 
 From LC 214/2025 and EC 132/2023; the dates are the law's, and the accountant confirms how they reach this company.
