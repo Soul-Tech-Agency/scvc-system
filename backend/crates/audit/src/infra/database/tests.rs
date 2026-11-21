@@ -1146,3 +1146,78 @@ mod qa_tests {
         );
     }
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn every_request_partition_inherits_the_request_id_index(pool: PgPool) {
+    setup(&pool).await;
+
+    let missing: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname::text FROM pg_inherits i \
+         JOIN pg_class c ON c.oid = i.inhrelid \
+         JOIN pg_class p ON p.oid = i.inhparent \
+         JOIN pg_namespace n ON n.oid = p.relnamespace \
+         WHERE n.nspname = 'audit' AND p.relname = 'request_records' \
+           AND NOT EXISTS (SELECT 1 FROM pg_indexes x \
+             WHERE x.schemaname = 'audit' AND x.tablename = c.relname \
+               AND x.indexdef LIKE '%(request_id)')",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let partitions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_inherits i JOIN pg_class p ON p.oid = i.inhparent \
+         WHERE p.relname = 'request_records'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert!(partitions >= 3);
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_request_id_filter_never_crosses_companies(pool: PgPool) {
+    setup(&pool).await;
+    let repository = PgRequestRecordRepository::new(pool);
+    let company_id = Uuid::now_v7();
+    let ours = request_by(company_id, Uuid::now_v7());
+    let theirs = RequestRecord::new(RequestRecordFields {
+        company_id: Some(Uuid::now_v7()),
+        request_id: ours.request_id(),
+        ..request_record::tests::fields(ActorKind::User, Some(Uuid::now_v7()))
+    })
+    .unwrap();
+    repository.register(&ours, NONE).await.unwrap();
+    repository.register(&theirs, NONE).await.unwrap();
+
+    let found = repository
+        .list(
+            company_id,
+            &RequestRecordFilter {
+                request_id: Some(ours.request_id()),
+                ..RequestRecordFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+    let unknown = repository
+        .list(
+            company_id,
+            &RequestRecordFilter {
+                request_id: Some(Uuid::now_v7()),
+                ..RequestRecordFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(found.total, 1);
+    assert_eq!(found.items[0].id(), ours.id());
+    assert_eq!(unknown.total, 0);
+    assert!(unknown.items.is_empty());
+}
