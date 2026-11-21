@@ -58,6 +58,17 @@ There is **no field for the producer's regime or the buyer's profile**: they dec
 
 ## 6. Reform timeline
 
+From LC 214/2025 and EC 132/2023; the dates are the law's, and the accountant confirms how they reach this company.
+
+| Year | CBS | IBS | Old taxes | The calculator |
+|---|---|---|---|---|
+| 2026 | 0.9%, test: shown on the note, offset against PIS/COFINS, not paid when the obligations are met | 0.1% (state), test | PIS, COFINS, ICMS, ISS, IPI as today | knows the rates; `aliquotasNominais` forbidden |
+| 2027–2028 | in force at the full rate (less 0.1 point) | 0.1% (0.05% state, 0.05% municipal), test | PIS and COFINS end; IPI zero outside the ZFM; Imposto Seletivo starts; ICMS and ISS as today | rates sent by the caller (`CALCULO_SIMULADO`) |
+| 2029–2032 | full | grows as ICMS and ISS shrink | ICMS and ISS at 90%, 80%, 70%, 60% of their rates | same, as published |
+| 2033 | full | full | ICMS and ISS end | — |
+
+**ICMS is outside the calculator** and stays on grain notes until 2032 (including the deferral on corn that `fiscal` Pending 1 mentions), as do PIS/COFINS in 2026 and the rural producer's Funrural. The calculator replaces none of the accountant's rules for them.
+
 ## 7. Risks
 
 ## 8. Recommendation
