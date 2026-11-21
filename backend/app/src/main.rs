@@ -41,6 +41,7 @@ async fn main() -> ExitCode {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+    std::panic::set_hook(Box::new(log_panic));
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -315,6 +316,18 @@ async fn requeue_failed(args: &[String]) -> ExitCode {
     }
 }
 
+fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
+    match info.location() {
+        Some(location) => tracing::error!(
+            file = location.file(),
+            line = location.line(),
+            column = location.column(),
+            "panicked"
+        ),
+        None => tracing::error!("panicked"),
+    }
+}
+
 fn message_gateway(config: &Config) -> Result<Arc<dyn notification::MessageGateway>, ConfigError> {
     if config.app_env == AppEnv::Development {
         return Ok(Arc::new(notification::ChannelRouter::new(
@@ -468,6 +481,44 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_panic_hook_logs_the_location_but_never_the_message() {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(log_panic));
+
+        let result = tracing::subscriber::with_default(subscriber, || {
+            std::panic::catch_unwind(|| panic!("secret-payload-123"))
+        });
+
+        std::panic::set_hook(previous);
+        assert!(result.is_err());
+        let output = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        assert!(output.contains("ERROR"));
+        assert!(output.contains("panicked"));
+        assert!(output.contains("main.rs"));
+        assert!(!output.contains("secret-payload-123"));
     }
 
     #[test]
