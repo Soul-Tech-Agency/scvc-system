@@ -36,6 +36,5 @@ pub fn subscribers(
     recipients: Arc<dyn RecipientDirectory>,
     config: NotificationConfig,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    let _ = (pool, gateway, recipients, config);
-    todo!()
+    infra::events::subscribers(pool, gateway, recipients, config)
 }
