@@ -1,0 +1,26 @@
+SET LOCAL lock_timeout = '5s';
+
+DROP TABLE finance.inbox;
+DROP TABLE finance.freight_payments;
+DROP TABLE finance.freights;
+DROP TABLE finance.input_purchase_items;
+DROP TABLE finance.input_purchases;
+DROP TABLE finance.withdrawal_charges;
+DROP TABLE finance.withdrawals;
+DROP TABLE finance.sale_items;
+DROP TABLE finance.sales;
+DROP TABLE finance.purchase_items;
+DROP TABLE finance.purchase_spot_prices;
+DROP TABLE finance.purchases;
+DROP TABLE finance.settings;
+DROP TABLE finance.board_prices;
+DROP TABLE finance.contract_links;
+DROP TABLE finance.fixations;
+DROP TABLE finance.contracts;
+DROP TABLE finance.settlements;
+DROP TABLE finance.installments;
+DROP TABLE finance.titles;
+DROP TABLE finance.transactions;
+DROP TABLE finance.categories;
+DROP TABLE finance.bank_accounts;
+DROP TABLE finance.accounts;
