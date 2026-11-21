@@ -168,6 +168,42 @@ impl EnsurePartitionsUseCase {
 
 ## 6. inventory
 
+Rules: [inventory](../../backend/crates/inventory/CLAUDE.md) and its [product categories](../../backend/crates/inventory/docs/product-categories.md).
+
+```rust
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()>;
+pub const PERMISSIONS: &[&str];   // product:*, harvest:*, movement:create, movement:read, stock_balance:read
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+pub use infra::http::ApiDoc;
+pub fn router(pool: PgPool, partners: Arc<dyn PartnerDirectory>, memberships: Arc<dyn MembershipDirectory>, companies: Arc<dyn CompanyDirectory>) -> Router;
+// no subscribers in wave 1: they come with #6, #9, and #14
+
+// ports, application/ports/
+#[async_trait] pub trait PartnerDirectory: Send + Sync {
+    async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError>;
+    async fn names(&self, company_id: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError>;
+}
+#[async_trait] pub trait MembershipDirectory: Send + Sync {
+    async fn allows(&self, company_id: Uuid, user_id: Uuid, permission: &str) -> Result<bool, UseCaseError>;
+}
+#[async_trait] pub trait CompanyDirectory: Send + Sync {
+    async fn documents(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, Document>, UseCaseError>;
+}
+
+// public queries, application/queries/ (take &PgPool, skip removed records, empty input → empty output)
+pub struct ProductSummary { pub id: Uuid, pub name: String, pub category: String, pub subcategory: Option<String>, pub unit: String }
+pub async fn find_products(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<ProductSummary>, RepositoryError>;
+pub struct HarvestSummary { pub id: Uuid, pub name: String, pub crop: String, pub starts_on: NaiveDate, pub ends_on: NaiveDate }
+pub async fn find_harvests(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<HarvestSummary>, RepositoryError>;
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BalanceKey { pub product_id: Uuid, pub owner_id: Option<Uuid>, pub harvest_id: Option<Uuid> }
+pub async fn find_balances(pool: &PgPool, company_id: Uuid, keys: &[BalanceKey]) -> Result<HashMap<BalanceKey, i64>, RepositoryError>;
+    // one entry per key asked, 0 when there is no balance
+```
+
+- Category, subcategory, unit, and crop cross the boundary as their stored text (`grain`, `corn`, `kilogram`), as the doc says; `ProductCategory` stays inside `inventory`.
+- `MembershipDirectory::allows` is true for an owner, or a member holding `permission`; false for a non-member or a removed company.
+
 ## 7. app wiring
 
 ## 8. Migrations
