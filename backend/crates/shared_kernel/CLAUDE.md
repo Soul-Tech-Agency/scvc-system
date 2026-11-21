@@ -422,7 +422,7 @@ WHERE failed_at IS NOT NULL AND NOT sensitive
 ```
 
 - `expire_sensitive` is used only by `app`'s auth cleanup job. It locks the pending sensitive events (`sensitive AND failed_at IS NULL`, `FOR UPDATE SKIP LOCKED`), keeps those whose `expires_at` has passed (checked in Rust as in `retry`), and marks them failed with `last_error = 'sensitive event expired'` and the payload cleared to `'{}'`, whether or not their type has a subscriber. It returns how many.
-- `enqueue` and `enqueue_events` refuse an envelope whose payload is `null` (its event failed to serialize) with `RepositoryError::Unexpected`, writing nothing: every event is a struct, so a real payload is never `null`.
+- `enqueue` and `enqueue_events` refuse an envelope whose payload is `null` (its event failed to serialize) with `RepositoryError::Unexpected`, writing nothing. Every event is a struct with named fields, so its payload is a JSON object, never `null`; a unit struct (`struct Ping;`) would serialize to `null` and always be rejected, so an event never is one.
 
 - `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`.
 - `inbox::contains` is for a subscriber whose effect can't be in the transaction (sending a message): it checks before acting.
