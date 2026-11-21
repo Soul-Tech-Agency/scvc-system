@@ -1,23 +1,19 @@
 use chrono::Utc;
+use shared_kernel::PageRequest;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{DomainError, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, balance, outbox_types, registered, saved_harvest, saved_product, single};
+use super::{
+    balance, boxed, done, outbox_types, refusal, registered, saved_harvest, saved_product, single,
+};
 use crate::application::repositories::{MovementFilter, MovementRepository};
+use crate::application::repositories::{Outcome, Refusal};
 use crate::enterprise::entities::harvest::tests::soybean_2025;
 use crate::enterprise::entities::product::tests::{diesel, soybean};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine};
 use crate::enterprise::value_objects::MovementOrigin;
 use crate::infra::database::PgMovementRepository;
-
-fn rule<T>(result: &Result<T, UseCaseError>) -> Option<&'static str> {
-    match result {
-        Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => Some(code),
-        _ => None,
-    }
-}
 
 fn transfer(
     purpose: Option<TransferPurpose>,
@@ -157,10 +153,10 @@ async fn an_exit_without_stock_writes_nothing(pool: PgPool) {
     let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -6, 0);
 
     let result = repository
-        .register(vec![exit.clone()], &action(exit.id()), &[])
+        .register(vec![exit.clone()], boxed(exit.id()), &[])
         .await;
 
-    assert_eq!(rule(&result), Some("insufficient_stock"));
+    assert_eq!(refusal(result), Some(Refusal::InsufficientStock));
     assert_eq!(
         balance(&pool, company_id, fuel.id(), None, None).await,
         Some((5, 50))
@@ -199,7 +195,7 @@ async fn concurrent_exits_never_take_more_than_the_balance(pool: PgPool) {
             let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -4, 0);
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![exit.clone()], &action(exit.id()), &[])
+                    .register(vec![exit.clone()], boxed(exit.id()), &[])
                     .await
             })
         })
@@ -208,10 +204,10 @@ async fn concurrent_exits_never_take_more_than_the_balance(pool: PgPool) {
     let mut ok = 0;
     for task in tasks {
         let result = task.await.unwrap();
-        if result.is_ok() {
+        if matches!(result, Ok(Outcome::Done(_))) {
             ok += 1;
         } else {
-            assert_eq!(rule(&result), Some("insufficient_stock"));
+            assert_eq!(refusal(result), Some(Refusal::InsufficientStock));
         }
     }
 
@@ -269,14 +265,14 @@ async fn opposite_transfers_at_the_same_time_do_not_deadlock(pool: PgPool) {
             );
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![movement.clone()], &action(movement.id()), &[])
+                    .register(vec![movement.clone()], boxed(movement.id()), &[])
                     .await
             })
         })
         .collect();
 
     for task in tasks {
-        assert!(task.await.unwrap().is_ok());
+        done(task.await.unwrap());
     }
 
     assert_eq!(
@@ -448,10 +444,11 @@ async fn a_movement_is_reversed_only_once(pool: PgPool) {
     .await;
 
     let first = sale.reversal(Utc::now());
-    repository
-        .register(vec![first.clone()], &action(first.id()), &[])
-        .await
-        .unwrap();
+    done(
+        repository
+            .register(vec![first.clone()], boxed(first.id()), &[])
+            .await,
+    );
     registered(
         &pool,
         single(
@@ -467,14 +464,11 @@ async fn a_movement_is_reversed_only_once(pool: PgPool) {
     .await;
     let second = sale.reversal(Utc::now());
     let again = repository
-        .register(vec![second.clone()], &action(second.id()), &[])
+        .register(vec![second.clone()], boxed(second.id()), &[])
         .await;
 
     assert!(repository.is_reversed(sale.id()).await.unwrap());
-    assert!(matches!(
-        again,
-        Err(UseCaseError::Repository(RepositoryError::Conflict(name))) if name == "movements_reversal_key"
-    ));
+    assert_eq!(refusal(again), Some(Refusal::NotReversible));
     assert_eq!(
         balance(&pool, company_id, fuel.id(), None, None).await,
         Some((3, 10))
@@ -501,13 +495,10 @@ async fn a_movement_on_a_removed_product_is_a_conflict(pool: PgPool) {
     let entry = single(MovementKind::Entry, company_id, fuel.id(), None, None, 1, 0);
 
     let result = PgMovementRepository::new(pool.clone())
-        .register(vec![entry.clone()], &action(entry.id()), &[])
+        .register(vec![entry.clone()], boxed(entry.id()), &[])
         .await;
 
-    assert!(matches!(
-        result,
-        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
-    ));
+    assert_eq!(refusal(result), Some(Refusal::ProductNotFound));
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -582,14 +573,14 @@ async fn concurrent_transfers_into_a_new_balance_all_land(pool: PgPool) {
             );
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![movement.clone()], &action(movement.id()), &[])
+                    .register(vec![movement.clone()], boxed(movement.id()), &[])
                     .await
             })
         })
         .collect();
 
     for task in tasks {
-        assert!(task.await.unwrap().is_ok());
+        done(task.await.unwrap());
     }
 
     assert_eq!(

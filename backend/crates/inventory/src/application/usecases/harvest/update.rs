@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::snapshot;
 use crate::application::repositories::HarvestRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Harvest;
 use crate::enterprise::value_objects::rules::harvest_name_in_use;
 
@@ -61,7 +62,7 @@ impl UpdateHarvestUseCase {
             ActionPerformed::new(actor, "inventory.harvest.update", "harvest", harvest.id())
                 .before(before)
                 .after(snapshot(&harvest));
-        self.harvest_repository.update(&harvest, &action).await?;
+        accepted(self.harvest_repository.update(&harvest, &action).await?)?;
 
         Ok(UpdateHarvestResponse { data: harvest })
     }

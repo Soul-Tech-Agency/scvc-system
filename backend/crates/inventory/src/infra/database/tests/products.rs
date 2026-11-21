@@ -1,21 +1,15 @@
 use chrono::Utc;
 use shared_kernel::events::{EventEnvelope, ProductPurged};
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Caller, DomainError, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Caller, PageRequest};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, outbox_types, registered, saved_product, single};
+use super::{action, done, outbox_types, refusal, registered, saved_product, single};
+use crate::application::repositories::Refusal;
 use crate::application::repositories::{ProductFilter, ProductRepository};
 use crate::enterprise::entities::product::tests::{diesel, soybean};
 use crate::infra::database::PgProductRepository;
-
-fn rule(result: Result<(), UseCaseError>) -> Option<&'static str> {
-    match result {
-        Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => Some(code),
-        _ => None,
-    }
-}
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
@@ -88,10 +82,8 @@ async fn the_name_is_unique_among_products_not_removed(pool: PgPool) {
         .register(&duplicate, &action(duplicate.id()))
         .await;
 
-    assert!(
-        matches!(conflict, Err(RepositoryError::Conflict(name)) if name == "products_company_name_key")
-    );
-    assert!(after_removal.is_ok());
+    assert_eq!(refusal(conflict), Some(Refusal::ProductNameInUse));
+    assert_eq!(done(after_removal), ());
     assert!(
         repository
             .exists_name(company_id, "Diesel S10", None)
@@ -124,8 +116,8 @@ async fn remove_is_blocked_by_stock_and_purge_by_any_movement(pool: PgPool) {
     let removed = repository.remove(&product, &action(product.id())).await;
     let purged = repository.purge(&product, &action(product.id()), &[]).await;
 
-    assert_eq!(rule(removed), Some("product_has_stock"));
-    assert_eq!(rule(purged), Some("product_in_use"));
+    assert_eq!(refusal(removed), Some(Refusal::ProductHasStock));
+    assert_eq!(refusal(purged), Some(Refusal::ProductInUse));
     assert!(
         repository
             .find_by_id(company_id, product.id())
@@ -149,10 +141,11 @@ async fn purge_deletes_the_product_and_publishes_product_purged(pool: PgPool) {
         },
     );
 
-    repository
-        .purge(&product, &action(product.id()), &[event])
-        .await
-        .unwrap();
+    done(
+        repository
+            .purge(&product, &action(product.id()), &[event])
+            .await,
+    );
 
     assert!(
         repository

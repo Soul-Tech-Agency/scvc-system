@@ -1,15 +1,16 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::corrupt;
-use crate::application::repositories::{HarvestCost, HarvestFilter, HarvestRepository};
+use super::{corrupt, refuse_conflict};
+use crate::application::repositories::{
+    HarvestCost, HarvestFilter, HarvestRepository, Outcome, Refusal,
+};
 use crate::enterprise::entities::Harvest;
 use crate::enterprise::value_objects::Crop;
-use crate::enterprise::value_objects::rules::{harvest_has_stock, harvest_in_use, harvest_overlap};
 
 #[derive(FromRow)]
 struct HarvestRow {
@@ -128,43 +129,32 @@ pub(crate) struct PgHarvestRepository {
     pool: PgPool,
 }
 
-fn repository(error: sqlx::Error) -> UseCaseError {
-    RepositoryError::from(error).into()
-}
-
-async fn check_overlap(conn: &mut PgConnection, harvest: &Harvest) -> Result<(), UseCaseError> {
+async fn overlaps(conn: &mut PgConnection, harvest: &Harvest) -> Result<bool, RepositoryError> {
     sqlx::query(OVERLAP_LOCK)
         .bind(harvest.company_id())
         .bind(harvest.crop().as_str())
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
-    let overlaps: bool = sqlx::query_scalar(OVERLAPS)
+        .await?;
+    Ok(sqlx::query_scalar(OVERLAPS)
         .bind(harvest.company_id())
         .bind(harvest.crop().as_str())
         .bind(harvest.id())
         .bind(harvest.starts_on())
         .bind(harvest.ends_on())
         .fetch_one(&mut *conn)
-        .await
-        .map_err(repository)?;
-    if overlaps {
-        return Err(harvest_overlap().into());
-    }
-    Ok(())
+        .await?)
 }
 
-async fn lock(conn: &mut PgConnection, harvest: &Harvest) -> Result<(), UseCaseError> {
+async fn lock(conn: &mut PgConnection, harvest: &Harvest) -> Result<(), RepositoryError> {
     sqlx::query(LOCK)
         .bind(harvest.id())
         .bind(harvest.company_id())
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     Ok(())
 }
 
-async fn write_update(conn: &mut PgConnection, harvest: &Harvest) -> Result<(), UseCaseError> {
+async fn write_update(conn: &mut PgConnection, harvest: &Harvest) -> Result<(), RepositoryError> {
     sqlx::query(UPDATE)
         .bind(harvest.id())
         .bind(harvest.company_id())
@@ -173,9 +163,28 @@ async fn write_update(conn: &mut PgConnection, harvest: &Harvest) -> Result<(), 
         .bind(harvest.ends_on())
         .bind(harvest.deleted_at())
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     Ok(())
+}
+
+async fn exists(
+    conn: &mut PgConnection,
+    query: &'static str,
+    harvest: &Harvest,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(query)
+        .bind(harvest.id())
+        .bind(harvest.company_id())
+        .fetch_one(&mut *conn)
+        .await?)
+}
+
+fn name_in_use(error: RepositoryError) -> Result<Outcome<()>, RepositoryError> {
+    refuse_conflict(
+        error,
+        "harvests_company_name_key",
+        Refusal::HarvestNameInUse,
+    )
 }
 
 impl PgHarvestRepository {
@@ -266,10 +275,12 @@ impl HarvestRepository for PgHarvestRepository {
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(repository)?;
-        check_overlap(&mut tx, harvest).await?;
-        sqlx::query(INSERT)
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if overlaps(&mut tx, harvest).await? {
+            return Ok(Outcome::Refused(Refusal::HarvestOverlap));
+        }
+        let written = sqlx::query(INSERT)
             .bind(harvest.id())
             .bind(harvest.company_id())
             .bind(harvest.name())
@@ -279,71 +290,71 @@ impl HarvestRepository for PgHarvestRepository {
             .bind(harvest.created_at())
             .bind(harvest.deleted_at())
             .execute(&mut *tx)
-            .await
-            .map_err(repository)?;
+            .await;
+        if let Err(error) = written {
+            return name_in_use(error.into());
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn update(
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(repository)?;
-        check_overlap(&mut tx, harvest).await?;
-        write_update(&mut tx, harvest).await?;
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if overlaps(&mut tx, harvest).await? {
+            return Ok(Outcome::Refused(Refusal::HarvestOverlap));
+        }
+        if let Err(error) = write_update(&mut tx, harvest).await {
+            return name_in_use(error);
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn remove(
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(repository)?;
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
         lock(&mut tx, harvest).await?;
-        let has_stock: bool = sqlx::query_scalar(HAS_STOCK)
-            .bind(harvest.id())
-            .bind(harvest.company_id())
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(repository)?;
-        if has_stock {
-            return Err(harvest_has_stock().into());
+        if exists(&mut tx, HAS_STOCK, harvest).await? {
+            return Ok(Outcome::Refused(Refusal::HarvestHasStock));
         }
         write_update(&mut tx, harvest).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
-    async fn purge(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(repository)?;
+    async fn purge(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
         lock(&mut tx, harvest).await?;
-        let in_use: bool = sqlx::query_scalar(IN_USE)
-            .bind(harvest.id())
-            .bind(harvest.company_id())
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(repository)?;
-        if in_use {
-            return Err(harvest_in_use().into());
+        if exists(&mut tx, IN_USE, harvest).await? {
+            return Ok(Outcome::Refused(Refusal::HarvestInUse));
         }
         sqlx::query(DELETE_BALANCES)
             .bind(harvest.id())
             .bind(harvest.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(repository)?;
+            .await?;
         sqlx::query(DELETE)
             .bind(harvest.id())
             .bind(harvest.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(repository)?;
+            .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn costs(

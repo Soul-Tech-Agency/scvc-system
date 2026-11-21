@@ -3,18 +3,21 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::events::EventEnvelope;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::corrupt;
-use crate::application::repositories::{MovementFilter, MovementRepository};
+use super::{corrupt, refuse_conflict};
+use crate::application::repositories::{
+    MovementAction, MovementFilter, MovementRepository, Outcome, Refusal,
+};
 use crate::enterprise::entities::stock_balance::{BalanceAddress, PricedLine};
-use crate::enterprise::entities::{BalanceState, Movement, MovementLine, price_lines};
+use crate::enterprise::entities::{
+    BalanceState, Movement, MovementLine, PricingError, price_lines,
+};
 use crate::enterprise::value_objects::MovementOrigin;
-use crate::enterprise::value_objects::rules::insufficient_stock;
 
 #[derive(FromRow)]
 struct MovementRow {
@@ -179,10 +182,6 @@ pub(crate) struct PgMovementRepository {
     pool: PgPool,
 }
 
-fn repository(error: sqlx::Error) -> UseCaseError {
-    RepositoryError::from(error).into()
-}
-
 fn into_movement(row: MovementRow, lines: Vec<MovementLine>) -> Result<Movement, RepositoryError> {
     let kind = MovementKind::from_str(&row.kind).map_err(corrupt)?;
     let purpose = row
@@ -239,14 +238,10 @@ async fn with_lines(
         .collect()
 }
 
-fn removed_conflict(what: &str) -> UseCaseError {
-    RepositoryError::Conflict(format!("{what}_removed")).into()
-}
-
 async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<HashSet<Uuid>, UseCaseError> {
+) -> Result<Outcome<HashSet<Uuid>>, RepositoryError> {
     let reversal = movements.iter().all(|m| m.kind() == MovementKind::Reversal);
     let mut products: Vec<Uuid> = movements
         .iter()
@@ -257,10 +252,9 @@ async fn lock_references(
     let locked = sqlx::query_as::<_, LockedProduct>(LOCK_PRODUCTS)
         .bind(&products)
         .fetch_all(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     if locked.len() != products.len() || (!reversal && locked.iter().any(|p| p.removed)) {
-        return Err(removed_conflict("product"));
+        return Ok(Outcome::Refused(Refusal::ProductNotFound));
     }
     let mut harvests: Vec<Uuid> = movements
         .iter()
@@ -277,25 +271,26 @@ async fn lock_references(
         let locked_harvests = sqlx::query_as::<_, LockedHarvest>(LOCK_HARVESTS)
             .bind(&harvests)
             .fetch_all(&mut *conn)
-            .await
-            .map_err(repository)?;
+            .await?;
         if locked_harvests.len() != harvests.len()
             || (!reversal && locked_harvests.iter().any(|h| h.removed))
         {
-            return Err(removed_conflict("harvest"));
+            return Ok(Outcome::Refused(Refusal::HarvestNotFound));
         }
     }
-    Ok(locked
-        .into_iter()
-        .filter(|p| p.category == "grain")
-        .map(|p| p.id)
-        .collect())
+    Ok(Outcome::Done(
+        locked
+            .into_iter()
+            .filter(|p| p.category == "grain")
+            .map(|p| p.id)
+            .collect(),
+    ))
 }
 
 async fn lock_balances(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<HashMap<BalanceAddress, BalanceState>, UseCaseError> {
+) -> Result<HashMap<BalanceAddress, BalanceState>, RepositoryError> {
     let mut addresses: Vec<BalanceAddress> = movements
         .iter()
         .flat_map(|m| {
@@ -316,16 +311,14 @@ async fn lock_balances(
         .bind(&owners)
         .bind(&harvests)
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     let rows = sqlx::query_as::<_, BalanceRow>(LOCK_BALANCES)
         .bind(&companies)
         .bind(&products)
         .bind(&owners)
         .bind(&harvests)
         .fetch_all(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -359,7 +352,10 @@ fn advance(balances: &mut HashMap<BalanceAddress, BalanceState>, priced: &[Price
     }
 }
 
-async fn apply(conn: &mut PgConnection, mut priced: Vec<PricedLine>) -> Result<(), UseCaseError> {
+async fn apply(
+    conn: &mut PgConnection,
+    mut priced: Vec<PricedLine>,
+) -> Result<bool, RepositoryError> {
     priced.sort_by_key(|l| l.address);
     for line in priced {
         let a = line.address;
@@ -372,8 +368,7 @@ async fn apply(conn: &mut PgConnection, mut priced: Vec<PricedLine>) -> Result<(
                 .bind(line.quantity)
                 .bind(line.cost)
                 .execute(&mut *conn)
-                .await
-                .map_err(repository)?;
+                .await?;
         } else {
             let done = sqlx::query(DECREASE)
                 .bind(a.company_id)
@@ -383,17 +378,16 @@ async fn apply(conn: &mut PgConnection, mut priced: Vec<PricedLine>) -> Result<(
                 .bind(-line.quantity)
                 .bind(line.cost)
                 .execute(&mut *conn)
-                .await
-                .map_err(repository)?;
+                .await?;
             if done.rows_affected() == 0 {
-                return Err(insufficient_stock().into());
+                return Ok(false);
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
-async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), UseCaseError> {
+async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), RepositoryError> {
     sqlx::query(INSERT_MOVEMENT)
         .bind(movement.id())
         .bind(movement.company_id())
@@ -407,8 +401,7 @@ async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), UseC
         .bind(movement.occurred_at())
         .bind(movement.created_at())
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     let lines = movement.lines();
     sqlx::query(INSERT_LINES)
         .bind(movement.id())
@@ -422,8 +415,7 @@ async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), UseC
         .bind(lines.iter().map(|l| l.quantity).collect::<Vec<_>>())
         .bind(lines.iter().map(|l| l.cost).collect::<Vec<_>>())
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     Ok(())
 }
 
@@ -518,22 +510,36 @@ impl MovementRepository for PgMovementRepository {
     async fn register(
         &self,
         movements: Vec<Movement>,
-        action: &ActionPerformed,
+        action: MovementAction,
         events: &[EventEnvelope],
-    ) -> Result<Vec<Movement>, UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(repository)?;
-        let grain = lock_references(&mut tx, &movements).await?;
+    ) -> Result<Outcome<Vec<Movement>>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let grain = match lock_references(&mut tx, &movements).await? {
+            Outcome::Done(grain) => grain,
+            Outcome::Refused(refusal) => return Ok(Outcome::Refused(refusal)),
+        };
         let mut balances = lock_balances(&mut tx, &movements).await?;
         let mut saved = Vec::with_capacity(movements.len());
         for mut movement in movements {
-            let priced = price_lines(&mut movement, &balances, &grain)?;
+            let priced = match price_lines(&mut movement, &balances, &grain) {
+                Ok(priced) => priced,
+                Err(PricingError::InsufficientStock) => {
+                    return Ok(Outcome::Refused(Refusal::InsufficientStock));
+                }
+                Err(PricingError::TooLarge) => return Ok(Outcome::Refused(Refusal::TooLarge)),
+            };
             advance(&mut balances, &priced);
-            apply(&mut tx, priced).await?;
-            insert(&mut tx, &movement).await?;
+            if !apply(&mut tx, priced).await? {
+                return Ok(Outcome::Refused(Refusal::InsufficientStock));
+            }
+            if let Err(error) = insert(&mut tx, &movement).await {
+                return refuse_conflict(error, "movements_reversal_key", Refusal::NotReversible);
+            }
             saved.push(movement);
         }
-        outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository)?;
-        Ok(saved)
+        let action = action(&saved);
+        outbox::enqueue(&mut tx, &action, events).await?;
+        tx.commit().await?;
+        Ok(Outcome::Done(saved))
     }
 }

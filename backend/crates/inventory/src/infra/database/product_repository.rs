@@ -1,14 +1,13 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::corrupt;
-use crate::application::repositories::{ProductFilter, ProductRepository};
+use super::{corrupt, refuse_conflict};
+use crate::application::repositories::{Outcome, ProductFilter, ProductRepository, Refusal};
 use crate::enterprise::entities::Product;
-use crate::enterprise::value_objects::rules::{product_has_stock, product_in_use};
 use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory};
 
 #[derive(FromRow)]
@@ -180,9 +179,9 @@ impl ProductRepository for PgProductRepository {
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(INSERT)
+        let written = sqlx::query(INSERT)
             .bind(product.id())
             .bind(product.company_id())
             .bind(product.name())
@@ -193,49 +192,63 @@ impl ProductRepository for PgProductRepository {
             .bind(product.created_at())
             .bind(product.deleted_at())
             .execute(&mut *tx)
-            .await?;
+            .await;
+        if let Err(error) = written {
+            return refuse_conflict(
+                error.into(),
+                "products_company_name_key",
+                Refusal::ProductNameInUse,
+            );
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        Ok(tx.commit().await?)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn update(
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(UPDATE)
+        let written = sqlx::query(UPDATE)
             .bind(product.id())
             .bind(product.company_id())
             .bind(product.name())
             .bind(product.normalized_name())
             .bind(product.deleted_at())
             .execute(&mut *tx)
-            .await?;
+            .await;
+        if let Err(error) = written {
+            return refuse_conflict(
+                error.into(),
+                "products_company_name_key",
+                Refusal::ProductNameInUse,
+            );
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        Ok(tx.commit().await?)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn remove(
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query(LOCK)
             .bind(product.id())
             .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         let has_stock: bool = sqlx::query_scalar(HAS_STOCK)
             .bind(product.id())
             .bind(product.company_id())
             .fetch_one(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         if has_stock {
-            return Err(product_has_stock().into());
+            return Ok(Outcome::Refused(Refusal::ProductHasStock));
         }
         sqlx::query(UPDATE)
             .bind(product.id())
@@ -244,11 +257,10 @@ impl ProductRepository for PgProductRepository {
             .bind(product.normalized_name())
             .bind(product.deleted_at())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(RepositoryError::from)?;
-        Ok(())
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn purge(
@@ -256,37 +268,33 @@ impl ProductRepository for PgProductRepository {
         product: &Product,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query(LOCK)
             .bind(product.id())
             .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         let in_use: bool = sqlx::query_scalar(IN_USE)
             .bind(product.id())
             .bind(product.company_id())
             .fetch_one(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         if in_use {
-            return Err(product_in_use().into());
+            return Ok(Outcome::Refused(Refusal::ProductInUse));
         }
         sqlx::query(DELETE_BALANCES)
             .bind(product.id())
             .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         sqlx::query(DELETE)
             .bind(product.id())
             .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(RepositoryError::from)?;
-        Ok(())
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 }

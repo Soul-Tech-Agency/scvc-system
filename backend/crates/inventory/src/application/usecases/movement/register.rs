@@ -10,7 +10,10 @@ use super::{registered, snapshot, subject_ids};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::repositories::{HarvestRepository, MovementRepository, ProductRepository};
+use crate::application::repositories::{
+    HarvestRepository, MovementAction, MovementRepository, ProductRepository,
+};
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine, Product};
 use crate::enterprise::value_objects::rules::companies_not_same_owner;
 use crate::enterprise::value_objects::{AdjustmentDirection, MovementOrigin};
@@ -176,21 +179,25 @@ impl RegisterMovementUseCase {
             now,
         )?;
         let event = registered(actor, &movement, product.category().as_str(), None);
-        let action = ActionPerformed::new(
+        let base = ActionPerformed::new(
             actor,
             "inventory.movement.register",
             "movement",
             movement.id(),
         )
-        .after(snapshot(&movement))
         .subject_ids(subject_ids(&movement));
-        let saved = self
-            .movement_repository
-            .register(vec![movement], &action, &[event])
-            .await?
-            .into_iter()
-            .next()
-            .ok_or(UseCaseError::NotFound("movement"))?;
+        let action: MovementAction = Box::new(move |saved: &[Movement]| match saved.first() {
+            Some(movement) => base.after(snapshot(movement)),
+            None => base,
+        });
+        let saved = accepted(
+            self.movement_repository
+                .register(vec![movement], action, &[event])
+                .await?,
+        )?
+        .into_iter()
+        .next()
+        .ok_or(UseCaseError::NotFound("movement"))?;
 
         Ok(RegisterMovementResponse { data: saved })
     }
@@ -489,6 +496,8 @@ pub(crate) mod tests {
 
         assert_eq!(movement.lines()[0].cost, -732_000);
         assert_eq!(movement.used_in_harvest_id(), Some(f.harvest.id()));
+        let after = f.inventory.actions()[0].after.clone().unwrap();
+        assert_eq!(after["lines"][0]["cost"], -732_000);
         let balance = f.inventory.balance(f.at(&f.diesel, None, None));
         assert_eq!((balance.quantity, balance.value), (1_800_000, 1_098_000));
     }

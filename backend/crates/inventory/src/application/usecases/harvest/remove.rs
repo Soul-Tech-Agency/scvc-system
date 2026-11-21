@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::snapshot;
 use crate::application::repositories::HarvestRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Harvest;
 
 pub(crate) struct RemoveHarvestRequest {
@@ -45,7 +46,7 @@ impl RemoveHarvestUseCase {
             ActionPerformed::new(actor, "inventory.harvest.remove", "harvest", harvest.id())
                 .before(before)
                 .after(snapshot(&harvest));
-        self.harvest_repository.remove(&harvest, &action).await?;
+        accepted(self.harvest_repository.remove(&harvest, &action).await?)?;
 
         Ok(RemoveHarvestResponse { data: harvest })
     }

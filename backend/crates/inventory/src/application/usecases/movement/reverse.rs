@@ -6,7 +6,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{registered, snapshot, subject_ids};
-use crate::application::repositories::{MovementRepository, ProductRepository};
+use crate::application::repositories::{MovementAction, MovementRepository, ProductRepository};
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Movement;
 use crate::enterprise::value_objects::MovementOrigin;
 use crate::enterprise::value_objects::rules::movement_not_reversible;
@@ -93,19 +94,27 @@ impl ReverseMovementUseCase {
             .find(|r| r.origin() == MovementOrigin::Reversal(movement.id()))
             .cloned()
             .ok_or(UseCaseError::NotFound("movement"))?;
-        let action = ActionPerformed::new(
+        let base = ActionPerformed::new(
             actor,
             "inventory.movement.reverse",
             "movement",
             movement.id(),
         )
         .before(snapshot(&movement))
-        .after(snapshot(&primary))
         .subject_ids(subjects);
-        let saved = self
-            .movement_repository
-            .register(reversals, &action, &events)
-            .await?;
+        let primary_id = primary.id();
+        let action: MovementAction =
+            Box::new(
+                move |saved: &[Movement]| match saved.iter().find(|r| r.id() == primary_id) {
+                    Some(reversal) => base.after(snapshot(reversal)),
+                    None => base,
+                },
+            );
+        let saved = accepted(
+            self.movement_repository
+                .register(reversals, action, &events)
+                .await?,
+        )?;
         let data = saved
             .into_iter()
             .find(|r| r.id() == primary.id())

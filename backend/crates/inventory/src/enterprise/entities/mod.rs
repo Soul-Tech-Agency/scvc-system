@@ -6,7 +6,7 @@ pub(crate) mod stock_balance;
 pub(crate) use harvest::Harvest;
 pub(crate) use movement::{Movement, MovementDraft, MovementLine};
 pub(crate) use product::Product;
-pub(crate) use stock_balance::{BalanceState, StockBalance, price_lines};
+pub(crate) use stock_balance::{BalanceState, PricingError, StockBalance, price_lines};
 
 use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;

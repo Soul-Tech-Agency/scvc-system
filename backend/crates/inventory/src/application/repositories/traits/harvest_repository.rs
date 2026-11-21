@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::Outcome;
 use crate::enterprise::entities::Harvest;
 use crate::enterprise::value_objects::Crop;
 
@@ -48,12 +49,22 @@ pub(crate) trait HarvestRepository: Send + Sync {
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError>;
-    async fn update(&self, harvest: &Harvest, action: &ActionPerformed)
-    -> Result<(), UseCaseError>;
-    async fn remove(&self, harvest: &Harvest, action: &ActionPerformed)
-    -> Result<(), UseCaseError>;
-    async fn purge(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError>;
+    ) -> Result<Outcome<()>, RepositoryError>;
+    async fn update(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<Outcome<()>, RepositoryError>;
+    async fn remove(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<Outcome<()>, RepositoryError>;
+    async fn purge(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<Outcome<()>, RepositoryError>;
     async fn costs(
         &self,
         company_id: Uuid,

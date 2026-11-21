@@ -1,13 +1,15 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::events::EventEnvelope;
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeInventory, paginate};
-use crate::application::repositories::{MovementFilter, MovementRepository};
-use crate::enterprise::entities::{Movement, price_lines};
+use crate::application::repositories::{
+    MovementAction, MovementFilter, MovementRepository, Outcome, Refusal,
+};
+use crate::enterprise::entities::{Movement, PricingError, price_lines};
 use crate::enterprise::value_objects::MovementOrigin;
 
 fn matches(movement: &Movement, company_id: Uuid, filter: &MovementFilter) -> bool {
@@ -89,9 +91,9 @@ impl MovementRepository for FakeInventory {
     async fn register(
         &self,
         movements: Vec<Movement>,
-        action: &ActionPerformed,
+        action: MovementAction,
         events: &[EventEnvelope],
-    ) -> Result<Vec<Movement>, UseCaseError> {
+    ) -> Result<Outcome<Vec<Movement>>, RepositoryError> {
         let mut state = self.state();
         let grain: HashSet<Uuid> = state
             .products
@@ -108,9 +110,15 @@ impl MovementRepository for FakeInventory {
                     .iter()
                     .any(|m| m.origin() == MovementOrigin::Reversal(id))
             {
-                return Err(RepositoryError::Conflict("movements_reversal_key".into()).into());
+                return Ok(Outcome::Refused(Refusal::NotReversible));
             }
-            let priced = price_lines(&mut movement, &balances, &grain)?;
+            let priced = match price_lines(&mut movement, &balances, &grain) {
+                Ok(priced) => priced,
+                Err(PricingError::InsufficientStock) => {
+                    return Ok(Outcome::Refused(Refusal::InsufficientStock));
+                }
+                Err(PricingError::TooLarge) => return Ok(Outcome::Refused(Refusal::TooLarge)),
+            };
             for line in priced {
                 let balance = balances.entry(line.address).or_default();
                 balance.quantity += line.quantity;
@@ -126,7 +134,8 @@ impl MovementRepository for FakeInventory {
         }
         state.balances = balances;
         state.movements.extend(saved.iter().cloned());
-        state.record(action, events);
-        Ok(saved)
+        let action = action(&saved);
+        state.record(&action, events);
+        Ok(Outcome::Done(saved))
     }
 }

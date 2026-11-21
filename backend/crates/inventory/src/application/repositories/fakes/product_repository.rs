@@ -1,12 +1,11 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeInventory, paginate};
-use crate::application::repositories::{ProductFilter, ProductRepository};
+use crate::application::repositories::{Outcome, ProductFilter, ProductRepository, Refusal};
 use crate::enterprise::entities::Product;
-use crate::enterprise::value_objects::rules::{product_has_stock, product_in_use};
 
 fn matches(product: &Product, filter: &ProductFilter) -> bool {
     filter
@@ -79,44 +78,44 @@ impl ProductRepository for FakeInventory {
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         state.products.push(product.clone());
         state.record(action, &[]);
-        Ok(())
+        Ok(Outcome::Done(()))
     }
 
     async fn update(
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         if let Some(stored) = state.products.iter_mut().find(|p| p.id() == product.id()) {
             *stored = product.clone();
         }
         state.record(action, &[]);
-        Ok(())
+        Ok(Outcome::Done(()))
     }
 
     async fn remove(
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         if state
             .balances
             .iter()
             .any(|(a, b)| a.product_id == product.id() && b.quantity != 0)
         {
-            return Err(product_has_stock().into());
+            return Ok(Outcome::Refused(Refusal::ProductHasStock));
         }
         if let Some(stored) = state.products.iter_mut().find(|p| p.id() == product.id()) {
             *stored = product.clone();
         }
         state.record(action, &[]);
-        Ok(())
+        Ok(Outcome::Done(()))
     }
 
     async fn purge(
@@ -124,18 +123,18 @@ impl ProductRepository for FakeInventory {
         product: &Product,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), UseCaseError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         if state
             .movements
             .iter()
             .any(|m| m.lines().iter().any(|l| l.product_id == product.id()))
         {
-            return Err(product_in_use().into());
+            return Ok(Outcome::Refused(Refusal::ProductInUse));
         }
         state.products.retain(|p| p.id() != product.id());
         state.balances.retain(|a, _| a.product_id != product.id());
         state.record(action, events);
-        Ok(())
+        Ok(Outcome::Done(()))
     }
 }
