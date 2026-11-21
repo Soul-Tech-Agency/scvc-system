@@ -18,7 +18,7 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 
 | Home dashboard #27 + partner CNPJs #28 | Product Owner (w6, account 1) | specified, questions to the user (dashboard 1–20, CNPJs 2–16) | agent/w6 6ee7c0ee | user answers | answers back to PO; then designer (dashboard slice A) and Architect |
 | Design system + screens (slice #0, wave 1, wave 2) | Product Designer (design1, account 3) | specified: design system, slice #0, wave 1 (d961613e), wave 2 (0973b0ea); #10 contracts reserved | agent/design1 0973b0ea | design Q19–Q51 (design-system.md section 12); #27/#28 wait for user answers | Software Architect: API gaps (Q19, Q23–Q28, Q40–Q51); user: copy texts and Q25, Q31; then frontend-dev |
-| Frontend API gaps, class (a) deltas (docs/architecture/frontend-api-gaps.md, agent/w34 bbaa1994) | Dev A (inventory+weighing), Dev C (audit), Dev D (finance) | in progress since 23:45 | on top of agent/w34 | `ids` filters wait for U1, audit actor name for U2, freight trip date for U3, cancel texts for U4 | backend-qa + Code Reviewer per module; Database Architect on the audit index; then app regenerates openapi.json |
+| Frontend API gaps, class (a) deltas (docs/architecture/frontend-api-gaps.md) | Dev A (w32), Dev C (w33), Dev D (w36); assembly Dev B (w3) | QA verified, reviewed (Code Reviewer approved the assembly delta), Database Architect approved; assembled on main: fmt, clippy, 1222 tests, 256 DB tests, openapi.json up to date | agent/w3 9770e433 | `ids` filters wait for U1, audit actor name for U2, freight trip date for U3, cancel texts for U4 | merge into main waits for the user's authorization (no push) |
 
 ## Infrastructure note (2026-11-21 23:15)
 
