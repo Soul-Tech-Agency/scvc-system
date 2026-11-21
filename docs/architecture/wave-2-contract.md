@@ -276,4 +276,17 @@ All W2-W's, in `backend/app/`.
 
 ## 9. Migrations
 
+Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET LOCAL lock_timeout = '5s'`, a down file, no extension).
+
+| Schema | Block reserved | First migration |
+|---|---|---|
+| `weighing` | `20261122010000`–`20261122015900` | `20261122010000_create_weighing_tables` |
+| `finance` | `20261122020000`–`20261122025900` | `20261122020000_create_finance_tables` |
+| `inventory` | its wave 1 block, next free: `20261121030100` | none expected in this wave |
+| `notification` | its wave 1 block, next free: `20261121010100` | none expected in this wave |
+
+- Each first migration creates every table of its doc (including the #7 and #10 seams of section 1), its inbox, its `CHECK`s on every stored enum value, and composite FKs with `company_id` for every reference inside the module (`(company_id, scale_id)`, `(company_id, title_id)`, `(company_id, account_id)`, `(company_id, category_id)`, ...), with `UNIQUE (company_id, id)` on the referenced tables. Tables are empty then, so plain `CREATE INDEX` is fine.
+- References to other modules (`partner_id`, `product_id`, `harvest_id`, `ticket_id`, `movement_id`) have no FK, as always.
+- `weighing.tickets.net_weight_kg` and `final_weight_kg` are `GENERATED ALWAYS AS (...) STORED`; decimals are `NUMERIC(9,3)`, `NUMERIC(6,3)`, and `NUMERIC(12,3)` as the docs say.
+
 ## 10. Questions for the user
