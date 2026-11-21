@@ -136,3 +136,108 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use chrono::TimeZone;
+    use serde_json::json;
+
+    use super::*;
+    use crate::Caller;
+    use crate::events::EventEnvelope;
+
+    fn exit_without_options() -> TicketStockRequested {
+        TicketStockRequested {
+            ticket_id: Uuid::from_u128(1),
+            company_id: Uuid::from_u128(2),
+            kind: TicketStockKind::Exit,
+            product_id: Uuid::from_u128(3),
+            owner_id: None,
+            counterparty_id: None,
+            harvest_id: None,
+            quantity_grams: 1,
+            occurred_at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap(),
+        }
+    }
+
+    #[test]
+    fn an_exit_without_owner_counterparty_or_harvest_serializes_exactly() {
+        assert_eq!(
+            serde_json::to_value(exit_without_options()).ok(),
+            Some(json!({
+                "ticket_id": "00000000-0000-0000-0000-000000000001",
+                "company_id": "00000000-0000-0000-0000-000000000002",
+                "kind": "exit",
+                "product_id": "00000000-0000-0000-0000-000000000003",
+                "owner_id": null,
+                "counterparty_id": null,
+                "harvest_id": null,
+                "quantity_grams": 1,
+                "occurred_at": "2026-01-02T03:04:05Z"
+            }))
+        );
+    }
+
+    #[test]
+    fn missing_optional_fields_are_read_as_none() {
+        let json = json!({
+            "ticket_id": "00000000-0000-0000-0000-000000000001",
+            "company_id": "00000000-0000-0000-0000-000000000002",
+            "kind": "exit",
+            "product_id": "00000000-0000-0000-0000-000000000003",
+            "quantity_grams": 1,
+            "occurred_at": "2026-01-02T03:04:05Z"
+        });
+
+        assert_eq!(
+            serde_json::from_value::<TicketStockRequested>(json).ok(),
+            Some(exit_without_options())
+        );
+    }
+
+    #[test]
+    fn an_unknown_kind_is_rejected() {
+        let mut json = serde_json::to_value(exit_without_options()).unwrap();
+        json["kind"] = json!("transfer");
+
+        assert!(serde_json::from_value::<TicketStockRequested>(json).is_err());
+    }
+
+    #[test]
+    fn the_envelopes_carry_the_type_and_decode_back() {
+        let caller = Caller::system(None);
+        let requested = EventEnvelope::new(&caller, &exit_without_options());
+        let reversal = TicketStockReversalRequested {
+            ticket_id: Uuid::from_u128(1),
+            company_id: Uuid::from_u128(2),
+            movement_id: Uuid::from_u128(3),
+        };
+        let reversal_envelope = EventEnvelope::new(&caller, &reversal);
+        let alert = TicketsAwaitingStockDetected {
+            company_id: Uuid::from_u128(2),
+            scale_id: Uuid::from_u128(4),
+            scale_name: "Balança 1".into(),
+            responsible_user_id: Uuid::from_u128(5),
+            ticket_count: 1,
+        };
+        let alert_envelope = EventEnvelope::new(&caller, &alert);
+
+        assert_eq!(requested.event_type, "TicketStockRequested");
+        assert_eq!(
+            requested.decode::<TicketStockRequested>().ok(),
+            Some(exit_without_options())
+        );
+        assert_eq!(reversal_envelope.event_type, "TicketStockReversalRequested");
+        assert_eq!(
+            reversal_envelope
+                .decode::<TicketStockReversalRequested>()
+                .ok(),
+            Some(reversal)
+        );
+        assert_eq!(alert_envelope.event_type, "TicketsAwaitingStockDetected");
+        assert_eq!(
+            alert_envelope.decode::<TicketsAwaitingStockDetected>().ok(),
+            Some(alert)
+        );
+    }
+}

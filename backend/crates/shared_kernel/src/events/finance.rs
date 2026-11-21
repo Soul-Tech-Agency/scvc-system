@@ -119,3 +119,92 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use chrono::TimeZone;
+    use serde_json::json;
+
+    use super::*;
+    use crate::Caller;
+    use crate::events::EventEnvelope;
+
+    #[test]
+    fn a_purchase_with_a_harvest_serializes_it_and_a_missing_harvest_reads_as_none() {
+        let purchase = PurchaseRegistered {
+            purchase_id: Uuid::from_u128(1),
+            company_id: Uuid::from_u128(2),
+            producer_id: Uuid::from_u128(3),
+            product_id: Uuid::from_u128(4),
+            harvest_id: Some(Uuid::from_u128(5)),
+            quantity: 1,
+            occurred_at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 0, 0).unwrap(),
+        };
+        let json = serde_json::to_value(&purchase).unwrap();
+        assert_eq!(json["harvest_id"], "00000000-0000-0000-0000-000000000005");
+
+        let mut without = json.clone();
+        without.as_object_mut().unwrap().remove("harvest_id");
+        assert_eq!(
+            serde_json::from_value::<PurchaseRegistered>(without)
+                .unwrap()
+                .harvest_id,
+            None
+        );
+    }
+
+    #[test]
+    fn an_input_purchase_without_items_round_trips() {
+        let purchase = InputPurchaseRegistered {
+            input_purchase_id: Uuid::from_u128(1),
+            company_id: Uuid::from_u128(2),
+            occurred_at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 0, 0).unwrap(),
+            items: Vec::new(),
+        };
+        let json = serde_json::to_value(&purchase).unwrap();
+
+        assert_eq!(json["items"], json!([]));
+        assert_eq!(
+            serde_json::from_value::<InputPurchaseRegistered>(json).ok(),
+            Some(purchase)
+        );
+    }
+
+    #[test]
+    fn the_envelopes_carry_the_type_and_decode_back() {
+        let caller = Caller::system(None);
+        let purchase = PurchaseRegistered {
+            purchase_id: Uuid::from_u128(1),
+            company_id: Uuid::from_u128(2),
+            producer_id: Uuid::from_u128(3),
+            product_id: Uuid::from_u128(4),
+            harvest_id: None,
+            quantity: 1,
+            occurred_at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 0, 0).unwrap(),
+        };
+        let input = InputPurchaseRegistered {
+            input_purchase_id: Uuid::from_u128(1),
+            company_id: Uuid::from_u128(2),
+            occurred_at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 0, 0).unwrap(),
+            items: vec![InputPurchaseItem {
+                product_id: Uuid::from_u128(3),
+                quantity: 1,
+                cost: 1,
+            }],
+        };
+
+        let purchase_envelope = EventEnvelope::new(&caller, &purchase);
+        let input_envelope = EventEnvelope::new(&caller, &input);
+
+        assert_eq!(purchase_envelope.event_type, "PurchaseRegistered");
+        assert_eq!(
+            purchase_envelope.decode::<PurchaseRegistered>().ok(),
+            Some(purchase)
+        );
+        assert_eq!(input_envelope.event_type, "InputPurchaseRegistered");
+        assert_eq!(
+            input_envelope.decode::<InputPurchaseRegistered>().ok(),
+            Some(input)
+        );
+    }
+}
