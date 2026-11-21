@@ -50,9 +50,11 @@ impl From<FreightPaymentBody> for PaymentFields {
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct UpdateFreightBody {
+    #[schema(nullable = false)]
     carrier_id: Option<Uuid>,
-    #[schema(example = "cif")]
+    #[schema(example = "cif", nullable = false)]
     terms: Option<String>,
+    #[schema(nullable = false)]
     company_pays: Option<bool>,
     #[serde(default, deserialize_with = "nullable")]
     #[schema(nullable)]

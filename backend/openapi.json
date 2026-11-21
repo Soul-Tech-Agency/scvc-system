@@ -3945,16 +3945,10 @@
         "properties": {
           "carrier_id": {
             "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "company_pays": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "informed_value": {
             "format": "int64",
@@ -3975,10 +3969,7 @@
           },
           "terms": {
             "example": "cif",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           }
         },
         "type": "object"
