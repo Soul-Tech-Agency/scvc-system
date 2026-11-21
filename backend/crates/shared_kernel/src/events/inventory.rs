@@ -28,6 +28,10 @@ pub struct MovementRegistered {
     pub input_purchase_id: Option<Uuid>,
     pub purchase_id: Option<Uuid>,
     pub reverses_id: Option<Uuid>,
+    #[serde(default)]
+    pub reversed_kind: Option<MovementKind>,
+    #[serde(default)]
+    pub reversed_transfer_purpose: Option<TransferPurpose>,
     pub occurred_at: DateTime<Utc>,
     pub changes: Vec<BalanceChange>,
 }
@@ -107,6 +111,8 @@ mod tests {
             input_purchase_id: None,
             purchase_id: None,
             reverses_id: None,
+            reversed_kind: None,
+            reversed_transfer_purpose: None,
             occurred_at: Utc.with_ymd_and_hms(2026, 11, 21, 13, 30, 0).unwrap(),
             changes: vec![
                 BalanceChange {
@@ -166,6 +172,8 @@ mod tests {
                 "input_purchase_id": null,
                 "purchase_id": null,
                 "reverses_id": null,
+                "reversed_kind": null,
+                "reversed_transfer_purpose": null,
                 "occurred_at": "2026-11-21T13:30:00Z",
                 "changes": [
                     {
@@ -187,6 +195,60 @@ mod tests {
         );
         assert_eq!(MovementRegistered::TYPE, "MovementRegistered");
         const { assert!(!MovementRegistered::SENSITIVE) };
+    }
+
+    #[test]
+    fn a_reversal_carries_the_reversed_kind_and_purpose_in_its_exact_json() {
+        let reversal = MovementRegistered {
+            movement_id: id(7),
+            kind: MovementKind::Reversal,
+            transfer_purpose: None,
+            reverses_id: Some(id(1)),
+            reversed_kind: Some(MovementKind::Transfer),
+            reversed_transfer_purpose: Some(TransferPurpose::Sale),
+            changes: vec![],
+            ..movement_registered()
+        };
+
+        let json = serde_json::to_value(&reversal).unwrap();
+
+        assert_eq!(
+            json,
+            json!({
+                "movement_id": "00000000-0000-0000-0000-000000000007",
+                "company_id": "00000000-0000-0000-0000-000000000002",
+                "product_id": "00000000-0000-0000-0000-000000000003",
+                "category": "grain",
+                "kind": "reversal",
+                "transfer_purpose": null,
+                "counterparty_id": null,
+                "source_ticket_id": "00000000-0000-0000-0000-000000000004",
+                "input_purchase_id": null,
+                "purchase_id": null,
+                "reverses_id": "00000000-0000-0000-0000-000000000001",
+                "reversed_kind": "transfer",
+                "reversed_transfer_purpose": "sale",
+                "occurred_at": "2026-11-21T13:30:00Z",
+                "changes": []
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<MovementRegistered>(json).ok(),
+            Some(reversal)
+        );
+    }
+
+    #[test]
+    fn a_payload_without_the_reversal_fields_reads_them_as_none() {
+        let mut json = serde_json::to_value(movement_registered()).unwrap();
+        let object = json.as_object_mut().unwrap();
+        object.remove("reversed_kind");
+        object.remove("reversed_transfer_purpose");
+
+        assert_eq!(
+            serde_json::from_value::<MovementRegistered>(json).ok(),
+            Some(movement_registered())
+        );
     }
 
     #[test]
@@ -329,6 +391,8 @@ mod qa_tests {
             input_purchase_id: Some(id(8)),
             purchase_id: Some(id(9)),
             reverses_id: Some(id(1)),
+            reversed_kind: None,
+            reversed_transfer_purpose: None,
             occurred_at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap(),
             changes: vec![],
         }
@@ -350,6 +414,8 @@ mod qa_tests {
                 "input_purchase_id": "00000000-0000-0000-0000-000000000008",
                 "purchase_id": "00000000-0000-0000-0000-000000000009",
                 "reverses_id": "00000000-0000-0000-0000-000000000001",
+                "reversed_kind": null,
+                "reversed_transfer_purpose": null,
                 "occurred_at": "2026-01-02T03:04:05Z",
                 "changes": []
             }))
