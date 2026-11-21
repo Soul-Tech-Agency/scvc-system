@@ -1,4 +1,5 @@
 pub(crate) mod harvest;
+pub(crate) mod movement;
 pub(crate) mod product;
 
 #[cfg(test)]
