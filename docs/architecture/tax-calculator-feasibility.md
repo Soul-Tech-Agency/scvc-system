@@ -1,6 +1,16 @@
 # Feasibility: the Receita Federal tax calculator (CBS, IBS, IS)
 
-**Date:** 2026-11-21 · **Status:** study, no decision · **Read at:** the default branches of the three repositories on 2026-11-21 (regime regular `1.7.2`, Simples Nacional `1.0.2`).
+**Date:** 2026-11-21 · **Status:** decided by the user on 2026-11-21 (section 0); the design is in sections 10 to 13, not implemented · **Read at:** the default branches of the three repositories on 2026-11-21 (regime regular `1.7.2`, Simples Nacional `1.0.2`).
+
+## 0. Decisions taken (2026-11-21, backlog #26)
+
+1. **Option A:** the IBS and CBS values on the notes come from the official calculators, run as our own services; the accountant's rule keeps the classification (CST, `cClassTrib`), not the values.
+2. **Java on the server: allowed.**
+3. **When:** together with #11 and #12, on their way to production.
+4. **First slice:** only the NF-e of a sale (`IssueInvoiceUseCase`).
+5. **Simples Nacional is in:** there are clients in the Simples, and the user's own grain merchant is in it, so the Simples calculator comes too.
+
+Still open: section 9.
 
 ## 1. What each repository does
 
@@ -103,24 +113,23 @@ From LC 214/2025 and EC 132/2023; the dates are the law's, and the accountant co
 
 ## 8. Recommendation
 
-**Use the regime regular calculator as a separate service (option A), called by `fiscal` through a gateway, in phases; ignore the DANFSe generator; the Simples Nacional one only if question 3 says so.**
+**Decided (section 0):** both calculators, regime regular and Simples Nacional, as separate services (option A), called by `fiscal` through one gateway (section 13); the DANFSe generator is not used.
 
 - **Module: `fiscal`.** It already owns what the calculator needs and what it produces: the NCM (`ProductTax`), the accountant's rule per scope (`TaxRule.taxes`, where the CST and `cClassTrib` go), and the note (`NfeDocument`, whose items carry the IBS/CBS group). Not `finance` (it stores values, not taxes) and not a new module (the calculator is an outside engine, like SEFAZ). `fiscal` gets a `TaxCalculatorGateway` trait (`calculate(operation) -> per-item values or per-item errors`), implemented in `app` by an HTTP client to the container; no type of the calculator leaves `infra/gateways/`, as with `NfeGateway`.
 - **Flow:** when a note is built, `fiscal` sends the date, the place, and each item's NCM, value, and the rule's CST and `cClassTrib` to `POST /observabilidade/regime-geral`, puts the returned values on the note as they come, and refuses to issue (`DomainError::Rule`, code to define) when an item isn't `CALCULADO`/`CALCULO_SIMULADO`, with the calculator's message. The note also stores the calculator release used and its result, for the audit.
 - **Optionally, at rule registration:** check the `cClassTrib` against the product's NCM and the date through the calculator's open data, so a wrong rule is caught before a note.
 - **Phases:**
   1. Now, no code: the accountant's tax data (`fiscal` Pending 1) includes the IBS/CBS CST and `cClassTrib` per scope.
-  2. With #11/#12 in homologation: the container (image built by us from a pinned tag, offline, private network), the gateway, and tests with our grain cases; 2026 uses the test rates the calculator knows.
+  2. With #11/#12, before they go to production, the sale NF-e only: the two containers (section 10), the gateway, and tests with our grain cases, for a company in each regime; 2026 uses the test rates the calculator knows.
   3. Before 2027-01-01: the rates per UF and municipality (question 5), sent as `aliquotasNominais`, until the calculator carries them.
-- **Fallback:** if the server can't hold a JVM, option E (official tables loaded into `fiscal`, our own short computation for the few classifications in section 5). Not B (a pilot, and it sends every sale out) and not C (porting every release by hand).
+- **Fallback (no longer needed, Java is allowed):** option E (official tables loaded into `fiscal`, our own short computation for the few classifications in section 5). Not B (a pilot, and it sends every sale out) and not C (porting every release by hand).
 - **Effort, rough:** the image and its CI (Java 25 build, scan) and deploy: a few days of infra; the gateway, its adapter, and the note's IBS/CBS group: about one slice of `fiscal`; then a version bump with its test on every release that touches our classifications.
 
 ## 9. Questions for the user
 
-1. **Compute IBS and CBS with the official calculator** (the rule keeps only CST and `cClassTrib`, the values come from it), or keep the accountant's fixed values per rule as `fiscal` plans today?
-2. **Hosting:** may the server run one more service in Java (around half a gigabyte of memory)? If not, option E.
-3. **Simples Nacional:** is any client company, or a farm issuing with a CPF, in the Simples Nacional? Only then the second calculator is needed.
-4. **Service notes:** do the companies charge storage (the withdrawal fee) with an NFS-e? Today the system issues none; if they will, IBS/CBS on services and the DANFSe generator come in.
-5. **Rates from 2027:** who provides each state's and municipality's IBS rate and the CBS rate until the calculator carries them: the accountant, per company, in the system?
-6. **Producer purchases:** should the system compute the presumed credit of a purchase from a rural producer who isn't a taxpayer, or check the IBS/CBS of the notes received? The calculator does neither alone; it would be a new feature.
-7. **Sending data out:** is calling the Receita's online calculator acceptable (sale values and codes, no personal data, but the company's operations), as a fallback when ours is down? The recommendation is no.
+Questions 1 to 3 of the first version are answered (section 0). Still open:
+
+1. **Service notes:** do the companies charge storage (the withdrawal fee) with an NFS-e? Today the system issues none; if they will, IBS/CBS on services and the DANFSe generator come in.
+2. **Rates from 2027:** who provides each state's and municipality's IBS rate and the CBS rate until the calculator carries them: the accountant, per company, in the system?
+3. **Producer purchases:** should the system compute the presumed credit of a purchase from a rural producer who isn't a taxpayer, or check the IBS/CBS of the notes received? The calculator does neither alone; it would be a new feature.
+4. **Sending data out:** is calling the Receita's online calculator acceptable (sale values and codes, no personal data, but the company's operations), as a fallback when ours is down? The recommendation is no.
