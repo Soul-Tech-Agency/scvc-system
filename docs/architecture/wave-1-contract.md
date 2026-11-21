@@ -126,6 +126,7 @@ impl ChannelRouter { pub fn new(email: Arc<dyn MessageGateway>, whatsapp: Arc<dy
 - Libraries: `lettre` (`smtp-transport`, `builder`, `tokio1-rustls-tls`, no default features) and `reqwest` (`json`, `rustls-tls`, no default features), so no OpenSSL. Both clients time out at 10 seconds.
 - Each delivery saved goes with its `ActionPerformed` (`notification.delivery.register`); `PurgeUserDeliveriesUseCase` records one `notification.user_purged` with the count.
 - `SendCodeUseCase` returns `Ok` without writing when `expires_at` has passed, so the dispatcher deletes the event.
+- `notification.deliveries` has `CHECK`s restricting `channel` to `email`/`whatsapp` and `template` to the eleven `Template` values. **Kept as the doc says, pending the user:** deliveries stay until their user is purged (no retention period).
 
 ## 5. audit
 
@@ -312,3 +313,5 @@ Business decisions this contract doesn't take. Until answered, W1-I uses the pla
 | `name_in_use` | Já existe um produto / uma safra com este nome. |
 
 2. **Average cost in `GET /stock-balances`:** the doc says each balance comes "with its `value` and average cost", but the quantity is in grams, milliliters, or units, so cents per gram or milliliter is usually below 1 cent. In what unit is the average cost shown (per kg, per L, per unit), and how is it rounded? Recommendation: the API returns `average_cost` in cents per kg, L, or unit, rounded half up, for display only; the stock keeps using `value` and `quantity`.
+3. **Retention of `notification.deliveries`** (Database Architect): they hold destinations (personal data) and stay until their user is purged. Should they expire after a period? Until answered, the doc's behavior holds.
+4. **Late audit records of a purged subject** (Database Architect): they get the subject's random `replacement_id` from `purged_subjects`; the alternative is a pseudonym derived from the id. Until answered, the doc's behavior holds.
