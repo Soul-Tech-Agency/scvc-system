@@ -102,6 +102,8 @@ mod tests {
                 input_purchase_id: None,
                 purchase_id: None,
                 reverses_id: None,
+                reversed_kind: None,
+                reversed_transfer_purpose: None,
                 occurred_at: Utc::now(),
                 changes: vec![BalanceChange {
                     company_id,

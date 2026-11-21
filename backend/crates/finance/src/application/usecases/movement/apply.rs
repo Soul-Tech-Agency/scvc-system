@@ -245,6 +245,15 @@ impl ApplyMovementUseCase {
     ) -> Result<(), UseCaseError> {
         let company_id = movement.company_id;
         let now = Utc::now();
+        let must_exist = match (movement.reversed_kind, movement.reversed_transfer_purpose) {
+            (None, _) => false,
+            (Some(MovementKind::Exit), _) => true,
+            (
+                Some(MovementKind::Transfer),
+                Some(TransferPurpose::Sale | TransferPurpose::Purchase),
+            ) => true,
+            (Some(_), _) => return Ok(()),
+        };
         if let Some(purchase_id) = movement.purchase_id {
             let mut purchase = self
                 .repositories
@@ -337,6 +346,9 @@ impl ApplyMovementUseCase {
                     .withdrawals
                     .push(Write::Update(withdrawal, expected));
             }
+        }
+        if must_exist {
+            return Err(UseCaseError::NotFound("sale"));
         }
         Ok(())
     }
@@ -462,6 +474,8 @@ mod tests {
                 input_purchase_id: None,
                 purchase_id: None,
                 reverses_id: None,
+                reversed_kind: None,
+                reversed_transfer_purpose: None,
                 occurred_at: at("2026-03-10T10:00:00-03:00"),
                 changes,
             }
@@ -699,6 +713,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reversal_says_what_it_reverses_and_only_an_operation_is_waited_for() {
+        let s = setup();
+        let reversal = |kind, purpose| MovementRegistered {
+            reverses_id: Some(Uuid::now_v7()),
+            reversed_kind: Some(kind),
+            reversed_transfer_purpose: purpose,
+            ..s.movement(MovementKind::Reversal, vec![s.change(None, 10)])
+        };
+
+        let exit = s.apply(reversal(MovementKind::Exit, None)).await;
+        let sale = s
+            .apply(reversal(
+                MovementKind::Transfer,
+                Some(TransferPurpose::Sale),
+            ))
+            .await;
+        let entry = s.apply(reversal(MovementKind::Entry, None)).await;
+        let correction = s
+            .apply(reversal(
+                MovementKind::Transfer,
+                Some(TransferPurpose::Correction),
+            ))
+            .await;
+        let legacy = s
+            .apply(MovementRegistered {
+                reverses_id: Some(Uuid::now_v7()),
+                ..s.movement(MovementKind::Reversal, vec![s.change(None, 10)])
+            })
+            .await;
+
+        assert!(matches!(exit, Err(UseCaseError::NotFound(_))));
+        assert!(matches!(sale, Err(UseCaseError::NotFound(_))));
+        assert!(entry.unwrap());
+        assert!(correction.unwrap());
+        assert!(legacy.unwrap());
+    }
+
+    #[tokio::test]
     async fn other_movements_change_nothing() {
         let s = setup();
         let mut fuel_exit = s.movement(MovementKind::Exit, vec![s.change(None, -10)]);
@@ -790,6 +842,8 @@ mod qa_tests {
                 input_purchase_id: None,
                 purchase_id: None,
                 reverses_id: None,
+                reversed_kind: None,
+                reversed_transfer_purpose: None,
                 occurred_at: at("2026-03-10T10:00:00-03:00"),
                 changes,
             }
@@ -828,6 +882,7 @@ mod qa_tests {
         exit.counterparty_id = Some(Uuid::now_v7());
         let mut reversal = s.movement(MovementKind::Reversal, vec![s.change(None, 6_000_000)]);
         reversal.reverses_id = Some(exit.movement_id);
+        reversal.reversed_kind = Some(MovementKind::Exit);
 
         let first = s.apply(reversal).await;
         let second = s.apply(exit).await;
