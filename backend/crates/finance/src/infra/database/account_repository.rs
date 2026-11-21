@@ -287,7 +287,7 @@ impl AccountRepository for PgAccountRepository {
         if !lock(&mut tx, account, false).await? {
             return Ok(Outcome::Refused(Refusal::AccountNotFound));
         }
-        if opening_changed && has_transactions(&mut tx, &account).await? {
+        if opening_changed && has_transactions(&mut tx, account).await? {
             return Ok(Outcome::Refused(Refusal::AccountLockedByTransactions));
         }
         if let Err(error) = write_update(&mut tx, account).await {
@@ -331,7 +331,7 @@ impl AccountRepository for PgAccountRepository {
         if !lock(&mut tx, account, true).await? {
             return Ok(Outcome::Refused(Refusal::AccountNotFound));
         }
-        if has_transactions(&mut tx, &account).await? {
+        if has_transactions(&mut tx, account).await? {
             return Ok(Outcome::Refused(Refusal::AccountHasTransactions));
         }
         sqlx::query(DELETE)
