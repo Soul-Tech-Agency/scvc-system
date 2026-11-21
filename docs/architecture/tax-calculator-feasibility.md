@@ -152,3 +152,38 @@ Questions 1 to 3 of the first version are answered (section 0). Still open:
 
 - JVM flags: `-Xmx384m -XX:+UseSerialGC -XX:-UseBASE64Intrinsics` (the last one is the Receita's mitigation of 1.7.1). Serial GC suits a small heap with low traffic.
 - Updating: a new image tag in the deploy; the two restart one after the other, and `fiscal` retries a call that hits a restart (section 13).
+
+## 11. Which calculator: `FiscalProfile.tax_regime`
+
+`fiscal` picks the calculator from the issuer's profile (`TaxRegime`, the CRT), never from the buyer:
+
+| `tax_regime` (CRT) | IBS/CBS option of the company | Calculator | Endpoint |
+|---|---|---|---|
+| `Normal` (3) | — | regime regular | `POST /api/calculadora/observabilidade/regime-geral` |
+| `Simples` (1), `SimplesExcess` (2) | pays IBS/CBS inside the Simples (the default) | Simples Nacional | `POST /api/calculadora/observabilidade/simples-nacional/nao-assistido`, `CRT` 1 or 2 |
+| `Simples` (1), `SimplesExcess` (2) | opted to pay IBS/CBS in the regular regime (LC 214/2025 allows it) | regime regular for the values; the note keeps CRT 1 or 2 | as `Normal` |
+| `Mei` (4) | — | none: outside both calculators (`CRT=4` is out of the Simples one's scope) | the note is refused with a rule code until the user decides (question 5) |
+
+- The IBS/CBS option is not in `FiscalProfile` today: it needs a new field (e.g., `ibs_cbs_regular: bool`, default false), set by the owner with the accountant (question 6).
+- `SimplesExcess` (over the sublimit): the Simples calculator handles it (the IBS goes outside the Simples), with `impedimentoSublimite` in the rate line (section 12).
+- The choice is made in the usecase, from the profile read in the same flow, and recorded on the note (section 13), so a later change of regime never changes an issued note.
+
+## 12. What the Simples Nacional calculator needs
+
+The Simples calculator **does not compute the effective rate**: the rate that comes from the revenue of the last 12 months (RBT12) and the annex's brackets is the PGDAS-D's job, and its roadmap says so. The caller sends the rate line of the period; the calculator applies it per item, by activity.
+
+| Input | Meaning | Where it comes from in the system |
+|---|---|---|
+| `data`, `tpDoc` | taxable event date; 55 (NF-e) | the note |
+| `CRT`, `tpRegimeIBSCBS` | the issuer's regime and IBS/CBS option | `FiscalProfile.tax_regime` and the new option field (section 11) |
+| item `cAtivSN` | Simples activity code (2 characters, NT 2026.005); the calculator derives the **annex** from it, through its activity catalog | the accountant's `TaxRule.taxes` of a Simples company, next to the CSOSN (reselling grain is a commerce activity; other activities, if any, also by rule) |
+| item `cClassTrib` | IBS/CBS classification; also gives the kind of revenue (`tpRBSN`) | `TaxRule.taxes`, as in the regular regime |
+| item `ncm` | 8 digits | `ProductTax.ncm` |
+| item `baseCalculo` | `vProd + vFrete + vSeg + vOutro - vDesc`, without the Imposto Seletivo, 2 decimals | the item's value (first slice: no freight, insurance, or discount on the item) |
+| `aliquotasEfetivas` | the company's line for the period: `pCBSSN` and `pIBSSN` per annex (I to V, with and without ISS redistribution for III to V), `impedimentoSublimite`, `fatorR` | **new data in `fiscal`**: the month's line from the PGDAS-D, typed by the owner or the accountant (question 7) |
+| `fatorR` | payroll over revenue ≥ 28%; only matters for activity 09 (services, Annex III or V) | not for grain sales; sent `false`, or the month's value if a service activity ever appears |
+| revenue (RBT12) | not an input; it is inside the effective rates | — (the system doesn't compute it) |
+
+- **The month's rates:** a new `SimplesRates` record in `fiscal` per company and month (period of apuração), with the line above. A note for a month without it is refused (`DomainError::Rule`, e.g., `simples_rates_missing`, text to approve).
+- **Later:** the Receita plans (Release 16) to let the local calculator fetch each company's rates from the Receita Integra, with authentication. When it ships, the typed line can give way to that, as another decision.
+- The calculator also ships preloaded rates "for the first bracket" per annex and year; they are right only for a company in the first bracket, so they are not used unless the user decides (question 7).
