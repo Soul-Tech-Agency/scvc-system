@@ -24,6 +24,9 @@ pub trait Job: Send + Sync {
     fn name(&self) -> &'static str;
     fn lock_key(&self) -> i64;
     fn period(&self) -> Duration;
+    fn runs_at_startup(&self) -> bool {
+        false
+    }
     async fn run(&self) -> Result<String, UseCaseError>;
 }
 
@@ -37,7 +40,7 @@ pub fn spawn(
             let pool = pool.clone();
             let mut shutdown = shutdown.clone();
             tokio::spawn(async move {
-                let mut interval = tokio::time::interval(job.period());
+                let mut interval = tokio::time::interval_at(first_tick(job.as_ref()), job.period());
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     tokio::select! {
@@ -48,6 +51,15 @@ pub fn spawn(
             })
         })
         .collect()
+}
+
+fn first_tick(job: &dyn Job) -> tokio::time::Instant {
+    let now = tokio::time::Instant::now();
+    if job.runs_at_startup() {
+        now + job.period()
+    } else {
+        now
+    }
 }
 
 pub async fn run_once(pool: &PgPool, job: &dyn Job) {
@@ -273,6 +285,18 @@ mod qa_tests {
         let unique: std::collections::BTreeSet<i64> = keys.into_iter().collect();
         assert_eq!(unique.len(), keys.len());
         assert!(keys.contains(&0x5343_5643_0004));
+    }
+
+    #[tokio::test]
+    async fn a_job_run_at_startup_waits_a_whole_period_for_its_first_tick() {
+        let audit = AuditPartitionsJob::new(audit::ensure_partitions_usecase(lazy_pool()));
+        let unconfirmed = UnconfirmedUsersJob::new(unconfirmed_usecase());
+        let now = tokio::time::Instant::now();
+
+        assert!(audit.runs_at_startup());
+        assert!(first_tick(&audit) >= now + DAILY);
+        assert!(!unconfirmed.runs_at_startup());
+        assert!(first_tick(&unconfirmed) < now + Duration::from_secs(1));
     }
 
     #[sqlx::test(migrations = false)]

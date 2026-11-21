@@ -30,6 +30,10 @@ impl Job for AuditPartitionsJob {
         DAILY
     }
 
+    fn runs_at_startup(&self) -> bool {
+        true
+    }
+
     async fn run(&self) -> Result<String, UseCaseError> {
         let response = self
             .usecase

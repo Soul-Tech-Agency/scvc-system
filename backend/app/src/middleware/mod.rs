@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use shared_kernel::http::{ErrorBody, ErrorDetail};
+use shared_kernel::http::{ErrorBody, ErrorDetail, INTERNAL_MESSAGE};
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -125,9 +125,25 @@ impl Middleware {
                     self.allowed_origins.clone(),
                     csrf::check,
                 ))
-                .layer(from_fn_with_state(self.companies.clone(), caller::resolve)),
+                .layer(from_fn_with_state(self.companies.clone(), caller::resolve))
+                .layer(catch_panic()),
         )
     }
+}
+
+type PanicHandler = fn(Box<dyn std::any::Any + Send + 'static>) -> Response;
+
+pub fn catch_panic() -> tower_http::catch_panic::CatchPanicLayer<PanicHandler> {
+    tower_http::catch_panic::CatchPanicLayer::custom(panic_response as PanicHandler)
+}
+
+fn panic_response(_: Box<dyn std::any::Any + Send + 'static>) -> Response {
+    tracing::error!("a request handler panicked");
+    error_response(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        INTERNAL_MESSAGE,
+    )
 }
 
 pub fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
@@ -163,6 +179,42 @@ pub fn method_not_allowed() -> Response {
 
 pub fn internal(error: RepositoryError) -> Response {
     UseCaseError::Repository(error).into_response()
+}
+
+#[cfg(test)]
+mod panic_tests {
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::extract::Request;
+    use axum::routing::get;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    async fn boom() -> &'static str {
+        panic!("secret-payload-123")
+    }
+
+    #[tokio::test]
+    async fn a_panic_answers_500_with_the_standard_error_body() {
+        let router = Router::new().route("/boom", get(boom)).layer(catch_panic());
+
+        let response = router
+            .oneshot(Request::get("/boom").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "error": { "code": "internal", "message": "Erro interno. Tente novamente." }
+            })
+        );
+        assert!(!String::from_utf8_lossy(&body).contains("secret-payload-123"));
+    }
 }
 
 #[cfg(test)]
