@@ -184,3 +184,16 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 ## 2026-11-21: Home dashboard (user)
 
 - **Decision:** the home screen shows a dashboard with stock, finance and today's scale tickets, each part shown according to the logged-in member's permissions. Sent to the Product Owner to specify.
+
+## 2026-11-21: Customizable dashboard and branches (user)
+
+- **Decision:** the home dashboard is customizable: a grid where the user picks the information shown, adds cards and several kinds of charts, and computes values with formulas over the shown data (e.g. total sacks of corn x 2.5). The user also asked for an entity to have several CNPJs (branches) so that, when paying for grain or fixing the sack price, they choose which CNPJ issues the invoice and makes the payment. Both sent to the Product Owner to specify; whether "entity" means the user's company, the partner, or both is the first question.
+
+## 2026-11-21: Branches belong to the partner (user)
+
+- **Decision:** in the branches feature, the "entity" with several CNPJs is the partner/producer: when paying for grain or fixing the sack price, the user chooses which of the partner's CNPJs receives the payment and appears on the invoice.
+- **Rejected:** (a) the user's own company having branches that issue notes and pay; (c) both.
+
+## 2026-11-21: Wave 2 into main (user)
+
+- **Decision:** merge the wave 2 trial integration (agent/w10 2b7aafcf: #6 weighing, #9 finance) into main locally. No push (question 0 still open).

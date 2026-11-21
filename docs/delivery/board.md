@@ -12,18 +12,17 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 | #0 S2 auth | Backend Dev C (w11, account 1) | QA verified, reviewed (QA [Security], Code Reviewer approved; custom error type reverted per backend/CLAUDE.md) | agent/w11 fe3a8e34 | — | in agent/w9 |
 | #0 S4 integration + dependency gate | DevOps (w10, account 2) | QA verified, reviewed; trial integration green (fmt, clippy, 601 tests, 122 DB tests, cargo deny, cargo audit) | agent/w10 7ef72a1a | webpki-roots/quoted_printable licenses (q. 1) block the push only | merged into main by the Maestro (no push) |
 | Wave 1 (#3 notification, #4 audit, #5 inventory) | DevOps (w10) integrates | QA verified, reviewed; trial integration green; see [log](log/2026-11-21-wave-1-notification-audit-inventory.md) | agent/w10 72b46697 (on top of slice #0) | user questions 11–25 | merged into main by the Maestro (no push) |
-| Wave 2 contract (#6 weighing, #9 finance) | Software Architect (w1, account 3) | implemented (lock order, sales/purchases version, deferrable settlement FK) | agent/w1 5f75093c | — | merge into agent/w12 after Dev D delta |
-| W2-K kernel additions + weighing/finance skeletons + shared files | Backend Dev A (w9, account 2) | QA verified, reviewed | agent/w9 64b576c7 | — | — |
-| W2-G weighing (#6) | Backend Dev C (w11, account 1) | QA verified, reviewed (Code Reviewer, Database Architect, QA [Security] approved) | agent/w11 323b71d2 | third_party provisional (q. 26) | wave 2 assembly |
-| W2-F finance (#9) | Backend Dev D (node in w16, works in w12, account 1) | QA verified, reviewed (QA Backend, Code Reviewer, QA [Security], Database Architect approved; merged workspace green except expected openapi.json) | agent/w12 f6f99063 | QA D4 waits for user question 37 | merged into W2-W by Dev B |
-| W2-I inventory additions | Backend Dev A (w9, account 2) | QA verified, reviewed (I3 fixed) | agent/w9 0754960f | — | wave 2 assembly |
-| W2-N notification addition | Backend Dev B (w3, account 3) | QA verified, reviewed; test nit folded into W2-W | agent/w3 f60a048b | — | — |
-| W2-W app wiring | Backend Dev B (w3, account 3) | QA verified, reviewed; merge of W2-F + QA test 20c6f06f + openapi.json NOT sent: Maestri connection (localhost:7433) dropped at 14:35 | agent/w3 2c01e91a | — (Maestri back 18:05; Dev B re-briefed in a fresh session in w3) | Dev B merges agent/w12 + cherry-picks 20c6f06f + regenerates openapi.json; then QA Backend + Code Reviewer on the delta, then DevOps wave 2 trial integration on top of agent/w10 |
 | #0 C contract | Software Architect (w1, account 3) | implemented (AuthConfig::new Result<Self, DomainError>, IP limit, 405) | agent/w1 | — | in agent/w9; follow-up after #0: evaluate jiff |
 | #0 PO decisions in docs | Product Owner (w6, account 1) | implemented | agent/w6 675644cb | — | user asked it to merge the branches locally and run security-qa on the whole slice; next batch: backend/CLAUDE.md PostgreSQL 15+ → 16 |
 | Tax calculator (Receita Federal CBS/IBS/IS), backlog #26 | Product Owner (w6) + Software Architect (w1) | specified, direction decided (decisions.md 2026-11-21); rules in fiscal CLAUDE.md, tax-rules.md, #26 spec; study with both calculators and gateway draft | agent/w6 4ec70f8d, agent/w1 1ce6a631 | fiscal pending 1, 4–7 (accountant: CST/cClassTrib per case, Simples inputs, 2027 rates, place of operation, failure handling); T1–T9 | after wave 2, with #11/#12: ux-ui-designer, then backend |
 
-| Home dashboard (stock, finance, today's scale tickets, by permission) | Product Owner (w6, account 1) | in progress (specifying) | agent/w6 | — | PO spec + questions; then ux-ui-designer, backend read endpoints |
+| Home dashboard #27 + partner CNPJs #28 | Product Owner (w6, account 1) | specified, questions to the user (dashboard 1–20, CNPJs 2–16) | agent/w6 6ee7c0ee | user answers | answers back to PO; then designer (dashboard slice A) and Architect |
+| Design system + screens (slice #0, wave 1, wave 2) | Product Designer (design1, account 3) | specified: design system, slice #0, wave 1 (d961613e), wave 2 (0973b0ea); #10 contracts reserved | agent/design1 0973b0ea | design Q19–Q51 (design-system.md section 12); #27/#28 wait for user answers | Software Architect: API gaps (Q19, Q23–Q28, Q40–Q51); user: copy texts and Q25, Q31; then frontend-dev |
+| Frontend API gaps, class (a) deltas (docs/architecture/frontend-api-gaps.md, agent/w34 bbaa1994) | Dev A (inventory+weighing), Dev C (audit), Dev D (finance) | in progress since 23:45 | on top of agent/w34 | `ids` filters wait for U1, audit actor name for U2, freight trip date for U3, cancel texts for U4 | backend-qa + Code Reviewer per module; Database Architect on the audit index; then app regenerates openapi.json |
+
+## Infrastructure note (2026-11-21 23:15)
+
+Agent sessions dropped around 18:15 and sat idle until 23:15; DevOps (w10) and Product Designer (design1) were relaunched and re-briefed. The other nodes are fresh sessions with no context.
 
 ## Infrastructure note (2026-11-21 17:40)
 
@@ -31,7 +30,7 @@ The `auto` nodes relaunched at 17:22 took new names w25–w30 (empty branches at
 
 ## Questions for the user (morning)
 
-0. Push main to GitHub? (merge of slice #0 and wave 1 into main authorized on 2026-11-21, no push)
+0. Push main to GitHub? (merge of slice #0, wave 1 and wave 2 into main authorized on 2026-11-21, no push)
 
 1. Allow the CDLA-Permissive-2.0 license for `webpki-roots` only (Mozilla root certificates, needed by sqlx TLS), and 0BSD for `quoted_printable` only (needed by lettre for e-mail)?
 2. Who issued the production Postgres TLS certificate? A private CA or self-signed one needs `sslrootcert`.
