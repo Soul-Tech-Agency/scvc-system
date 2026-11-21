@@ -245,4 +245,81 @@ mod tests {
         assert!(is_not_found(&unknown));
         assert!(fake.transactions().is_empty());
     }
+    #[tokio::test]
+    async fn a_receivable_baixa_brings_the_money_in() {
+        use crate::application::usecases::system_category;
+        use crate::enterprise::entities::{Title, TitleDraft};
+        use crate::enterprise::value_objects::{SystemCategory, TitleKind};
+
+        let fake = FakeFinance::new();
+        let company_id = Uuid::now_v7();
+        let account = cash(company_id, "Caixa");
+        fake.add_account(account.clone());
+        let category_id = system_category(
+            fake.as_ref(),
+            &shared_kernel::Actor::system(None, company_id),
+            SystemCategory::GrainSale,
+        )
+        .await
+        .unwrap();
+        let title = Title::new(
+            company_id,
+            TitleDraft {
+                kind: TitleKind::Receivable,
+                partner_id: Uuid::now_v7(),
+                description: "Venda".into(),
+                category_id,
+                origin: TitleOrigin::Manual,
+                installments: vec![(date("2026-02-01"), 1_000)],
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        fake.add_title(title.clone());
+
+        let settlement = RegisterSettlementUseCase::new(fake.clone(), fake.clone(), fake.clone())
+            .handle(
+                &owner(company_id),
+                request(title.id(), account.id(), 1, 1_000, 0, 0),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(settlement.direction(), CashDirection::In);
+        assert_eq!(fake.transactions()[0].direction(), CashDirection::In);
+    }
+
+    #[tokio::test]
+    async fn a_bad_amount_is_invalid_on_a_title_and_not_found_without_one() {
+        let fake = FakeFinance::new();
+        let company_id = Uuid::now_v7();
+        let account = cash(company_id, "Caixa");
+        fake.add_account(account.clone());
+        let title = stored_title(
+            &fake,
+            company_id,
+            TitleOrigin::Manual,
+            &[("2026-02-01", 1_000)],
+        )
+        .await;
+        let usecase = RegisterSettlementUseCase::new(fake.clone(), fake.clone(), fake.clone());
+
+        let on_title = usecase
+            .handle(
+                &owner(company_id),
+                request(title.id(), account.id(), 1, 0, 0, 0),
+            )
+            .await;
+        let without_title = usecase
+            .handle(
+                &owner(company_id),
+                request(Uuid::now_v7(), account.id(), 1, 0, 0, 0),
+            )
+            .await;
+
+        assert_eq!(invalid_field(&on_title), Some("amount"));
+        assert!(is_not_found(&without_title));
+        assert!(fake.transactions().is_empty());
+    }
 }

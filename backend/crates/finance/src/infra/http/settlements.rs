@@ -219,3 +219,37 @@ pub(crate) async fn remove(
         .await?;
     Ok(SettlementResponse::of(&response.data))
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::value_objects::CashDirection;
+
+    #[test]
+    fn the_direction_is_on_the_wire() {
+        let settlement = |direction| {
+            Settlement::new(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                direction,
+                1,
+                Uuid::now_v7(),
+                100,
+                0,
+                0,
+                Utc::now().date_naive(),
+                Utc::now(),
+            )
+            .unwrap()
+        };
+
+        let received = serde_json::to_value(SettlementData::from(&settlement(CashDirection::In)));
+        let paid = serde_json::to_value(SettlementData::from(&settlement(CashDirection::Out)));
+
+        assert_eq!(received.unwrap()["direction"], json!("in"));
+        assert_eq!(paid.unwrap()["direction"], json!("out"));
+    }
+}

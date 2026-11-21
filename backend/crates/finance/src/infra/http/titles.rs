@@ -335,3 +335,30 @@ pub(crate) async fn purge(
         .await?;
     Ok(TitleResponse::of(&response.data))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use utoipa::IntoParams;
+
+    use super::*;
+
+    #[test]
+    fn the_list_documents_origin_id_and_the_enum_filters() {
+        let params = serde_json::to_value(ListTitlesQuery::into_params(|| None)).unwrap();
+        let schema_of = |name: &str| {
+            params
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"] == json!(name))
+                .unwrap()["schema"]
+                .to_string()
+        };
+
+        assert!(schema_of("origin_id").contains("uuid"));
+        assert!(schema_of("origin").contains("TitleOrigin"));
+        assert!(schema_of("status").contains("TitleStatusFilter"));
+        assert!(schema_of("kind").contains("TitleKind"));
+    }
+}

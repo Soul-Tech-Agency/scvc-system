@@ -284,3 +284,23 @@ pub(crate) async fn update(
         .await?;
     Ok(PurchaseResponse::of(&response.data))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::entities::purchase::tests::purchase;
+
+    #[test]
+    fn the_rejection_code_is_null_until_a_rejection_cancels_it() {
+        let mut bought = purchase(Uuid::now_v7(), 1_000);
+        let before = serde_json::to_value(PurchaseData::from(&bought)).unwrap();
+        bought.reject(false, "insufficient_stock");
+        let after = serde_json::to_value(PurchaseData::from(&bought)).unwrap();
+
+        assert_eq!(before["rejection_code"], json!(null));
+        assert_eq!(after["rejection_code"], json!("insufficient_stock"));
+        assert_eq!(after["status"], json!("canceled"));
+    }
+}

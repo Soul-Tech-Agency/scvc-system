@@ -244,3 +244,29 @@ pub(crate) async fn cancel(
         .await?;
     Ok(SaleResponse::of(&response.data))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::entities::sale::tests::sale;
+    use crate::enterprise::value_objects::SaleSource;
+
+    #[test]
+    fn the_source_and_the_moment_are_on_the_wire() {
+        let to_producer = sale(Uuid::now_v7(), SaleSource::Transfer, None);
+        let exit = sale(Uuid::now_v7(), SaleSource::Exit, None);
+
+        let transfer_body = serde_json::to_value(SaleData::from(&to_producer)).unwrap();
+        let exit_body = serde_json::to_value(SaleData::from(&exit)).unwrap();
+
+        assert_eq!(transfer_body["source"], json!("transfer"));
+        assert_eq!(exit_body["source"], json!("exit"));
+        assert_eq!(
+            transfer_body["occurred_at"],
+            json!(to_producer.occurred_at())
+        );
+        assert_eq!(transfer_body["status"], json!("pending"));
+    }
+}
