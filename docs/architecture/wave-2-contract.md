@@ -249,6 +249,31 @@ pub fn subscribers(pool: PgPool, partners: Arc<dyn PartnerDirectory>) -> Vec<Arc
 
 ## 8. app wiring
 
+All W2-W's, in `backend/app/`.
+
+- **Startup:** run `weighing::migrate` and `finance::migrate` after the wave 1 modules; add both `PERMISSIONS` to the catalog; merge `weighing::router` and `finance::router` with `restrict_to_kinds`; add both `ApiDoc`s; regenerate `openapi.json`.
+- **Adapters** (one file each; an existing struct gains the new `impl`s):
+
+| Adapter | Implements | Calls |
+|---|---|---|
+| `PartyPartnerDirectory` (exists) | `weighing::PartnerDirectory`, `finance::PartnerDirectory`, `inventory::PartnerDirectory` (already) | `party::find_partners` |
+| `PartyMembershipDirectory` (exists) | `weighing::MembershipDirectory` | `party::find_membership` |
+| `InventoryProductCatalog` | `weighing::ProductCatalog` (`measured_in_kilograms` = `unit == "kilogram"`), `finance::ProductCatalog` | `inventory::find_products` |
+| `InventoryHarvestCatalog` | `weighing::HarvestCatalog`, `finance::HarvestCatalog` | `inventory::find_harvests` |
+| `InventoryStockDirectory` | `finance::StockDirectory` | `inventory::find_balances` with one `BalanceKey` |
+| `WeighingTicketDirectory` | `finance::TicketDirectory` | `weighing::find_tickets` |
+
+- **Subscribers:** add `weighing::subscribers(pool)`, `finance::subscribers(pool, ports)`, and `inventory::subscribers(pool, partners)`; `notification`'s list grows by itself.
+- **Jobs:**
+
+| Job | Lock key | Period | Calls |
+|---|---|---|---|
+| `TicketStockJob` | `0x5343_5643_0005` | every minute | `weighing::request_ticket_stock_usecase` |
+| `TicketAlertsJob` | `0x5343_5643_0006` | every hour | `weighing::alert_awaiting_tickets_usecase` |
+
+  Next free lock key: `0x5343_5643_0007`. Both call with `Caller::system(None)`.
+- No new environment variable.
+
 ## 9. Migrations
 
 ## 10. Questions for the user
