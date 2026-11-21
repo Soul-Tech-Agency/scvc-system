@@ -104,6 +104,8 @@ fn registered(
                 MovementOrigin::Reversal(id) => Some(id),
                 _ => None,
             },
+            reversed_kind: reversed.map(Movement::kind),
+            reversed_transfer_purpose: reversed.and_then(Movement::transfer_purpose),
             occurred_at: movement.occurred_at(),
             changes: movement
                 .lines()

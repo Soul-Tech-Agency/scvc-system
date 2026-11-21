@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{registered, snapshot, subject_ids};
 use crate::application::repositories::{
-    MovementAction, MovementRepository, ProductRepository, WriteExtra, fixed_events,
+    MovementRepository, ProductRepository, WriteExtra, fixed_events, single_action,
 };
 use crate::application::usecases::accepted;
 use crate::enterprise::entities::Movement;
@@ -106,13 +106,12 @@ impl ReverseMovementUseCase {
         .personal_fields(["/reason"])
         .subject_ids(subjects);
         let primary_id = primary.id();
-        let action: MovementAction =
-            Box::new(
-                move |saved: &[Movement]| match saved.iter().find(|r| r.id() == primary_id) {
-                    Some(reversal) => base.after(snapshot(reversal)),
-                    None => base,
-                },
-            );
+        let action = single_action(move |saved: &[Movement]| {
+            match saved.iter().find(|r| r.id() == primary_id) {
+                Some(reversal) => base.after(snapshot(reversal)),
+                None => base,
+            }
+        });
         let saved = accepted(
             self.movement_repository
                 .register(
@@ -192,6 +191,8 @@ mod tests {
             .unwrap();
         assert_eq!(event.kind, MovementKind::Reversal);
         assert_eq!(event.reverses_id, Some(sale.id()));
+        assert_eq!(event.reversed_kind, Some(MovementKind::Transfer));
+        assert_eq!(event.reversed_transfer_purpose, Some(TransferPurpose::Sale));
         assert_eq!(
             f.inventory.actions()[1].action,
             "inventory.movement.reverse"

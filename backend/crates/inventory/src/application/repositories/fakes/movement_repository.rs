@@ -203,9 +203,9 @@ impl MovementRepository for FakeInventory {
         }
         state.balances = balances;
         state.movements.extend(saved.iter().cloned());
-        let action = action(&saved);
         let events = events(&saved);
-        state.record(&action, &events);
+        state.actions.extend(action(&saved));
+        state.events.extend(events);
         state.inbox.extend(extra.inbox);
         Ok(Outcome::Done(saved))
     }

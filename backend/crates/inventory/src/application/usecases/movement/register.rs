@@ -11,8 +11,8 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::{
-    HarvestRepository, MovementAction, MovementRepository, ProductRepository, WriteExtra,
-    fixed_events,
+    HarvestRepository, MovementRepository, ProductRepository, WriteExtra, fixed_events,
+    single_action,
 };
 use crate::application::usecases::{MAX_AMOUNT, accepted, too_large};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine, Product};
@@ -191,7 +191,7 @@ impl RegisterMovementUseCase {
         )
         .personal_fields(["/reason"])
         .subject_ids(subject_ids(&movement));
-        let action: MovementAction = Box::new(move |saved: &[Movement]| match saved.first() {
+        let action = single_action(move |saved: &[Movement]| match saved.first() {
             Some(movement) => base.after(snapshot(movement)),
             None => base,
         });

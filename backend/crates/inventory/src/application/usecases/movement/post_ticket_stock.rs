@@ -6,13 +6,13 @@ use shared_kernel::events::{
     TicketStockRequested,
 };
 use shared_kernel::value_objects::{MovementKind, TicketStockKind};
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 
 use super::{brasilia_date, not_after_now, registered, require_system, snapshot, subject_ids};
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::{
-    HarvestChoice, HarvestRepository, MovementAction, MovementEvents, MovementRepository, Outcome,
-    ProductRepository, Refusal, WriteExtra,
+    HarvestChoice, HarvestRepository, MovementEvents, MovementRepository, Outcome,
+    ProductRepository, Refusal, WriteExtra, single_action,
 };
 use crate::application::usecases::{MAX_AMOUNT, accepted};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine};
@@ -60,7 +60,7 @@ impl PostTicketStockUseCase {
         let inbox = request.inbox;
         let company_id = actor.company_id();
         if event.quantity_grams <= 0 || event.quantity_grams > MAX_AMOUNT {
-            return Err(DomainError::invalid("quantity_grams", "Quantidade inválida.").into());
+            return self.reject(actor, &event, "invalid_quantity", inbox).await;
         }
         let Some(product) = self
             .product_repository
@@ -78,6 +78,14 @@ impl PostTicketStockUseCase {
             && !self.partners.exists(company_id, owner_id).await?
         {
             return self.reject(actor, &event, "owner_not_found", inbox).await;
+        }
+        if event.kind == TicketStockKind::Exit
+            && let Some(counterparty_id) = event.counterparty_id
+            && !self.partners.exists(company_id, counterparty_id).await?
+        {
+            return self
+                .reject(actor, &event, "counterparty_not_found", inbox)
+                .await;
         }
         let now = Utc::now();
         let occurred_at = not_after_now(event.occurred_at, now);
@@ -138,7 +146,7 @@ impl PostTicketStockUseCase {
             movement.id(),
         )
         .subject_ids(subject_ids(&movement));
-        let action: MovementAction = Box::new(move |saved: &[Movement]| match saved.first() {
+        let action = single_action(move |saved: &[Movement]| match saved.first() {
             Some(movement) => base
                 .after(snapshot(movement))
                 .subject_ids(subject_ids(movement)),
@@ -410,6 +418,10 @@ mod tests {
         liters.product_id = f.diesel.id();
         let mut unknown_owner = ticket(&f, TicketStockKind::Entry, 1, "2026-01-10");
         unknown_owner.owner_id = Some(Uuid::now_v7());
+        let zero = ticket(&f, TicketStockKind::Entry, 0, "2026-01-10");
+        let too_much = ticket(&f, TicketStockKind::Exit, MAX_AMOUNT + 1, "2026-01-10");
+        let mut unknown_buyer = ticket(&f, TicketStockKind::Exit, 1, "2026-01-10");
+        unknown_buyer.counterparty_id = Some(Uuid::now_v7());
         let corn = Harvest::new(
             f.company_id,
             "Milho",
@@ -423,9 +435,12 @@ mod tests {
         other_crop.harvest_id = Some(corn.id());
 
         for (event, code) in [
+            (zero, "invalid_quantity"),
+            (too_much, "invalid_quantity"),
             (unknown_product, "product_not_found"),
             (liters, "product_unit_not_kilogram"),
             (unknown_owner, "owner_not_found"),
+            (unknown_buyer, "counterparty_not_found"),
             (other_crop, "harvest_not_found"),
         ] {
             assert!(post(&f, event).await.is_none());
@@ -433,7 +448,26 @@ mod tests {
         }
         assert!(f.inventory.movements().is_empty());
         assert!(f.inventory.actions().is_empty());
-        assert_eq!(f.inventory.state().inbox.len(), 4);
+        assert_eq!(f.inventory.state().inbox.len(), 7);
+    }
+
+    #[tokio::test]
+    async fn a_known_buyer_goes_on_the_exit_and_an_inbound_buyer_is_ignored() {
+        let f = Fixture::new();
+        let buyer = Uuid::now_v7();
+        f.directory.add_partner(f.company_id, buyer);
+        f.inventory
+            .set_balance(f.at(&f.soybean, Some(f.partner), None), 10, 0);
+        let mut exit = ticket(&f, TicketStockKind::Exit, 5, "2026-06-10");
+        exit.counterparty_id = Some(buyer);
+        let mut entry = ticket(&f, TicketStockKind::Entry, 5, "2026-06-10");
+        entry.counterparty_id = Some(Uuid::now_v7());
+
+        let sold = post(&f, exit).await.unwrap();
+        let received = post(&f, entry).await.unwrap();
+
+        assert_eq!(sold.counterparty_id(), Some(buyer));
+        assert_eq!(received.counterparty_id(), None);
     }
 
     #[tokio::test]

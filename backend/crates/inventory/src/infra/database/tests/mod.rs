@@ -27,7 +27,7 @@ pub(super) fn action(entity_id: Uuid) -> ActionPerformed {
 
 pub(super) fn boxed(entity_id: Uuid) -> MovementAction {
     let action = action(entity_id);
-    Box::new(move |_| action)
+    Box::new(move |_| vec![action])
 }
 
 pub(super) fn refusal<T>(

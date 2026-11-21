@@ -268,10 +268,11 @@ async fn the_audit_action_sees_the_costs_priced_inside_the_transaction(pool: PgP
     .await;
     let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -1, 0);
     let exit_id = exit.id();
-    let audited: crate::application::repositories::MovementAction =
-        Box::new(move |saved: &[crate::enterprise::entities::Movement]| {
+    let audited = crate::application::repositories::single_action(
+        move |saved: &[crate::enterprise::entities::Movement]| {
             action(exit_id).after(serde_json::json!({ "cost": saved[0].lines()[0].cost }))
-        });
+        },
+    );
 
     done(
         PgMovementRepository::new(pool.clone())

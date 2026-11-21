@@ -5,13 +5,13 @@ use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InboxEntry, PurchaseRegistered, PurchaseRejected,
 };
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 
 use super::{not_after_now, registered, require_system, snapshot, subject_ids};
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::{
-    HarvestRepository, MovementAction, MovementEvents, MovementRepository, Outcome,
-    ProductRepository, Refusal, WriteExtra,
+    HarvestRepository, MovementEvents, MovementRepository, Outcome, ProductRepository, Refusal,
+    WriteExtra, single_action,
 };
 use crate::application::usecases::{MAX_AMOUNT, accepted};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine};
@@ -59,7 +59,7 @@ impl RegisterPurchaseTransferUseCase {
         let inbox = request.inbox;
         let company_id = actor.company_id();
         if event.quantity <= 0 || event.quantity > MAX_AMOUNT {
-            return Err(DomainError::invalid("quantity", "Quantidade inválida.").into());
+            return self.reject(actor, &event, "invalid_quantity", inbox).await;
         }
         let Some(product) = self
             .product_repository
@@ -128,7 +128,7 @@ impl RegisterPurchaseTransferUseCase {
             movement.id(),
         )
         .subject_ids(subject_ids(&movement));
-        let action: MovementAction = Box::new(move |saved: &[Movement]| match saved.first() {
+        let action = single_action(move |saved: &[Movement]| match saved.first() {
             Some(movement) => base.after(snapshot(movement)),
             None => base,
         });
@@ -287,6 +287,8 @@ mod tests {
         unknown_harvest.harvest_id = Some(Uuid::now_v7());
 
         for (event, code) in [
+            (purchase(&f, 0), "invalid_quantity"),
+            (purchase(&f, MAX_AMOUNT + 1), "invalid_quantity"),
             (unknown_product, "product_not_found"),
             (unknown_producer, "owner_not_found"),
             (unknown_harvest, "harvest_not_found"),
