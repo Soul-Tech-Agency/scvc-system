@@ -23,12 +23,13 @@ fn to_weighing(product: inventory::ProductSummary) -> weighing::CatalogProduct {
     }
 }
 
-fn to_finance(product: inventory::ProductSummary) -> finance::CatalogProduct {
+fn to_finance((product, removed): (inventory::ProductSummary, bool)) -> finance::CatalogProduct {
     finance::CatalogProduct {
         id: product.id,
         name: product.name,
         category: product.category,
         subcategory: product.subcategory,
+        removed,
     }
 }
 
@@ -54,11 +55,13 @@ impl finance::ProductCatalog for InventoryProductCatalog {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<finance::CatalogProduct>, UseCaseError> {
-        Ok(inventory::find_products(&self.pool, company_id, ids)
-            .await?
-            .into_iter()
-            .map(to_finance)
-            .collect())
+        Ok(
+            inventory::find_products_including_removed(&self.pool, company_id, ids)
+                .await?
+                .into_iter()
+                .map(to_finance)
+                .collect(),
+        )
     }
 }
 
@@ -88,7 +91,7 @@ mod tests {
         let source = product("kilogram");
         let id = source.id;
 
-        let mapped = to_finance(source);
+        let mapped = to_finance((source, false));
 
         assert_eq!(
             mapped,
@@ -97,7 +100,13 @@ mod tests {
                 name: "Soja".into(),
                 category: "grain".into(),
                 subcategory: Some("soybean".into()),
+                removed: false,
             }
         );
+    }
+
+    #[test]
+    fn finance_learns_that_a_product_was_removed() {
+        assert!(to_finance((product("kilogram"), true)).removed);
     }
 }
