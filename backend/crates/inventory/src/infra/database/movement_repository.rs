@@ -75,8 +75,10 @@ WHERE m.id = $1
 macro_rules! movement_filter {
     () => {
         "
-FROM inventory.movements m
-WHERE EXISTS (
+FROM inventory.movement_lines d
+JOIN inventory.movements m ON m.id = d.movement_id
+WHERE d.company_id = $1 AND (d.line = 1 OR m.company_id <> $1)
+  AND EXISTS (
     SELECT 1 FROM inventory.movement_lines l
     WHERE l.movement_id = m.id AND l.company_id = $1
       AND ($2::UUID IS NULL OR l.product_id = $2)
@@ -95,7 +97,7 @@ WHERE EXISTS (
 const LIST: &str = concat!(
     "SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason, m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at",
     movement_filter!(),
-    " ORDER BY m.created_at DESC, m.id DESC LIMIT $11 OFFSET $12"
+    " ORDER BY d.created_at DESC, d.movement_id DESC LIMIT $11 OFFSET $12"
 );
 
 const COUNT: &str = concat!("SELECT count(*)", movement_filter!());
@@ -449,6 +451,7 @@ impl MovementRepository for PgMovementRepository {
             .bind(filter.to)
             .bind(page.limit())
             .bind(page.offset())
+            .persistent(false)
             .fetch_all(&mut *conn)
             .await?;
         let total: i64 = sqlx::query_scalar(COUNT)
@@ -462,6 +465,7 @@ impl MovementRepository for PgMovementRepository {
             .bind(filter.origin_id)
             .bind(filter.from)
             .bind(filter.to)
+            .persistent(false)
             .fetch_one(&mut *conn)
             .await?;
         Ok(Page {
