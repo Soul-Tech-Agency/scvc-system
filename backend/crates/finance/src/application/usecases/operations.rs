@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -124,10 +124,12 @@ pub(crate) async fn board_price_on(
     requested: Option<Uuid>,
 ) -> Result<BoardPrice, UseCaseError> {
     let day_start = brasilia::start_of(date);
-    let day_end = brasilia::end_of(date).min(Utc::now());
+    let day_end = brasilia::end_of(date);
+    let now = Utc::now();
+    let last_moment = (day_end - Duration::microseconds(1)).min(now);
     let Some(id) = requested else {
         return board_prices
-            .in_effect(company_id, product_id, day_end)
+            .in_effect(company_id, product_id, last_moment)
             .await?
             .ok_or_else(|| board_price_missing(product).into());
     };
@@ -139,7 +141,8 @@ pub(crate) async fn board_price_on(
         .in_effect(company_id, product_id, day_start)
         .await?;
     let in_effect = named.product_id() == product_id
-        && named.effective_at() <= day_end
+        && named.effective_at() < day_end
+        && named.effective_at() <= now
         && at_start.is_none_or(|first| first.effective_at() <= named.effective_at());
     if !in_effect {
         return Err(board_price_not_in_effect().into());
@@ -218,6 +221,36 @@ mod tests {
             missing,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "board_price_missing",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_entry_from_the_next_midnight_is_not_in_effect_on_the_day_before() {
+        let fake = FakeFinance::new();
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let morning = entry(company_id, product_id, "2026-03-10T08:00:00-03:00", 12_000);
+        let midnight = entry(company_id, product_id, "2026-03-11T00:00:00-03:00", 12_300);
+        fake.add_board_price(morning.clone());
+        fake.add_board_price(midnight.clone());
+        let pick = |requested| {
+            board_price_on(
+                fake.as_ref(),
+                company_id,
+                product_id,
+                "Soja",
+                date("2026-03-10"),
+                requested,
+            )
+        };
+
+        assert_eq!(pick(None).await.unwrap().id(), morning.id());
+        assert!(matches!(
+            pick(Some(midnight.id())).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "board_price_not_in_effect",
                 ..
             }))
         ));
