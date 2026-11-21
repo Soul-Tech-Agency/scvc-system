@@ -2,22 +2,18 @@ use std::time::Duration;
 
 use chrono::Utc;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{DomainError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, balance, registered, saved_harvest, saved_product, single};
-use crate::application::repositories::{HarvestRepository, MovementRepository, ProductRepository};
+use super::{
+    action, balance, boxed, done, refusal, registered, saved_harvest, saved_product, single,
+};
+use crate::application::repositories::{
+    HarvestRepository, MovementRepository, ProductRepository, Refusal,
+};
 use crate::enterprise::entities::harvest::tests::soybean_2025;
 use crate::enterprise::entities::product::tests::{diesel, soybean};
 use crate::infra::database::{PgHarvestRepository, PgMovementRepository, PgProductRepository};
-
-fn rule<T>(result: &Result<T, UseCaseError>) -> Option<&'static str> {
-    match result {
-        Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => Some(code),
-        _ => None,
-    }
-}
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
@@ -55,7 +51,7 @@ async fn product_remove_waits_for_a_movement_in_progress_and_then_sees_its_stock
     movement.commit().await.unwrap();
 
     let result = remove.await.unwrap();
-    assert_eq!(rule(&result), Some("product_has_stock"));
+    assert_eq!(refusal(result), Some(Refusal::ProductHasStock));
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -96,7 +92,7 @@ async fn harvest_remove_waits_for_a_movement_in_progress_and_then_sees_its_stock
     movement.commit().await.unwrap();
 
     let result = remove.await.unwrap();
-    assert_eq!(rule(&result), Some("harvest_has_stock"));
+    assert_eq!(refusal(result), Some(Refusal::HarvestHasStock));
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -110,14 +106,14 @@ async fn concurrent_entries_into_a_new_balance_add_up(pool: PgPool) {
             let entry = single(MovementKind::Entry, company_id, fuel.id(), None, None, 3, 7);
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![entry.clone()], &action(entry.id()), &[])
+                    .register(vec![entry.clone()], boxed(entry.id()), &[])
                     .await
             })
         })
         .collect();
 
     for task in tasks {
-        task.await.unwrap().unwrap();
+        done(task.await.unwrap());
     }
 
     assert_eq!(
@@ -150,17 +146,15 @@ async fn concurrent_exits_split_the_whole_value_without_leftover(pool: PgPool) {
             let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -1, 0);
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![exit.clone()], &action(exit.id()), &[])
+                    .register(vec![exit.clone()], boxed(exit.id()), &[])
                     .await
-                    .unwrap()
-                    .remove(0)
             })
         })
         .collect();
 
     let mut costs = Vec::new();
     for task in tasks {
-        costs.push(task.await.unwrap().lines()[0].cost);
+        costs.push(done(task.await.unwrap()).remove(0).lines()[0].cost);
     }
     costs.sort();
 
@@ -234,7 +228,7 @@ async fn a_product_purge_waits_for_a_movement_in_progress_and_then_sees_it(pool:
     movement.commit().await.unwrap();
 
     let result = purge.await.unwrap();
-    assert_eq!(rule(&result), Some("product_in_use"));
+    assert_eq!(refusal(result), Some(Refusal::ProductInUse));
     assert!(
         PgProductRepository::new(pool)
             .find_including_removed(company_id, fuel.id())
@@ -242,4 +236,74 @@ async fn a_product_purge_waits_for_a_movement_in_progress_and_then_sees_it(pool:
             .unwrap()
             .is_some()
     );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_audit_action_sees_the_costs_priced_inside_the_transaction(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            3,
+            100,
+        ),
+    )
+    .await;
+    let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -1, 0);
+    let exit_id = exit.id();
+    let audited: crate::application::repositories::MovementAction =
+        Box::new(move |saved: &[crate::enterprise::entities::Movement]| {
+            action(exit_id).after(serde_json::json!({ "cost": saved[0].lines()[0].cost }))
+        });
+
+    done(
+        PgMovementRepository::new(pool.clone())
+            .register(vec![exit], audited, &[])
+            .await,
+    );
+
+    let after: serde_json::Value = sqlx::query_scalar(
+        "SELECT payload->'payload'->'after' FROM outbox.events \
+         WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'entity_id' = $1",
+    )
+    .bind(exit_id.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after, serde_json::json!({ "cost": -33 }));
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn renaming_to_a_name_in_use_is_refused_and_writes_nothing(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    saved_product(&pool, diesel(company_id)).await;
+    let mut other = saved_product(&pool, soybean(company_id)).await;
+    other.rename("Diesel S10").unwrap();
+    let repository = PgProductRepository::new(pool.clone());
+
+    let result = repository.update(&other, &action(other.id())).await;
+
+    assert_eq!(refusal(result), Some(Refusal::ProductNameInUse));
+    let stored = repository
+        .find_by_id(company_id, other.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.name(), "Soja");
+    let actions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events WHERE payload->'payload'->>'entity_id' = $1",
+    )
+    .bind(other.id().to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(actions, 1);
 }
