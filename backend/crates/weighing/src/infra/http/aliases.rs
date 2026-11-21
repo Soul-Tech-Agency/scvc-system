@@ -1,6 +1,6 @@
 use axum::extract::State;
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
@@ -153,18 +153,27 @@ pub(crate) struct ListDiscountAliasesQuery {
     search: Option<String>,
 }
 
+fn double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct UpdateParticipantAliasBody {
-    #[serde(default)]
-    partner_id: Option<Uuid>,
-    #[serde(default)]
-    own_stock: bool,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    partner_id: Option<Option<Uuid>>,
+    own_stock: Option<bool>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct UpdateProductAliasBody {
-    #[serde(default)]
-    product_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    product_id: Option<Option<Uuid>>,
 }
 
 #[utoipa::path(
@@ -448,4 +457,21 @@ pub(crate) async fn get_discount(
     Ok(ApiJson(DiscountAliasResponse {
         data: (&response.data).into(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_absent_field_differs_from_null() {
+        let empty: UpdateParticipantAliasBody = serde_json::from_str("{}").unwrap();
+        let null: UpdateParticipantAliasBody =
+            serde_json::from_str(r#"{"partner_id": null, "own_stock": false}"#).unwrap();
+        let product: UpdateProductAliasBody = serde_json::from_str("{}").unwrap();
+
+        assert_eq!((empty.partner_id, empty.own_stock), (None, None));
+        assert_eq!((null.partner_id, null.own_stock), (Some(None), Some(false)));
+        assert_eq!(product.product_id, None);
+    }
 }

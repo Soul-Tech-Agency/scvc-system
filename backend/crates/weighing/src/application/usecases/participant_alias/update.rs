@@ -11,8 +11,8 @@ use crate::enterprise::entities::ParticipantAlias;
 
 pub(crate) struct UpdateParticipantAliasRequest {
     pub(crate) id: Uuid,
-    pub(crate) partner_id: Option<Uuid>,
-    pub(crate) own_stock: bool,
+    pub(crate) partner_id: Option<Option<Uuid>>,
+    pub(crate) own_stock: Option<bool>,
 }
 
 pub(crate) struct UpdateParticipantAliasResponse {
@@ -49,8 +49,11 @@ impl UpdateParticipantAliasUseCase {
             .ok_or(UseCaseError::NotFound("participant_alias"))?;
         let before = snapshot(&alias);
         let previous = alias.partner_id();
-        alias.link(request.partner_id, request.own_stock)?;
-        if let Some(partner_id) = request.partner_id
+        alias.link(
+            request.partner_id.unwrap_or(previous),
+            request.own_stock.unwrap_or(alias.own_stock()),
+        )?;
+        if let Some(Some(partner_id)) = request.partner_id
             && !self.partners.exists(actor.company_id(), partner_id).await?
         {
             return Err(UseCaseError::NotFound("partner"));
@@ -114,8 +117,8 @@ mod tests {
                 &actor,
                 UpdateParticipantAliasRequest {
                     id: alias.id(),
-                    partner_id: Some(partner),
-                    own_stock: false,
+                    partner_id: Some(Some(partner)),
+                    own_stock: None,
                 },
             )
             .await
@@ -126,8 +129,8 @@ mod tests {
                 &actor,
                 UpdateParticipantAliasRequest {
                     id: alias.id(),
-                    partner_id: None,
-                    own_stock: true,
+                    partner_id: Some(None),
+                    own_stock: Some(true),
                 },
             )
             .await
@@ -157,15 +160,18 @@ mod tests {
         };
 
         let unknown = usecase
-            .handle(&owner(company), request(Some(Uuid::now_v7()), false))
+            .handle(&owner(company), request(Some(Some(Uuid::now_v7())), None))
             .await;
         let both = usecase
-            .handle(&owner(company), request(Some(Uuid::now_v7()), true))
+            .handle(
+                &owner(company),
+                request(Some(Some(Uuid::now_v7())), Some(true)),
+            )
             .await;
         let forbidden = usecase
             .handle(
                 &restricted(company, &["participant_alias:read"]),
-                request(None, false),
+                request(None, None),
             )
             .await;
 
@@ -173,5 +179,66 @@ mod tests {
         assert_eq!(invalid_field(&both), Some("own_stock"));
         assert!(is_forbidden(&forbidden));
         assert_eq!(fake.actions().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod absent_fields {
+    use super::*;
+    use crate::application::ports::fakes::FakePorts;
+    use crate::application::repositories::fakes::FakeWeighing;
+    use crate::application::usecases::support::owner;
+    use crate::application::usecases::ticket::register::RegisterTicketUseCase;
+    use crate::application::usecases::ticket::register::tests::request;
+    use crate::enterprise::entities::scale::tests::scale;
+
+    #[tokio::test]
+    async fn an_absent_field_keeps_its_value() {
+        let (fake, ports) = (FakeWeighing::new(), FakePorts::new());
+        let company = Uuid::now_v7();
+        let scale = fake.add_scale(scale(company));
+        RegisterTicketUseCase::new(fake.clone())
+            .handle(&owner(company), request(scale.id(), "1"))
+            .await
+            .unwrap();
+        let alias = fake.participant_aliases()[0].clone();
+        let partner = Uuid::now_v7();
+        ports.add_partner(company, partner);
+        let usecase = UpdateParticipantAliasUseCase::new(fake.clone(), ports);
+        let update = |partner_id, own_stock| UpdateParticipantAliasRequest {
+            id: alias.id(),
+            partner_id,
+            own_stock,
+        };
+        usecase
+            .handle(&owner(company), update(Some(Some(partner)), None))
+            .await
+            .unwrap();
+
+        let unchanged = usecase
+            .handle(&owner(company), update(None, None))
+            .await
+            .unwrap()
+            .data;
+        let unlinked = usecase
+            .handle(&owner(company), update(Some(None), None))
+            .await
+            .unwrap()
+            .data;
+        let own = usecase
+            .handle(&owner(company), update(None, Some(true)))
+            .await
+            .unwrap()
+            .data;
+        let kept_own = usecase
+            .handle(&owner(company), update(None, None))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(unchanged.partner_id(), Some(partner));
+        assert_eq!(unlinked.partner_id(), None);
+        assert!(own.own_stock());
+        assert!(kept_own.own_stock());
     }
 }
