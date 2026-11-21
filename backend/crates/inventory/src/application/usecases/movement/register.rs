@@ -13,7 +13,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::{
     HarvestRepository, MovementAction, MovementRepository, ProductRepository,
 };
-use crate::application::usecases::accepted;
+use crate::application::usecases::{MAX_AMOUNT, accepted, too_large};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine, Product};
 use crate::enterprise::value_objects::rules::companies_not_same_owner;
 use crate::enterprise::value_objects::{AdjustmentDirection, MovementOrigin};
@@ -94,6 +94,9 @@ impl RegisterMovementUseCase {
                 "quantity",
                 "A quantidade precisa ser maior que zero.",
             ));
+        }
+        if request.quantity > MAX_AMOUNT {
+            return Err(too_large("quantity").into());
         }
         let product = self
             .product_repository
@@ -219,6 +222,7 @@ impl RegisterMovementUseCase {
                 "Só a entrada e o ajuste para mais de um produto que não é grão têm custo.",
             )),
             Some(value) if value < 0 => Err(invalid("cost", "O custo não pode ser negativo.")),
+            Some(value) if value > MAX_AMOUNT => Err(too_large("cost").into()),
             Some(value) => Ok(value),
             None => Ok(0),
         }
@@ -773,6 +777,42 @@ pub(crate) mod tests {
         let result = b.f.usecase().handle(&b.actor, transfer).await;
 
         assert_eq!(invalid_field(&result), Some("destination.product_id"));
+    }
+
+    #[tokio::test]
+    async fn amounts_beyond_the_ceiling_or_sums_beyond_bigint_are_invalid() {
+        let f = Fixture::new();
+        let usecase = f.usecase();
+        let mut huge_cost = request(MovementKind::Entry, &f.diesel, 1);
+        huge_cost.cost = Some(MAX_AMOUNT + 1);
+        f.inventory
+            .set_balance(f.at(&f.diesel, None, None), i64::MAX - 5, 0);
+
+        let quantity = usecase
+            .handle(
+                &owner(f.company_id),
+                request(MovementKind::Entry, &f.diesel, MAX_AMOUNT + 1),
+            )
+            .await;
+        let cost = usecase.handle(&owner(f.company_id), huge_cost).await;
+        let overflow = usecase
+            .handle(
+                &owner(f.company_id),
+                request(MovementKind::Entry, &f.diesel, 10),
+            )
+            .await;
+        let at_ceiling = usecase
+            .handle(
+                &owner(f.company_id),
+                request(MovementKind::Entry, &f.soybean, MAX_AMOUNT),
+            )
+            .await;
+
+        assert_eq!(invalid_field(&quantity), Some("quantity"));
+        assert_eq!(invalid_field(&cost), Some("cost"));
+        assert_eq!(invalid_field(&overflow), Some("quantity"));
+        assert!(at_ceiling.is_ok());
+        assert_eq!(f.inventory.movements().len(), 1);
     }
 
     #[tokio::test]

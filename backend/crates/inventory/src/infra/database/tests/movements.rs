@@ -616,3 +616,36 @@ async fn a_line_cost_never_has_the_opposite_sign_of_its_quantity(pool: PgPool) {
 
     assert!(flipped.is_err());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_sum_beyond_bigint_is_refused_instead_of_failing(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    registered(
+        &pool,
+        single(MovementKind::Entry, company_id, fuel.id(), None, None, 1, 0),
+    )
+    .await;
+    sqlx::query("UPDATE inventory.stock_balances SET quantity = $2 WHERE product_id = $1")
+        .bind(fuel.id())
+        .bind(i64::MAX - 5)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let entry = single(
+        MovementKind::Entry,
+        company_id,
+        fuel.id(),
+        None,
+        None,
+        10,
+        0,
+    );
+
+    let result = PgMovementRepository::new(pool.clone())
+        .register(vec![entry.clone()], boxed(entry.id()), &[])
+        .await;
+
+    assert_eq!(refusal(result), Some(Refusal::TooLarge));
+}

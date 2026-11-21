@@ -8,6 +8,8 @@ use shared_kernel::{DomainError, UseCaseError};
 use crate::application::repositories::{Outcome, Refusal};
 use crate::enterprise::value_objects::rules;
 
+pub(crate) const MAX_AMOUNT: i64 = 1_000_000_000_000_000;
+
 pub(crate) fn too_large(field: &'static str) -> DomainError {
     DomainError::invalid(field, "Valor grande demais.")
 }
