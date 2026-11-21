@@ -96,11 +96,20 @@ CREATE TABLE outbox.events (
   failed_at       TIMESTAMPTZ
 );
 
-CREATE INDEX events_pending_idx ON outbox.events (created_at, id) WHERE failed_at IS NULL;
+CREATE INDEX events_pending_idx ON outbox.events (event_type, created_at, id) WHERE failed_at IS NULL;
 ```
 
 - Every module's subscribers are registered at startup. The dispatcher only takes event types that have at least one subscriber, so an event published before its subscriber exists waits until it does.
 - It wakes up on `LISTEN outbox`, and every 5 seconds as a fallback. Then, while there are events: it opens a transaction, takes up to 20 with `outbox::claim`, hands each one to every subscriber of its type, one after the other, and commits.
+- `outbox::claim` receives the event types that have subscribers and filters by them, so it reads `events_pending_idx`:
+
+```sql
+SELECT id, event_type, payload FROM outbox.events
+WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1)
+ORDER BY created_at, id
+LIMIT $2
+FOR UPDATE SKIP LOCKED
+```
 - When all of an event's subscribers succeed, the event is deleted (`outbox::delete`). When one fails, `outbox::retry` records the error and schedules a new attempt with exponential backoff; after the 10th attempt, the event gets `failed_at` and stays in the table to be investigated, with its payload cleared if it is sensitive. A failed event is never deleted automatically.
 - An event that fails for good is logged at `error` level, with its id and type. The operator puts failed events back in the queue with the binary's `requeue-failed` command, in the server's console (EasyPanel): `requeue-failed --id <uuid>` for one event, or `requeue-failed --type <EventType>` for every failed event of a type. It calls the kernel's `outbox::requeue`, prints how many events went back, and exits. Sensitive events, whose payload was cleared, never go back: a login code has expired by then anyway.
 - A retried event goes to all of its subscribers again; their inboxes make that harmless.
