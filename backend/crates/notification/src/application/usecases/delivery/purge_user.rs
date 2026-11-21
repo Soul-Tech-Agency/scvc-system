@@ -39,6 +39,7 @@ impl PurgeUserDeliveriesUseCase {
         let action = move |deleted: u64| {
             ActionPerformed::new(caller, "notification.user_purged", "user", user_id)
                 .after(json!({ "deliveries": deleted }))
+                .subject_ids([user_id])
         };
         let data = self
             .delivery_repository
@@ -98,6 +99,7 @@ mod tests {
         assert_eq!(action.entity_id, user_id);
         assert_eq!(action.after, Some(json!({ "deliveries": 2 })));
         assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, vec![user_id]);
     }
 
     #[tokio::test]

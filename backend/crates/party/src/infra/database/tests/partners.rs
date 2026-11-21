@@ -5,7 +5,7 @@ use shared_kernel::{Caller, PageRequest};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, ana, outbox_types, registered_company};
+use super::{action, ana, create_outbox, outbox_types, registered_company};
 use crate::application::repositories::{PartnerFilter, PartnerRepository};
 use crate::enterprise::entities::company::tests::company;
 use crate::enterprise::entities::partner::tests::{address, fields, fields_with_document};
@@ -31,9 +31,10 @@ fn page() -> PageRequest {
     PageRequest::new(None, None).unwrap()
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn register_saves_the_partner_with_its_address(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let partner = Partner::new(
@@ -65,9 +66,10 @@ async fn register_saves_the_partner_with_its_address(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn update_clears_the_address(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let mut partner = saved(
@@ -104,9 +106,10 @@ async fn update_clears_the_address(pool: PgPool) {
     assert_eq!(found.name(), "Novo Nome");
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_partner_frees_its_document(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let mut partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
@@ -152,9 +155,10 @@ async fn a_removed_partner_frees_its_document(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_filters_by_type_and_search(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     saved(
@@ -250,9 +254,10 @@ async fn list_filters_by_type_and_search(pool: PgPool) {
     assert_eq!(total, 0);
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let partner = saved(
@@ -299,9 +304,10 @@ async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_orders_newest_first_and_pages(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let first = saved(
@@ -346,9 +352,10 @@ async fn list_orders_newest_first_and_pages(pool: PgPool) {
     assert_eq!(second_page.total, 3);
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_partner_of_another_company_is_not_found(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
@@ -385,9 +392,10 @@ async fn a_partner_of_another_company_is_not_found(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn update_never_brings_back_a_removed_partner(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let mut partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
@@ -413,9 +421,10 @@ async fn update_never_brings_back_a_removed_partner(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_of_a_purged_partner_enqueues_nothing(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
     let partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;

@@ -19,8 +19,11 @@ pub struct EvolutionConfig {
 
 impl fmt::Debug for EvolutionConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let host = Url::parse(&self.api_url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_string));
         f.debug_struct("EvolutionConfig")
-            .field("api_url", &self.api_url)
+            .field("api_host", &host)
             .field("instance", &self.instance)
             .finish_non_exhaustive()
     }
@@ -50,16 +53,31 @@ struct SendTextKey {
 
 impl EvolutionGateway {
     pub fn new(config: EvolutionConfig) -> Result<Self, Box<dyn Error + Send + Sync>> {
-        let mut url = Url::parse(&config.api_url)?;
+        let url =
+            Url::parse(&config.api_url).map_err(|_| "EVOLUTION_API_URL is not a valid URL")?;
+        if url.scheme() != "https" {
+            return Err("EVOLUTION_API_URL must use https".into());
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("EVOLUTION_API_URL must not carry a user or password".into());
+        }
+        Self::with_url(url, config.instance, config.instance_token)
+    }
+
+    fn with_url(
+        mut url: Url,
+        instance: String,
+        instance_token: String,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         url.path_segments_mut()
             .map_err(|_| "EVOLUTION_API_URL cannot be a base URL")?
             .pop_if_empty()
-            .extend(["message", "sendText", config.instance.as_str()]);
+            .extend(["message", "sendText", instance.as_str()]);
         let client = Client::builder().timeout(TIMEOUT).build()?;
         Ok(Self {
             client,
             url,
-            instance_token: config.instance_token,
+            instance_token,
         })
     }
 }
@@ -103,6 +121,15 @@ mod tests {
 
     use super::*;
     use crate::enterprise::value_objects::Template;
+
+    fn local(url: &str) -> EvolutionGateway {
+        EvolutionGateway::with_url(
+            Url::parse(url).unwrap(),
+            "armazem".into(),
+            "instance-token-123".into(),
+        )
+        .unwrap()
+    }
 
     fn config(api_url: String) -> EvolutionConfig {
         EvolutionConfig {
@@ -163,7 +190,7 @@ mod tests {
     #[tokio::test]
     async fn posts_the_text_to_the_instance_and_returns_the_key_id() {
         let (url, handle) = server("201 Created", r#"{"key":{"id":"BAE5F0"}}"#).await;
-        let gateway = EvolutionGateway::new(config(format!("{url}/"))).unwrap();
+        let gateway = local(&format!("{url}/"));
 
         let id = gateway.send(&message()).await.unwrap();
 
@@ -185,7 +212,7 @@ mod tests {
     #[tokio::test]
     async fn a_response_without_a_key_has_no_provider_id() {
         let (url, handle) = server("200 OK", r#"{"status":"PENDING"}"#).await;
-        let gateway = EvolutionGateway::new(config(url)).unwrap();
+        let gateway = local(&url);
 
         let id = gateway.send(&message()).await.unwrap();
 
@@ -196,7 +223,7 @@ mod tests {
     #[tokio::test]
     async fn an_error_status_is_a_gateway_error() {
         let (url, handle) = server("401 Unauthorized", r#"{"error":"Unauthorized"}"#).await;
-        let gateway = EvolutionGateway::new(config(url)).unwrap();
+        let gateway = local(&url);
 
         let result = gateway.send(&message()).await;
 
@@ -211,15 +238,55 @@ mod tests {
     }
 
     #[test]
+    fn new_accepts_an_https_url() {
+        assert!(EvolutionGateway::new(config("https://evolution.example.com/".into())).is_ok());
+    }
+
+    #[test]
     fn new_rejects_an_invalid_url() {
         assert!(EvolutionGateway::new(config("not a url".into())).is_err());
     }
 
     #[test]
-    fn config_debug_hides_the_token() {
-        let output = format!("{:?}", config("http://localhost".into()));
+    fn new_rejects_a_url_that_is_not_https() {
+        for url in [
+            "http://evolution.example.com",
+            "ftp://evolution.example.com",
+        ] {
+            let error = EvolutionGateway::new(config(url.into())).err().unwrap();
 
+            assert_eq!(error.to_string(), "EVOLUTION_API_URL must use https");
+        }
+    }
+
+    #[test]
+    fn new_rejects_a_url_with_credentials() {
+        for url in [
+            "https://admin:secret@evolution.example.com",
+            "https://admin@evolution.example.com",
+        ] {
+            let error = EvolutionGateway::new(config(url.into())).err().unwrap();
+
+            assert_eq!(
+                error.to_string(),
+                "EVOLUTION_API_URL must not carry a user or password"
+            );
+        }
+    }
+
+    #[test]
+    fn config_debug_shows_only_the_host() {
+        let output = format!(
+            "{:?}",
+            config("https://admin:secret@evolution.example.com/api/v2?key=abc".into())
+        );
+
+        assert!(output.contains("evolution.example.com"));
         assert!(!output.contains("instance-token-123"));
+        assert!(!output.contains("secret"));
+        assert!(!output.contains("admin"));
+        assert!(!output.contains("/api/v2"));
+        assert!(!output.contains("key=abc"));
     }
 }
 
@@ -286,11 +353,11 @@ mod qa_tests {
     }
 
     fn gateway(api_url: String) -> EvolutionGateway {
-        EvolutionGateway::new(EvolutionConfig {
-            api_url,
-            instance: "armazem".into(),
-            instance_token: TOKEN.into(),
-        })
+        EvolutionGateway::with_url(
+            Url::parse(&api_url).unwrap(),
+            "armazem".into(),
+            TOKEN.into(),
+        )
         .unwrap()
     }
 

@@ -64,7 +64,7 @@ Aggregate: loaded and saved together with its members (see Concurrency).
 | Field | Type | Rules |
 |---|---|---|
 | id | `Uuid` | generated in `new` |
-| name | `String` | required, cannot be empty |
+| name | `String` | required, cannot be empty, and cannot hold control characters such as line breaks (`DomainError::Invalid` on `name`, "Informe o nome.") |
 | document | `Document` | required; CPF or CNPJ; unique in the system; cannot be changed after creation |
 | kind | `CompanyKind` | required; cannot be changed after creation; decides which modules the company uses (see Company kinds in `backend/CLAUDE.md`) |
 | version | `i64` | concurrency control |

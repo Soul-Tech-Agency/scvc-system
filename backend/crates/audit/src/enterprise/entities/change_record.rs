@@ -105,6 +105,7 @@ impl ChangeRecord {
             .into_iter()
             .chain(self.subject_ids.iter().copied())
             .chain(self.company_id)
+            .chain(std::iter::once(self.entity_id))
             .collect();
         ids.sort();
         ids.dedup();
@@ -142,6 +143,16 @@ impl ChangeRecord {
                     }
                     self.anonymize_personal_fields();
                     changed = true;
+                }
+                if self.entity_id == id {
+                    self.entity_id = replacement;
+                    changed = true;
+                }
+                for state in [self.before.as_mut(), self.after.as_mut()]
+                    .into_iter()
+                    .flatten()
+                {
+                    changed |= replace_id(state, id, replacement);
                 }
                 if changed {
                     self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
@@ -222,6 +233,36 @@ impl ChangeRecord {
     }
 }
 
+fn is_id(text: &str, id: Uuid) -> bool {
+    Uuid::parse_str(text).is_ok_and(|parsed| parsed == id)
+}
+
+fn replace_id(value: &mut serde_json::Value, id: Uuid, replacement: Uuid) -> bool {
+    match value {
+        serde_json::Value::String(text) if is_id(text, id) => {
+            *text = replacement.to_string();
+            true
+        }
+        serde_json::Value::Array(items) => items.iter_mut().fold(false, |changed, item| {
+            replace_id(item, id, replacement) | changed
+        }),
+        serde_json::Value::Object(map) => {
+            let mut changed = false;
+            let keys: Vec<String> = map.keys().filter(|key| is_id(key, id)).cloned().collect();
+            for key in keys {
+                if let Some(item) = map.remove(&key) {
+                    map.insert(replacement.to_string(), item);
+                    changed = true;
+                }
+            }
+            map.values_mut().fold(changed, |changed, item| {
+                replace_id(item, id, replacement) | changed
+            })
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use serde_json::json;
@@ -290,13 +331,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn checks_the_actor_the_subjects_and_the_company_once_each() {
+    fn checks_the_actor_the_subjects_the_company_and_the_entity_once_each() {
         let actor = Uuid::now_v7();
         let record = record_about(&[actor], actor);
 
         let ids = record.checked_ids();
 
-        assert_eq!(ids.len(), 2);
+        assert_eq!(ids.len(), 3);
         assert!(ids.contains(&actor));
         assert!(ids.contains(&record.company_id().unwrap()));
     }
@@ -429,6 +470,83 @@ pub(crate) mod tests {
         );
 
         assert!(record == before);
+    }
+
+    #[test]
+    fn a_purged_user_id_is_replaced_in_the_entity_id_and_inside_before_and_after() {
+        let user_id = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        let mut record = ChangeRecord::new(ChangeRecordFields {
+            entity: "member".into(),
+            entity_id: user_id,
+            before: Some(json!({
+                "user_id": user_id.to_string(),
+                "invited_by": user_id.to_string().to_uppercase(),
+                "members": [{ "id": user_id, "role": "owner" }, { "id": other }],
+                "roles": { user_id.to_string(): "owner" },
+                "note": format!("added by {user_id}"),
+            })),
+            after: Some(json!({ "user_ids": [user_id, other] })),
+            personal_fields: Vec::new(),
+            subject_ids: Vec::new(),
+            ..fields(ActorKind::System, None)
+        })
+        .unwrap();
+        let subject = purged(SubjectKind::User, user_id);
+        let replacement = subject.replacement_id().unwrap();
+
+        assert!(record.anonymize(&subject, Utc::now()));
+
+        assert_eq!(record.entity_id(), replacement);
+        assert_eq!(
+            record.before(),
+            Some(&json!({
+                "user_id": replacement.to_string(),
+                "invited_by": replacement.to_string(),
+                "members": [{ "id": replacement, "role": "owner" }, { "id": other }],
+                "roles": { replacement.to_string(): "owner" },
+                "note": format!("added by {user_id}"),
+            }))
+        );
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "user_ids": [replacement, other] }))
+        );
+        assert!(record.anonymized_at().is_some());
+        assert!(record.checked_ids().contains(&replacement));
+    }
+
+    #[test]
+    fn a_purged_partner_id_is_replaced_in_the_entity_id_and_inside_before_and_after() {
+        let partner_id = Uuid::now_v7();
+        let mut record = ChangeRecord::new(ChangeRecordFields {
+            entity: "partner".into(),
+            entity_id: partner_id,
+            before: Some(json!({ "id": partner_id, "name": "Ana" })),
+            after: None,
+            personal_fields: vec!["/name".into()],
+            subject_ids: vec![partner_id],
+            ..fields(ActorKind::System, None)
+        })
+        .unwrap();
+        let subject = purged(SubjectKind::Partner, partner_id);
+        let replacement = subject.replacement_id().unwrap();
+
+        assert!(record.anonymize(&subject, Utc::now()));
+
+        assert_eq!(record.entity_id(), replacement);
+        assert_eq!(
+            record.before(),
+            Some(&json!({ "id": replacement, "name": "[anonymized]" }))
+        );
+        assert_eq!(record.subject_ids(), &[replacement]);
+    }
+
+    #[test]
+    fn the_entity_id_is_checked_for_late_records() {
+        let record = record_about(&[], Uuid::now_v7());
+
+        assert!(record.checked_ids().contains(&record.entity_id()));
     }
 
     #[test]

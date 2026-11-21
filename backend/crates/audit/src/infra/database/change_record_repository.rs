@@ -14,8 +14,12 @@ use crate::application::repositories::traits::{LateCheck, RegisterOutcome};
 use crate::enterprise::entities::{ChangeRecord, ChangeRecordFields, PurgedSubject};
 use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
-const COLUMNS: &str = "id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id, \
-    before, after, personal_fields, subject_ids, occurred_at, anonymized_at";
+macro_rules! columns {
+    () => {
+        "id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id, \
+    before, after, personal_fields, subject_ids, occurred_at, anonymized_at"
+    };
+}
 
 const INSERT: &str = "
 INSERT INTO audit.change_records
@@ -24,7 +28,9 @@ INSERT INTO audit.change_records
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (id, occurred_at) DO NOTHING";
 
-const FILTER: &str = "
+macro_rules! filter {
+    () => {
+        "
 WHERE company_id = $1
   AND ($2::timestamptz IS NULL OR occurred_at >= $2)
   AND ($3::timestamptz IS NULL OR occurred_at < $3)
@@ -32,18 +38,46 @@ WHERE company_id = $1
   AND ($5::text IS NULL OR action = $5)
   AND ($6::text IS NULL OR entity = $6)
   AND ($7::uuid IS NULL OR entity_id = $7)
-  AND ($8::uuid IS NULL OR request_id = $8)";
+  AND ($8::uuid IS NULL OR request_id = $8)"
+    };
+}
 
 const SAVE_ANONYMIZED: &str = "
 UPDATE audit.change_records c
-SET before = CASE WHEN c.subject_ids @> ARRAY[$6::uuid] THEN u.before ELSE c.before END,
-    after = CASE WHEN c.subject_ids @> ARRAY[$6::uuid] THEN u.after ELSE c.after END,
-    actor_id = CASE WHEN $8 AND c.actor_id = $6 THEN $7 ELSE c.actor_id END,
-    subject_ids = array_replace(c.subject_ids, $6, $7),
-    anonymized_at = COALESCE(c.anonymized_at, u.anonymized_at)
-FROM UNNEST($1::uuid[], $2::timestamptz[], $3::jsonb[], $4::jsonb[], $5::timestamptz[])
-  AS u(id, occurred_at, before, after, anonymized_at)
+SET actor_id = u.actor_id,
+    entity_id = u.entity_id,
+    before = u.before,
+    after = u.after,
+    subject_ids = ARRAY(
+      SELECT e::uuid FROM jsonb_array_elements_text(u.subject_ids) WITH ORDINALITY AS t(e, n) ORDER BY n
+    ),
+    anonymized_at = u.anonymized_at
+FROM UNNEST($1::uuid[], $2::timestamptz[], $3::uuid[], $4::uuid[], $5::jsonb[], $6::jsonb[],
+            $7::jsonb[], $8::timestamptz[])
+  AS u(id, occurred_at, actor_id, entity_id, before, after, subject_ids, anonymized_at)
 WHERE c.id = u.id AND c.occurred_at = u.occurred_at";
+
+const FIND: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM audit.change_records WHERE company_id = $1 AND id = $2"
+);
+const LIST: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM audit.change_records ",
+    filter!(),
+    " \
+             ORDER BY occurred_at DESC, id DESC LIMIT $9 OFFSET $10"
+);
+const COUNT: &str = concat!("SELECT count(*) FROM audit.change_records ", filter!());
+const ANONYMIZABLE: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM audit.change_records \
+             WHERE subject_ids @> ARRAY[$1::uuid] OR ($3 AND actor_id = $1) \
+             ORDER BY occurred_at, id LIMIT $2 FOR UPDATE"
+);
 
 #[derive(FromRow)]
 struct ChangeRecordRow {
@@ -138,15 +172,13 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<ChangeRecord>, RepositoryError> {
-        sqlx::query_as::<_, ChangeRecordRow>(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM audit.change_records WHERE company_id = $1 AND id = $2"
-        )))
-        .bind(company_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(ChangeRecord::try_from)
-        .transpose()
+        sqlx::query_as::<_, ChangeRecordRow>(FIND)
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(ChangeRecord::try_from)
+            .transpose()
     }
 
     async fn list(
@@ -155,69 +187,62 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         filter: &ChangeRecordFilter,
         page: &PageRequest,
     ) -> Result<Page<ChangeRecord>, RepositoryError> {
-        let items = sqlx::query_as::<_, ChangeRecordRow>(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM audit.change_records {FILTER} \
-             ORDER BY occurred_at DESC, id DESC LIMIT $9 OFFSET $10"
-        )))
-        .bind(company_id)
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.actor_id)
-        .bind(filter.action.as_deref())
-        .bind(filter.entity.as_deref())
-        .bind(filter.entity_id)
-        .bind(filter.request_id)
-        .bind(page.limit())
-        .bind(page.offset())
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(ChangeRecord::try_from)
-        .collect::<Result<Vec<_>, _>>()?;
-        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT count(*) FROM audit.change_records {FILTER}"
-        )))
-        .bind(company_id)
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.actor_id)
-        .bind(filter.action.as_deref())
-        .bind(filter.entity.as_deref())
-        .bind(filter.entity_id)
-        .bind(filter.request_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let items = sqlx::query_as::<_, ChangeRecordRow>(LIST)
+            .persistent(false)
+            .bind(company_id)
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.actor_id)
+            .bind(filter.action.as_deref())
+            .bind(filter.entity.as_deref())
+            .bind(filter.entity_id)
+            .bind(filter.request_id)
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(ChangeRecord::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .persistent(false)
+            .bind(company_id)
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.actor_id)
+            .bind(filter.action.as_deref())
+            .bind(filter.entity.as_deref())
+            .bind(filter.entity_id)
+            .bind(filter.request_id)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page { items, total })
     }
 
-    async fn anonymizable(
-        &self,
-        subject_id: Uuid,
-        limit: i64,
-    ) -> Result<Vec<ChangeRecord>, RepositoryError> {
-        sqlx::query_as::<_, ChangeRecordRow>(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM audit.change_records \
-             WHERE actor_id = $1 OR subject_ids @> ARRAY[$1::uuid] LIMIT $2"
-        )))
-        .bind(subject_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(ChangeRecord::try_from)
-        .collect()
-    }
-
-    async fn save_anonymized(
+    async fn anonymize_batch(
         &self,
         subject: &PurgedSubject,
-        records: &[ChangeRecord],
+        limit: i64,
+        now: DateTime<Utc>,
     ) -> Result<u64, RepositoryError> {
-        let Some(replacement) = subject.replacement_id() else {
+        let mut tx = self.pool.begin().await?;
+        let mut records = sqlx::query_as::<_, ChangeRecordRow>(ANONYMIZABLE)
+            .bind(subject.subject_id())
+            .bind(limit)
+            .bind(subject.kind() == SubjectKind::User)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(ChangeRecord::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+        records.retain_mut(|record| record.anonymize(subject, now));
+        if records.is_empty() {
             return Ok(0);
-        };
+        }
         let ids: Vec<Uuid> = records.iter().map(ChangeRecord::id).collect();
         let occurred: Vec<DateTime<Utc>> = records.iter().map(ChangeRecord::occurred_at).collect();
+        let actors: Vec<Option<Uuid>> = records.iter().map(ChangeRecord::actor_id).collect();
+        let entities: Vec<Uuid> = records.iter().map(ChangeRecord::entity_id).collect();
         let before: Vec<Option<serde_json::Value>> = records
             .iter()
             .map(|record| record.before().cloned())
@@ -226,18 +251,21 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
             .iter()
             .map(|record| record.after().cloned())
             .collect();
+        let subjects: Vec<serde_json::Value> = records
+            .iter()
+            .map(|record| serde_json::json!(record.subject_ids()))
+            .collect();
         let anonymized: Vec<Option<DateTime<Utc>>> =
             records.iter().map(ChangeRecord::anonymized_at).collect();
-        let mut tx = self.pool.begin().await?;
         let result = sqlx::query(SAVE_ANONYMIZED)
             .bind(&ids)
             .bind(&occurred)
+            .bind(&actors)
+            .bind(&entities)
             .bind(&before)
             .bind(&after)
+            .bind(&subjects)
             .bind(&anonymized)
-            .bind(subject.subject_id())
-            .bind(replacement)
-            .bind(subject.kind() == SubjectKind::User)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

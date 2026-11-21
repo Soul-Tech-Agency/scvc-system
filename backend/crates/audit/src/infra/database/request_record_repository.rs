@@ -14,8 +14,12 @@ use crate::application::repositories::traits::{LateCheck, RegisterOutcome};
 use crate::enterprise::entities::{PurgedSubject, RequestRecord, RequestRecordFields};
 use crate::enterprise::value_objects::ActorKind;
 
-const COLUMNS: &str = "id, request_id, company_id, actor_kind, actor_id, method, route, params, \
-    status, duration_ms, ip, user_agent, occurred_at, anonymized_at";
+macro_rules! columns {
+    () => {
+        "id, request_id, company_id, actor_kind, actor_id, method, route, params, \
+    status, duration_ms, ip, user_agent, occurred_at, anonymized_at"
+    };
+}
 
 const INSERT: &str = "
 INSERT INTO audit.request_records
@@ -24,14 +28,18 @@ INSERT INTO audit.request_records
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (id, occurred_at) DO NOTHING";
 
-const FILTER: &str = "
+macro_rules! filter {
+    () => {
+        "
 WHERE company_id = $1
   AND ($2::timestamptz IS NULL OR occurred_at >= $2)
   AND ($3::timestamptz IS NULL OR occurred_at < $3)
   AND ($4::uuid IS NULL OR actor_id = $4)
   AND ($5::text IS NULL OR route = $5)
   AND ($6::text IS NULL OR method = $6)
-  AND ($7::smallint IS NULL OR status = $7)";
+  AND ($7::smallint IS NULL OR status = $7)"
+    };
+}
 
 const SAVE_ANONYMIZED: &str = "
 UPDATE audit.request_records r
@@ -39,6 +47,26 @@ SET actor_id = $5, ip = NULL, user_agent = NULL,
     anonymized_at = COALESCE(r.anonymized_at, u.anonymized_at)
 FROM UNNEST($1::uuid[], $2::timestamptz[], $3::timestamptz[]) AS u(id, occurred_at, anonymized_at)
 WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_id = $4";
+
+const FIND: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM audit.request_records WHERE company_id = $1 AND id = $2"
+);
+const LIST: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM audit.request_records ",
+    filter!(),
+    " \
+             ORDER BY occurred_at DESC, id DESC LIMIT $8 OFFSET $9"
+);
+const COUNT: &str = concat!("SELECT count(*) FROM audit.request_records ", filter!());
+const ANONYMIZABLE: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM audit.request_records WHERE actor_id = $1 LIMIT $2"
+);
 
 #[derive(FromRow)]
 struct RequestRecordRow {
@@ -133,15 +161,13 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<RequestRecord>, RepositoryError> {
-        sqlx::query_as::<_, RequestRecordRow>(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM audit.request_records WHERE company_id = $1 AND id = $2"
-        )))
-        .bind(company_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(RequestRecord::try_from)
-        .transpose()
+        sqlx::query_as::<_, RequestRecordRow>(FIND)
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(RequestRecord::try_from)
+            .transpose()
     }
 
     async fn list(
@@ -150,36 +176,33 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         filter: &RequestRecordFilter,
         page: &PageRequest,
     ) -> Result<Page<RequestRecord>, RepositoryError> {
-        let items = sqlx::query_as::<_, RequestRecordRow>(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM audit.request_records {FILTER} \
-             ORDER BY occurred_at DESC, id DESC LIMIT $8 OFFSET $9"
-        )))
-        .bind(company_id)
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.actor_id)
-        .bind(filter.route.as_deref())
-        .bind(filter.method.as_deref())
-        .bind(filter.status)
-        .bind(page.limit())
-        .bind(page.offset())
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(RequestRecord::try_from)
-        .collect::<Result<Vec<_>, _>>()?;
-        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT count(*) FROM audit.request_records {FILTER}"
-        )))
-        .bind(company_id)
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.actor_id)
-        .bind(filter.route.as_deref())
-        .bind(filter.method.as_deref())
-        .bind(filter.status)
-        .fetch_one(&self.pool)
-        .await?;
+        let items = sqlx::query_as::<_, RequestRecordRow>(LIST)
+            .persistent(false)
+            .bind(company_id)
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.actor_id)
+            .bind(filter.route.as_deref())
+            .bind(filter.method.as_deref())
+            .bind(filter.status)
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(RequestRecord::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .persistent(false)
+            .bind(company_id)
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.actor_id)
+            .bind(filter.route.as_deref())
+            .bind(filter.method.as_deref())
+            .bind(filter.status)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page { items, total })
     }
 
@@ -188,16 +211,14 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         subject_id: Uuid,
         limit: i64,
     ) -> Result<Vec<RequestRecord>, RepositoryError> {
-        sqlx::query_as::<_, RequestRecordRow>(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM audit.request_records WHERE actor_id = $1 LIMIT $2"
-        )))
-        .bind(subject_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(RequestRecord::try_from)
-        .collect()
+        sqlx::query_as::<_, RequestRecordRow>(ANONYMIZABLE)
+            .bind(subject_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(RequestRecord::try_from)
+            .collect()
     }
 
     async fn save_anonymized(

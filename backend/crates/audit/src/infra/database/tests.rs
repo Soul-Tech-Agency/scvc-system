@@ -747,6 +747,235 @@ async fn a_registration_waits_for_a_purge_being_recorded_and_then_sees_it(pool: 
     assert_eq!(outcome, RegisterOutcome::Stale);
 }
 
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn purged_ids_are_replaced_in_the_entity_id_and_inside_the_json(pool: PgPool) {
+    setup(&pool).await;
+    let changes = Arc::new(PgChangeRecordRepository::new(pool.clone()));
+    let purged = Arc::new(PgPurgedSubjectRepository::new(pool.clone()));
+    let company_id = Uuid::now_v7();
+    let user_id = Uuid::now_v7();
+    let partner_id = Uuid::now_v7();
+    let other = Uuid::now_v7();
+    let about_user = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        entity: "member".into(),
+        entity_id: user_id,
+        before: Some(json!({ "user_id": user_id, "added_by": other })),
+        after: Some(json!({ "user_id": user_id, "roles": { user_id.to_string(): "owner" } })),
+        personal_fields: Vec::new(),
+        subject_ids: vec![user_id],
+        ..change_record::tests::fields(ActorKind::User, Some(other))
+    })
+    .unwrap();
+    let by_user = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        before: None,
+        after: Some(json!({ "created_by": user_id })),
+        personal_fields: Vec::new(),
+        subject_ids: Vec::new(),
+        ..change_record::tests::fields(ActorKind::User, Some(user_id))
+    })
+    .unwrap();
+    let about_partner = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        entity_id: partner_id,
+        before: Some(json!({ "id": partner_id, "name": "Ana" })),
+        after: None,
+        personal_fields: vec!["/name".into()],
+        subject_ids: vec![partner_id],
+        ..change_record::tests::fields(ActorKind::User, Some(other))
+    })
+    .unwrap();
+    for record in [&about_user, &by_user, &about_partner] {
+        changes.register(record, NONE).await.unwrap();
+    }
+    let anonymize = |kind, subject_id, subscriber| {
+        let usecase = anonymize_usecase(&pool);
+        async move {
+            usecase
+                .handle(
+                    &Caller::system(None),
+                    AnonymizeRecordsRequest {
+                        kind,
+                        subject_id,
+                        inbox: InboxEntry {
+                            event_id: Uuid::now_v7(),
+                            subscriber,
+                        },
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .unwrap()
+                .replacement_id()
+                .unwrap()
+        }
+    };
+
+    let user_replacement = anonymize(SubjectKind::User, user_id, "audit.UserPurged").await;
+    let partner_replacement =
+        anonymize(SubjectKind::Partner, partner_id, "audit.PartnerPurged").await;
+
+    let stored = changes
+        .find(company_id, about_user.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.entity_id(), user_replacement);
+    assert_eq!(
+        stored.before(),
+        Some(&json!({ "user_id": user_replacement, "added_by": other }))
+    );
+    assert_eq!(
+        stored.after(),
+        Some(
+            &json!({ "user_id": user_replacement, "roles": { user_replacement.to_string(): "owner" } })
+        )
+    );
+    let stored = changes
+        .find(company_id, by_user.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.actor_id(), Some(user_replacement));
+    assert_eq!(
+        stored.after(),
+        Some(&json!({ "created_by": user_replacement }))
+    );
+    let stored = changes
+        .find(company_id, about_partner.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.entity_id(), partner_replacement);
+    assert_eq!(
+        stored.before(),
+        Some(&json!({ "id": partner_replacement, "name": "[anonymized]" }))
+    );
+
+    let actor = shared_kernel::Actor::system(None, company_id);
+    let late = ActionPerformed::new(&actor, "party.member.purge", "member", user_id)
+        .before(json!({ "user_id": user_id }));
+    let envelope = late.envelope();
+    crate::application::usecases::change_record::register::RegisterChangeRecordUseCase::new(
+        changes.clone(),
+        purged,
+    )
+    .handle(
+        &Caller::system(None),
+        crate::application::usecases::change_record::register::RegisterChangeRecordRequest {
+            id: envelope.id,
+            occurred_at: envelope.occurred_at,
+            actor: envelope.actor,
+            event: late,
+        },
+    )
+    .await
+    .unwrap();
+    let stored = changes
+        .find(company_id, envelope.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.entity_id(), user_replacement);
+    assert_eq!(
+        stored.before(),
+        Some(&json!({ "user_id": user_replacement }))
+    );
+
+    let leftovers: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit.change_records \
+         WHERE entity_id = ANY($1) OR before::text LIKE ANY($2) OR after::text LIKE ANY($2)",
+    )
+    .bind(vec![user_id, partner_id])
+    .bind(vec![format!("%{user_id}%"), format!("%{partner_id}%")])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(leftovers, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_partner_purge_ignores_the_actor_and_replaces_every_personal_field(pool: PgPool) {
+    setup(&pool).await;
+    let changes = PgChangeRecordRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let partner_id = Uuid::now_v7();
+    let acting_with_the_same_id = change_about(company_id, partner_id, &[]);
+    let about_partner = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        before: Some(json!({
+            "name": "Ana",
+            "phone": "+5514999999999",
+            "document": "52998224725",
+            "drivers": [{ "name": "Bia" }, { "name": "Caio" }],
+            "types": ["producer"],
+        })),
+        after: Some(
+            json!({ "name": "Ana Souza", "phone": "+5514988888888", "types": ["producer"] }),
+        ),
+        personal_fields: vec![
+            "/name".into(),
+            "/phone".into(),
+            "/document".into(),
+            "/drivers/0/name".into(),
+            "/drivers/1/name".into(),
+        ],
+        subject_ids: vec![partner_id],
+        ..change_record::tests::fields(ActorKind::System, None)
+    })
+    .unwrap();
+    for record in [&acting_with_the_same_id, &about_partner] {
+        changes.register(record, NONE).await.unwrap();
+    }
+
+    let response = anonymize_usecase(&pool)
+        .handle(
+            &Caller::system(None),
+            AnonymizeRecordsRequest {
+                kind: SubjectKind::Partner,
+                subject_id: partner_id,
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "audit.PartnerPurged",
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.change_records, 1);
+    assert_eq!(
+        changes
+            .find(company_id, acting_with_the_same_id.id())
+            .await
+            .unwrap(),
+        Some(acting_with_the_same_id)
+    );
+    let stored = changes
+        .find(company_id, about_partner.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored.before(),
+        Some(&json!({
+            "name": "[anonymized]",
+            "phone": "[anonymized]",
+            "document": "[anonymized]",
+            "drivers": [{ "name": "[anonymized]" }, { "name": "[anonymized]" }],
+            "types": ["producer"],
+        }))
+    );
+    assert_eq!(
+        stored.after(),
+        Some(&json!({ "name": "[anonymized]", "phone": "[anonymized]", "types": ["producer"] }))
+    );
+}
+
 mod qa_tests {
     use super::*;
 

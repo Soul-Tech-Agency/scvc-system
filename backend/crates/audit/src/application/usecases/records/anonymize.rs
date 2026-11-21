@@ -105,23 +105,12 @@ impl AnonymizeRecordsUseCase {
 
         let mut change_records = 0;
         loop {
-            let mut batch = self
-                .change_record_repository
-                .anonymizable(subject.subject_id(), BATCH_SIZE)
-                .await?;
-            if batch.is_empty() {
-                break;
-            }
-            let now = Utc::now();
-            for record in &mut batch {
-                record.anonymize(&subject, now);
-            }
             let saved = self
                 .change_record_repository
-                .save_anonymized(&subject, &batch)
+                .anonymize_batch(&subject, BATCH_SIZE, Utc::now())
                 .await?;
             if saved == 0 {
-                return Err(no_progress());
+                break;
             }
             change_records += saved;
         }
@@ -284,6 +273,24 @@ mod tests {
         assert_eq!(response.request_records, 0);
         assert_eq!(response.change_records, 1);
         assert_eq!(fake.state().requests[0].actor_id(), Some(partner_id));
+    }
+
+    #[tokio::test]
+    async fn a_partner_purge_never_matches_an_actor_with_the_same_id() {
+        let fake = FakeAudit::new();
+        let partner_id = Uuid::now_v7();
+        fake.state().changes.push(record_about(&[], partner_id));
+
+        let response = usecase(&fake)
+            .handle(
+                &Caller::system(None),
+                request(SubjectKind::Partner, partner_id, Uuid::now_v7()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.change_records, 0);
+        assert_eq!(fake.state().changes[0].actor_id(), Some(partner_id));
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@ use shared_kernel::{PageRequest, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, ana, bia, catalog, outbox_types, registered_company};
+use super::{action, ana, bia, catalog, create_outbox, outbox_types, registered_company};
 use crate::application::repositories::CompanyRepository;
 use crate::enterprise::entities::Company;
 use crate::enterprise::entities::company::tests::{company, with_member};
@@ -20,9 +20,10 @@ fn member_of(company: &Company, user_id: Uuid) -> Uuid {
         .id()
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn register_saves_the_company_with_its_owner(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let company = company(owner.id());
@@ -44,9 +45,10 @@ async fn register_saves_the_company_with_its_owner(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_keeps_members_and_permissions(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -82,9 +84,10 @@ async fn save_keeps_members_and_permissions(pool: PgPool) {
     assert_eq!(stored.version(), 1);
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_stored_permission_left_out_of_the_catalog_is_skipped(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -129,9 +132,10 @@ async fn a_stored_permission_left_out_of_the_catalog_is_skipped(pool: PgPool) {
     assert_eq!(permissions, vec!["partner:read"]);
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_keeps_a_stored_permission_left_out_of_the_catalog(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -169,9 +173,10 @@ async fn save_keeps_a_stored_permission_left_out_of_the_catalog(pool: PgPool) {
     assert_eq!(stored, vec!["partner:read", "retired:read"]);
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_deletes_a_purged_member(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -191,9 +196,10 @@ async fn save_deletes_a_purged_member(pool: PgPool) {
     assert_eq!(stored.members().len(), 1);
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_with_a_stale_version_is_a_conflict(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let company = company(owner.id());
@@ -221,9 +227,10 @@ async fn save_with_a_stale_version_is_a_conflict(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_company_is_kept_for_its_users_but_not_found(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let company = company(owner.id());
@@ -247,9 +254,10 @@ async fn a_removed_company_is_kept_for_its_users_but_not_found(pool: PgPool) {
     assert!(of_user[0].is_owner(owner.id()));
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_by_member_pages_the_active_memberships(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let other = bia(&pool).await;

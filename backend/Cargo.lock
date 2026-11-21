@@ -31,11 +31,14 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "audit",
  "auth",
  "axum",
  "axum-extra",
  "chrono",
  "dotenvy",
+ "inventory",
+ "notification",
  "party",
  "serde",
  "serde_json",
