@@ -722,6 +722,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_is_rolled_back_with_the_transaction(pool: PgPool) {
         create_table(&pool).await;
         let mut tx = pool.begin().await.unwrap();
@@ -733,6 +734,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_notifies_the_dispatcher_on_commit(pool: PgPool) {
         create_table(&pool).await;
         let mut listener = PgListener::connect_with(&pool).await.unwrap();
@@ -750,6 +752,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_of_an_existing_id_is_a_conflict(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -762,6 +765,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_skips_events_waiting_for_a_retry(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -772,6 +776,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_skips_failed_events(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -787,6 +792,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_backs_off_exponentially_up_to_one_hour(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -809,6 +815,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_caps_the_delay_at_one_hour(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -832,6 +839,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_with_id_and_type_needs_both_to_match(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -847,6 +855,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_ignores_events_that_did_not_fail(pool: PgPool) {
         create_table(&pool).await;
         let event = user_purged();
@@ -861,6 +870,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_notifies_the_dispatcher(pool: PgPool) {
         create_table(&pool).await;
         let event = EventEnvelope::new(
@@ -886,6 +896,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_keeps_a_sensitive_event_that_has_not_expired(pool: PgPool) {
         create_table(&pool).await;
         let event = login_code();
@@ -910,6 +921,7 @@ mod qa_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_clears_a_sensitive_event_without_expiry_only_at_the_tenth_attempt(pool: PgPool) {
         create_table(&pool).await;
         let id = Uuid::now_v7();

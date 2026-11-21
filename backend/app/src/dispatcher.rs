@@ -342,3 +342,153 @@ mod tests {
         assert_eq!(payload, serde_json::json!({}));
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+    use shared_kernel::Caller;
+    use shared_kernel::events::UserConfirmed;
+    use uuid::Uuid;
+
+    use super::*;
+
+    struct Counting {
+        fail_on: Option<Uuid>,
+        seen: Mutex<Vec<Uuid>>,
+    }
+
+    #[async_trait]
+    impl EventSubscriber for Counting {
+        fn name(&self) -> &'static str {
+            "qa.UserConfirmed"
+        }
+
+        fn event_type(&self) -> &'static str {
+            "UserConfirmed"
+        }
+
+        async fn handle(
+            &self,
+            event: &EventEnvelope,
+        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            self.seen.lock().unwrap().push(event.id);
+            if self.fail_on == Some(event.id) {
+                return Err("boom".into());
+            }
+            Ok(())
+        }
+    }
+
+    fn counting(fail_on: Option<Uuid>) -> Arc<Counting> {
+        Arc::new(Counting {
+            fail_on,
+            seen: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn confirmed() -> EventEnvelope {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: Uuid::now_v7(),
+            },
+        )
+    }
+
+    async fn publish(pool: &PgPool, events: &[EventEnvelope]) {
+        let mut conn = pool.acquire().await.unwrap();
+        outbox::enqueue_events(&mut conn, events).await.unwrap();
+    }
+
+    async fn remaining(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn drains_more_than_one_batch_in_order(pool: PgPool) {
+        let events: Vec<EventEnvelope> = (0..45).map(|_| confirmed()).collect();
+        publish(&pool, &events).await;
+        let subscriber = counting(None);
+
+        Dispatcher::new(pool.clone(), vec![subscriber.clone()])
+            .drain()
+            .await
+            .unwrap();
+
+        let expected: Vec<Uuid> = events.iter().map(|event| event.id).collect();
+        assert_eq!(*subscriber.seen.lock().unwrap(), expected);
+        assert_eq!(remaining(&pool).await, 0);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn a_failing_event_does_not_hold_back_the_others(pool: PgPool) {
+        let events: Vec<EventEnvelope> = (0..3).map(|_| confirmed()).collect();
+        publish(&pool, &events).await;
+        let subscriber = counting(Some(events[0].id));
+
+        Dispatcher::new(pool.clone(), vec![subscriber.clone()])
+            .drain()
+            .await
+            .unwrap();
+
+        assert_eq!(subscriber.seen.lock().unwrap().len(), 3);
+        let left: Vec<(Uuid, i32)> = sqlx::query_as("SELECT id, attempts FROM outbox.events")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, vec![(events[0].id, 1)]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn an_undecodable_row_is_failed_and_the_others_are_delivered(pool: PgPool) {
+        let event = confirmed();
+        publish(&pool, std::slice::from_ref(&event)).await;
+        let broken = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload, created_at) \
+             VALUES ($1, 'UserConfirmed', '{\"not\": \"an envelope\"}', now() - interval '1 minute')",
+        )
+        .bind(broken)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let subscriber = counting(None);
+
+        Dispatcher::new(pool.clone(), vec![subscriber.clone()])
+            .drain()
+            .await
+            .unwrap();
+
+        assert_eq!(*subscriber.seen.lock().unwrap(), vec![event.id]);
+        let left: Vec<(Uuid, bool)> =
+            sqlx::query_as("SELECT id, failed_at IS NOT NULL FROM outbox.events")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(left, vec![(broken, true)]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn the_migration_creates_the_pending_index(pool: PgPool) {
+        let definition: String = sqlx::query_scalar(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'outbox' AND indexname = 'events_pending_idx'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            definition,
+            "CREATE INDEX events_pending_idx ON outbox.events USING btree (event_type, created_at, id) WHERE (failed_at IS NULL)"
+        );
+    }
+}
