@@ -1,0 +1,423 @@
+use chrono::Utc;
+use shared_kernel::PageRequest;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{account, action, conflict, date, done, title};
+use crate::application::repositories::{
+    CategoryRepository, SettlementFilter, SettlementRepository, TitleChange, TitleFilter,
+    TitleRepository, TransactionRepository,
+};
+use crate::enterprise::entities::{Settlement, Transaction, TransactionDraft};
+use crate::enterprise::value_objects::{TitleOrigin, TitleStatusFilter, TransactionOrigin};
+use crate::infra::database::{
+    PgCategoryRepository, PgSettlementRepository, PgTitleRepository, PgTransactionRepository,
+};
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_title_is_saved_with_its_installments_and_its_version(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let stored = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-03-01", 200), ("2026-02-01", 100)],
+    )
+    .await;
+    assert_eq!(stored.amount(), 300);
+    assert_eq!(stored.installments()[0].due_on(), date("2026-02-01"));
+    assert_eq!(stored.version(), 0);
+
+    let mut changed = stored.clone();
+    changed
+        .replace_installments(vec![(date("2026-04-01"), 300)])
+        .unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(changed), &action(stored.id()))
+            .await,
+    );
+    let reloaded = titles.find(company_id, stored.id()).await.unwrap().unwrap();
+    assert_eq!((reloaded.version(), reloaded.installments().len()), (1, 1));
+    let next_due: Option<chrono::NaiveDate> =
+        sqlx::query_scalar("SELECT next_due_on FROM finance.titles WHERE id = $1")
+            .bind(stored.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(next_due, Some(date("2026-04-01")));
+
+    assert!(conflict(
+        titles
+            .save(&TitleChange::Update(stored.clone()), &action(stored.id()))
+            .await
+    ));
+    assert!(
+        titles
+            .find(Uuid::now_v7(), stored.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn one_live_title_per_origin(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let origin = TitleOrigin::Sale(Uuid::now_v7());
+    let first = title(&pool, company_id, origin, &[("2026-03-01", 200)]).await;
+    let mut second = first.clone();
+    second.update_details(Some("Outro"), None).unwrap();
+    let duplicate = crate::enterprise::entities::Title::new(
+        company_id,
+        crate::enterprise::entities::TitleDraft {
+            kind: first.kind(),
+            partner_id: first.partner_id(),
+            description: "Dup".into(),
+            category_id: first.category_id(),
+            origin,
+            installments: vec![(date("2026-03-01"), 1)],
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    assert!(conflict(
+        titles
+            .save(&TitleChange::Insert(duplicate.clone()), &action(first.id()))
+            .await
+    ));
+
+    let mut removed = first.clone();
+    removed.discard(Utc::now()).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Remove(removed), &action(first.id()))
+            .await,
+    );
+    done(
+        titles
+            .save(&TitleChange::Insert(duplicate.clone()), &action(first.id()))
+            .await,
+    );
+    assert_eq!(
+        titles
+            .find_by_origin(company_id, origin)
+            .await
+            .unwrap()
+            .map(|t| t.id()),
+        Some(duplicate.id())
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_list_orders_by_next_due_date_and_filters(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let late = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-05-01", 10)],
+    )
+    .await;
+    let early = title(
+        &pool,
+        company_id,
+        TitleOrigin::Freight(Uuid::now_v7()),
+        &[("2026-01-01", 10)],
+    )
+    .await;
+    let mut paid = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-02-01", 10)],
+    )
+    .await;
+    paid.settle(1, 10).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(paid.clone()), &action(paid.id()))
+            .await,
+    );
+    let page = |filter: TitleFilter| {
+        let titles = &titles;
+        async move {
+            titles
+                .list(
+                    company_id,
+                    &filter,
+                    date("2026-03-01"),
+                    &PageRequest::new(None, None).unwrap(),
+                )
+                .await
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|t| t.id())
+                .collect::<Vec<_>>()
+        }
+    };
+
+    assert_eq!(
+        page(TitleFilter::default()).await,
+        vec![early.id(), late.id(), paid.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            status: Some(TitleStatusFilter::Overdue),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![early.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            status: Some(TitleStatusFilter::Settled),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![paid.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            origin: Some("manual"),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![late.id(), paid.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            due_from: Some(date("2026-04-01")),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![late.id()]
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_settlement_and_its_estorno_keep_the_title_and_the_money_together(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let settlements = PgSettlementRepository::new(pool.clone());
+    let transactions = PgTransactionRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let cash = account(&pool, company_id, "Caixa", 0).await;
+    let stored = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-02-01", 1_000)],
+    )
+    .await;
+
+    let settlement = Settlement::new(
+        company_id,
+        stored.id(),
+        1,
+        cash.id(),
+        1_000,
+        50,
+        0,
+        date("2026-02-05"),
+        Utc::now(),
+    )
+    .unwrap();
+    let transaction = Transaction::new(
+        company_id,
+        TransactionDraft {
+            account_id: cash.id(),
+            direction: stored.kind().cash_direction(),
+            amount: settlement.total(),
+            occurred_on: date("2026-02-05"),
+            description: "Baixa".into(),
+            origin: TransactionOrigin::Settlement(settlement.id()),
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let mut settled = stored.clone();
+    settled.settle(1, 1_000).unwrap();
+    done(
+        settlements
+            .register(
+                &settlement,
+                &transaction,
+                &settled,
+                &action(settlement.id()),
+            )
+            .await,
+    );
+    assert!(conflict(
+        settlements
+            .register(
+                &settlement,
+                &transaction,
+                &settled,
+                &action(settlement.id())
+            )
+            .await
+    ));
+
+    let reloaded = titles.find(company_id, stored.id()).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            reloaded.settled(),
+            reloaded.version(),
+            reloaded.next_due_on()
+        ),
+        (1_000, 1, None)
+    );
+    assert_eq!(
+        transactions
+            .find_by_origin(company_id, TransactionOrigin::Settlement(settlement.id()))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        settlements
+            .list(
+                company_id,
+                &SettlementFilter {
+                    title_id: Some(stored.id()),
+                    ..SettlementFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap()
+            )
+            .await
+            .unwrap()
+            .total,
+        1
+    );
+
+    let mut estorno = settlement.clone();
+    estorno.remove(Utc::now());
+    let mut gone = transaction.clone();
+    gone.remove(Utc::now());
+    let mut reopened = reloaded.clone();
+    reopened.unsettle(1, 1_000).unwrap();
+    done(
+        settlements
+            .remove(&estorno, Some(&gone), &reopened, &action(settlement.id()))
+            .await,
+    );
+    let reopened = titles.find(company_id, stored.id()).await.unwrap().unwrap();
+    assert_eq!((reopened.settled(), reopened.version()), (0, 2));
+    assert!(
+        transactions
+            .find_by_origin(company_id, TransactionOrigin::Settlement(settlement.id()))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        settlements
+            .find(company_id, settlement.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let removed = titles
+        .find_including_removed(company_id, stored.id())
+        .await
+        .unwrap()
+        .unwrap();
+    done(titles.purge(&removed, &action(stored.id())).await);
+    let left: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM finance.settlements) + (SELECT count(*) FROM finance.transactions WHERE origin = 'settlement')")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_report_sums_due_and_done_per_category(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let cash = account(&pool, company_id, "Caixa", 0).await;
+    let stored = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-02-10", 1_000), ("2026-03-10", 500)],
+    )
+    .await;
+    let settlement = Settlement::new(
+        company_id,
+        stored.id(),
+        1,
+        cash.id(),
+        400,
+        10,
+        5,
+        date("2026-02-11"),
+        Utc::now(),
+    )
+    .unwrap();
+    let transaction = Transaction::new(
+        company_id,
+        TransactionDraft {
+            account_id: cash.id(),
+            direction: stored.kind().cash_direction(),
+            amount: settlement.total(),
+            occurred_on: date("2026-02-11"),
+            description: "Baixa".into(),
+            origin: TransactionOrigin::Settlement(settlement.id()),
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let mut settled = stored.clone();
+    settled.settle(1, 400).unwrap();
+    done(
+        PgSettlementRepository::new(pool.clone())
+            .register(
+                &settlement,
+                &transaction,
+                &settled,
+                &action(settlement.id()),
+            )
+            .await,
+    );
+    done(
+        PgTransactionRepository::new(pool.clone())
+            .register(
+                &[Transaction::new(
+                    company_id,
+                    TransactionDraft {
+                        account_id: cash.id(),
+                        direction: stored.kind().cash_direction(),
+                        amount: 70,
+                        occurred_on: date("2026-02-20"),
+                        description: "Frete avulso".into(),
+                        origin: TransactionOrigin::Manual(stored.category_id()),
+                    },
+                    Utc::now(),
+                )
+                .unwrap()],
+                &action(cash.id()),
+            )
+            .await,
+    );
+
+    let report = PgCategoryRepository::new(pool.clone())
+        .report(company_id, date("2026-02-01"), date("2026-02-28"))
+        .await
+        .unwrap();
+    let freight = report
+        .iter()
+        .find(|t| t.category.id() == stored.category_id())
+        .unwrap();
+    assert_eq!((freight.due, freight.done), (1_000, 475));
+    assert_eq!(report.len(), 11);
+}
