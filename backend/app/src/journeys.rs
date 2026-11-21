@@ -10,15 +10,9 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::adapters::{
-    InventoryHarvestCatalog, InventoryProductCatalog, PartyCompanyDirectory,
-    PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory,
-};
 use crate::config::{AppEnv, ClientIpHeader, Config};
 use crate::dispatcher::Dispatcher;
-use crate::middleware::{
-    self, AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
-};
+use crate::middleware::{AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink};
 
 const ORIGIN: &str = "https://app.example.com";
 
@@ -115,45 +109,7 @@ async fn world(pool: PgPool) -> World {
     let config = config();
     let auth_config = crate::auth_config(&config).unwrap();
     let gateway = crate::message_gateway(&config).unwrap();
-    let catalog = crate::permission_catalog();
-    let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
-    let modules = Router::new()
-        .merge(restrict_to_kinds(
-            party::router(pool.clone(), catalog.clone()),
-            party::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            auth::router(pool.clone(), users, catalog, auth_config.clone()),
-            auth::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            audit::router(pool.clone()),
-            audit::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            inventory::router(
-                pool.clone(),
-                Arc::new(PartyPartnerDirectory::new(pool.clone())),
-                Arc::new(PartyMembershipDirectory::new(pool.clone())),
-                Arc::new(PartyCompanyDirectory::new(pool.clone())),
-            ),
-            inventory::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            weighing::router(
-                pool.clone(),
-                Arc::new(PartyPartnerDirectory::new(pool.clone())),
-                Arc::new(InventoryProductCatalog::new(pool.clone())),
-                Arc::new(PartyMembershipDirectory::new(pool.clone())),
-                Arc::new(InventoryHarvestCatalog::new(pool.clone())),
-            ),
-            weighing::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            finance::router(pool.clone(), crate::finance_ports(&pool)),
-            finance::COMPANY_KINDS,
-        ))
-        .fallback(|| async { middleware::not_found() });
+    let modules = crate::modules(&pool, &auth_config);
     let app = Middleware::new(
         &config,
         Arc::new(PgAuditSink::new(pool.clone())),

@@ -137,47 +137,7 @@ async fn run(
     let outcome = jobs::run_required(&pool, audit_partitions.as_ref()).await?;
     tracing::info!(job = audit_partitions.name(), outcome, "job finished");
 
-    let catalog = permission_catalog();
-    let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
-
-    let modules = Router::new()
-        .merge(restrict_to_kinds(
-            party::router(pool.clone(), catalog.clone()),
-            party::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            auth::router(pool.clone(), users, catalog, auth_config.clone()),
-            auth::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            audit::router(pool.clone()),
-            audit::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            inventory::router(
-                pool.clone(),
-                Arc::new(PartyPartnerDirectory::new(pool.clone())),
-                Arc::new(PartyMembershipDirectory::new(pool.clone())),
-                Arc::new(PartyCompanyDirectory::new(pool.clone())),
-            ),
-            inventory::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            weighing::router(
-                pool.clone(),
-                Arc::new(PartyPartnerDirectory::new(pool.clone())),
-                Arc::new(InventoryProductCatalog::new(pool.clone())),
-                Arc::new(PartyMembershipDirectory::new(pool.clone())),
-                Arc::new(InventoryHarvestCatalog::new(pool.clone())),
-            ),
-            weighing::COMPANY_KINDS,
-        ))
-        .merge(restrict_to_kinds(
-            finance::router(pool.clone(), finance_ports(&pool)),
-            finance::COMPANY_KINDS,
-        ))
-        .method_not_allowed_fallback(|| async { middleware::method_not_allowed() })
-        .fallback(|| async { middleware::not_found() });
+    let modules = modules(&pool, &auth_config);
     let api = Middleware::new(
         &config,
         Arc::new(PgAuditSink::new(pool.clone())),
@@ -348,6 +308,50 @@ fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
         ),
         None => tracing::error!("panicked"),
     }
+}
+
+fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
+    let catalog = permission_catalog();
+    let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
+
+    Router::new()
+        .merge(restrict_to_kinds(
+            party::router(pool.clone(), catalog.clone()),
+            party::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            auth::router(pool.clone(), users, catalog, auth_config.clone()),
+            auth::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            audit::router(pool.clone()),
+            audit::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            inventory::router(
+                pool.clone(),
+                Arc::new(PartyPartnerDirectory::new(pool.clone())),
+                Arc::new(PartyMembershipDirectory::new(pool.clone())),
+                Arc::new(PartyCompanyDirectory::new(pool.clone())),
+            ),
+            inventory::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            weighing::router(
+                pool.clone(),
+                Arc::new(PartyPartnerDirectory::new(pool.clone())),
+                Arc::new(InventoryProductCatalog::new(pool.clone())),
+                Arc::new(PartyMembershipDirectory::new(pool.clone())),
+                Arc::new(InventoryHarvestCatalog::new(pool.clone())),
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            finance::router(pool.clone(), finance_ports(pool)),
+            finance::COMPANY_KINDS,
+        ))
+        .method_not_allowed_fallback(|| async { middleware::method_not_allowed() })
+        .fallback(|| async { middleware::not_found() })
 }
 
 fn subscribers(
