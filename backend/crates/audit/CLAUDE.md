@@ -88,7 +88,7 @@ Personal data is anonymized, never deleted, when its owner is purged. Anonymized
 
 Events don't arrive in order, so a record about a person can arrive after that person was purged (e.g., the record of the request that purged them). So `audit` keeps who was purged in `audit.purged_subjects`: `subject_hash` (SHA-256 of the purged user's, partner's, or company's id, so the purged ids aren't kept in plain text), `kind` (`user`, `partner`, or `company`), `replacement_id` (the random UUID that replaces a user's or partner's id), and `purged_at`.
 
-- On `UserPurged`, `PartnerPurged`, and `CompanyPurged`, the subject is recorded there first, in the same transaction as the anonymization.
+- On `UserPurged`, `PartnerPurged`, and `CompanyPurged`, the subject is recorded there first, in a transaction of its own, before the anonymization batches (see Anonymization).
 - Before registering any record, `audit` checks its `actor_id`, each id in `subject_ids`, and its `company_id` against that table, and anonymizes the new record by the same rules when any of them was purged.
 
 ## This module's permissions
