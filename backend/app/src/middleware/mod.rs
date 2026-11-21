@@ -465,7 +465,9 @@ mod qa_tests {
         for (method, uri) in [("DELETE", "/users"), ("POST", "/farm")] {
             let response = send(
                 &fixture.app,
-                request(method, uri).header("cookie", "session=good"),
+                request(method, uri)
+                    .header("cookie", "session=good")
+                    .header("origin", ORIGIN),
             )
             .await;
 

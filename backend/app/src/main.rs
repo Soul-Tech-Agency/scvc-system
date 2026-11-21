@@ -20,7 +20,7 @@ use utoipa::OpenApi;
 use uuid::Uuid;
 
 use crate::adapters::PartyUserDirectory;
-use crate::config::{AppEnv, Config};
+use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{AuthCleanupJob, Job, UnconfirmedUsersJob};
 use crate::middleware::{
@@ -64,14 +64,16 @@ fn permission_catalog() -> Arc<[&'static str]> {
 
 async fn serve() -> ExitCode {
     let _ = dotenvy::dotenv();
-    let config = match Config::from_env(|name| std::env::var(name).ok()) {
-        Ok(config) => config,
+    let configured = Config::from_env(|name| std::env::var(name).ok())
+        .and_then(|config| auth_config(&config).map(|auth_config| (config, auth_config)));
+    let (config, auth_config) = match configured {
+        Ok(configured) => configured,
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::FAILURE;
         }
     };
-    match run(config).await {
+    match run(config, auth_config).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %error, "the server stopped with an error");
@@ -80,14 +82,16 @@ async fn serve() -> ExitCode {
     }
 }
 
-async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+async fn run(
+    config: Config,
+    auth_config: auth::AuthConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPool::connect(&config.database_url).await?;
     MIGRATOR.run(&pool).await?;
     party::migrate(&pool).await?;
     auth::migrate(&pool).await?;
 
     let catalog = permission_catalog();
-    let auth_config = auth_config(&config)?;
     let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
 
     let modules = Router::new()
@@ -255,11 +259,15 @@ async fn requeue_failed(args: &[String]) -> ExitCode {
     }
 }
 
-fn auth_config(config: &Config) -> Result<auth::AuthConfig, shared_kernel::DomainError> {
+fn auth_config(config: &Config) -> Result<auth::AuthConfig, ConfigError> {
     auth::AuthConfig::new(
         config.auth_code_secret.clone(),
         config.app_env == AppEnv::Development,
     )
+    .map_err(|error| ConfigError::Invalid {
+        name: "AUTH_CODE_SECRET",
+        reason: error.to_string(),
+    })
 }
 
 async fn health(State(pool): State<PgPool>) -> StatusCode {
@@ -339,6 +347,22 @@ mod tests {
 
         assert!(development.contains("log_codes: true"));
         assert!(production.contains("log_codes: false"));
+    }
+
+    #[test]
+    fn a_short_auth_secret_is_a_configuration_error() {
+        let config = Config {
+            auth_code_secret: vec![7; 31],
+            ..config(AppEnv::Production)
+        };
+
+        assert!(matches!(
+            auth_config(&config),
+            Err(ConfigError::Invalid {
+                name: "AUTH_CODE_SECRET",
+                ..
+            })
+        ));
     }
 
     #[sqlx::test(migrations = false)]
