@@ -9,7 +9,7 @@ use crate::application::repositories::{
     Changes, OperationWriter, PurchaseRepository, TitleRepository, Write,
 };
 use crate::application::usecases::operations::undo_title;
-use crate::application::usecases::{accepted, snapshot};
+use crate::application::usecases::{accepted, require_system, snapshot};
 use crate::enterprise::value_objects::TitleOrigin;
 
 pub(crate) struct RejectPurchaseRequest {
@@ -46,6 +46,7 @@ impl RejectPurchaseUseCase {
         actor: &Actor,
         request: RejectPurchaseRequest,
     ) -> Result<RejectPurchaseResponse, UseCaseError> {
+        require_system(actor)?;
         let company_id = actor.company_id();
         let mut purchase = self
             .purchases
@@ -186,5 +187,26 @@ mod tests {
                 )
                 .await;
         assert!(matches!(result, Err(UseCaseError::NotFound("purchase"))));
+    }
+
+    #[tokio::test]
+    async fn only_the_system_rejects_a_purchase() {
+        let fake = FakeFinance::new();
+        let company_id = Uuid::now_v7();
+        let bought = purchase(company_id, 1_000);
+        fake.add_purchase(bought.clone());
+
+        let result = RejectPurchaseUseCase::new(fake.clone(), fake.clone(), fake.clone())
+            .handle(
+                &crate::application::usecases::support::owner(company_id),
+                request(bought.id()),
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::Forbidden(_))));
+        assert_eq!(
+            fake.purchase(bought.id()).unwrap().status(),
+            CommercialStatus::Pending
+        );
     }
 }

@@ -13,7 +13,7 @@ use crate::application::repositories::{
 };
 use crate::application::usecases::operations::{sale_title, undo_title, withdrawal_title_change};
 use crate::application::usecases::{
-    GRAIN, accepted, product_name, settings_seed, snapshot, system_category,
+    GRAIN, accepted, product_name, require_system, settings_seed, snapshot, system_category,
 };
 use crate::enterprise::entities::{Sale, SaleDraft, Withdrawal};
 use crate::enterprise::value_objects::{SaleSource, SystemCategory, TitleOrigin};
@@ -58,6 +58,7 @@ impl ApplyMovementUseCase {
         actor: &Actor,
         request: ApplyMovementRequest,
     ) -> Result<ApplyMovementResponse, UseCaseError> {
+        require_system(actor)?;
         let movement = &request.movement;
         let mut changes = Changes {
             inbox: Some(request.inbox.clone()),

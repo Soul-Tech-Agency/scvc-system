@@ -17,7 +17,7 @@ pub(crate) mod withdrawal;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, CallerKind, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::product_catalog::{CatalogProduct, ProductCatalog};
@@ -46,6 +46,13 @@ pub(crate) fn accepted<T>(outcome: Outcome<T>) -> Result<T, UseCaseError> {
         Refusal::CategoryInUse => rules::category_in_use().into(),
         Refusal::BoardPriceInUse => rules::board_price_in_use().into(),
     })
+}
+
+pub(crate) fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
+    match actor.caller().kind() {
+        CallerKind::System => Ok(()),
+        _ => Err(UseCaseError::Forbidden("system")),
+    }
 }
 
 pub(crate) async fn ensure_categories(
