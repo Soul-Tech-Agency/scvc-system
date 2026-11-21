@@ -212,3 +212,24 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use super::*;
+    use crate::Caller;
+    use crate::events::EventEnvelope;
+
+    #[test]
+    fn member_added_envelope_carries_its_type_and_decodes_back() {
+        let event = MemberAdded {
+            company_id: Uuid::from_u128(1),
+            company_name: "Armazém São José".into(),
+            user_id: Uuid::from_u128(2),
+        };
+
+        let envelope = EventEnvelope::new(&Caller::system(None), &event);
+
+        assert_eq!(envelope.event_type, "MemberAdded");
+        assert_eq!(envelope.decode::<MemberAdded>().ok(), Some(event));
+    }
+}

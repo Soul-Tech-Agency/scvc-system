@@ -2,6 +2,8 @@ mod adapters;
 mod config;
 mod dispatcher;
 mod jobs;
+#[cfg(test)]
+mod journeys;
 mod middleware;
 mod openapi;
 
@@ -597,5 +599,52 @@ mod tests {
             .unwrap();
 
         assert_eq!(health(State(pool)).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
+
+#[cfg(test)]
+mod qa_tests {
+    use super::*;
+
+    #[test]
+    fn the_committed_openapi_json_is_up_to_date() {
+        let committed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(openapi::spec_path()).unwrap()).unwrap();
+
+        assert_eq!(committed, openapi::spec(module_docs()));
+    }
+
+    #[test]
+    fn the_spec_has_the_audit_routes_under_the_company_header() {
+        let spec = openapi::spec(module_docs());
+
+        for path in [
+            "/request-records",
+            "/request-records/{id}",
+            "/change-records",
+            "/change-records/{id}",
+        ] {
+            let item = &spec["paths"][path]["get"];
+            assert!(item.is_object(), "{path} is missing");
+            assert!(
+                item["parameters"]
+                    .as_array()
+                    .is_some_and(|parameters| parameters
+                        .iter()
+                        .any(|parameter| parameter["name"] == "X-Company-Id")),
+                "{path} has no X-Company-Id"
+            );
+        }
+    }
+
+    #[test]
+    fn notification_adds_no_permission_to_the_catalog() {
+        assert!(notification::PERMISSIONS.is_empty());
+        let catalog = permission_catalog();
+        let expected = party::PERMISSIONS.len()
+            + auth::PERMISSIONS.len()
+            + audit::PERMISSIONS.len()
+            + inventory::PERMISSIONS.len();
+        assert_eq!(catalog.len(), expected);
     }
 }

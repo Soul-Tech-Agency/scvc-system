@@ -975,3 +975,159 @@ async fn a_partner_purge_ignores_the_actor_and_replaces_every_personal_field(poo
         Some(&json!({ "name": "[anonymized]", "phone": "[anonymized]", "types": ["producer"] }))
     );
 }
+
+mod qa_tests {
+    use super::*;
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn the_period_includes_from_and_excludes_to(pool: PgPool) {
+        setup(&pool).await;
+        let requests = PgRequestRecordRepository::new(pool.clone());
+        let changes = PgChangeRecordRepository::new(pool);
+        let company_id = Uuid::now_v7();
+        let from = Utc::now() - Duration::hours(1);
+        let to = from + Duration::minutes(30);
+        let mut request_ids = Vec::new();
+        let mut change_ids = Vec::new();
+        for at in [
+            from - Duration::microseconds(1),
+            from,
+            to - Duration::microseconds(1),
+            to,
+        ] {
+            let request = RequestRecord::new(RequestRecordFields {
+                company_id: Some(company_id),
+                occurred_at: at,
+                ..request_record::tests::fields(ActorKind::Anonymous, None)
+            })
+            .unwrap();
+            requests.register(&request, NONE).await.unwrap();
+            request_ids.push(request.id());
+            let change = ChangeRecord::new(ChangeRecordFields {
+                company_id: Some(company_id),
+                occurred_at: at,
+                ..change_record::tests::fields(ActorKind::System, None)
+            })
+            .unwrap();
+            changes.register(&change, NONE).await.unwrap();
+            change_ids.push(change.id());
+        }
+
+        let listed_requests = requests
+            .list(
+                company_id,
+                &RequestRecordFilter {
+                    from: Some(from),
+                    to: Some(to),
+                    ..RequestRecordFilter::default()
+                },
+                &page(),
+            )
+            .await
+            .unwrap();
+        let listed_changes = changes
+            .list(
+                company_id,
+                &ChangeRecordFilter {
+                    from: Some(from),
+                    to: Some(to),
+                    ..ChangeRecordFilter::default()
+                },
+                &page(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            listed_requests
+                .items
+                .iter()
+                .map(RequestRecord::id)
+                .collect::<Vec<_>>(),
+            vec![request_ids[2], request_ids[1]]
+        );
+        assert_eq!(listed_requests.total, 2);
+        assert_eq!(
+            listed_changes
+                .items
+                .iter()
+                .map(ChangeRecord::id)
+                .collect::<Vec<_>>(),
+            vec![change_ids[2], change_ids[1]]
+        );
+        assert_eq!(listed_changes.total, 2);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn a_record_lands_in_the_partition_of_its_utc_month(pool: PgPool) {
+        setup(&pool).await;
+        let requests = PgRequestRecordRepository::new(pool.clone());
+        let changes = PgChangeRecordRepository::new(pool.clone());
+        let first_of_december = Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap();
+        let cases = [
+            (first_of_december - Duration::microseconds(1), "2026_11"),
+            (first_of_december, "2026_12"),
+        ];
+        for (at, month) in cases {
+            let request = RequestRecord::new(RequestRecordFields {
+                occurred_at: at,
+                ..request_record::tests::fields(ActorKind::Anonymous, None)
+            })
+            .unwrap();
+            requests.register(&request, NONE).await.unwrap();
+            let change = ChangeRecord::new(ChangeRecordFields {
+                occurred_at: at,
+                ..change_record::tests::fields(ActorKind::System, None)
+            })
+            .unwrap();
+            changes.register(&change, NONE).await.unwrap();
+
+            let request_partition: String = sqlx::query_scalar(
+                "SELECT tableoid::regclass::text FROM audit.request_records WHERE id = $1",
+            )
+            .bind(request.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let change_partition: String = sqlx::query_scalar(
+                "SELECT tableoid::regclass::text FROM audit.change_records WHERE id = $1",
+            )
+            .bind(change.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+            assert_eq!(request_partition, format!("audit.request_records_{month}"));
+            assert_eq!(change_partition, format!("audit.change_records_{month}"));
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn records_without_a_company_are_never_listed(pool: PgPool) {
+        setup(&pool).await;
+        let requests = PgRequestRecordRepository::new(pool);
+        let record = RequestRecord::new(RequestRecordFields {
+            company_id: None,
+            ..request_record::tests::fields(ActorKind::Anonymous, None)
+        })
+        .unwrap();
+        requests.register(&record, NONE).await.unwrap();
+
+        let listed = requests
+            .list(Uuid::nil(), &RequestRecordFilter::default(), &page())
+            .await
+            .unwrap();
+
+        assert_eq!(listed.total, 0);
+        assert!(
+            requests
+                .find(Uuid::nil(), record.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}

@@ -195,3 +195,138 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use chrono::TimeZone;
+    use serde_json::json;
+
+    use super::*;
+    use crate::Caller;
+    use crate::events::EventEnvelope;
+
+    fn id(value: u128) -> Uuid {
+        Uuid::from_u128(value)
+    }
+
+    fn reversal() -> MovementRegistered {
+        MovementRegistered {
+            movement_id: id(10),
+            company_id: id(2),
+            product_id: id(3),
+            category: "input".into(),
+            kind: MovementKind::Reversal,
+            transfer_purpose: None,
+            counterparty_id: Some(id(7)),
+            source_ticket_id: None,
+            input_purchase_id: Some(id(8)),
+            purchase_id: Some(id(9)),
+            reverses_id: Some(id(1)),
+            occurred_at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap(),
+            changes: vec![],
+        }
+    }
+
+    #[test]
+    fn movement_registered_with_every_reference_and_no_purpose_serializes_exactly() {
+        assert_eq!(
+            serde_json::to_value(reversal()).ok(),
+            Some(json!({
+                "movement_id": "00000000-0000-0000-0000-00000000000a",
+                "company_id": "00000000-0000-0000-0000-000000000002",
+                "product_id": "00000000-0000-0000-0000-000000000003",
+                "category": "input",
+                "kind": "reversal",
+                "transfer_purpose": null,
+                "counterparty_id": "00000000-0000-0000-0000-000000000007",
+                "source_ticket_id": null,
+                "input_purchase_id": "00000000-0000-0000-0000-000000000008",
+                "purchase_id": "00000000-0000-0000-0000-000000000009",
+                "reverses_id": "00000000-0000-0000-0000-000000000001",
+                "occurred_at": "2026-01-02T03:04:05Z",
+                "changes": []
+            }))
+        );
+    }
+
+    #[test]
+    fn every_movement_kind_and_purpose_round_trips_in_the_event() {
+        for kind in [
+            MovementKind::Entry,
+            MovementKind::Exit,
+            MovementKind::Transfer,
+            MovementKind::Adjustment,
+            MovementKind::Loss,
+            MovementKind::Reversal,
+        ] {
+            for purpose in [
+                None,
+                Some(TransferPurpose::Purchase),
+                Some(TransferPurpose::Sale),
+                Some(TransferPurpose::Correction),
+            ] {
+                let event = MovementRegistered {
+                    kind,
+                    transfer_purpose: purpose,
+                    ..reversal()
+                };
+                let json = serde_json::to_value(&event).unwrap();
+                assert_eq!(
+                    serde_json::from_value::<MovementRegistered>(json).ok(),
+                    Some(event)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn missing_optional_fields_are_read_as_none() {
+        let json = json!({
+            "movement_id": "00000000-0000-0000-0000-00000000000a",
+            "company_id": "00000000-0000-0000-0000-000000000002",
+            "product_id": "00000000-0000-0000-0000-000000000003",
+            "category": "grain",
+            "kind": "entry",
+            "occurred_at": "2026-01-02T03:04:05Z",
+            "changes": [{
+                "company_id": "00000000-0000-0000-0000-000000000002",
+                "product_id": "00000000-0000-0000-0000-000000000003",
+                "delta": 5
+            }]
+        });
+
+        let event = serde_json::from_value::<MovementRegistered>(json).unwrap();
+
+        assert_eq!(event.transfer_purpose, None);
+        assert_eq!(event.reverses_id, None);
+        assert_eq!(event.changes[0].owner_id, None);
+        assert_eq!(event.changes[0].harvest_id, None);
+    }
+
+    #[test]
+    fn an_unknown_kind_is_rejected() {
+        let mut json = serde_json::to_value(reversal()).unwrap();
+        json["kind"] = json!("theft");
+
+        assert!(serde_json::from_value::<MovementRegistered>(json).is_err());
+    }
+
+    #[test]
+    fn the_envelopes_carry_the_type_and_decode_back() {
+        let caller = Caller::system(None);
+        let movement = EventEnvelope::new(&caller, &reversal());
+        let purged = ProductPurged {
+            product_id: id(1),
+            company_id: id(2),
+        };
+        let purged_envelope = EventEnvelope::new(&caller, &purged);
+
+        assert_eq!(movement.event_type, "MovementRegistered");
+        assert_eq!(
+            movement.decode::<MovementRegistered>().ok(),
+            Some(reversal())
+        );
+        assert_eq!(purged_envelope.event_type, "ProductPurged");
+        assert_eq!(purged_envelope.decode::<ProductPurged>().ok(), Some(purged));
+    }
+}
