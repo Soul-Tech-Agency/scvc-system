@@ -2325,7 +2325,10 @@
       "UpdateParticipantAliasBody": {
         "properties": {
           "own_stock": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "partner_id": {
             "format": "uuid",
