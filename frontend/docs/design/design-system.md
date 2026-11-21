@@ -665,6 +665,21 @@ Slice 0 screen specs (`screens/auth/`, `screens/party/`) add the questions below
 - Q17. Text of `invalid_code` is not given in the docs [login, sign-up, my-account, removed-companies]; shown as the API sends it (extends Q2).
 - Q18. `PATCH /partners/{id}` can't clear the address or the state registration (a `null` is "unchanged" in a partial update) [partners]. The form offers no way to remove them until the API says how. Also: the list order is newest first; clerks usually look for a name, so alphabetical may be better (backend).
 
+Wave 1 screen specs (`screens/inventory/`, `screens/audit/`, `screens/notification/`) add:
+
+- Q19. Names by ids [movements, balances, harvests, movement form, change records]. The stock responses carry only `product_id`, `owner_id`, `harvest_id`, and `GET /partners`, `/products`, `/harvests` have no `ids` filter. Options: (a) an `ids` filter on those lists (one call per page and resource); (b) names inside the stock responses; (c) the frontend calls `GET /{resource}/{id}` per distinct id (up to ~40 calls per page, cached). Recommend (a). Until then `useEntityNames` (14.1) does (c).
+- Q20. Catalog of product categories, sub-items, and allowed units [products, harvests, balances]: an endpoint (e.g. `GET /product-categories`) so the static `lib/product-categories.ts` never drifts. Recommend the endpoint; until then the static table.
+- Q21. Product list order: newest first today; alphabetical may serve the clerk better [products] (same as Q18 for partners).
+- Q22. Purge of products and harvests from the screen [products, harvests]: the API offers it (owner only, never used in a movement), but the lists don't show removed records. Options: (a) offer "Apagar definitivamente" on active records never used; (b) omit. Recommend (b): they hold no personal data, and a soft removal is enough.
+- Q23. Filter "Estoque próprio" only [movements, balances]: `owner_id` empty means any owner; there is no value for "owner is null". Recommend a filter value (e.g. `owner=own`). Until then the option is hidden.
+- Q24. Whether a movement was reversed, per row [movements]: the list can't show "Estornado" without one extra query per row. Recommend a `reversed_by` (id or null) in `MovementData`. Until then only the detail shows it.
+- Q25. `cost` on a manual entry or adjustment increase outside grain [movement form]: required (0 allowed), or optional meaning 0? The form treats it as required with 0 allowed.
+- Q26. Totals of a filtered list (balances, later finance) [balances]: the API returns pages only; a "Total do filtro" needs a sum in `meta`. Only "Total da página" with a single product until then.
+- Q27. Actor and record names in the audit [change records, request records]: actors are ids; names come from `GET /members` (needs `member:read`) and `GET /integration-keys` (needs `integration_key:read`), and former members aren't listed. Recommend the audit responses carry `actor_name` (as recorded, anonymized with the rest). Until then: names when readable, else "Membro"/"Ex-membro" + short id.
+- Q28. Request record by `request_id` [audit]: `GET /request-records` has no `request_id` filter, so a change record can't link to its request. Recommend adding it.
+- Q29. Status class filter in request records ("any refusal", "any error") [request records]: the API filters one exact status. Recommend a `status_class` filter or a range; until then single statuses.
+- Q30. Messages are plain text [notification]: a branded HTML e-mail, and a "Mensagens enviadas" history screen for owners (deliveries hold personal data; board question 14) are not designed. Recommend neither for now.
+
 ## 13. Patterns added by the slice 0 screens
 
 ### 13.1 Routes (assumed, awaiting the user's approval: see A2 below)
@@ -706,3 +721,31 @@ One component for every "type the 6-digit code" step: login, sign-up, contact ch
 ### 13.5 Permission checklist (extends 5.8)
 
 `PermissionMatrix` component, shared by members and integration keys; its label table is in `screens/party/members.md` section "Permission labels". Rows by resource, columns Ver, Criar, Editar, Excluir; cards by module, hidden for modules the active company's kind doesn't serve. A card header has "Marcar tudo" (only the boxes the editor may grant). Disabled boxes for permissions the editor doesn't hold carry the help "Você não tem esta permissão." through `aria-describedby`. On `base`, each resource is a row with its four boxes as a labelled group (`fieldset` with `legend`), never a wide table.
+
+## 14. Patterns added by the wave 1 screens
+
+### 14.1 Names of related records (`useEntityNames`)
+
+Stock and audit responses carry ids. One shared hook, `useEntityNames({ products, partners, harvests, companies })`, takes the distinct ids of the visible page, fetches what it doesn't have (Q19: one batch call per resource when the API allows; per-id `GET` until then, deduplicated by TanStack Query, `staleTime` 5 min), and returns a lookup. Cells render a `Skeleton` while loading and "Não encontrado" (muted) when the record is gone; never the raw id. Ids of another company (transfer destination lines) are not resolved.
+
+### 14.2 Period filter (`PeriodFilter`)
+
+Two `DateInput`s "De" and "Até" plus a presets `Select` (Hoje, 7 dias, Este mês, Mês passado, Todos os períodos). Sent as the API's `[from, to)`: `from` = De at 00:00 `-03:00`, `to` = the day after Até at 00:00 `-03:00`. "Até" before "De": "A data final deve ser depois da inicial." A default period shows as a chip and in the empty state ("Nenhum movimento neste mês" + "Ver todos os períodos"). Defaults: movements Este mês; change records 7 dias; request records Hoje.
+
+### 14.3 Stock labels
+
+Movement kinds, transfer purposes, origins, "Estoque próprio", "Sem safra": `screens/inventory/movements.md`, in `lib/inventory-labels.ts`. Categories, sub-items, crops, units: `screens/inventory/products.md`, in `lib/product-categories.ts`. Kind badges are outline + icon (a classification, not a status); "Estornado" and "Estorno" are muted with `Undo2` (6.3).
+
+### 14.4 Audit labels
+
+Actor, verb, entity, field, and route labels: `screens/audit/change-records.md` and `request-records.md`, in `lib/audit-labels.ts` and `lib/audit-routes.ts`, each with a unit test that fails on a missing label. The audit screens are the only ones that show codes (in a "Detalhes técnicos" block) and HTTP statuses.
+
+### 14.5 Routes added (assumed, A2)
+
+| Route | Screen |
+|---|---|
+| `/estoque/saldos` | balances |
+| `/estoque/movimentos` (`?movimento=<id>` detail), `/estoque/movimentos/novo` | movements, movement form |
+| `/estoque/produtos` | products |
+| `/estoque/safras`, `/estoque/safras/[id]` | harvests |
+| `/auditoria/alteracoes` (`?registro=<id>`), `/auditoria/requisicoes` (`?registro=<id>`) | change records, request records |
