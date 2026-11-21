@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use shared_kernel::http::{ErrorBody, ErrorDetail};
+use shared_kernel::http::{ErrorBody, ErrorDetail, INTERNAL_MESSAGE};
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -142,7 +142,7 @@ fn panic_response(_: Box<dyn std::any::Any + Send + 'static>) -> Response {
     error_response(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
-        "Erro interno. Tente novamente.",
+        INTERNAL_MESSAGE,
     )
 }
 
