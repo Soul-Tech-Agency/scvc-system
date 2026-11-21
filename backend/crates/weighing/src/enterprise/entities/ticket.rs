@@ -901,7 +901,8 @@ pub(crate) mod tests {
     #[test]
     fn a_draft_rejects_broken_weights_and_times() {
         let company = Uuid::now_v7();
-        let cases: Vec<(Box<dyn Fn(&mut TicketFields)>, &str)> = vec![
+        type Change = Box<dyn Fn(&mut TicketFields)>;
+        let cases: Vec<(Change, &str)> = vec![
             (Box::new(|f| f.tare_weight_kg = 0), "tare_weight_kg"),
             (Box::new(|f| f.gross_weight_kg = 14999), "gross_weight_kg"),
             (
