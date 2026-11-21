@@ -39,6 +39,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 23 | Platform admin: account recovery, records without a company, document dispute | postponed (near future) | `party`, `auth`, `audit`, `shared_kernel`, `app` | the user's go-ahead, then approval of the proposal | [platform-admin](features/platform-admin.md) |
 | 24 | Storage fee (taxa de armazenagem) | idea, planned, not now | `inventory`, `finance`, `shared_kernel` | the user's go-ahead | [inventory, Pending 1](../../backend/crates/inventory/CLAUDE.md#pending-do-not-implement-until-defined) |
 | 25 | SMS as a channel | idea, parked | `notification`, `shared_kernel` | the user's go-ahead | [notification, Pending 1](../../backend/crates/notification/CLAUDE.md#pending-do-not-implement-until-defined) |
+| 26 | Tax reform calculator (CBS, IBS, IS) with the Receita Federal's open-source calculator, starting with the sale's NF-e | specified (draft; open questions) | `fiscal`; maybe `finance`, `inventory`; reads `party` | #11, #12 (and fiscal Pending 1); #9, #10 for later slices; after wave 2; the accountant; the technical feasibility study | [tax-reform-calculator](features/tax-reform-calculator.md) |
 
 ## Why this order
 
