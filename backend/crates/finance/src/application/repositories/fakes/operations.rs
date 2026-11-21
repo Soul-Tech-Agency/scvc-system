@@ -206,3 +206,45 @@ impl OperationWriter for FakeFinance {
         Ok(Outcome::Done(true))
     }
 }
+
+pub(crate) struct SettingsChangedBeforeCommit {
+    pub(crate) fake: std::sync::Arc<FakeFinance>,
+    pub(crate) company_id: uuid::Uuid,
+    pub(crate) seen: std::sync::Mutex<Option<bool>>,
+}
+
+impl SettingsChangedBeforeCommit {
+    pub(crate) fn new(fake: std::sync::Arc<FakeFinance>, company_id: uuid::Uuid) -> Self {
+        Self {
+            fake,
+            company_id,
+            seen: std::sync::Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn carried_settings(&self) -> Option<bool> {
+        *self.seen.lock().unwrap()
+    }
+}
+
+#[async_trait]
+impl OperationWriter for SettingsChangedBeforeCommit {
+    async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
+        *self.seen.lock().unwrap() = Some(changes.settings_read.is_some());
+        let current = self
+            .fake
+            .state()
+            .settings
+            .get(&self.company_id)
+            .cloned()
+            .unwrap_or_else(|| crate::enterprise::entities::Settings::default_for(self.company_id));
+        let changed = crate::enterprise::entities::Settings::restore(
+            self.company_id,
+            current.withdrawal_markup_per_sack() + 1,
+            current.drying_cleaning_fee_per_sack(),
+        )
+        .unwrap();
+        self.fake.set_settings(changed);
+        self.fake.commit(changes).await
+    }
+}

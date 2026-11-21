@@ -845,8 +845,10 @@ mod qa_tests {
 
     use super::*;
     use crate::application::ports::fakes::{FakePorts, at};
-    use crate::application::repositories::fakes::FakeFinance;
-    use crate::enterprise::entities::BoardPrice;
+    use shared_kernel::RepositoryError;
+
+    use crate::application::repositories::fakes::{FakeFinance, SettingsChangedBeforeCommit};
+    use crate::enterprise::entities::{BoardPrice, Settings};
     use crate::enterprise::value_objects::CommercialStatus;
 
     struct Setup {
@@ -870,10 +872,14 @@ mod qa_tests {
 
     impl Setup {
         fn usecase(&self) -> ApplyMovementUseCase {
+            self.usecase_with(self.fake.clone())
+        }
+
+        fn usecase_with(&self, writer: Arc<dyn OperationWriter>) -> ApplyMovementUseCase {
             let f = &self.fake;
             ApplyMovementUseCase::new(
                 MovementRepositories {
-                    writer: f.clone(),
+                    writer,
                     purchases: f.clone(),
                     sales: f.clone(),
                     withdrawals: f.clone(),
@@ -1015,5 +1021,132 @@ mod qa_tests {
             "{result:?}"
         );
         assert!(s.fake.state().sales.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_withdrawal_that_says_it_reverses_an_exit_cancels_it() {
+        let s = setup();
+        s.fake
+            .set_settings(Settings::restore(s.company_id, 1000, Some(250)).unwrap());
+        let producer = Uuid::now_v7();
+        let exit = s.movement(
+            MovementKind::Exit,
+            vec![s.change(Some(producer), -6_000_000)],
+        );
+        s.apply(exit.clone()).await.unwrap();
+        let withdrawal = s.fake.state().withdrawals[0].clone();
+        let mut reversal = s.movement(
+            MovementKind::Reversal,
+            vec![s.change(Some(producer), 6_000_000)],
+        );
+        reversal.reverses_id = Some(exit.movement_id);
+        reversal.reversed_kind = Some(MovementKind::Exit);
+
+        let result = s.apply(reversal).await;
+
+        assert!(matches!(result, Ok(true)), "{result:?}");
+        assert_eq!(
+            s.fake.withdrawal(withdrawal.id()).unwrap().status(),
+            CommercialStatus::Canceled
+        );
+        assert!(
+            s.fake
+                .title_of(TitleOrigin::Withdrawal(withdrawal.id()))
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_carries_the_settings_it_read_and_conflicts_when_they_changed() {
+        let s = setup();
+        s.fake
+            .set_settings(Settings::restore(s.company_id, 1000, Some(250)).unwrap());
+        let writer = Arc::new(SettingsChangedBeforeCommit::new(
+            s.fake.clone(),
+            s.company_id,
+        ));
+
+        let result = s
+            .usecase_with(writer.clone())
+            .handle(
+                &Actor::system(None, s.company_id),
+                ApplyMovementRequest {
+                    inbox: InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "finance.MovementRegistered",
+                    },
+                    movement: s.movement(
+                        MovementKind::Exit,
+                        vec![s.change(Some(Uuid::now_v7()), -6_000_000)],
+                    ),
+                },
+            )
+            .await;
+
+        assert_eq!(writer.carried_settings(), Some(true));
+        assert!(
+            matches!(
+                result,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+            ),
+            "{:?}",
+            result.map(|r| r.applied)
+        );
+        assert!(s.fake.state().withdrawals.is_empty());
+        assert!(s.fake.state().inbox.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_sale_to_a_producer_carries_the_settings_it_read_and_conflicts_when_they_changed() {
+        let s = setup();
+        s.fake.add_board_price(
+            BoardPrice::restore(
+                Uuid::now_v7(),
+                s.company_id,
+                s.corn,
+                at("2026-03-10T08:00:00-03:00"),
+                5_900,
+                Utc::now(),
+            )
+            .unwrap(),
+        );
+        let mut transfer = s.movement(
+            MovementKind::Transfer,
+            vec![
+                s.change(None, -6_000_000),
+                s.change(Some(Uuid::now_v7()), 6_000_000),
+            ],
+        );
+        transfer.transfer_purpose = Some(TransferPurpose::Sale);
+        let writer = Arc::new(SettingsChangedBeforeCommit::new(
+            s.fake.clone(),
+            s.company_id,
+        ));
+
+        let result = s
+            .usecase_with(writer.clone())
+            .handle(
+                &Actor::system(None, s.company_id),
+                ApplyMovementRequest {
+                    inbox: InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "finance.MovementRegistered",
+                    },
+                    movement: transfer,
+                },
+            )
+            .await;
+
+        assert_eq!(writer.carried_settings(), Some(true));
+        assert!(
+            matches!(
+                result,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+            ),
+            "{:?}",
+            result.map(|r| r.applied)
+        );
+        assert!(s.fake.state().sales.is_empty());
+        assert!(s.fake.state().titles.is_empty());
     }
 }

@@ -258,4 +258,48 @@ mod tests {
                 .all(|w| { fake.title_of(TitleOrigin::Withdrawal(w.id())).is_some() })
         );
     }
+
+    #[tokio::test]
+    async fn an_update_carries_the_settings_it_read_and_conflicts_when_they_changed() {
+        let fake = FakeFinance::new();
+        let company_id = Uuid::now_v7();
+        let taken = withdrawal(company_id, 6_000_000);
+        fake.add_withdrawal(taken.clone());
+        let writer = Arc::new(
+            crate::application::repositories::fakes::SettingsChangedBeforeCommit::new(
+                fake.clone(),
+                company_id,
+            ),
+        );
+        let usecase = UpdateSettingsUseCase::new(
+            fake.clone(),
+            fake.clone(),
+            writer.clone(),
+            fake.clone(),
+            FakePorts::new().ports(),
+        );
+
+        let result = usecase
+            .handle(
+                &owner(company_id),
+                UpdateSettingsRequest {
+                    withdrawal_markup_per_sack: None,
+                    drying_cleaning_fee_per_sack: Some(Some(250)),
+                },
+            )
+            .await;
+
+        assert_eq!(writer.carried_settings(), Some(true));
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert_eq!(
+            fake.withdrawal(taken.id()).unwrap().status(),
+            CommercialStatus::Pending
+        );
+        assert!(fake.title_of(TitleOrigin::Withdrawal(taken.id())).is_none());
+    }
 }
