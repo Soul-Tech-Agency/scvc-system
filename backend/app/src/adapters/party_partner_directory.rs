@@ -15,8 +15,7 @@ impl PartyPartnerDirectory {
     }
 }
 
-#[async_trait]
-impl inventory::PartnerDirectory for PartyPartnerDirectory {
+impl PartyPartnerDirectory {
     async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
         Ok(!party::find_partners(&self.pool, company_id, &[partner_id])
             .await?
@@ -33,5 +32,42 @@ impl inventory::PartnerDirectory for PartyPartnerDirectory {
             .into_iter()
             .map(|partner| (partner.id, partner.name))
             .collect())
+    }
+}
+
+#[async_trait]
+impl inventory::PartnerDirectory for PartyPartnerDirectory {
+    async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
+        PartyPartnerDirectory::exists(self, company_id, partner_id).await
+    }
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        PartyPartnerDirectory::names(self, company_id, ids).await
+    }
+}
+
+#[async_trait]
+impl weighing::PartnerDirectory for PartyPartnerDirectory {
+    async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
+        PartyPartnerDirectory::exists(self, company_id, partner_id).await
+    }
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        PartyPartnerDirectory::names(self, company_id, ids).await
+    }
+}
+
+#[async_trait]
+impl finance::PartnerDirectory for PartyPartnerDirectory {
+    async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
+        PartyPartnerDirectory::exists(self, company_id, partner_id).await
     }
 }

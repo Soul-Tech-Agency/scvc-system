@@ -15,6 +15,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
+use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
@@ -23,12 +24,15 @@ use utoipa::OpenApi;
 use uuid::Uuid;
 
 use crate::adapters::{
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyCompanyDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
-    PartyRecipientDirectory, PartyUserDirectory,
+    PartyRecipientDirectory, PartyUserDirectory, WeighingTicketDirectory,
 };
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
-use crate::jobs::{AuditPartitionsJob, AuthCleanupJob, Job, UnconfirmedUsersJob};
+use crate::jobs::{
+    AuditPartitionsJob, AuthCleanupJob, Job, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
+};
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
 };
@@ -63,6 +67,8 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         auth::ApiDoc::openapi(),
         audit::ApiDoc::openapi(),
         inventory::ApiDoc::openapi(),
+        weighing::ApiDoc::openapi(),
+        finance::ApiDoc::openapi(),
     ]
 }
 
@@ -73,6 +79,8 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .chain(notification::PERMISSIONS)
         .chain(audit::PERMISSIONS)
         .chain(inventory::PERMISSIONS)
+        .chain(weighing::PERMISSIONS)
+        .chain(finance::PERMISSIONS)
         .copied()
         .collect()
 }
@@ -120,6 +128,8 @@ async fn run(
     notification::migrate(&pool).await?;
     audit::migrate(&pool).await?;
     inventory::migrate(&pool).await?;
+    weighing::migrate(&pool).await?;
+    finance::migrate(&pool).await?;
 
     let audit_partitions: Arc<dyn Job> = Arc::new(AuditPartitionsJob::new(
         audit::ensure_partitions_usecase(pool.clone()),
@@ -152,6 +162,20 @@ async fn run(
             ),
             inventory::COMPANY_KINDS,
         ))
+        .merge(restrict_to_kinds(
+            weighing::router(
+                pool.clone(),
+                Arc::new(PartyPartnerDirectory::new(pool.clone())),
+                Arc::new(InventoryProductCatalog::new(pool.clone())),
+                Arc::new(PartyMembershipDirectory::new(pool.clone())),
+                Arc::new(InventoryHarvestCatalog::new(pool.clone())),
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            finance::router(pool.clone(), finance_ports(&pool)),
+            finance::COMPANY_KINDS,
+        ))
         .method_not_allowed_fallback(|| async { middleware::method_not_allowed() })
         .fallback(|| async { middleware::not_found() });
     let api = Middleware::new(
@@ -171,17 +195,7 @@ async fn run(
         app = app.merge(openapi::docs_router(openapi::spec(module_docs())));
     }
 
-    let mut subscribers = party::subscribers(pool.clone());
-    subscribers.extend(auth::subscribers(pool.clone(), auth_config));
-    subscribers.extend(notification::subscribers(
-        pool.clone(),
-        gateway,
-        Arc::new(PartyRecipientDirectory::new(pool.clone())),
-        notification::NotificationConfig {
-            app_name: config.app_name.clone(),
-        },
-    ));
-    subscribers.extend(audit::subscribers(pool.clone()));
+    let subscribers = subscribers(&pool, auth_config, gateway, config.app_name.clone());
     let jobs: Vec<Arc<dyn Job>> = vec![
         audit_partitions,
         Arc::new(UnconfirmedUsersJob::new(
@@ -190,6 +204,12 @@ async fn run(
         Arc::new(AuthCleanupJob::new(
             pool.clone(),
             auth::clean_up_usecase(pool.clone()),
+        )),
+        Arc::new(TicketStockJob::new(weighing::request_ticket_stock_usecase(
+            pool.clone(),
+        ))),
+        Arc::new(TicketAlertsJob::new(
+            weighing::alert_awaiting_tickets_usecase(pool.clone()),
         )),
     ];
 
@@ -327,6 +347,40 @@ fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
             "panicked"
         ),
         None => tracing::error!("panicked"),
+    }
+}
+
+fn subscribers(
+    pool: &PgPool,
+    auth_config: auth::AuthConfig,
+    gateway: Arc<dyn notification::MessageGateway>,
+    app_name: String,
+) -> Vec<Arc<dyn EventSubscriber>> {
+    let mut subscribers = party::subscribers(pool.clone());
+    subscribers.extend(auth::subscribers(pool.clone(), auth_config));
+    subscribers.extend(notification::subscribers(
+        pool.clone(),
+        gateway,
+        Arc::new(PartyRecipientDirectory::new(pool.clone())),
+        notification::NotificationConfig { app_name },
+    ));
+    subscribers.extend(audit::subscribers(pool.clone()));
+    subscribers.extend(inventory::subscribers(
+        pool.clone(),
+        Arc::new(PartyPartnerDirectory::new(pool.clone())),
+    ));
+    subscribers.extend(weighing::subscribers(pool.clone()));
+    subscribers.extend(finance::subscribers(pool.clone(), finance_ports(pool)));
+    subscribers
+}
+
+fn finance_ports(pool: &PgPool) -> finance::FinancePorts {
+    finance::FinancePorts {
+        partners: Arc::new(PartyPartnerDirectory::new(pool.clone())),
+        products: Arc::new(InventoryProductCatalog::new(pool.clone())),
+        tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
+        harvests: Arc::new(InventoryHarvestCatalog::new(pool.clone())),
+        stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
     }
 }
 
@@ -580,9 +634,59 @@ mod tests {
             .chain(auth::PERMISSIONS)
             .chain(audit::PERMISSIONS)
             .chain(inventory::PERMISSIONS)
+            .chain(weighing::PERMISSIONS)
+            .chain(finance::PERMISSIONS)
         {
             assert!(catalog.contains(permission));
         }
+    }
+
+    #[tokio::test]
+    async fn every_modules_subscribers_are_registered_once() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+            .unwrap();
+        let auth_config = auth::AuthConfig::new(vec![7; 32], false).unwrap();
+        let gateway = Arc::new(notification::ChannelRouter::new(
+            Arc::new(notification::LogGateway::new()),
+            Arc::new(notification::LogGateway::new()),
+        ));
+
+        let names: Vec<&str> = subscribers(&pool, auth_config, gateway, "SCVC".into())
+            .iter()
+            .map(|subscriber| subscriber.name())
+            .collect();
+
+        let expected = [
+            "party.UserConfirmed",
+            "auth.UserRegistered",
+            "auth.UserRemoved",
+            "auth.UserPurged",
+            "auth.CompanyRemoved",
+            "notification.LoginCodeRequested",
+            "notification.MemberAdded",
+            "notification.UserPurged",
+            "notification.TicketsAwaitingStockDetected",
+            "audit.ActionPerformed",
+            "audit.RequestHandled",
+            "audit.UserPurged",
+            "audit.PartnerPurged",
+            "inventory.TicketStockRequested",
+            "inventory.TicketStockReversalRequested",
+            "inventory.PurchaseRegistered",
+            "inventory.InputPurchaseRegistered",
+            "weighing.PartnerPurged",
+            "weighing.ProductPurged",
+            "weighing.TicketStockPosted",
+            "weighing.TicketStockRejected",
+            "weighing.TicketStockReversed",
+            "weighing.TicketStockReversalRejected",
+            "finance.MovementRegistered",
+            "finance.PurchaseRejected",
+        ];
+        let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(unique.len(), names.len());
+        assert_eq!(unique, expected.into_iter().collect());
     }
 
     #[sqlx::test(migrations = false)]
@@ -644,7 +748,11 @@ mod qa_tests {
         let expected = party::PERMISSIONS.len()
             + auth::PERMISSIONS.len()
             + audit::PERMISSIONS.len()
-            + inventory::PERMISSIONS.len();
+            + inventory::PERMISSIONS.len()
+            + weighing::PERMISSIONS.len()
+            + finance::PERMISSIONS.len();
         assert_eq!(catalog.len(), expected);
+        let unique: std::collections::BTreeSet<&str> = catalog.iter().copied().collect();
+        assert_eq!(unique.len(), catalog.len());
     }
 }

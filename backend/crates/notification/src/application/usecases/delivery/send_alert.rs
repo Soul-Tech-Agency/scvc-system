@@ -220,6 +220,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_delivery_audit_has_no_company_so_the_company_never_sees_the_destination() {
+        let setup = Setup::new().with_members(false);
+
+        setup
+            .usecase()
+            .handle(&setup.actor(), setup.request(3))
+            .await
+            .unwrap();
+
+        let state = setup.repository.state();
+        assert_eq!(state.actions.len(), 2);
+        for action in &state.actions {
+            assert_eq!(action.company_id, None);
+            assert_eq!(action.actor, shared_kernel::CallerKind::System);
+            assert_eq!(action.personal_fields, vec!["/destination"]);
+        }
+    }
+
+    #[tokio::test]
     async fn a_removed_company_records_only_the_inbox_entry() {
         let setup = Setup::new();
         let request = setup.request(2);
