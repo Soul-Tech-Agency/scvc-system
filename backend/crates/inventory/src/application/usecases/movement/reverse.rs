@@ -191,6 +191,8 @@ mod tests {
             .unwrap();
         assert_eq!(event.kind, MovementKind::Reversal);
         assert_eq!(event.reverses_id, Some(sale.id()));
+        assert_eq!(event.reversed_kind, Some(MovementKind::Transfer));
+        assert_eq!(event.reversed_transfer_purpose, Some(TransferPurpose::Sale));
         assert_eq!(
             f.inventory.actions()[1].action,
             "inventory.movement.reverse"

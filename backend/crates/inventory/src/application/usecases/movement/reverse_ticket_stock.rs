@@ -300,6 +300,8 @@ mod tests {
         let registered = last::<MovementRegistered>(&f).unwrap();
         assert_eq!(registered.reverses_id, Some(entry.id()));
         assert_eq!(registered.source_ticket_id, Some(ticket_id));
+        assert_eq!(registered.reversed_kind, Some(MovementKind::Entry));
+        assert_eq!(registered.reversed_transfer_purpose, None);
         assert_eq!(
             f.inventory
                 .balance(f.at(&f.soybean, Some(f.partner), Some(f.harvest.id())))

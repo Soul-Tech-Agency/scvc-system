@@ -4,4 +4,4 @@ mod products;
 
 pub use balances::{BalanceKey, find_balances};
 pub use harvests::{HarvestSummary, find_harvests};
-pub use products::{ProductSummary, find_products};
+pub use products::{ProductSummary, find_products, find_products_including_removed};
