@@ -11,8 +11,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::adapters::{
-    PartyCompanyDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
-    PartyRecipientDirectory, PartyUserDirectory,
+    InventoryHarvestCatalog, InventoryProductCatalog, PartyCompanyDirectory,
+    PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory,
 };
 use crate::config::{AppEnv, ClientIpHeader, Config};
 use crate::dispatcher::Dispatcher;
@@ -50,11 +50,36 @@ impl EventSubscriber for Codes {
     }
 }
 
+#[derive(Default)]
+struct Movements {
+    payloads: Mutex<Vec<Value>>,
+}
+
+#[async_trait]
+impl EventSubscriber for Movements {
+    fn name(&self) -> &'static str {
+        "journeys.MovementRegistered"
+    }
+
+    fn event_type(&self) -> &'static str {
+        "MovementRegistered"
+    }
+
+    async fn handle(
+        &self,
+        event: &EventEnvelope,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.payloads.lock().unwrap().push(event.payload.clone());
+        Ok(())
+    }
+}
+
 struct World {
     pool: PgPool,
     app: Router,
     dispatcher: Dispatcher,
     codes: Arc<Codes>,
+    movements: Arc<Movements>,
 }
 
 fn config() -> Config {
@@ -77,6 +102,8 @@ async fn world(pool: PgPool) -> World {
     notification::migrate(&pool).await.unwrap();
     audit::migrate(&pool).await.unwrap();
     inventory::migrate(&pool).await.unwrap();
+    weighing::migrate(&pool).await.unwrap();
+    finance::migrate(&pool).await.unwrap();
     audit::ensure_partitions_usecase(pool.clone())
         .handle(
             &shared_kernel::Caller::system(None),
@@ -112,6 +139,20 @@ async fn world(pool: PgPool) -> World {
             ),
             inventory::COMPANY_KINDS,
         ))
+        .merge(restrict_to_kinds(
+            weighing::router(
+                pool.clone(),
+                Arc::new(PartyPartnerDirectory::new(pool.clone())),
+                Arc::new(InventoryProductCatalog::new(pool.clone())),
+                Arc::new(PartyMembershipDirectory::new(pool.clone())),
+                Arc::new(InventoryHarvestCatalog::new(pool.clone())),
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            finance::router(pool.clone(), crate::finance_ports(&pool)),
+            finance::COMPANY_KINDS,
+        ))
         .fallback(|| async { middleware::not_found() });
     let app = Middleware::new(
         &config,
@@ -123,24 +164,17 @@ async fn world(pool: PgPool) -> World {
     .apply(modules);
 
     let codes = Arc::new(Codes::default());
-    let mut subscribers = party::subscribers(pool.clone());
-    subscribers.extend(auth::subscribers(pool.clone(), auth_config));
-    subscribers.extend(notification::subscribers(
-        pool.clone(),
-        gateway,
-        Arc::new(PartyRecipientDirectory::new(pool.clone())),
-        notification::NotificationConfig {
-            app_name: config.app_name.clone(),
-        },
-    ));
-    subscribers.extend(audit::subscribers(pool.clone()));
+    let mut subscribers = crate::subscribers(&pool, auth_config, gateway, config.app_name.clone());
     subscribers.push(codes.clone());
+    let movements = Arc::new(Movements::default());
+    subscribers.push(movements.clone());
 
     World {
         dispatcher: Dispatcher::new(pool.clone(), subscribers),
         pool,
         app,
         codes,
+        movements,
     }
 }
 
@@ -394,12 +428,7 @@ async fn a_movement_publishes_movement_registered_and_is_audited_with_its_cost(p
     }
     world.drain().await;
 
-    let published: Vec<Value> = sqlx::query_scalar(
-        "SELECT payload->'payload' FROM outbox.events WHERE event_type = 'MovementRegistered' ORDER BY created_at, id",
-    )
-    .fetch_all(&world.pool)
-    .await
-    .unwrap();
+    let published = world.movements.payloads.lock().unwrap().clone();
     assert_eq!(published.len(), 3);
     assert_eq!(published[2]["kind"], "exit");
     assert_eq!(published[2]["category"], "fuel");
@@ -513,4 +542,354 @@ async fn a_user_purge_anonymizes_the_audit_and_deletes_the_deliveries(pool: PgPo
         .await
         .unwrap();
     assert_eq!(purged, vec!["user".to_string()]);
+}
+
+async fn ok(
+    world: &World,
+    method: &str,
+    uri: &str,
+    session: &str,
+    company: Uuid,
+    body: Option<Value>,
+) -> Value {
+    let (status, _, response) = world
+        .send(method, uri, Some(session), Some(company), body)
+        .await;
+    assert!(status.is_success(), "{method} {uri}: {status} {response}");
+    response
+}
+
+fn id_of(value: &Value) -> String {
+    value.as_str().unwrap().to_string()
+}
+
+async fn balance(world: &World, company: Uuid, owner: Option<&str>) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COALESCE(sum(quantity), 0)::BIGINT FROM inventory.stock_balances \
+         WHERE company_id = $1 AND owner_id IS NOT DISTINCT FROM $2::UUID",
+    )
+    .bind(company)
+    .bind(owner.map(|o| o.parse::<Uuid>().unwrap()))
+    .fetch_one(&world.pool)
+    .await
+    .unwrap()
+}
+
+async fn ticket_stock(world: &World) {
+    crate::jobs::Job::run(&crate::jobs::TicketStockJob::new(
+        weighing::request_ticket_stock_usecase(world.pool.clone()),
+    ))
+    .await
+    .unwrap();
+    for _ in 0..3 {
+        world.drain().await;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ticket(
+    scale: &str,
+    external_id: &str,
+    direction: &str,
+    tare: i32,
+    gross: i32,
+    at: &str,
+    participants: Value,
+) -> Value {
+    json!({
+        "scale_id": scale,
+        "external_id": external_id,
+        "scale_code": external_id,
+        "direction": direction,
+        "tare_weight_kg": tare,
+        "gross_weight_kg": gross,
+        "first_weighing_at": at,
+        "second_weighing_at": at,
+        "product": { "external_id": "SOJA", "name": "SOJA" },
+        "participants": participants,
+    })
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_ticket_reaches_the_stock_and_finance_and_a_purchase_moves_the_grain(pool: PgPool) {
+    let world = world(pool).await;
+    let (ana, session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/companies",
+            Some(&session),
+            None,
+            Some(json!({ "name": "Cerealista Boa Vista", "document": "11.222.333/0001-81", "kind": "grain_merchant" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let company: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
+    let s = session.as_str();
+
+    let soy = id_of(
+        &ok(&world, "POST", "/products", s, company, Some(json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" })))
+            .await["data"]["id"],
+    );
+    let harvest = id_of(
+        &ok(&world, "POST", "/harvests", s, company, Some(json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-08-31" })))
+            .await["data"]["id"],
+    );
+    let joao = id_of(
+        &ok(&world, "POST", "/partners", s, company, Some(json!({ "name": "João Lima", "phone": "+5514999990002", "document": "111.444.777-35", "types": ["producer"] })))
+            .await["data"]["id"],
+    );
+    let buyer = id_of(
+        &ok(&world, "POST", "/partners", s, company, Some(json!({ "name": "Pedro Alves", "phone": "+5514999990003", "document": "390.533.447-05", "types": ["customer"] })))
+            .await["data"]["id"],
+    );
+    ok(
+        &world,
+        "PATCH",
+        "/finance/settings",
+        s,
+        company,
+        Some(json!({ "drying_cleaning_fee_per_sack": 250 })),
+    )
+    .await;
+    let scale = id_of(
+        &ok(
+            &world,
+            "POST",
+            "/scales",
+            s,
+            company,
+            Some(json!({ "name": "Balança da matriz", "responsible_user_id": ana })),
+        )
+        .await["data"]["id"],
+    );
+
+    let inbound = ok(
+        &world,
+        "POST",
+        "/tickets",
+        s,
+        company,
+        Some(ticket(
+            &scale,
+            "T1",
+            "inbound",
+            15_000,
+            51_000,
+            "2026-03-10T10:00:00-03:00",
+            json!([{ "partner_type": "producer", "external_id": "J1", "name": "JOAO" }]),
+        )),
+    )
+    .await;
+    assert_eq!(
+        inbound["data"]["stock_status"], "awaiting_links",
+        "{inbound}"
+    );
+    let product_alias = id_of(&inbound["data"]["product"]["alias_id"]);
+    let joao_alias = id_of(&inbound["data"]["participants"][0]["alias_id"]);
+    ok(
+        &world,
+        "PATCH",
+        &format!("/product-aliases/{product_alias}"),
+        s,
+        company,
+        Some(json!({ "product_id": soy })),
+    )
+    .await;
+    ok(
+        &world,
+        "PATCH",
+        &format!("/participant-aliases/{joao_alias}"),
+        s,
+        company,
+        Some(json!({ "partner_id": joao })),
+    )
+    .await;
+    ticket_stock(&world).await;
+
+    let inbound_id = id_of(&inbound["data"]["id"]);
+    let posted = ok(
+        &world,
+        "GET",
+        &format!("/tickets/{inbound_id}"),
+        s,
+        company,
+        None,
+    )
+    .await;
+    assert_eq!(posted["data"]["stock_status"], "posted", "{posted}");
+    assert_eq!(balance(&world, company, Some(&joao)).await, 36_000_000);
+
+    let outbound = ok(
+        &world,
+        "POST",
+        "/tickets",
+        s,
+        company,
+        Some(ticket(
+            &scale,
+            "T2",
+            "outbound",
+            15_000,
+            33_000,
+            "2026-03-11T10:00:00-03:00",
+            json!([{ "partner_type": "producer", "external_id": "J1", "name": "JOAO" }]),
+        )),
+    )
+    .await;
+    assert_eq!(outbound["data"]["stock_status"], "requested", "{outbound}");
+    ticket_stock(&world).await;
+
+    let withdrawals = ok(&world, "GET", "/withdrawals", s, company, None).await;
+    assert_eq!(withdrawals["meta"]["total"], 1, "{withdrawals}");
+    let withdrawal = &withdrawals["data"][0];
+    assert_eq!(withdrawal["producer_id"], joao.as_str());
+    assert_eq!(withdrawal["quantity"], 18_000_000);
+    assert_eq!(withdrawal["harvest_id"], harvest.as_str());
+    assert_eq!(withdrawal["status"], "priced", "{withdrawal}");
+    let fee: i64 = sqlx::query_scalar(
+        "SELECT sum(i.amount)::BIGINT FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id \
+         WHERE t.company_id = $1 AND t.origin = 'withdrawal'",
+    )
+    .bind(company)
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(fee, 75_000);
+
+    ok(&world, "POST", "/board-prices", s, company, Some(json!({ "product_id": soy, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 5_900 }))).await;
+    let purchase = ok(
+        &world,
+        "POST",
+        "/purchases",
+        s,
+        company,
+        Some(json!({ "producer_id": joao, "product_id": soy, "quantity": 6_000_000, "purchased_on": "2026-03-12", "harvest_id": harvest, "spot_price": { "premium": 200 } })),
+    )
+    .await;
+    assert_eq!(purchase["data"]["status"], "priced", "{purchase}");
+    for _ in 0..3 {
+        world.drain().await;
+    }
+    assert_eq!(balance(&world, company, Some(&joao)).await, 12_000_000);
+    assert_eq!(balance(&world, company, None).await, 6_000_000);
+    let purpose: String = sqlx::query_scalar(
+        "SELECT transfer_purpose FROM inventory.movements WHERE company_id = $1 AND kind = 'transfer'",
+    )
+    .bind(company)
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(purpose, "purchase");
+    let purchase_id = id_of(&purchase["data"]["id"]);
+    let after = ok(
+        &world,
+        "GET",
+        &format!("/purchases/{purchase_id}"),
+        s,
+        company,
+        None,
+    )
+    .await;
+    assert_eq!(after["data"]["status"], "priced", "{after}");
+
+    let sold = ok(
+        &world,
+        "POST",
+        "/tickets",
+        s,
+        company,
+        Some(ticket(
+            &scale,
+            "T3",
+            "outbound",
+            15_000,
+            18_000,
+            "2026-03-13T10:00:00-03:00",
+            json!([
+                { "partner_type": "producer", "external_id": "EMP", "name": "ARMAZEM" },
+                { "partner_type": "customer", "external_id": "C1", "name": "PEDRO" }
+            ]),
+        )),
+    )
+    .await;
+    let aliases: Vec<(String, String)> = sold["data"]["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (id_of(&p["partner_type"]), id_of(&p["alias_id"])))
+        .collect();
+    for (partner_type, alias) in &aliases {
+        let link = if partner_type == "producer" {
+            json!({ "own_stock": true })
+        } else {
+            json!({ "partner_id": buyer })
+        };
+        ok(
+            &world,
+            "PATCH",
+            &format!("/participant-aliases/{alias}"),
+            s,
+            company,
+            Some(link),
+        )
+        .await;
+    }
+    ticket_stock(&world).await;
+
+    let sales = ok(&world, "GET", "/sales", s, company, None).await;
+    assert_eq!(sales["meta"]["total"], 1, "{sales}");
+    let sale = &sales["data"][0];
+    assert_eq!(sale["buyer_id"], buyer.as_str());
+    assert_eq!(sale["quantity"], 3_000_000);
+    assert_eq!(sale["status"], "pending", "{sale}");
+    assert_eq!(sale["ticket_id"], sold["data"]["id"]);
+    assert_eq!(balance(&world, company, None).await, 3_000_000);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_farm_has_finance_but_not_the_scale(pool: PgPool) {
+    let world = world(pool).await;
+    let (_, session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/companies",
+            Some(&session),
+            None,
+            Some(json!({ "name": "Fazenda Boa Vista", "document": "11.222.333/0001-81", "kind": "farm" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let farm: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
+
+    for uri in ["/tickets", "/scales", "/participant-aliases"] {
+        let (status, _, body) = world
+            .send("GET", uri, Some(&session), Some(farm), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}: {body}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+    for uri in ["/accounts", "/finance/settings", "/withdrawals"] {
+        let (status, _, body) = world
+            .send("GET", uri, Some(&session), Some(farm), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    }
 }
