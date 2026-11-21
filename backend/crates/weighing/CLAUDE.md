@@ -398,16 +398,21 @@ All tables live in the `weighing` schema (see Migrations in `backend/CLAUDE.md`)
 | Table | Description |
 |---|---|
 | `weighing.scales` | scales; unique `(company_id, name)` among those not removed |
-| `weighing.tickets` | what the scale sent, changed only by a user's correction, with `third_party` and `sent_fingerprint`; unique `(scale_id, external_id)` including removed tickets; index on `(company_id, scale_code)`; `trailer_plates` is a `TEXT[]` in the original order; `discount_weight_kg` holds the sum of the discounts; `net_weight_kg` and `final_weight_kg` are generated columns, for totals in SQL; `tractor_plate` and `deleted_at` are the only nullable columns |
-| `weighing.ticket_products` | the product of each ticket that has one, 1:1 (primary key `ticket_id`): `name` and `alias_id`; index on `alias_id` |
+| `weighing.tickets` | what the scale sent, changed only by a user's correction, with `third_party` and `sent_fingerprint`; unique `(scale_id, external_id)` including removed tickets; indexes on `(company_id, second_weighing_at DESC, id DESC)` (the list's order) and `(company_id, scale_code)`; `CHECK (discount_weight_kg BETWEEN 0 AND gross_weight_kg - tare_weight_kg)`; `trailer_plates` is a `TEXT[]` in the original order; `discount_weight_kg` holds the sum of the discounts; `net_weight_kg` and `final_weight_kg` are generated columns, for totals in SQL; `tractor_plate` and `deleted_at` are the only nullable columns |
+| `weighing.ticket_products` | the product of each ticket that has one, 1:1 (primary key `ticket_id`): `company_id`, `name`, and `alias_id`; index on `alias_id` |
 | `weighing.ticket_stock` | the stock state of each ticket, 1:1 (primary key `ticket_id`): `stock_status`, `stock_movement_id`, `stock_rejection`, `harvest_id`, and `alerted_at`, with `CHECK` constraints tying the movement and the rejection to the status; a partial index on the tickets in `awaiting_links`, for the jobs |
-| `weighing.ticket_participants` | participants of each ticket; primary key `(ticket_id, partner_type)` |
+| `weighing.ticket_participants` | participants of each ticket; primary key `(ticket_id, partner_type)`; `company_id`; index on `alias_id` |
 | `weighing.ticket_corrections` | the corrections of each ticket; primary key `(ticket_id, corrected_at)`; `fields` is a non-empty `TEXT[]` |
-| `weighing.ticket_discounts` | discounts of each ticket; primary key `(ticket_id, alias_id)` |
+| `weighing.ticket_discounts` | discounts of each ticket; primary key `(ticket_id, alias_id)`; `company_id`; index on `alias_id` |
 | `weighing.participant_aliases` | participants as registered in each scale; unique `(scale_id, partner_type, external_id)` |
 | `weighing.product_aliases` | products as registered in each scale; unique `(scale_id, external_id)` |
 | `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)` |
 | `weighing.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
+
+- The ticket's child tables (`ticket_products`, `ticket_participants`, `ticket_discounts`, `ticket_stock`, `ticket_corrections`) carry `company_id`, with composite foreign keys `(company_id, ticket_id)` → `tickets` and `(company_id, alias_id)` → the alias tables, each on `UNIQUE (company_id, id)`.
+- Every change of `ticket_stock` is guarded: `UPDATE ... WHERE stock_status = $expected` on a ticket not removed; 0 rows affected means another writer got there first, and the usecase does nothing more. `remove` and `purge` take `FOR UPDATE` on the ticket before checking its status.
+- Aliases are upserted in a fixed order (the product, the participants by `(partner_type, external_id)`, the discounts by `external_id`), rewriting a row only when its name changed (`... DO UPDATE ... WHERE name IS DISTINCT FROM EXCLUDED.name`).
+- Decimals are checked against their column (at most 3 places, within `NUMERIC(9,3)` or `NUMERIC(6,3)`) before the database, as `DomainError::Invalid`.
 
 ## Pending (do not implement until defined)
 
