@@ -131,6 +131,46 @@ async fn a_stored_permission_left_out_of_the_catalog_is_skipped(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn save_keeps_a_stored_permission_left_out_of_the_catalog(pool: PgPool) {
+    let repository = PgCompanyRepository::new(pool.clone(), catalog());
+    let owner = ana(&pool).await;
+    let member = bia(&pool).await;
+    let company = with_member(company(owner.id()), member.id(), Role::Restricted);
+    registered_company(&pool, &company).await;
+    let member_id = member_of(&company, member.id());
+    sqlx::query(
+        "INSERT INTO party.member_permissions (member_id, permission) VALUES ($1, 'retired:read')",
+    )
+    .bind(member_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+    loaded
+        .change_member_access(
+            member_id,
+            Role::Restricted,
+            vec![Permission::new("partner:read", crate::PERMISSIONS).unwrap()],
+        )
+        .unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
+
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT permission FROM party.member_permissions WHERE member_id = $1 ORDER BY permission",
+    )
+    .bind(member_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, vec!["partner:read", "retired:read"]);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_deletes_a_purged_member(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;

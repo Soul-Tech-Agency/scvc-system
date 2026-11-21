@@ -113,11 +113,13 @@ INSERT INTO party.members (id, company_id, user_id, role, created_at, deleted_at
 SELECT * FROM UNNEST($1::UUID[], $2::UUID[], $3::UUID[], $4::TEXT[], $5::TIMESTAMPTZ[], $6::TIMESTAMPTZ[])
 ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, deleted_at = EXCLUDED.deleted_at";
 
-const DELETE_PERMISSIONS: &str = "DELETE FROM party.member_permissions WHERE member_id = ANY($1)";
+const DELETE_PERMISSIONS: &str =
+    "DELETE FROM party.member_permissions WHERE member_id = ANY($1) AND permission = ANY($2)";
 
 const INSERT_PERMISSIONS: &str = "
 INSERT INTO party.member_permissions (member_id, permission)
-SELECT * FROM UNNEST($1::UUID[], $2::TEXT[])";
+SELECT * FROM UNNEST($1::UUID[], $2::TEXT[])
+ON CONFLICT DO NOTHING";
 
 pub(crate) struct PgCompanyRepository {
     pool: PgPool,
@@ -228,7 +230,7 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(company.deleted_at())
             .execute(&mut *tx)
             .await?;
-        save_members(&mut tx, company).await?;
+        save_members(&mut tx, company, &self.catalog).await?;
         outbox::enqueue(&mut tx, action, events).await?;
         Ok(tx.commit().await?)
     }
@@ -240,7 +242,7 @@ impl CompanyRepository for PgCompanyRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        save_company(&mut tx, company).await?;
+        save_company(&mut tx, company, &self.catalog).await?;
         outbox::enqueue(&mut tx, action, events).await?;
         Ok(tx.commit().await?)
     }
@@ -249,6 +251,7 @@ impl CompanyRepository for PgCompanyRepository {
 pub(super) async fn save_company(
     conn: &mut PgConnection,
     company: &Company,
+    catalog: &[&str],
 ) -> Result<(), RepositoryError> {
     let updated = sqlx::query(UPDATE_COMPANY)
         .bind(company.id())
@@ -261,10 +264,14 @@ pub(super) async fn save_company(
     if updated == 0 {
         return Err(RepositoryError::Conflict("companies_version".into()));
     }
-    save_members(conn, company).await
+    save_members(conn, company, catalog).await
 }
 
-async fn save_members(conn: &mut PgConnection, company: &Company) -> Result<(), RepositoryError> {
+async fn save_members(
+    conn: &mut PgConnection,
+    company: &Company,
+    catalog: &[&str],
+) -> Result<(), RepositoryError> {
     let members = company.members();
     let ids: Vec<Uuid> = members.iter().map(Member::id).collect();
     sqlx::query(DELETE_MISSING_MEMBERS)
@@ -288,6 +295,7 @@ async fn save_members(conn: &mut PgConnection, company: &Company) -> Result<(), 
         .await?;
     sqlx::query(DELETE_PERMISSIONS)
         .bind(&ids)
+        .bind(catalog)
         .execute(&mut *conn)
         .await?;
     let (member_ids, permissions): (Vec<Uuid>, Vec<&str>) = members

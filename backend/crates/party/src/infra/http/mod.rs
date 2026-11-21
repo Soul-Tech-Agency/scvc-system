@@ -94,7 +94,10 @@ pub(crate) struct UseCases {
 pub(crate) type State = axum::extract::State<Arc<UseCases>>;
 
 pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
-    let users = Arc::new(PgUserRepository::new(pool.clone()));
+    let users = Arc::new(PgUserRepository::new(
+        pool.clone(),
+        permission_catalog.clone(),
+    ));
     let companies = Arc::new(PgCompanyRepository::new(
         pool.clone(),
         permission_catalog.clone(),

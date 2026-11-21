@@ -44,7 +44,7 @@ pub(super) async fn confirmed_user(
 ) -> User {
     let mut user = user_with(email, phone, document);
     user.confirm(Utc::now());
-    PgUserRepository::new(pool.clone())
+    PgUserRepository::new(pool.clone(), catalog())
         .register(&user, &action(user.id()), &[])
         .await
         .unwrap();

@@ -154,7 +154,7 @@ async fn find_member_contacts_flags_owners(pool: PgPool) {
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_user_by_contact_includes_unconfirmed_users(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
     users
         .register(&pending, &action(pending.id()), &[])
@@ -195,7 +195,7 @@ async fn find_user_by_contact_includes_unconfirmed_users(pool: PgPool) {
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn removed_users_are_left_out(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let mut user = ana(&pool).await;
     let other = bia(&pool).await;
     user.remove(Utc::now());
