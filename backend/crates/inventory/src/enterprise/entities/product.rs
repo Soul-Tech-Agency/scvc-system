@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::required_name;
+use super::{micros, required_name};
 use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory, normalize_name};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +38,7 @@ impl Product {
             name,
             category,
             unit,
-            created_at: Utc::now(),
+            created_at: micros(Utc::now()),
             deleted_at: None,
         })
     }
@@ -99,7 +99,7 @@ impl Product {
     }
 
     pub(crate) fn remove(&mut self, at: DateTime<Utc>) {
-        self.deleted_at = Some(at);
+        self.deleted_at = Some(micros(at));
     }
 }
 

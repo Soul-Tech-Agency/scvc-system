@@ -452,6 +452,19 @@ async fn a_movement_is_reversed_only_once(pool: PgPool) {
         .register(vec![first.clone()], &action(first.id()), &[])
         .await
         .unwrap();
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            Some(partner),
+            None,
+            1,
+            0,
+        ),
+    )
+    .await;
     let second = sale.reversal(Utc::now());
     let again = repository
         .register(vec![second.clone()], &action(second.id()), &[])

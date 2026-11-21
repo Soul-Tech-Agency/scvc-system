@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use uuid::Uuid;
 
+use super::micros;
 use crate::enterprise::value_objects::MovementOrigin;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,7 +185,9 @@ fn clean_reason(reason: Option<String>) -> Option<String> {
 
 impl Movement {
     pub(crate) fn new(draft: MovementDraft, now: DateTime<Utc>) -> Result<Self, DomainError> {
-        if draft.occurred_at > now {
+        let now = micros(now);
+        let occurred_at = micros(draft.occurred_at);
+        if occurred_at > now {
             return Err(invalid(
                 "occurred_at",
                 "A data do movimento não pode ser no futuro.",
@@ -231,7 +234,7 @@ impl Movement {
             reason,
             counterparty_id: draft.counterparty_id,
             used_in_harvest_id: draft.used_in_harvest_id,
-            occurred_at: draft.occurred_at,
+            occurred_at,
             created_at: now,
             lines: draft.lines,
         })
@@ -269,6 +272,7 @@ impl Movement {
     }
 
     pub(crate) fn reversal(&self, now: DateTime<Utc>) -> Self {
+        let now = micros(now);
         Self {
             id: Uuid::now_v7(),
             company_id: self.company_id,
