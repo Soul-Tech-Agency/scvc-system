@@ -360,3 +360,59 @@ async fn find_tickets_returns_the_carrier_partner_of_tickets_not_removed(pool: P
     assert!(foreign.is_empty());
     assert!(find_tickets(&pool, company, &[]).await.unwrap().is_empty());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn register_upserts_the_aliases_in_the_canonical_order(pool: PgPool) {
+    let company = Uuid::now_v7();
+    let scale = saved_scale(&pool, company).await;
+    let participants = |producer: &str, driver: &str| {
+        Some(vec![
+            ParticipantInput {
+                partner_type: "producer".into(),
+                external_id: "15".into(),
+                name: producer.into(),
+            },
+            ParticipantInput {
+                partner_type: "driver".into(),
+                external_id: "16".into(),
+                name: driver.into(),
+            },
+        ])
+    };
+    let mut first = request(scale.id(), "1");
+    first.participants = participants("P0", "D0");
+    register(&pool, company, first).await;
+    let rename = "UPDATE weighing.participant_aliases SET name = $3 WHERE scale_id = $1 AND partner_type = $2";
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query(rename)
+        .bind(scale.id())
+        .bind("driver")
+        .bind("D1")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let registering = {
+        let pool = pool.clone();
+        let mut second = request(scale.id(), "2");
+        second.participants = participants("P2", "D2");
+        tokio::spawn(async move {
+            RegisterTicketUseCase::new(tickets(&pool))
+                .handle(&owner(company), second)
+                .await
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let producer = sqlx::query(rename)
+        .bind(scale.id())
+        .bind("producer")
+        .bind("P1")
+        .execute(&mut *writer)
+        .await;
+    writer.commit().await.unwrap();
+    let second = registering.await.unwrap();
+
+    assert!(producer.is_ok());
+    assert!(second.is_ok());
+}
