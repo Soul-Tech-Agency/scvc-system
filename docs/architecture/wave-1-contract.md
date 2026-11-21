@@ -204,6 +204,39 @@ pub async fn find_balances(pool: &PgPool, company_id: Uuid, keys: &[BalanceKey])
 - Category, subcategory, unit, and crop cross the boundary as their stored text (`grain`, `corn`, `kilogram`), as the doc says; `ProductCategory` stays inside `inventory`.
 - `MembershipDirectory::allows` is true for an owner, or a member holding `permission`; false for a non-member or a removed company.
 
+**Routes** (standard routes of `backend/CLAUDE.md`; quantities in the unit's smallest unit, money in cents, both integers)
+
+| Resource | Routes | Filters |
+|---|---|---|
+| products | `POST/GET /products`, `GET/PATCH/DELETE /products/{id}`, `POST /products/{id}/purge` | `category`, `subcategory`, `search` |
+| harvests | `POST/GET /harvests`, `GET/PATCH/DELETE /harvests/{id}`, `POST /harvests/{id}/purge`, `GET /harvests/{id}/costs` | `crop`, `date` (`YYYY-MM-DD`: harvests containing it) |
+| movements | `POST/GET /movements`, `GET /movements/{id}`, `POST /movements/{id}/reverse` | `product_id`, `owner_id`, `harvest_id`, `kind`, `used_in_harvest_id`, `origin`, `origin_id`, `from`, `to` |
+| stock balances | `GET /stock-balances` | `product_id`, `owner_id`, `harvest_id`, `category`, `subcategory` |
+
+`POST /movements` body (`RegisterMovementBody`); the server sets the signs, so every `quantity` is positive:
+
+```json
+{ "kind": "entry | exit | transfer | adjustment | loss",
+  "occurred_at": "optional, not in the future; default now",
+  "reason": "required for adjustment and loss",
+  "product_id": "…", "owner_id": "optional", "harvest_id": "optional, grain only", "quantity": 1000,
+  "cost": "entry and adjustment increase of a non-grain product only",
+  "direction": "increase | decrease, adjustment only",
+  "counterparty_id": "exit only, optional",
+  "used_in_harvest_id": "exit and loss of a non-grain product only, optional",
+  "transfer_purpose": "sale | correction, transfer inside one company only",
+  "destination": { "company_id": "optional, another company", "product_id": "required when company_id is set",
+                   "owner_id": "optional", "harvest_id": "optional" } }
+```
+
+- `MovementData`: `id`, `company_id`, `kind`, `origin`, `origin_id`, `transfer_purpose`, `reason`, `counterparty_id`, `used_in_harvest_id`, `occurred_at`, `created_at`, `lines` (`line`, `company_id`, `product_id`, `owner_id`, `harvest_id`, `quantity` signed, `cost` signed).
+- `ProductData`: `id`, `name`, `category`, `subcategory`, `unit`, `created_at`. `HarvestData`: `id`, `name`, `crop`, `starts_on`, `ends_on`, `created_at`. `StockBalanceData`: `product_id`, `owner_id`, `harvest_id`, `quantity`, `value`, and the average cost (see question 2). `HarvestCostsData`: `items` (`product_id`, `quantity`, `cost`) and `total`.
+- Partner names are not in these responses: the frontend reads them from `party` (doc, Stock and owners).
+
+**Events published in wave 1:** `MovementRegistered` (every movement, same transaction, per the doc's mapping from `origin`) and `ProductPurged`. `ActionPerformed` actions: `inventory.product.*`, `inventory.harvest.*`, `inventory.movement.register`, `inventory.movement.reverse`.
+
+**Rule codes** (`DomainError::Rule`; texts in question 1): from the doc, `harvest_overlap`, `harvest_has_stock`, `harvest_in_use`, `insufficient_stock`, `movement_not_reversible`, `companies_not_same_owner`; named here for rules the doc states without a code, `product_has_stock` (product `remove`), `product_in_use` (product `purge`), `name_in_use` (product and harvest names).
+
 ## 7. app wiring
 
 ## 8. Migrations
