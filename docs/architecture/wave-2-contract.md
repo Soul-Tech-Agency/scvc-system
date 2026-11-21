@@ -45,6 +45,36 @@ W2-K goes first and is small. Then W2-G, W2-F, W2-I, W2-N, and W2-W run in paral
 
 ## 3. shared_kernel additions
 
+All from the kernel's catalog, unchanged. None is sensitive; none has `expires_at`. Ids `Uuid`, times `DateTime<Utc>`, quantities `i64` in grams (or the product's smallest unit for input purchases), money `i64` cents.
+
+```rust
+// value_objects
+pub enum TicketStockKind { Entry, Exit }   // entry / exit; text_enum, serde snake_case, ToSchema with http
+
+// events/weighing.rs
+pub struct TicketStockRequested { pub ticket_id: Uuid, pub company_id: Uuid, pub kind: TicketStockKind, pub product_id: Uuid,
+    pub owner_id: Option<Uuid>, pub counterparty_id: Option<Uuid>, pub harvest_id: Option<Uuid>, pub quantity_grams: i64, pub occurred_at: DateTime<Utc> }
+pub struct TicketStockReversalRequested { pub ticket_id: Uuid, pub company_id: Uuid, pub movement_id: Uuid }
+pub struct TicketsAwaitingStockDetected { pub company_id: Uuid, pub scale_id: Uuid, pub scale_name: String, pub responsible_user_id: Uuid, pub ticket_count: i64 }
+
+// events/inventory.rs (added to the file of wave 1)
+pub struct TicketStockPosted { pub ticket_id: Uuid, pub company_id: Uuid, pub movement_id: Uuid }
+pub struct TicketStockRejected { pub ticket_id: Uuid, pub company_id: Uuid, pub code: String }
+pub struct TicketStockReversed { pub ticket_id: Uuid, pub company_id: Uuid, pub movement_id: Uuid }        // the reversal's id
+pub struct TicketStockReversalRejected { pub ticket_id: Uuid, pub company_id: Uuid, pub code: String }
+pub struct PurchaseRejected { pub purchase_id: Uuid, pub company_id: Uuid, pub code: String }
+
+// events/finance.rs
+pub struct PurchaseRegistered { pub purchase_id: Uuid, pub company_id: Uuid, pub producer_id: Uuid, pub product_id: Uuid,
+    pub harvest_id: Option<Uuid>, pub quantity: i64, pub occurred_at: DateTime<Utc> }
+pub struct InputPurchaseRegistered { pub input_purchase_id: Uuid, pub company_id: Uuid, pub occurred_at: DateTime<Utc>, pub items: Vec<InputPurchaseItem> }
+pub struct InputPurchaseItem { pub product_id: Uuid, pub quantity: i64, pub cost: i64 }
+```
+
+- `TYPE` is the struct's name. Each event gets the round-trip and exact-JSON tests of wave 1: payloads are frozen once published.
+- `code` in the rejections is the `inventory` rule code as text (`insufficient_stock`, `product_not_found`, ...), so a new code needs no kernel change.
+- `occurred_at` of the two `finance` events is the start of `purchased_on` in Brasília time, converted to UTC.
+
 ## 4. weighing
 
 ## 5. Scale automation integration
