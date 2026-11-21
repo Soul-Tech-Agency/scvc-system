@@ -308,3 +308,56 @@ pub(crate) async fn reverse(
         .await?;
     Ok(MovementResponse::of(&response.data))
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use serde_json::json;
+    use shared_kernel::value_objects::MovementKind;
+    use utoipa::IntoParams;
+
+    use super::*;
+    use crate::enterprise::entities::movement::tests::{draft, line};
+
+    #[test]
+    fn origin_and_reversed_by_are_on_the_wire() {
+        let company_id = Uuid::now_v7();
+        let entry = Movement::new(
+            draft(
+                MovementKind::Entry,
+                vec![line(company_id, Uuid::now_v7(), 5)],
+            ),
+            Utc::now(),
+        )
+        .unwrap();
+        let reversal = entry.reversal(Utc::now());
+        let reversed = entry.clone().with_reversed_by(Some(reversal.id()));
+
+        let plain = serde_json::to_value(MovementData::from(&entry)).unwrap();
+        let marked = serde_json::to_value(MovementData::from(&reversed)).unwrap();
+        let undo = serde_json::to_value(MovementData::from(&reversal)).unwrap();
+
+        assert_eq!(plain["origin"], json!("manual"));
+        assert_eq!(plain["reversed_by"], json!(null));
+        assert_eq!(marked["reversed_by"], json!(reversal.id()));
+        assert_eq!(undo["origin"], json!("reversal"));
+        assert_eq!(undo["origin_id"], json!(entry.id()));
+    }
+
+    #[test]
+    fn the_list_documents_own_stock_and_the_origin_enum() {
+        let params = serde_json::to_value(ListMovementsQuery::into_params(|| None)).unwrap();
+        let schema_of = |name: &str| {
+            params
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"] == json!(name))
+                .unwrap()["schema"]
+                .to_string()
+        };
+
+        assert!(schema_of("own_stock").contains("boolean"));
+        assert!(schema_of("origin").contains("MovementOrigin"));
+    }
+}

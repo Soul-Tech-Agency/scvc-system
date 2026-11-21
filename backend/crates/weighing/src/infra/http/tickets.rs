@@ -502,3 +502,47 @@ pub(crate) async fn revert(
         .await?;
     Ok(TicketResponse::of(&response.data))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use utoipa::IntoParams;
+
+    use super::*;
+    use crate::enterprise::entities::ticket::tests::{fields, ticket};
+
+    #[test]
+    fn the_typed_enums_keep_the_stored_values_on_the_wire() {
+        let ticket = ticket(fields(Uuid::now_v7(), Uuid::now_v7()));
+
+        let body = serde_json::to_value(TicketData::from(&ticket)).unwrap();
+
+        assert_eq!(body["direction"], json!("inbound"));
+        assert_eq!(body["stock_status"], json!(ticket.stock().status.as_str()));
+        let types: Vec<&Value> = body["participants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| &p["partner_type"])
+            .collect();
+        assert_eq!(types, vec![&json!("producer"), &json!("customer")]);
+    }
+
+    #[test]
+    fn the_list_filters_are_documented_as_enums() {
+        let params = serde_json::to_value(ListTicketsQuery::into_params(|| None)).unwrap();
+        let schema_of = |name: &str| {
+            params
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"] == json!(name))
+                .unwrap()["schema"]
+                .to_string()
+        };
+
+        assert!(schema_of("direction").contains("TicketDirection"));
+        assert!(schema_of("stock_status").contains("TicketStockStatus"));
+        assert!(schema_of("partner_type").contains("PartnerType"));
+    }
+}

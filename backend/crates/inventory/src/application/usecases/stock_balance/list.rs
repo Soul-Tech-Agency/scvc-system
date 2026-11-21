@@ -172,6 +172,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn own_stock_false_with_an_owner_filters_only_by_the_owner() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let producer_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        fake.add_product(soybean.clone());
+        let at = |owner_id| BalanceAddress {
+            company_id,
+            product_id: soybean.id(),
+            owner_id,
+            harvest_id: None,
+        };
+        fake.set_balance(at(None), 1_000, 0);
+        fake.set_balance(at(Some(producer_id)), 2_000, 0);
+
+        let response = ListStockBalancesUseCase::new(fake.clone())
+            .handle(
+                &owner(company_id),
+                ListStockBalancesRequest {
+                    own_stock: false,
+                    owner_id: Some(producer_id),
+                    ..request(None)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.meta.total, 1);
+        assert_eq!(response.data[0].owner_id, Some(producer_id));
+    }
+
+    #[tokio::test]
     async fn requires_stock_balance_read() {
         let result = ListStockBalancesUseCase::new(FakeInventory::new())
             .handle(
