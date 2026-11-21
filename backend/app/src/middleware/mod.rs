@@ -153,6 +153,14 @@ pub fn not_found() -> Response {
     UseCaseError::NotFound("route").into_response()
 }
 
+pub fn method_not_allowed() -> Response {
+    error_response(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "Requisição inválida.",
+    )
+}
+
 pub fn internal(error: RepositoryError) -> Response {
     UseCaseError::Repository(error).into_response()
 }
@@ -260,6 +268,7 @@ mod qa_tests {
             .route("/auth/login", post(|| async { "ok" }))
             .route("/users", post(|| async { "ok" }).get(|| async { "ok" }))
             .merge(farm_only)
+            .method_not_allowed_fallback(|| async { method_not_allowed() })
             .fallback(|| async { not_found() });
         let middleware = Middleware {
             audit: sink.clone(),
@@ -447,6 +456,22 @@ mod qa_tests {
         let event = fixture.sink.last();
         assert_eq!(event.actor, CallerKind::User(fixture.user_id));
         assert_eq!(event.company_id, None);
+    }
+
+    #[tokio::test]
+    async fn a_known_route_with_another_method_gets_405_with_the_error_body() {
+        let fixture = fixture();
+
+        for (method, uri) in [("DELETE", "/users"), ("POST", "/farm")] {
+            let response = send(
+                &fixture.app,
+                request(method, uri).header("cookie", "session=good"),
+            )
+            .await;
+
+            assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+            assert_eq!(error_code(response).await, "method_not_allowed");
+        }
     }
 
     #[tokio::test]

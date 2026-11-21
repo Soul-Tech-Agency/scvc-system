@@ -87,10 +87,7 @@ async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     auth::migrate(&pool).await?;
 
     let catalog = permission_catalog();
-    let auth_config = auth::AuthConfig::new(
-        config.auth_code_secret.clone(),
-        config.app_env == AppEnv::Development,
-    );
+    let auth_config = auth_config(&config)?;
     let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
 
     let modules = Router::new()
@@ -102,6 +99,7 @@ async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             auth::router(pool.clone(), users, catalog, auth_config.clone()),
             auth::COMPANY_KINDS,
         ))
+        .method_not_allowed_fallback(|| async { middleware::method_not_allowed() })
         .fallback(|| async { middleware::not_found() });
     let api = Middleware::new(
         &config,
@@ -126,7 +124,10 @@ async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(UnconfirmedUsersJob::new(
             party::purge_unconfirmed_users_usecase(pool.clone()),
         )),
-        Arc::new(AuthCleanupJob::new(auth::clean_up_usecase(pool.clone()))),
+        Arc::new(AuthCleanupJob::new(
+            pool.clone(),
+            auth::clean_up_usecase(pool.clone()),
+        )),
     ];
 
     let (stop, stopped) = watch::channel(false);
@@ -254,6 +255,13 @@ async fn requeue_failed(args: &[String]) -> ExitCode {
     }
 }
 
+fn auth_config(config: &Config) -> Result<auth::AuthConfig, shared_kernel::DomainError> {
+    auth::AuthConfig::new(
+        config.auth_code_secret.clone(),
+        config.app_env == AppEnv::Development,
+    )
+}
+
 async fn health(State(pool): State<PgPool>) -> StatusCode {
     match sqlx::query("SELECT 1").execute(&pool).await {
         Ok(_) => StatusCode::OK,
@@ -309,6 +317,28 @@ mod tests {
     fn requeue_rejects_unknown_options_and_missing_values() {
         assert!(parse_requeue_args(&args(&["--all", "x"])).is_err());
         assert!(parse_requeue_args(&args(&["--type"])).is_err());
+    }
+
+    fn config(app_env: AppEnv) -> Config {
+        Config {
+            database_url: "postgres://localhost/unused".into(),
+            bind_address: "127.0.0.1:8080".parse().unwrap(),
+            app_env,
+            allowed_origins: vec![axum::http::HeaderValue::from_static(
+                "https://app.example.com",
+            )],
+            client_ip_header: crate::config::ClientIpHeader::XForwardedFor,
+            auth_code_secret: vec![7; 32],
+        }
+    }
+
+    #[test]
+    fn logs_codes_only_in_development() {
+        let development = format!("{:?}", auth_config(&config(AppEnv::Development)).unwrap());
+        let production = format!("{:?}", auth_config(&config(AppEnv::Production)).unwrap());
+
+        assert!(development.contains("log_codes: true"));
+        assert!(production.contains("log_codes: false"));
     }
 
     #[sqlx::test(migrations = false)]

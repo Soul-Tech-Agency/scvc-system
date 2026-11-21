@@ -46,6 +46,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 
 - `Phone`: kept in E.164 (`+5514999999999`). Input may come masked; a Brazilian number without a country code gets `+55`.
 - `Email`: kept in lowercase, trimmed, with a simple format check.
+- `Email`, `Phone`, `Document`, and `Address` implement `Debug` by hand and never print their values (`Document` prints only its kind), and so do the events with personal data or secrets (`UserRegistered` prints only `user_id` and `confirmation_channel`; `LoginCodeRequested` leaves out `destination` and `code`), so logging them can't leak personal data.
 - `Permission`: `resource:action`, where the action is `create`, `read`, `update`, or `delete`. `Permission::new(value, catalog: &[&str])` also requires it to be in the catalog `app` builds from every module's `PERMISSIONS`.
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
 - `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` (`sign_up` / `login` / `contact_change` / `company_purge`).
@@ -257,6 +258,7 @@ pub struct InboxEntry {
 ```
 
 - `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole.
+- `EventEnvelope::new` never fails: when the event doesn't serialize, the payload is `null`, and the outbox refuses to store it (see Outbox and inbox).
 - `EventEnvelope` implements `Debug` by hand and never prints the payload (only `id`, `event_type`, `occurred_at`, `request_id`, `actor`, and `sensitive`), so logging an envelope can't leak a code or personal data.
 - A subscriber handles one event type. Its `name()` is stable and unique: `<module>.<EventType>` (`weighing.PartnerPurged`). Its inbox entry is `InboxEntry { event_id: event.id, subscriber: self.name() }`.
 - `handle` returns an error to have the event delivered again later. An error message never includes the payload.
@@ -360,10 +362,16 @@ CREATE TABLE <module>.inbox (
 pub mod outbox {
     pub async fn enqueue(conn: &mut PgConnection, action: &ActionPerformed, events: &[EventEnvelope]) -> Result<(), RepositoryError>;
     pub async fn enqueue_events(conn: &mut PgConnection, events: &[EventEnvelope]) -> Result<(), RepositoryError>;
-    pub async fn claim(conn: &mut PgConnection, event_types: &[String], limit: i64) -> Result<Vec<EventEnvelope>, RepositoryError>;
+    pub async fn claim(conn: &mut PgConnection, event_types: &[String], limit: i64) -> Result<Claimed, RepositoryError>;
     pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryError>;
     pub async fn retry(conn: &mut PgConnection, id: Uuid, error: &str) -> Result<(), RepositoryError>;
     pub async fn requeue(conn: &mut PgConnection, id: Option<Uuid>, event_type: Option<&str>) -> Result<u64, RepositoryError>;
+    pub async fn expire_sensitive(conn: &mut PgConnection) -> Result<u64, RepositoryError>;
+
+    pub struct Claimed {
+        pub events: Vec<EventEnvelope>,
+        pub rows: usize,
+    }
 }
 
 pub mod inbox {
@@ -383,23 +391,18 @@ LIMIT $2
 FOR UPDATE SKIP LOCKED;
 ```
 
-- `claim` reads `payload` as a `serde_json::Value` and decodes each row into an `EventEnvelope` on its own, so one bad row never blocks the others. A row that doesn't decode is left out of the result and, in the same transaction, marked failed (`attempts = attempts + 1`, `failed_at = now()`, `last_error = 'undecodable envelope'`, and its payload cleared to `'{}'` if it is sensitive); it is logged at `error` level with its id and type only.
+- `claim` reads `payload` as a `serde_json::Value` and decodes each row into an `EventEnvelope` on its own, so one bad row never blocks the others. `events` holds the rows that decoded and `rows` counts every row claimed, so the dispatcher keeps draining after a batch where nothing decoded. A row that doesn't decode is left out of `events` and, in the same transaction, marked failed (`attempts = attempts + 1`, `failed_at = now()`, `last_error = 'undecodable envelope'`, and its payload cleared to `'{}'` if it is sensitive); it is logged at `error` level with its id and type only.
 
-- `retry` records a failed delivery:
+- `retry` records a failed delivery. It first reads the event's `sensitive` and `payload->'payload'->>'expires_at'`, and computes `expired` in Rust: the event is sensitive and `expires_at` parses as RFC 3339 and is not after now. A missing or invalid `expires_at` is not expired, so it never breaks the retry. Then:
 
 ```sql
-UPDATE outbox.events e SET
-  attempts        = e.attempts + 1,
-  last_error      = CASE WHEN e.sensitive THEN 'sensitive event failed' ELSE $2 END,
-  next_attempt_at = now() + LEAST(power(2, e.attempts) * interval '5 seconds', interval '1 hour'),
-  failed_at       = CASE WHEN e.attempts + 1 >= 10 OR s.expired THEN now() END,
-  payload         = CASE WHEN e.sensitive AND (e.attempts + 1 >= 10 OR s.expired) THEN '{}'::jsonb ELSE e.payload END
-FROM (
-  SELECT id,
-         sensitive AND COALESCE((payload->'payload'->>'expires_at')::timestamptz <= now(), false) AS expired
-  FROM outbox.events WHERE id = $1
-) s
-WHERE e.id = s.id;
+UPDATE outbox.events SET
+  attempts        = attempts + 1,
+  last_error      = CASE WHEN sensitive THEN 'sensitive event failed' ELSE $2 END,
+  next_attempt_at = now() + LEAST(power(2, attempts) * interval '5 seconds', interval '1 hour'),
+  failed_at       = CASE WHEN attempts + 1 >= 10 OR $3 THEN now() END,
+  payload         = CASE WHEN sensitive AND (attempts + 1 >= 10 OR $3) THEN '{}'::jsonb ELSE payload END
+WHERE id = $1;
 ```
 
 - A sensitive event's `last_error` is never the subscriber's message, which could hold data from the payload; the dispatcher's log for it also carries only the id and type.
@@ -417,6 +420,9 @@ WHERE failed_at IS NOT NULL AND NOT sensitive
   AND ($1::uuid IS NULL OR id = $1)
   AND ($2::text IS NULL OR event_type = $2);
 ```
+
+- `expire_sensitive` is used only by `app`'s auth cleanup job. It locks the pending sensitive events (`sensitive AND failed_at IS NULL`, `FOR UPDATE SKIP LOCKED`), keeps those whose `expires_at` has passed (checked in Rust as in `retry`), and marks them failed with `last_error = 'sensitive event expired'` and the payload cleared to `'{}'`, whether or not their type has a subscriber. It returns how many.
+- `enqueue` and `enqueue_events` refuse an envelope whose payload is `null` (its event failed to serialize) with `RepositoryError::Unexpected`, writing nothing: every event is a struct, so a real payload is never `null`.
 
 - `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`.
 - `inbox::contains` is for a subscriber whose effect can't be in the transaction (sending a message): it checks before acting.

@@ -188,7 +188,7 @@ mod qa_tests {
     #[tokio::test]
     async fn each_job_has_its_own_lock_key() {
         let keys = [
-            AuthCleanupJob::new(auth_cleanup_usecase()).lock_key(),
+            AuthCleanupJob::new(lazy_pool(), auth_cleanup_usecase()).lock_key(),
             UnconfirmedUsersJob::new(unconfirmed_usecase()).lock_key(),
         ];
         assert_ne!(keys[0], keys[1]);

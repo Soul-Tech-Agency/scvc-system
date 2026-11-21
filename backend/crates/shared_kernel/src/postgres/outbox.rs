@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -25,11 +26,17 @@ pub async fn enqueue_events(
     notify(conn).await
 }
 
+#[derive(Debug)]
+pub struct Claimed {
+    pub events: Vec<EventEnvelope>,
+    pub rows: usize,
+}
+
 pub async fn claim(
     conn: &mut PgConnection,
     event_types: &[String],
     limit: i64,
-) -> Result<Vec<EventEnvelope>, RepositoryError> {
+) -> Result<Claimed, RepositoryError> {
     let rows: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
         "SELECT id, event_type, payload FROM outbox.events \
          WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1) \
@@ -42,7 +49,8 @@ pub async fn claim(
     .fetch_all(&mut *conn)
     .await?;
 
-    let mut envelopes = Vec::with_capacity(rows.len());
+    let claimed = rows.len();
+    let mut envelopes = Vec::with_capacity(claimed);
     let mut undecodable = Vec::new();
     for (id, event_type, payload) in rows {
         match serde_json::from_value::<EventEnvelope>(payload) {
@@ -68,7 +76,10 @@ pub async fn claim(
         .await?;
     }
 
-    Ok(envelopes)
+    Ok(Claimed {
+        events: envelopes,
+        rows: claimed,
+    })
 }
 
 pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryError> {
@@ -80,25 +91,69 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryE
 }
 
 pub async fn retry(conn: &mut PgConnection, id: Uuid, error: &str) -> Result<(), RepositoryError> {
+    let row: Option<(bool, Option<String>)> = sqlx::query_as(
+        "SELECT sensitive, payload->'payload'->>'expires_at' FROM outbox.events WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let expired =
+        matches!(row, Some((true, Some(expires_at))) if has_expired(&expires_at, Utc::now()));
+
     sqlx::query(
-        "UPDATE outbox.events e SET \
-           attempts        = e.attempts + 1, \
-           last_error      = CASE WHEN e.sensitive THEN 'sensitive event failed' ELSE $2 END, \
-           next_attempt_at = now() + LEAST(power(2, e.attempts) * interval '5 seconds', interval '1 hour'), \
-           failed_at       = CASE WHEN e.attempts + 1 >= 10 OR s.expired THEN now() END, \
-           payload         = CASE WHEN e.sensitive AND (e.attempts + 1 >= 10 OR s.expired) THEN '{}'::jsonb ELSE e.payload END \
-         FROM ( \
-           SELECT id, \
-                  sensitive AND COALESCE((payload->'payload'->>'expires_at')::timestamptz <= now(), false) AS expired \
-           FROM outbox.events WHERE id = $1 \
-         ) s \
-         WHERE e.id = s.id",
+        "UPDATE outbox.events SET \
+           attempts        = attempts + 1, \
+           last_error      = CASE WHEN sensitive THEN 'sensitive event failed' ELSE $2 END, \
+           next_attempt_at = now() + LEAST(power(2, attempts) * interval '5 seconds', interval '1 hour'), \
+           failed_at       = CASE WHEN attempts + 1 >= 10 OR $3 THEN now() END, \
+           payload         = CASE WHEN sensitive AND (attempts + 1 >= 10 OR $3) THEN '{}'::jsonb ELSE payload END \
+         WHERE id = $1",
     )
     .bind(id)
     .bind(error)
+    .bind(expired)
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+pub async fn expire_sensitive(conn: &mut PgConnection) -> Result<u64, RepositoryError> {
+    let rows: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT id, payload->'payload'->>'expires_at' FROM outbox.events \
+         WHERE sensitive AND failed_at IS NULL \
+         FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let now = Utc::now();
+    let expired: Vec<Uuid> = rows
+        .into_iter()
+        .filter(|(_, expires_at)| {
+            expires_at
+                .as_deref()
+                .is_some_and(|value| has_expired(value, now))
+        })
+        .map(|(id, _)| id)
+        .collect();
+    if expired.is_empty() {
+        return Ok(0);
+    }
+
+    let result = sqlx::query(
+        "UPDATE outbox.events SET \
+           failed_at  = now(), \
+           last_error = 'sensitive event expired', \
+           payload    = '{}'::jsonb \
+         WHERE id = ANY($1)",
+    )
+    .bind(&expired)
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+fn has_expired(expires_at: &str, now: DateTime<Utc>) -> bool {
+    DateTime::parse_from_rfc3339(expires_at).is_ok_and(|expires_at| expires_at <= now)
 }
 
 pub async fn requeue(
@@ -133,8 +188,7 @@ async fn insert<'a>(
     let mut payloads = Vec::new();
     let mut sensitive = Vec::new();
     for envelope in events {
-        let payload = serde_json::to_value(envelope)
-            .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
+        let payload = stored_payload(envelope)?;
         ids.push(envelope.id);
         types.push(envelope.event_type.clone());
         payloads.push(payload);
@@ -152,6 +206,19 @@ async fn insert<'a>(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+fn stored_payload(envelope: &EventEnvelope) -> Result<serde_json::Value, RepositoryError> {
+    if envelope.payload.is_null() {
+        return Err(RepositoryError::Unexpected(
+            format!(
+                "the payload of {} could not be serialized",
+                envelope.event_type
+            )
+            .into(),
+        ));
+    }
+    serde_json::to_value(envelope).map_err(|error| RepositoryError::Unexpected(Box::new(error)))
 }
 
 async fn notify(conn: &mut PgConnection) -> Result<(), RepositoryError> {
@@ -173,6 +240,31 @@ mod tests {
 
     const MIGRATION: &str =
         include_str!("../../../../app/migrations/20261120000000_create_outbox_events.up.sql");
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Unserializable {
+        by_pair: std::collections::HashMap<(u8, u8), u8>,
+    }
+
+    impl crate::events::Event for Unserializable {
+        const TYPE: &'static str = "Unserializable";
+    }
+
+    #[test]
+    fn an_envelope_whose_payload_failed_to_serialize_is_never_stored() {
+        let envelope = EventEnvelope::new(
+            &Caller::system(None),
+            &Unserializable {
+                by_pair: [((1, 2), 3)].into(),
+            },
+        );
+
+        assert!(matches!(
+            stored_payload(&envelope),
+            Err(RepositoryError::Unexpected(_))
+        ));
+        assert!(stored_payload(&confirmed()).is_ok());
+    }
 
     async fn setup(pool: &PgPool) {
         sqlx::raw_sql("CREATE SCHEMA outbox")
@@ -298,7 +390,8 @@ mod tests {
 
         let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 20)
             .await
-            .unwrap();
+            .unwrap()
+            .events;
 
         assert_eq!(claimed, vec![first, second]);
     }
@@ -314,7 +407,8 @@ mod tests {
 
         let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 2)
             .await
-            .unwrap();
+            .unwrap()
+            .events;
 
         assert_eq!(claimed.len(), 2);
     }
@@ -333,13 +427,15 @@ mod tests {
             claim(&mut holder, &types(&["UserConfirmed"]), 20)
                 .await
                 .unwrap()
+                .events
                 .len(),
             1
         );
 
         let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 20)
             .await
-            .unwrap();
+            .unwrap()
+            .events;
 
         assert!(claimed.is_empty());
     }
@@ -371,7 +467,8 @@ mod tests {
         let mut tx = pool.begin().await.unwrap();
         let claimed = claim(&mut tx, &types(&["UserConfirmed"]), 20)
             .await
-            .unwrap();
+            .unwrap()
+            .events;
         tx.commit().await.unwrap();
 
         assert_eq!(claimed, vec![good]);
@@ -392,7 +489,8 @@ mod tests {
 
         let claimed = claim(&mut conn, &types(&["UserConfirmed"]), 20)
             .await
-            .unwrap();
+            .unwrap()
+            .events;
 
         assert!(claimed.is_empty());
         let stored = row(&pool, bad).await.unwrap();
@@ -440,6 +538,7 @@ mod tests {
             claim(&mut conn, &types(&["UserConfirmed"]), 20)
                 .await
                 .unwrap()
+                .events
                 .is_empty()
         );
     }
@@ -503,6 +602,87 @@ mod tests {
         assert_eq!(stored.attempts, 1);
         assert!(stored.failed);
         assert_eq!(stored.payload, serde_json::json!({}));
+    }
+
+    #[test]
+    fn has_expired_compares_a_valid_time_and_rejects_anything_else() {
+        let now = Utc::now();
+
+        assert!(has_expired(&(now - Duration::seconds(1)).to_rfc3339(), now));
+        assert!(!has_expired(
+            &(now + Duration::seconds(1)).to_rfc3339(),
+            now
+        ));
+        assert!(!has_expired("2026-13-45T99:00:00Z", now));
+        assert!(!has_expired("not a time", now));
+    }
+
+    async fn set_expires_at(pool: &PgPool, id: Uuid, value: serde_json::Value) {
+        sqlx::query(
+            "UPDATE outbox.events SET payload = jsonb_set(payload, '{payload,expires_at}', $2) WHERE id = $1",
+        )
+        .bind(id)
+        .bind(value)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn retry_survives_an_invalid_expires_at(pool: PgPool) {
+        setup(&pool).await;
+        let event = login_code(Duration::hours(1));
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(&mut conn, std::slice::from_ref(&event))
+            .await
+            .unwrap();
+        set_expires_at(&pool, event.id, serde_json::json!("2026-13-45T99:00:00Z")).await;
+
+        retry(&mut conn, event.id, "boom").await.unwrap();
+
+        let stored = row(&pool, event.id).await.unwrap();
+        assert_eq!(stored.attempts, 1);
+        assert!(!stored.failed);
+        assert_eq!(stored.last_error.as_deref(), Some("sensitive event failed"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn expire_sensitive_clears_only_expired_sensitive_events(pool: PgPool) {
+        setup(&pool).await;
+        let expired = login_code(-Duration::seconds(1));
+        let valid = login_code(Duration::hours(1));
+        let invalid = login_code(Duration::hours(1));
+        let plain = confirmed();
+        let mut conn = pool.acquire().await.unwrap();
+        enqueue_events(
+            &mut conn,
+            &[
+                expired.clone(),
+                valid.clone(),
+                invalid.clone(),
+                plain.clone(),
+            ],
+        )
+        .await
+        .unwrap();
+        set_expires_at(&pool, invalid.id, serde_json::json!("not a time")).await;
+
+        let cleared = expire_sensitive(&mut conn).await.unwrap();
+
+        assert_eq!(cleared, 1);
+        let stored = row(&pool, expired.id).await.unwrap();
+        assert!(stored.failed);
+        assert_eq!(stored.payload, serde_json::json!({}));
+        assert_eq!(
+            stored.last_error.as_deref(),
+            Some("sensitive event expired")
+        );
+        for id in [valid.id, invalid.id, plain.id] {
+            assert!(!row(&pool, id).await.unwrap().failed);
+        }
+        assert_eq!(expire_sensitive(&mut conn).await.unwrap(), 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -598,6 +778,7 @@ mod tests {
             claim(&mut conn, &types(&["UserConfirmed"]), 20)
                 .await
                 .unwrap()
+                .events
                 .is_empty()
         );
 
@@ -608,7 +789,8 @@ mod tests {
         assert_eq!(
             claim(&mut conn, &types(&["UserConfirmed"]), 20)
                 .await
-                .unwrap(),
+                .unwrap()
+                .events,
             vec![event]
         );
     }
@@ -688,7 +870,10 @@ mod qa_tests {
 
     async fn claim_all(pool: &PgPool, event_types: &[&str]) -> Vec<EventEnvelope> {
         let mut conn = pool.acquire().await.unwrap();
-        claim(&mut conn, &types(event_types), 100).await.unwrap()
+        claim(&mut conn, &types(event_types), 100)
+            .await
+            .unwrap()
+            .events
     }
 
     async fn retry_times(pool: &PgPool, id: Uuid, times: usize) {

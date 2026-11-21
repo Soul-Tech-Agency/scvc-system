@@ -49,7 +49,7 @@ impl EventEnvelope {
             request_id,
             actor,
             sensitive: E::SENSITIVE,
-            payload: serde_json::to_value(event).unwrap_or_default(),
+            payload: serde_json::to_value(event).unwrap_or(serde_json::Value::Null),
         }
     }
 }
