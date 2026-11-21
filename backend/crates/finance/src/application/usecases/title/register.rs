@@ -80,6 +80,7 @@ impl RegisterTitleUseCase {
 
         let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
             .after(snapshot::title(&title))
+            .personal_fields(["/description"])
             .subject_ids([title.partner_id()]);
         accepted(
             self.title_repository
@@ -177,6 +178,13 @@ mod tests {
             .await;
 
         assert_eq!(title.amount(), 300);
+        let action = fake
+            .actions()
+            .into_iter()
+            .find(|a| a.action == "finance.title.register")
+            .unwrap();
+        assert_eq!(action.personal_fields, vec!["/description".to_string()]);
+        assert_eq!(action.subject_ids, vec![partner]);
         assert!(fake.title(title.id()).is_some());
         assert_eq!(rule_code(&mismatch), Some("category_kind_mismatch"));
         assert!(is_not_found(&partner_missing));

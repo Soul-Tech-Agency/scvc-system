@@ -66,6 +66,7 @@ impl UpdateTitleUseCase {
         let action = ActionPerformed::new(actor, "finance.title.update", "title", title.id())
             .before(before)
             .after(snapshot::title(&title))
+            .personal_fields(["/description"])
             .subject_ids([title.partner_id()]);
         accepted(
             self.title_repository
@@ -132,6 +133,12 @@ mod tests {
             .await;
 
         assert_eq!(changed.unwrap().data.installments().len(), 2);
+        let action = fake
+            .actions()
+            .into_iter()
+            .find(|a| a.action == "finance.title.update")
+            .unwrap();
+        assert_eq!(action.personal_fields, vec!["/description".to_string()]);
         assert_eq!(fake.title(title.id()).unwrap().version(), 1);
         assert_eq!(rule_code(&total), Some("title_total_fixed"));
     }
