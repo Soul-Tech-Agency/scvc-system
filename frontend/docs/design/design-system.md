@@ -680,6 +680,29 @@ Wave 1 screen specs (`screens/inventory/`, `screens/audit/`, `screens/notificati
 - Q29. Status class filter in request records ("any refusal", "any error") [request records]: the API filters one exact status. Recommend a `status_class` filter or a range; until then single statuses.
 - Q30. Messages are plain text [notification]: a branded HTML e-mail, and a "Mensagens enviadas" history screen for owners (deliveries hold personal data; board question 14) are not designed. Recommend neither for now.
 
+Wave 2 screen specs add, for weighing (`screens/weighing/`):
+
+- Q31. Purge of a ticket from the screen [tickets]. It frees the `external_id`, so the scale can send the ticket again (a removed one can't come back). Options: (a) "Apagar definitivamente" for the owner on tickets not in the stock, typed confirmation; (b) omit. Recommend (a): it is the only way to receive a ticket again after a mistaken removal. The spec is written for (a).
+- Q32. Ticket list filters `third_party` and `corrected`, and the "Corrigir ticket" action, are in the module doc but not in the API of wave 2 (they come with #7 and #8). The spec reserves their place; their screens come with those features.
+- Q33. Linking several scale codes at once (e.g. "MARCO" and "MARCO ANTONIO" to one partner) [scale codes]. The API links one alias per request. Recommend keeping one at a time, with the keyboard flow that jumps to the next unlinked code; a bulk endpoint only if users ask.
+- Q34. Prefilling a new integration key from the scale screen (name "Automação {balança}", permissions `ticket:create` and `scale:read`) [scales, integration keys]. Recommend query parameters on `/configuracoes/chaves/nova` (no secret involved); needs a line in `integration-keys.md`.
+- Q35. Choosing a scale's responsible without `member:read` [scales]: the member list can't be read. Recommend a members lookup for this purpose limited to name and id (or accept that only owners set up scales).
+
+For finance (`screens/finance/`):
+
+- Q40. Enum fields typed as plain `string` in `openapi.json` (`kind`, `status`, `origin`, `direction`, `terms`, `method`, installment `status`) [all finance; weighing's `direction`, `stock_status`, `partner_type` too]. The generated types lose the unions. Recommend `ToSchema` enums, as `MovementKind` already is.
+- Q41. Does `GET /titles?status=open` include partially settled and overdue titles? [titles] Options: (a) `open` = anything not fully settled; (b) only titles with nothing settled. Recommend (a); the default filter "Em aberto" assumes it.
+- Q42. Title data outside the title screens [settlements, transactions]: `SettlementData` has only `title_id`. Options: (a) an `ids` filter on `GET /titles`; (b) `title_description`, `partner_id`, `kind` inside `SettlementData`. Recommend (b); per-id calls until then.
+- Q43. Category of a baixa's transaction [accounts]: null for `origin=settlement`, so statements can't show it and the category filter misses baixas. Recommend the API resolve it from the title.
+- Q44. Finding an operation's title [purchases, sales, withdrawals, freights, input purchases, titles]: `GET /titles` has `origin` without `origin_id`. Options: (a) an `origin_id` filter; (b) `title_id` in each operation. Recommend (a).
+- Q45. Statement with a running balance per transaction [accounts]. Recommend later, with reconciliation. Not designed.
+- Q46. A sale's `source` (`exit` / `transfer`) is not exposed [sales]: the UI can't tell "aguardando lousa" from "falta o preço". Recommend `source` (or a waiting flag) in `SaleData`.
+- Q47. Why a purchase was canceled [purchases]: the `PurchaseRejected` code isn't returned. Recommend `cancel_reason` in `PurchaseData`.
+- Q48. Default account in "Dar baixa" [settlements]. Options: (a) none; (b) per-user default from the API; (c) last baixa's account from the API. Recommend (a) for v1.
+- Q49. Purge of titles and accounts [titles, accounts]: an account with a non-zero opening balance and no transactions can only be purged. Options: (a) offer it (owner) on accounts without transactions and manual titles without baixas; (b) omit. Recommend (a) for accounts, (b) for titles.
+- Q50. Which column `GET /freights?from&to` filters (date-time; freights have only `created_at`) [freights]. Recommend the trip's date as a date filter; the spec assumes `created_at`.
+- Q51. Route and menu for finance settings [settings]: not in 3.2. Recommend `/financeiro/configuracoes`, Financeiro > Configurações, owner only.
+
 ## 13. Patterns added by the slice 0 screens
 
 ### 13.1 Routes (assumed, awaiting the user's approval: see A2 below)
@@ -749,3 +772,40 @@ Actor, verb, entity, field, and route labels: `screens/audit/change-records.md` 
 | `/estoque/produtos` | products |
 | `/estoque/safras`, `/estoque/safras/[id]` | harvests |
 | `/auditoria/alteracoes` (`?registro=<id>`), `/auditoria/requisicoes` (`?registro=<id>`) | change records, request records |
+
+## 15. Patterns added by the wave 2 screens
+
+### 15.1 `PeriodFilter` date mode
+
+Finance filters on date columns (`occurred_on`, `due_on`, `settled_on`, `purchased_on`, `sold_on`, `withdrawn_on`, the report) are `YYYY-MM-DD`, both inclusive: `from` = De, `to` = Até, no +1 day. Same presets and chips as 14.2. The date-time mode of 14.2 stays for tickets, movements, audit, `effective_at`, and freights.
+
+### 15.2 Installments editor
+
+One component for titles, purchases, and input purchases: a generator (total, number of installments, first due date, interval in days) splits the cents evenly with the remainder on the last; below it an editable table of due date and amount with a live sum against the expected total. Sent sorted by due date.
+
+### 15.3 Value preview
+
+Live "Valor estimado" wherever a quantity meets a price, with the API's rule (grams × price per saca / 60.000, or rate × measure for freight), integer math, half up, `aria-live="polite"`. The API's `value` wins after saving.
+
+### 15.4 Operations follow the stock
+
+Sales and withdrawals have no create action; purchases, sales, and withdrawals are never removed. Every detail shows how to undo (the movement's estorno, and "estorne a baixa primeiro" when the title has baixas). The `reverted` status explains that the title was kept and links to it.
+
+### 15.5 Finance status labels
+
+Commercial: Pendente / Com preço / Cancelada / Desfeita, com baixa. Installments: Em aberto / Parcial / Paga or Recebida / Vencida. Defined in `screens/finance/README.md`; extends 6.3.
+
+### 15.6 Asynchronous follow-up
+
+Whenever the screen waits for another module (a ticket going to the stock, a purchase's transfer, an input purchase's entries), it polls every 5 s while a visible record is in a transient state, with an info line saying what is happening ("Lançando no estoque...", "Movendo o grão no estoque..."), and stops when none is (tickets: until the state leaves `requested`/`reversal_requested`; finance: up to 1 minute). Same idea as the 5.6 asynchronous estorno.
+
+### 15.7 Scale names versus system names
+
+On tickets, the names are the scale's, as sent ("MARCO", "MILHO"), labelled "(balança)" in column headers; the system's partner or product appears only through a linked code (`AliasLinkDialog`, `screens/weighing/scale-codes.md`, shared with the ticket detail). Linking never rewrites a ticket.
+
+### 15.8 Routes added (assumed, A2)
+
+| Route | Screen |
+|---|---|
+| `/balanca/tickets` (`?ticket=<id>`), `/balanca/codigos` (`?aba=`), `/balanca/balancas` (`?balanca=<id>`) | weighing |
+| `/financeiro/...` | see `screens/finance/README.md` |
