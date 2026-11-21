@@ -123,6 +123,7 @@ async fn a_priced_purchase_is_saved_with_its_payable_its_event_and_its_lousa(poo
             "ActionPerformed",
             "ActionPerformed",
             "ActionPerformed",
+            "ActionPerformed",
             "ProductPurged"
         ]
     );
