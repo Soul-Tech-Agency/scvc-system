@@ -244,7 +244,7 @@ pub fn subscribers(pool: PgPool, partners: Arc<dyn PartnerDirectory>) -> Vec<Arc
 
 - Usecases `PostTicketStockUseCase`, `ReverseTicketStockUseCase`, `RegisterPurchaseTransferUseCase`, `RegisterInputPurchaseEntriesUseCase`, all `System` only, with `Actor::system(event.request_id, company_id)`.
 - Publishes `TicketStockPosted`, `TicketStockRejected`, `TicketStockReversed`, `TicketStockReversalRejected`, and `PurchaseRejected`. An answer without a movement writes the inbox entry and the event with `outbox::enqueue_events`, no `ActionPerformed`; one with a movement also publishes `MovementRegistered` (with `source_ticket_id`, `purchase_id`, or `input_purchase_id` from the origin), all in one transaction.
-- Same locks as wave 1: `FOR SHARE` on products and harvests by id, balances `FOR UPDATE` in canonical order, decreases guarded by `quantity >= $q`. An outbound ticket's harvest choice reads the producer's balances under those locks.
+- Same locks as wave 1: `FOR SHARE` on products and harvests by id, balances `FOR UPDATE` in canonical order, decreases guarded by `quantity >= $q`. An outbound ticket's harvest choice first takes `FOR SHARE` on every candidate harvest (the product's crop, `starts_on` on or before the ticket's date), by id, then `FOR UPDATE` on all the producer's candidate balances (those harvests and sem safra) in canonical order, and only then picks; the chosen balance's decrease is still guarded by `quantity >= $q`.
 - Rejection codes (text in the event, never shown as an HTTP error): `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `insufficient_stock`, `movement_not_found`.
 - `ReverseMovementUseCase` now meets `Purchase` transfers and `InputPurchase` entries for real (all entries of a purchase together); no code change is expected, but its tests cover both.
 - No new route and no new migration (the `origin` `CHECK` already accepts every value).
@@ -294,6 +294,24 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 
 - Each first migration creates every table of its doc (including the #7 and #10 seams of section 1), its inbox, its `CHECK`s on every stored enum value, and composite FKs with `company_id` for every reference inside the module (`(company_id, scale_id)`, `(company_id, title_id)`, `(company_id, account_id)`, `(company_id, category_id)`, ...), with `UNIQUE (company_id, id)` on the referenced tables. Tables are empty then, so plain `CREATE INDEX` is fine.
 - References to other modules (`partner_id`, `product_id`, `harvest_id`, `ticket_id`, `movement_id`) have no FK, as always.
+- **Ticket children carry `company_id`:** `ticket_products`, `ticket_participants`, `ticket_discounts`, `ticket_stock`, and `ticket_corrections` have `company_id`, with composite FKs `(company_id, ticket_id)` → `tickets (company_id, id)` and `(company_id, alias_id)` → the alias tables `(company_id, id)`; each alias column has its own index (`ticket_products (alias_id)`, `ticket_participants (alias_id)`, `ticket_discounts (alias_id)`).
+- **`CHECK`s:** `weighing.tickets` has `CHECK (discount_weight_kg BETWEEN 0 AND gross_weight_kg - tare_weight_kg)`; `finance.titles` unique `(origin, origin_id) WHERE origin_id IS NOT NULL AND deleted_at IS NULL`; the settlement and installment `CHECK`s of section 6.
+- **One index per list order and per filter, starting with `company_id`:**
+
+| Table | Indexes |
+|---|---|
+| `weighing.tickets` | `(company_id, second_weighing_at DESC, id DESC)`; `(company_id, scale_code)` |
+| `weighing.ticket_stock` | partial on `awaiting_links` (the jobs) |
+| `finance.transactions` | `(company_id, occurred_on DESC, created_at DESC, id DESC)`; `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL`; `(origin, origin_id)` |
+| `finance.titles` | `(company_id, next_due_on, id)`; `(company_id, partner_id)` |
+| `finance.settlements` | `(company_id, settled_on DESC, id DESC)`; `(title_id)`; `(account_id)` |
+| `finance.purchases` | `(company_id, purchased_on DESC, id DESC)`; `(company_id, producer_id)` |
+| `finance.sales` | `(company_id, sold_on DESC, id DESC)`; `(company_id, buyer_id)` |
+| `finance.withdrawals` | `(company_id, withdrawn_on DESC, id DESC)`; `(company_id, producer_id)` |
+| `finance.input_purchases` | `(company_id, purchased_on DESC, id DESC)`; `(company_id, supplier_id)` |
+| `finance.freights` | `(company_id, created_at DESC, id DESC)`; `(company_id, ticket_id)`; `(company_id, carrier_id)` |
+
+  Lists not named here (`purchase`, `sale`, `withdrawal` default order) use the date column `DESC, id DESC`. Filters not in the table (`product_id`, `harvest_id`, `status`) are served by these indexes plus a filter, until volume says otherwise.
 - `weighing.tickets.net_weight_kg` and `final_weight_kg` are `GENERATED ALWAYS AS (...) STORED`; decimals are `NUMERIC(9,3)`, `NUMERIC(6,3)`, and `NUMERIC(12,3)` as the docs say.
 
 ## 10. Questions for the user
