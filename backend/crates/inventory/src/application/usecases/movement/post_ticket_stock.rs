@@ -215,3 +215,268 @@ impl PostTicketStockUseCase {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::{DateTime, TimeZone};
+    use shared_kernel::events::MovementRegistered;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::usecases::movement::register::tests::Fixture;
+    use crate::application::usecases::support::{is_forbidden, owner};
+    use crate::enterprise::entities::Harvest;
+    use crate::enterprise::entities::harvest::tests::date;
+    use crate::enterprise::value_objects::Crop;
+
+    pub(crate) fn inbox() -> InboxEntry {
+        InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "inventory.TicketStockRequested",
+        }
+    }
+
+    fn at(day: &str) -> DateTime<Utc> {
+        let date: chrono::NaiveDate = day.parse().unwrap();
+        Utc.from_utc_datetime(&date.and_hms_opt(15, 0, 0).unwrap())
+    }
+
+    fn ticket(
+        f: &Fixture,
+        kind: TicketStockKind,
+        quantity: i64,
+        day: &str,
+    ) -> TicketStockRequested {
+        TicketStockRequested {
+            ticket_id: Uuid::now_v7(),
+            company_id: f.company_id,
+            kind,
+            product_id: f.soybean.id(),
+            owner_id: Some(f.partner),
+            counterparty_id: None,
+            harvest_id: None,
+            quantity_grams: quantity,
+            occurred_at: at(day),
+        }
+    }
+
+    fn usecase(f: &Fixture) -> PostTicketStockUseCase {
+        PostTicketStockUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
+    }
+
+    async fn post(f: &Fixture, event: TicketStockRequested) -> Option<Movement> {
+        usecase(f)
+            .handle(
+                &Actor::system(None, f.company_id),
+                PostTicketStockRequest {
+                    event,
+                    inbox: inbox(),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn last_types(f: &Fixture) -> Vec<String> {
+        f.inventory
+            .events()
+            .iter()
+            .map(|e| e.event_type.clone())
+            .collect()
+    }
+
+    fn rejection(f: &Fixture) -> Option<String> {
+        f.inventory
+            .events()
+            .iter()
+            .rev()
+            .find_map(|e| e.decode::<TicketStockRejected>().ok())
+            .map(|r| r.code)
+    }
+
+    #[tokio::test]
+    async fn an_inbound_ticket_goes_to_the_harvest_containing_its_date() {
+        let f = Fixture::new();
+        let event = ticket(&f, TicketStockKind::Entry, 30_000_000, "2026-01-10");
+        let ticket_id = event.ticket_id;
+
+        let movement = post(&f, event).await.unwrap();
+
+        assert_eq!(movement.lines()[0].harvest_id, Some(f.harvest.id()));
+        assert_eq!(movement.origin(), MovementOrigin::Ticket(ticket_id));
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&f.soybean, Some(f.partner), Some(f.harvest.id())))
+                .quantity,
+            30_000_000
+        );
+        assert_eq!(
+            last_types(&f),
+            vec!["MovementRegistered", "TicketStockPosted"]
+        );
+        let registered = f.inventory.events()[0]
+            .decode::<MovementRegistered>()
+            .unwrap();
+        assert_eq!(registered.source_ticket_id, Some(ticket_id));
+        let posted = f.inventory.events()[1]
+            .decode::<TicketStockPosted>()
+            .unwrap();
+        assert_eq!(posted.movement_id, movement.id());
+        assert_eq!(f.inventory.state().inbox.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_inbound_ticket_out_of_every_harvest_goes_without_one() {
+        let f = Fixture::new();
+
+        let movement = post(&f, ticket(&f, TicketStockKind::Entry, 1_000, "2026-06-10"))
+            .await
+            .unwrap();
+
+        assert_eq!(movement.lines()[0].harvest_id, None);
+    }
+
+    #[tokio::test]
+    async fn a_harvest_date_is_taken_in_brasilia_time() {
+        let f = Fixture::new();
+        let mut event = ticket(&f, TicketStockKind::Entry, 1_000, "2026-05-01");
+        event.occurred_at = Utc.with_ymd_and_hms(2026, 5, 1, 2, 0, 0).unwrap();
+
+        let movement = post(&f, event).await.unwrap();
+
+        assert_eq!(movement.lines()[0].harvest_id, Some(f.harvest.id()));
+    }
+
+    #[tokio::test]
+    async fn an_outbound_ticket_takes_the_latest_harvest_with_enough_then_sem_safra() {
+        let f = Fixture::new();
+        let older = Harvest::new(
+            f.company_id,
+            "Soja 2024/25",
+            Crop::Soybean,
+            date("2024-09-01"),
+            date("2025-04-30"),
+        )
+        .unwrap();
+        f.inventory.add_harvest(older.clone());
+        f.inventory
+            .set_balance(f.at(&f.soybean, Some(f.partner), Some(older.id())), 100, 0);
+        f.inventory.set_balance(
+            f.at(&f.soybean, Some(f.partner), Some(f.harvest.id())),
+            40,
+            0,
+        );
+        f.inventory
+            .set_balance(f.at(&f.soybean, Some(f.partner), None), 500, 0);
+
+        let newest = post(&f, ticket(&f, TicketStockKind::Exit, 40, "2026-02-01"))
+            .await
+            .unwrap();
+        let older_one = post(&f, ticket(&f, TicketStockKind::Exit, 60, "2026-02-01"))
+            .await
+            .unwrap();
+        let sem_safra = post(&f, ticket(&f, TicketStockKind::Exit, 300, "2026-02-01"))
+            .await
+            .unwrap();
+        let before_newest = post(&f, ticket(&f, TicketStockKind::Exit, 10, "2025-05-01"))
+            .await
+            .unwrap();
+        let too_much = post(&f, ticket(&f, TicketStockKind::Exit, 1_000, "2026-02-01")).await;
+
+        assert_eq!(newest.lines()[0].harvest_id, Some(f.harvest.id()));
+        assert_eq!(older_one.lines()[0].harvest_id, Some(older.id()));
+        assert_eq!(sem_safra.lines()[0].harvest_id, None);
+        assert_eq!(before_newest.lines()[0].harvest_id, Some(older.id()));
+        assert!(too_much.is_none());
+        assert_eq!(rejection(&f).as_deref(), Some("insufficient_stock"));
+        let registered = f.inventory.events()[0]
+            .decode::<MovementRegistered>()
+            .unwrap();
+        assert_eq!(registered.changes[0].harvest_id, Some(f.harvest.id()));
+    }
+
+    #[tokio::test]
+    async fn rejects_in_the_documented_order() {
+        let f = Fixture::new();
+        let mut unknown_product = ticket(&f, TicketStockKind::Entry, 1, "2026-01-10");
+        unknown_product.product_id = Uuid::now_v7();
+        let mut liters = ticket(&f, TicketStockKind::Entry, 1, "2026-01-10");
+        liters.product_id = f.diesel.id();
+        let mut unknown_owner = ticket(&f, TicketStockKind::Entry, 1, "2026-01-10");
+        unknown_owner.owner_id = Some(Uuid::now_v7());
+        let corn = Harvest::new(
+            f.company_id,
+            "Milho",
+            Crop::Corn,
+            date("2026-01-01"),
+            date("2026-06-30"),
+        )
+        .unwrap();
+        f.inventory.add_harvest(corn.clone());
+        let mut other_crop = ticket(&f, TicketStockKind::Entry, 1, "2026-01-10");
+        other_crop.harvest_id = Some(corn.id());
+
+        for (event, code) in [
+            (unknown_product, "product_not_found"),
+            (liters, "product_unit_not_kilogram"),
+            (unknown_owner, "owner_not_found"),
+            (other_crop, "harvest_not_found"),
+        ] {
+            assert!(post(&f, event).await.is_none());
+            assert_eq!(rejection(&f).as_deref(), Some(code));
+        }
+        assert!(f.inventory.movements().is_empty());
+        assert!(f.inventory.actions().is_empty());
+        assert_eq!(f.inventory.state().inbox.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_redelivered_event_writes_nothing_more() {
+        let f = Fixture::new();
+        let event = ticket(&f, TicketStockKind::Entry, 1_000, "2026-01-10");
+        let entry = inbox();
+        let request = |event: TicketStockRequested| PostTicketStockRequest {
+            event,
+            inbox: entry.clone(),
+        };
+        let usecase = usecase(&f);
+        let actor = Actor::system(None, f.company_id);
+
+        usecase
+            .handle(&actor, request(event.clone()))
+            .await
+            .unwrap();
+        let again = usecase.handle(&actor, request(event)).await.unwrap();
+
+        assert!(again.data.is_none());
+        assert_eq!(f.inventory.movements().len(), 1);
+        assert_eq!(f.inventory.events().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_future_ticket_is_dated_now_and_only_system_posts() {
+        let f = Fixture::new();
+        let mut event = ticket(&f, TicketStockKind::Entry, 1_000, "2026-01-10");
+        event.occurred_at = Utc::now() + chrono::Duration::days(3);
+
+        let movement = post(&f, event.clone()).await.unwrap();
+        let forbidden = usecase(&f)
+            .handle(
+                &owner(f.company_id),
+                PostTicketStockRequest {
+                    event,
+                    inbox: inbox(),
+                },
+            )
+            .await;
+
+        assert!(movement.occurred_at() <= Utc::now());
+        assert!(is_forbidden(&forbidden));
+    }
+}

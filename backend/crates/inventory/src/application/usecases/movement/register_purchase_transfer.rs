@@ -190,3 +190,129 @@ impl RegisterPurchaseTransferUseCase {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+    use shared_kernel::events::MovementRegistered;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::usecases::movement::register::tests::Fixture;
+    use crate::application::usecases::movement::reverse::{
+        ReverseMovementRequest, ReverseMovementUseCase,
+    };
+    use crate::application::usecases::support::owner;
+
+    fn purchase(f: &Fixture, quantity: i64) -> PurchaseRegistered {
+        PurchaseRegistered {
+            purchase_id: Uuid::now_v7(),
+            company_id: f.company_id,
+            producer_id: f.partner,
+            product_id: f.soybean.id(),
+            harvest_id: Some(f.harvest.id()),
+            quantity,
+            occurred_at: Utc.with_ymd_and_hms(2026, 1, 10, 3, 0, 0).unwrap(),
+        }
+    }
+
+    async fn register(f: &Fixture, event: PurchaseRegistered) -> Option<Movement> {
+        RegisterPurchaseTransferUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
+        .handle(
+            &Actor::system(None, f.company_id),
+            RegisterPurchaseTransferRequest {
+                event,
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "inventory.PurchaseRegistered",
+                },
+            },
+        )
+        .await
+        .unwrap()
+        .data
+    }
+
+    fn rejection(f: &Fixture) -> Option<String> {
+        f.inventory
+            .events()
+            .iter()
+            .rev()
+            .find_map(|e| {
+                e.decode::<PurchaseRejected>()
+                    .ok()
+                    .filter(|_| e.event_type == "PurchaseRejected")
+            })
+            .map(|r| r.code)
+    }
+
+    #[tokio::test]
+    async fn moves_the_purchased_grain_to_own_stock_in_the_same_harvest() {
+        let f = Fixture::new();
+        let held = f.at(&f.soybean, Some(f.partner), Some(f.harvest.id()));
+        f.inventory.set_balance(held, 60_000_000, 0);
+        let event = purchase(&f, 60_000_000);
+        let purchase_id = event.purchase_id;
+
+        let transfer = register(&f, event).await.unwrap();
+
+        assert_eq!(transfer.transfer_purpose(), Some(TransferPurpose::Purchase));
+        assert_eq!(transfer.origin(), MovementOrigin::Purchase(purchase_id));
+        assert_eq!(f.inventory.balance(held).quantity, 0);
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&f.soybean, None, Some(f.harvest.id())))
+                .quantity,
+            60_000_000
+        );
+        let registered = f.inventory.events()[0]
+            .decode::<MovementRegistered>()
+            .unwrap();
+        assert_eq!(registered.purchase_id, Some(purchase_id));
+    }
+
+    #[tokio::test]
+    async fn rejects_in_the_documented_order() {
+        let f = Fixture::new();
+        let mut unknown_product = purchase(&f, 1);
+        unknown_product.product_id = Uuid::now_v7();
+        let mut unknown_producer = purchase(&f, 1);
+        unknown_producer.producer_id = Uuid::now_v7();
+        let mut unknown_harvest = purchase(&f, 1);
+        unknown_harvest.harvest_id = Some(Uuid::now_v7());
+
+        for (event, code) in [
+            (unknown_product, "product_not_found"),
+            (unknown_producer, "owner_not_found"),
+            (unknown_harvest, "harvest_not_found"),
+            (purchase(&f, 1), "insufficient_stock"),
+        ] {
+            assert!(register(&f, event).await.is_none());
+            assert_eq!(rejection(&f).as_deref(), Some(code));
+        }
+        assert!(f.inventory.movements().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_purchase_transfer_is_reversed_through_reverse_movement() {
+        let f = Fixture::new();
+        let held = f.at(&f.soybean, Some(f.partner), Some(f.harvest.id()));
+        f.inventory.set_balance(held, 1_000, 0);
+        let transfer = register(&f, purchase(&f, 1_000)).await.unwrap();
+
+        ReverseMovementUseCase::new(f.inventory.clone(), f.inventory.clone())
+            .handle(
+                &owner(f.company_id),
+                ReverseMovementRequest { id: transfer.id() },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(f.inventory.balance(held).quantity, 1_000);
+    }
+}
