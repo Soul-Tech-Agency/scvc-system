@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["notification"]
+table-name = "notification._sqlx_migrations"

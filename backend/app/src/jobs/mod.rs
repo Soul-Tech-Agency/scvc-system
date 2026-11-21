@@ -1,3 +1,4 @@
+mod audit_partitions;
 mod auth_cleanup;
 mod unconfirmed_users;
 
@@ -12,6 +13,7 @@ use sqlx::pool::PoolConnection;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+pub use audit_partitions::AuditPartitionsJob;
 pub use auth_cleanup::AuthCleanupJob;
 pub use unconfirmed_users::UnconfirmedUsersJob;
 
@@ -22,6 +24,9 @@ pub trait Job: Send + Sync {
     fn name(&self) -> &'static str;
     fn lock_key(&self) -> i64;
     fn period(&self) -> Duration;
+    fn runs_at_startup(&self) -> bool {
+        false
+    }
     async fn run(&self) -> Result<String, UseCaseError>;
 }
 
@@ -35,7 +40,7 @@ pub fn spawn(
             let pool = pool.clone();
             let mut shutdown = shutdown.clone();
             tokio::spawn(async move {
-                let mut interval = tokio::time::interval(job.period());
+                let mut interval = tokio::time::interval_at(first_tick(job.as_ref()), job.period());
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     tokio::select! {
@@ -46,6 +51,15 @@ pub fn spawn(
             })
         })
         .collect()
+}
+
+fn first_tick(job: &dyn Job) -> tokio::time::Instant {
+    let now = tokio::time::Instant::now();
+    if job.runs_at_startup() {
+        now + job.period()
+    } else {
+        now
+    }
 }
 
 pub async fn run_once(pool: &PgPool, job: &dyn Job) {
@@ -77,6 +91,33 @@ pub async fn run_once(pool: &PgPool, job: &dyn Job) {
         tracing::error!(job = job.name(), error = %error, "job could not release its lock");
         drop(conn.detach());
     }
+}
+
+pub async fn run_required(pool: &PgPool, job: &dyn Job) -> Result<String, JobError> {
+    let mut conn = pool.acquire().await?;
+    lock(&mut conn, job.lock_key()).await?;
+    let outcome = job.run().await;
+    if let Err(error) = unlock(&mut conn, job.lock_key()).await {
+        tracing::error!(job = job.name(), error = %error, "job could not release its lock");
+        drop(conn.detach());
+    }
+    Ok(outcome?)
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum JobError {
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+    #[error(transparent)]
+    UseCase(#[from] UseCaseError),
+}
+
+async fn lock(conn: &mut PoolConnection<Postgres>, key: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(key)
+        .execute(&mut **conn)
+        .await?;
+    Ok(())
 }
 
 async fn try_lock(conn: &mut PoolConnection<Postgres>, key: i64) -> Result<bool, sqlx::Error> {
@@ -138,6 +179,42 @@ mod tests {
 
     #[sqlx::test(migrations = false)]
     #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn run_required_runs_and_releases_the_lock(pool: PgPool) {
+        let job = Counter {
+            runs: AtomicUsize::new(0),
+        };
+
+        assert_eq!(run_required(&pool, &job).await.unwrap(), "done");
+
+        assert_eq!(job.runs.load(Ordering::SeqCst), 1);
+        let mut other = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut other, 42).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn run_required_waits_for_the_lock(pool: PgPool) {
+        let job = Arc::new(Counter {
+            runs: AtomicUsize::new(0),
+        });
+        let mut holder = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut holder, 42).await.unwrap());
+        let waiting = {
+            let pool = pool.clone();
+            let job = job.clone();
+            tokio::spawn(async move { run_required(&pool, job.as_ref()).await.is_ok() })
+        };
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(job.runs.load(Ordering::SeqCst), 0);
+
+        unlock(&mut holder, 42).await.unwrap();
+
+        assert!(waiting.await.unwrap());
+        assert_eq!(job.runs.load(Ordering::SeqCst), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn skips_when_another_instance_holds_the_lock(pool: PgPool) {
         let job = Counter {
             runs: AtomicUsize::new(0),
@@ -178,6 +255,19 @@ mod qa_tests {
 
     #[sqlx::test(migrations = false)]
     #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn run_required_returns_the_failure_and_releases_the_lock(pool: PgPool) {
+        let result = run_required(&pool, &Failing).await;
+
+        assert!(matches!(
+            result,
+            Err(JobError::UseCase(UseCaseError::NotFound("thing")))
+        ));
+        let mut other = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut other, 43).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn a_failed_run_still_releases_the_lock(pool: PgPool) {
         run_once(&pool, &Failing).await;
 
@@ -190,8 +280,36 @@ mod qa_tests {
         let keys = [
             AuthCleanupJob::new(lazy_pool(), auth_cleanup_usecase()).lock_key(),
             UnconfirmedUsersJob::new(unconfirmed_usecase()).lock_key(),
+            AuditPartitionsJob::new(audit::ensure_partitions_usecase(lazy_pool())).lock_key(),
         ];
-        assert_ne!(keys[0], keys[1]);
+        let unique: std::collections::BTreeSet<i64> = keys.into_iter().collect();
+        assert_eq!(unique.len(), keys.len());
+        assert!(keys.contains(&0x5343_5643_0004));
+    }
+
+    #[tokio::test]
+    async fn a_job_run_at_startup_waits_a_whole_period_for_its_first_tick() {
+        let audit = AuditPartitionsJob::new(audit::ensure_partitions_usecase(lazy_pool()));
+        let unconfirmed = UnconfirmedUsersJob::new(unconfirmed_usecase());
+        let now = tokio::time::Instant::now();
+
+        assert!(audit.runs_at_startup());
+        assert!(first_tick(&audit) >= now + DAILY);
+        assert!(!unconfirmed.runs_at_startup());
+        assert!(first_tick(&unconfirmed) < now + Duration::from_secs(1));
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn audit_partitions_run_at_startup_after_the_migration(pool: PgPool) {
+        audit::migrate(&pool).await.unwrap();
+        let job = AuditPartitionsJob::new(audit::ensure_partitions_usecase(pool.clone()));
+
+        let first = run_required(&pool, &job).await.unwrap();
+        let second = run_required(&pool, &job).await.unwrap();
+
+        assert_ne!(first, "created 0 partitions");
+        assert_eq!(second, "created 0 partitions");
     }
 
     fn lazy_pool() -> PgPool {

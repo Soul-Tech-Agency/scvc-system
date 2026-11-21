@@ -1,10 +1,14 @@
 mod audit;
 mod auth;
+mod inventory;
 mod party;
 
 pub use audit::{ActionPerformed, RequestHandled};
 pub use auth::{LoginCodeRequested, UserConfirmed};
-pub use party::{CompanyRemoved, PartnerPurged, UserPurged, UserRegistered, UserRemoved};
+pub use inventory::{BalanceChange, MovementRegistered, ProductPurged};
+pub use party::{
+    CompanyRemoved, MemberAdded, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
+};
 
 use std::fmt;
 

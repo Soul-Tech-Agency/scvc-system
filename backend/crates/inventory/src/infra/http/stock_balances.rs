@@ -1,0 +1,91 @@
+use axum::extract::State;
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::State as InventoryState;
+use crate::application::usecases::stock_balance::list::ListStockBalancesRequest;
+use crate::enterprise::entities::StockBalance;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ListStockBalancesQuery {
+    page: Option<u32>,
+    per_page: Option<u32>,
+    product_id: Option<Uuid>,
+    owner_id: Option<Uuid>,
+    harvest_id: Option<Uuid>,
+    category: Option<String>,
+    subcategory: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct StockBalanceData {
+    product_id: Uuid,
+    owner_id: Option<Uuid>,
+    harvest_id: Option<Uuid>,
+    quantity: i64,
+    value: i64,
+    average_cost: Option<i64>,
+}
+
+impl From<&StockBalance> for StockBalanceData {
+    fn from(balance: &StockBalance) -> Self {
+        Self {
+            product_id: balance.product_id,
+            owner_id: balance.owner_id,
+            harvest_id: balance.harvest_id,
+            quantity: balance.quantity,
+            value: balance.value,
+            average_cost: balance.average_cost(),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct StockBalanceListResponse {
+    data: Vec<StockBalanceData>,
+    meta: PageMeta,
+}
+
+#[utoipa::path(
+    get,
+    path = "/stock-balances",
+    tag = "inventory",
+    params(ListStockBalancesQuery),
+    responses(
+        (status = 200, description = "Os saldos da empresa ativa; `average_cost` em centavos por kg, L ou unidade, só para exibir", body = StockBalanceListResponse),
+        (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
+        (status = 401, description = "Não autenticado", body = ErrorBody),
+        (status = 403, description = "Sem permissão", body = ErrorBody),
+        (status = 422, description = "Paginação inválida", body = ErrorBody),
+        (status = 500, description = "Erro interno", body = ErrorBody),
+    ),
+    security(("session" = []), ("integration_key" = []))
+)]
+pub(crate) async fn list(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<ListStockBalancesQuery>,
+) -> Result<ApiJson<StockBalanceListResponse>, UseCaseError> {
+    let response = usecases
+        .list_stock_balances
+        .handle(
+            &actor,
+            ListStockBalancesRequest {
+                product_id: query.product_id,
+                owner_id: query.owner_id,
+                harvest_id: query.harvest_id,
+                category: query.category,
+                subcategory: query.subcategory,
+                page: PageRequest::new(query.page, query.per_page)?,
+            },
+        )
+        .await?;
+    Ok(ApiJson(StockBalanceListResponse {
+        data: response.data.iter().map(StockBalanceData::from).collect(),
+        meta: response.meta,
+    }))
+}

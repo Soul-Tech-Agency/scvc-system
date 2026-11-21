@@ -64,11 +64,54 @@ impl Event for PartnerPurged {
     const TYPE: &'static str = "PartnerPurged";
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberAdded {
+    pub company_id: Uuid,
+    pub company_name: String,
+    pub user_id: Uuid,
+}
+
+impl Event for MemberAdded {
+    const TYPE: &'static str = "MemberAdded";
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn member_added() -> MemberAdded {
+        MemberAdded {
+            company_id: Uuid::from_u128(1),
+            company_name: "Fazenda Boa Vista".into(),
+            user_id: Uuid::from_u128(2),
+        }
+    }
+
+    #[test]
+    fn member_added_serializes_to_its_exact_json() {
+        assert_eq!(
+            serde_json::to_value(member_added()).ok(),
+            Some(json!({
+                "company_id": "00000000-0000-0000-0000-000000000001",
+                "company_name": "Fazenda Boa Vista",
+                "user_id": "00000000-0000-0000-0000-000000000002"
+            }))
+        );
+        assert_eq!(MemberAdded::TYPE, "MemberAdded");
+        const { assert!(!MemberAdded::SENSITIVE) };
+    }
+
+    #[test]
+    fn member_added_round_trips_through_json() {
+        let json = serde_json::to_value(member_added()).unwrap();
+
+        assert_eq!(
+            serde_json::from_value::<MemberAdded>(json).ok(),
+            Some(member_added())
+        );
+    }
 
     #[test]
     fn user_registered_debug_hides_email_and_phone() {

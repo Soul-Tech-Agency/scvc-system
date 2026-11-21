@@ -1,0 +1,291 @@
+use std::error::Error;
+use std::fmt;
+
+use async_trait::async_trait;
+use reqwest::{Client, Url};
+use serde::{Deserialize, Serialize};
+use shared_kernel::UseCaseError;
+
+use super::{TIMEOUT, gateway_error};
+use crate::application::gateways::message_gateway::{Message, MessageGateway};
+
+const SERVICE: &str = "evolution";
+
+pub struct EvolutionConfig {
+    pub api_url: String,
+    pub instance: String,
+    pub instance_token: String,
+}
+
+impl fmt::Debug for EvolutionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let host = Url::parse(&self.api_url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_string));
+        f.debug_struct("EvolutionConfig")
+            .field("api_host", &host)
+            .field("instance", &self.instance)
+            .finish_non_exhaustive()
+    }
+}
+
+pub struct EvolutionGateway {
+    client: Client,
+    url: Url,
+    instance_token: String,
+}
+
+#[derive(Serialize)]
+struct SendText<'a> {
+    number: String,
+    text: &'a str,
+}
+
+#[derive(Deserialize)]
+struct SendTextResponse {
+    key: Option<SendTextKey>,
+}
+
+#[derive(Deserialize)]
+struct SendTextKey {
+    id: Option<String>,
+}
+
+impl EvolutionGateway {
+    pub fn new(config: EvolutionConfig) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let url =
+            Url::parse(&config.api_url).map_err(|_| "EVOLUTION_API_URL is not a valid URL")?;
+        if url.scheme() != "https" {
+            return Err("EVOLUTION_API_URL must use https".into());
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("EVOLUTION_API_URL must not carry a user or password".into());
+        }
+        Self::with_url(url, config.instance, config.instance_token)
+    }
+
+    fn with_url(
+        mut url: Url,
+        instance: String,
+        instance_token: String,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        url.path_segments_mut()
+            .map_err(|_| "EVOLUTION_API_URL cannot be a base URL")?
+            .pop_if_empty()
+            .extend(["message", "sendText", instance.as_str()]);
+        let client = Client::builder().timeout(TIMEOUT).build()?;
+        Ok(Self {
+            client,
+            url,
+            instance_token,
+        })
+    }
+}
+
+#[async_trait]
+impl MessageGateway for EvolutionGateway {
+    async fn send(&self, message: &Message) -> Result<Option<String>, UseCaseError> {
+        let body = SendText {
+            number: message
+                .destination
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect(),
+            text: &message.body,
+        };
+        let response = self
+            .client
+            .post(self.url.clone())
+            .header("apikey", &self.instance_token)
+            .json(&body)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| gateway_error(SERVICE, error.without_url()))?;
+        let id = response
+            .json::<SendTextResponse>()
+            .await
+            .ok()
+            .and_then(|r| r.key)
+            .and_then(|k| k.id);
+        Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::value_objects::Channel;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::task::JoinHandle;
+
+    use super::*;
+    use crate::enterprise::value_objects::Template;
+
+    fn local(url: &str) -> EvolutionGateway {
+        EvolutionGateway::with_url(
+            Url::parse(url).unwrap(),
+            "armazem".into(),
+            "instance-token-123".into(),
+        )
+        .unwrap()
+    }
+
+    fn config(api_url: String) -> EvolutionConfig {
+        EvolutionConfig {
+            api_url,
+            instance: "armazem".into(),
+            instance_token: "instance-token-123".into(),
+        }
+    }
+
+    fn message() -> Message {
+        Message {
+            channel: Channel::WhatsApp,
+            destination: "+5514999999999".into(),
+            template: Template::LoginCode,
+            subject: None,
+            body: "123456 é o seu código de acesso ao Armazém.".into(),
+        }
+    }
+
+    async fn server(status: &'static str, body: &'static str) -> (String, JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                let read = socket.read(&mut buffer).await.unwrap();
+                request.extend_from_slice(&buffer[..read]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if read == 0 {
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            String::from_utf8(request).unwrap()
+        });
+        (format!("http://{address}"), handle)
+    }
+
+    #[tokio::test]
+    async fn posts_the_text_to_the_instance_and_returns_the_key_id() {
+        let (url, handle) = server("201 Created", r#"{"key":{"id":"BAE5F0"}}"#).await;
+        let gateway = local(&format!("{url}/"));
+
+        let id = gateway.send(&message()).await.unwrap();
+
+        let request = handle.await.unwrap();
+        assert_eq!(id.as_deref(), Some("BAE5F0"));
+        assert!(request.starts_with("POST /message/sendText/armazem HTTP/1.1"));
+        assert!(request.contains("apikey: instance-token-123"));
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "number": "5514999999999",
+                "text": "123456 é o seu código de acesso ao Armazém."
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_response_without_a_key_has_no_provider_id() {
+        let (url, handle) = server("200 OK", r#"{"status":"PENDING"}"#).await;
+        let gateway = local(&url);
+
+        let id = gateway.send(&message()).await.unwrap();
+
+        handle.await.unwrap();
+        assert_eq!(id, None);
+    }
+
+    #[tokio::test]
+    async fn an_error_status_is_a_gateway_error() {
+        let (url, handle) = server("401 Unauthorized", r#"{"error":"Unauthorized"}"#).await;
+        let gateway = local(&url);
+
+        let result = gateway.send(&message()).await;
+
+        handle.await.unwrap();
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Gateway {
+                service: "evolution",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn new_accepts_an_https_url() {
+        assert!(EvolutionGateway::new(config("https://evolution.example.com/".into())).is_ok());
+    }
+
+    #[test]
+    fn new_rejects_an_invalid_url() {
+        assert!(EvolutionGateway::new(config("not a url".into())).is_err());
+    }
+
+    #[test]
+    fn new_rejects_a_url_that_is_not_https() {
+        for url in [
+            "http://evolution.example.com",
+            "ftp://evolution.example.com",
+        ] {
+            let error = EvolutionGateway::new(config(url.into())).err().unwrap();
+
+            assert_eq!(error.to_string(), "EVOLUTION_API_URL must use https");
+        }
+    }
+
+    #[test]
+    fn new_rejects_a_url_with_credentials() {
+        for url in [
+            "https://admin:secret@evolution.example.com",
+            "https://admin@evolution.example.com",
+        ] {
+            let error = EvolutionGateway::new(config(url.into())).err().unwrap();
+
+            assert_eq!(
+                error.to_string(),
+                "EVOLUTION_API_URL must not carry a user or password"
+            );
+        }
+    }
+
+    #[test]
+    fn config_debug_shows_only_the_host() {
+        let output = format!(
+            "{:?}",
+            config("https://admin:secret@evolution.example.com/api/v2?key=abc".into())
+        );
+
+        assert!(output.contains("evolution.example.com"));
+        assert!(!output.contains("instance-token-123"));
+        assert!(!output.contains("secret"));
+        assert!(!output.contains("admin"));
+        assert!(!output.contains("/api/v2"));
+        assert!(!output.contains("key=abc"));
+    }
+}

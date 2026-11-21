@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/shared_kernel", "crates/party", "crates/auth"]
+members = [
+    "app",
+    "crates/shared_kernel",
+    "crates/party",
+    "crates/auth",
+    "crates/notification",
+    "crates/audit",
+    "crates/inventory",
+]
 
 [workspace.package]
 edition = "2024"
@@ -11,15 +19,21 @@ publish = false
 shared_kernel = { path = "crates/shared_kernel" }
 party = { path = "crates/party" }
 auth = { path = "crates/auth" }
+notification = { path = "crates/notification" }
+audit = { path = "crates/audit" }
+inventory = { path = "crates/inventory" }
 
 async-trait = "0.1.92"
 axum = "0.8.9"
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", features = ["serde"] }
+chrono-tz = "0.10.4"
 dotenvy = "0.15.7"
 hmac = "0.13.0"
+lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "builder", "tokio1-rustls-tls"] }
 rand = "0.10.4"
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
@@ -28,7 +42,7 @@ subtle = "2.6.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["cors", "request-id", "trace"] }
+tower-http = { version = "0.7.1", features = ["catch-panic", "cors", "request-id", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 unicode-normalization = "0.1.26"

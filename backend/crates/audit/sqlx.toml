@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["audit"]
+table-name = "audit._sqlx_migrations"
