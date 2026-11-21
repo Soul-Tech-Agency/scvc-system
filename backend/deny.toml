@@ -24,7 +24,9 @@ allow = [
     "Zlib",
     "MPL-2.0",
 ]
-exceptions = []
+exceptions = [
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+]
 
 [licenses.private]
 ignore = true
