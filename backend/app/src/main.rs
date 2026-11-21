@@ -15,6 +15,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
+use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
@@ -194,23 +195,7 @@ async fn run(
         app = app.merge(openapi::docs_router(openapi::spec(module_docs())));
     }
 
-    let mut subscribers = party::subscribers(pool.clone());
-    subscribers.extend(auth::subscribers(pool.clone(), auth_config));
-    subscribers.extend(notification::subscribers(
-        pool.clone(),
-        gateway,
-        Arc::new(PartyRecipientDirectory::new(pool.clone())),
-        notification::NotificationConfig {
-            app_name: config.app_name.clone(),
-        },
-    ));
-    subscribers.extend(audit::subscribers(pool.clone()));
-    subscribers.extend(inventory::subscribers(
-        pool.clone(),
-        Arc::new(PartyPartnerDirectory::new(pool.clone())),
-    ));
-    subscribers.extend(weighing::subscribers(pool.clone()));
-    subscribers.extend(finance::subscribers(pool.clone(), finance_ports(&pool)));
+    let subscribers = subscribers(&pool, auth_config, gateway, config.app_name.clone());
     let jobs: Vec<Arc<dyn Job>> = vec![
         audit_partitions,
         Arc::new(UnconfirmedUsersJob::new(
@@ -363,6 +348,30 @@ fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
         ),
         None => tracing::error!("panicked"),
     }
+}
+
+fn subscribers(
+    pool: &PgPool,
+    auth_config: auth::AuthConfig,
+    gateway: Arc<dyn notification::MessageGateway>,
+    app_name: String,
+) -> Vec<Arc<dyn EventSubscriber>> {
+    let mut subscribers = party::subscribers(pool.clone());
+    subscribers.extend(auth::subscribers(pool.clone(), auth_config));
+    subscribers.extend(notification::subscribers(
+        pool.clone(),
+        gateway,
+        Arc::new(PartyRecipientDirectory::new(pool.clone())),
+        notification::NotificationConfig { app_name },
+    ));
+    subscribers.extend(audit::subscribers(pool.clone()));
+    subscribers.extend(inventory::subscribers(
+        pool.clone(),
+        Arc::new(PartyPartnerDirectory::new(pool.clone())),
+    ));
+    subscribers.extend(weighing::subscribers(pool.clone()));
+    subscribers.extend(finance::subscribers(pool.clone(), finance_ports(pool)));
+    subscribers
 }
 
 fn finance_ports(pool: &PgPool) -> finance::FinancePorts {
@@ -630,6 +639,54 @@ mod tests {
         {
             assert!(catalog.contains(permission));
         }
+    }
+
+    #[tokio::test]
+    async fn every_modules_subscribers_are_registered_once() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+            .unwrap();
+        let auth_config = auth::AuthConfig::new(vec![7; 32], false).unwrap();
+        let gateway = Arc::new(notification::ChannelRouter::new(
+            Arc::new(notification::LogGateway::new()),
+            Arc::new(notification::LogGateway::new()),
+        ));
+
+        let names: Vec<&str> = subscribers(&pool, auth_config, gateway, "SCVC".into())
+            .iter()
+            .map(|subscriber| subscriber.name())
+            .collect();
+
+        let expected = [
+            "party.UserConfirmed",
+            "auth.UserRegistered",
+            "auth.UserRemoved",
+            "auth.UserPurged",
+            "auth.CompanyRemoved",
+            "notification.LoginCodeRequested",
+            "notification.MemberAdded",
+            "notification.UserPurged",
+            "notification.TicketsAwaitingStockDetected",
+            "audit.ActionPerformed",
+            "audit.RequestHandled",
+            "audit.UserPurged",
+            "audit.PartnerPurged",
+            "inventory.TicketStockRequested",
+            "inventory.TicketStockReversalRequested",
+            "inventory.PurchaseRegistered",
+            "inventory.InputPurchaseRegistered",
+            "weighing.PartnerPurged",
+            "weighing.ProductPurged",
+            "weighing.TicketStockPosted",
+            "weighing.TicketStockRejected",
+            "weighing.TicketStockReversed",
+            "weighing.TicketStockReversalRejected",
+            "finance.MovementRegistered",
+            "finance.PurchaseRejected",
+        ];
+        let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(unique.len(), names.len());
+        assert_eq!(unique, expected.into_iter().collect());
     }
 
     #[sqlx::test(migrations = false)]
