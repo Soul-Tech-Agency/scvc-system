@@ -9,7 +9,7 @@ use super::{
     action, balance, boxed, done, refusal, registered, saved_harvest, saved_product, single,
 };
 use crate::application::repositories::{
-    HarvestRepository, MovementRepository, ProductRepository, Refusal,
+    HarvestRepository, MovementRepository, ProductRepository, Refusal, WriteExtra, fixed_events,
 };
 use crate::enterprise::entities::harvest::tests::soybean_2025;
 use crate::enterprise::entities::product::tests::{diesel, soybean};
@@ -106,7 +106,12 @@ async fn concurrent_entries_into_a_new_balance_add_up(pool: PgPool) {
             let entry = single(MovementKind::Entry, company_id, fuel.id(), None, None, 3, 7);
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![entry.clone()], boxed(entry.id()), &[])
+                    .register(
+                        vec![entry.clone()],
+                        boxed(entry.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -146,7 +151,12 @@ async fn concurrent_exits_split_the_whole_value_without_leftover(pool: PgPool) {
             let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -1, 0);
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![exit.clone()], boxed(exit.id()), &[])
+                    .register(
+                        vec![exit.clone()],
+                        boxed(exit.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -265,7 +275,12 @@ async fn the_audit_action_sees_the_costs_priced_inside_the_transaction(pool: PgP
 
     done(
         PgMovementRepository::new(pool.clone())
-            .register(vec![exit], audited, &[])
+            .register(
+                vec![exit],
+                audited,
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
             .await,
     );
 

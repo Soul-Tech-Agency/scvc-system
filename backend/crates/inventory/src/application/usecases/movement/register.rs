@@ -11,7 +11,8 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::{
-    HarvestRepository, MovementAction, MovementRepository, ProductRepository,
+    HarvestRepository, MovementAction, MovementRepository, ProductRepository, WriteExtra,
+    fixed_events,
 };
 use crate::application::usecases::{MAX_AMOUNT, accepted, too_large};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine, Product};
@@ -196,7 +197,12 @@ impl RegisterMovementUseCase {
         });
         let saved = accepted(
             self.movement_repository
-                .register(vec![movement], action, &[event])
+                .register(
+                    vec![movement],
+                    action,
+                    fixed_events(vec![event]),
+                    WriteExtra::default(),
+                )
                 .await?,
         )?
         .into_iter()

@@ -1,14 +1,16 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use shared_kernel::events::EventEnvelope;
+use shared_kernel::events::{EventEnvelope, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeInventory, paginate};
 use crate::application::repositories::{
-    MovementAction, MovementFilter, MovementRepository, Outcome, Refusal,
+    MovementAction, MovementEvents, MovementFilter, MovementRepository, Outcome, Refusal,
+    WriteExtra,
 };
+use crate::enterprise::entities::stock_balance::pick_harvest;
 use crate::enterprise::entities::{Movement, PricingError, price_lines};
 use crate::enterprise::value_objects::MovementOrigin;
 
@@ -80,6 +82,35 @@ impl MovementRepository for FakeInventory {
             .collect())
     }
 
+    async fn find_reversal(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(self
+            .state()
+            .movements
+            .iter()
+            .find(|m| {
+                m.company_id() == company_id && m.origin() == MovementOrigin::Reversal(movement_id)
+            })
+            .map(Movement::id))
+    }
+
+    async fn answer(
+        &self,
+        events: &[EventEnvelope],
+        inbox: &InboxEntry,
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut state = self.state();
+        if state.inbox.contains(inbox) {
+            return Ok(Outcome::Refused(Refusal::AlreadyProcessed));
+        }
+        state.inbox.push(inbox.clone());
+        state.events.extend(events.iter().cloned());
+        Ok(Outcome::Done(()))
+    }
+
     async fn is_reversed(&self, movement_id: Uuid) -> Result<bool, RepositoryError> {
         Ok(self
             .state()
@@ -92,9 +123,47 @@ impl MovementRepository for FakeInventory {
         &self,
         movements: Vec<Movement>,
         action: MovementAction,
-        events: &[EventEnvelope],
+        events: MovementEvents,
+        extra: WriteExtra,
     ) -> Result<Outcome<Vec<Movement>>, RepositoryError> {
+        let mut movements = movements;
         let mut state = self.state();
+        if let Some(entry) = &extra.inbox
+            && state.inbox.contains(entry)
+        {
+            return Ok(Outcome::Refused(Refusal::AlreadyProcessed));
+        }
+        if let (Some(choice), Some(first)) = (extra.harvest_choice, movements.first_mut())
+            && let Some(line) = first.lines().first().cloned()
+            && line.harvest_id.is_none()
+            && line.quantity < 0
+        {
+            let candidates: Vec<(Uuid, chrono::NaiveDate)> = state
+                .harvests
+                .iter()
+                .filter(|h| {
+                    h.company_id() == line.company_id
+                        && h.crop() == choice.crop
+                        && h.deleted_at().is_none()
+                        && h.starts_on() <= choice.date
+                })
+                .map(|h| (h.id(), h.starts_on()))
+                .collect();
+            let quantities: HashMap<Option<Uuid>, i64> = state
+                .balances
+                .iter()
+                .filter(|(a, _)| {
+                    a.company_id == line.company_id
+                        && a.product_id == line.product_id
+                        && a.owner_id == line.owner_id
+                })
+                .map(|(a, b)| (a.harvest_id, b.quantity))
+                .collect();
+            match pick_harvest(&candidates, &quantities, -line.quantity) {
+                Some(harvest_id) => first.assign_harvest(harvest_id),
+                None => return Ok(Outcome::Refused(Refusal::InsufficientStock)),
+            }
+        }
         let grain: HashSet<Uuid> = state
             .products
             .iter()
@@ -135,7 +204,9 @@ impl MovementRepository for FakeInventory {
         state.balances = balances;
         state.movements.extend(saved.iter().cloned());
         let action = action(&saved);
-        state.record(&action, events);
+        let events = events(&saved);
+        state.record(&action, &events);
+        state.inbox.extend(extra.inbox);
         Ok(Outcome::Done(saved))
     }
 }
