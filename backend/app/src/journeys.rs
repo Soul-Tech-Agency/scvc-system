@@ -809,6 +809,44 @@ async fn a_ticket_reaches_the_stock_and_finance_and_a_purchase_moves_the_grain(p
     assert_eq!(sale["status"], "pending", "{sale}");
     assert_eq!(sale["ticket_id"], sold["data"]["id"]);
     assert_eq!(balance(&world, company, None).await, 3_000_000);
+
+    let outbound_id = id_of(&outbound["data"]["id"]);
+    ok(
+        &world,
+        "POST",
+        &format!("/tickets/{outbound_id}/revert"),
+        s,
+        company,
+        None,
+    )
+    .await;
+    for _ in 0..3 {
+        world.drain().await;
+    }
+    let reverted = ok(
+        &world,
+        "GET",
+        &format!("/tickets/{outbound_id}"),
+        s,
+        company,
+        None,
+    )
+    .await;
+    assert_eq!(reverted["data"]["stock_status"], "reverted", "{reverted}");
+    assert_eq!(balance(&world, company, Some(&joao)).await, 30_000_000);
+    let withdrawals = ok(&world, "GET", "/withdrawals", s, company, None).await;
+    assert_eq!(
+        withdrawals["data"][0]["status"], "canceled",
+        "{withdrawals}"
+    );
+    let receivables: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.titles WHERE company_id = $1 AND origin = 'withdrawal' AND deleted_at IS NULL",
+    )
+    .bind(company)
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(receivables, 0);
 }
 
 #[sqlx::test(migrations = "./migrations")]
