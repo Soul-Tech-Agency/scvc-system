@@ -1,3 +1,4 @@
+pub(crate) mod harvest;
 pub(crate) mod product;
 
 #[cfg(test)]
