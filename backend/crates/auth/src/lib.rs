@@ -9,7 +9,7 @@ use shared_kernel::events::EventSubscriber;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, PgPool, Postgres};
 
-pub use application::config::AuthConfig;
+pub use application::config::{AuthConfig, AuthConfigError};
 pub use application::ports::user_directory::{Contact, DirectoryUser, UserDirectory};
 pub use application::queries::authenticate_key::{AuthenticatedKey, authenticate_key};
 pub use application::queries::authenticate_session::{AuthenticatedSession, authenticate_session};
