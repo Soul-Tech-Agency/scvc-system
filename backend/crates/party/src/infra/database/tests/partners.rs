@@ -216,6 +216,17 @@ async fn list_filters_by_type_and_search(pool: PgPool) {
         .await,
         vec!["Transportes Rápidos".to_string()]
     );
+    for wildcard in ["%", "_", "1122233300018_"] {
+        assert!(
+            names(PartnerFilter {
+                name: Some(wildcard.into()),
+                document_prefix: Some(wildcard.into()),
+                ..PartnerFilter::default()
+            })
+            .await
+            .is_empty()
+        );
+    }
     assert_eq!(
         names(PartnerFilter {
             partner_type: Some(PartnerType::Carrier),
