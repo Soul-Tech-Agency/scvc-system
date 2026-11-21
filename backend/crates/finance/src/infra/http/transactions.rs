@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as FinanceState;
+use super::schemas;
 use crate::application::usecases::transaction::get::GetTransactionRequest;
 use crate::application::usecases::transaction::list::ListTransactionsRequest;
 use crate::application::usecases::transaction::register::RegisterTransactionRequest;
@@ -17,7 +18,7 @@ use crate::enterprise::entities::Transaction;
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterTransactionBody {
     account_id: Uuid,
-    #[schema(example = "out")]
+    #[schema(value_type = schemas::CashDirection, example = "out")]
     direction: String,
     amount: i64,
     occurred_on: NaiveDate,
@@ -33,6 +34,7 @@ pub(crate) struct ListTransactionsQuery {
     account_id: Option<Uuid>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    #[param(value_type = Option<schemas::CashDirection>)]
     direction: Option<String>,
     category_id: Option<Uuid>,
 }
@@ -41,10 +43,12 @@ pub(crate) struct ListTransactionsQuery {
 pub(crate) struct TransactionData {
     id: Uuid,
     account_id: Uuid,
+    #[schema(value_type = schemas::CashDirection)]
     direction: String,
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
+    #[schema(value_type = schemas::TransactionOrigin)]
     origin: String,
     origin_id: Option<Uuid>,
     category_id: Option<Uuid>,
@@ -63,7 +67,7 @@ impl From<&Transaction> for TransactionData {
             description: transaction.description().to_string(),
             origin: transaction.origin().as_str().to_string(),
             origin_id: transaction.origin().origin_id(),
-            category_id: transaction.origin().category_id(),
+            category_id: transaction.category_id(),
             created_at: transaction.created_at(),
             deleted_at: transaction.deleted_at(),
         }

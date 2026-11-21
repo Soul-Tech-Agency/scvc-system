@@ -53,9 +53,15 @@ impl RegisterSettlementUseCase {
         actor.require("settlement:create")?;
 
         let now = Utc::now();
+        let mut title = self
+            .title_repository
+            .find(actor.company_id(), request.title_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
         let settlement = Settlement::new(
             actor.company_id(),
             request.title_id,
+            title.kind().cash_direction(),
             request.installment_number,
             request.account_id,
             request.amount,
@@ -64,11 +70,6 @@ impl RegisterSettlementUseCase {
             request.settled_on,
             now,
         )?;
-        let mut title = self
-            .title_repository
-            .find(actor.company_id(), request.title_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("title"))?;
         let account = self
             .account_repository
             .find(actor.company_id(), request.account_id)
@@ -180,6 +181,7 @@ mod tests {
         let transaction = &fake.transactions()[0];
         assert_eq!(transaction.amount(), 1_020);
         assert_eq!(transaction.direction(), CashDirection::Out);
+        assert_eq!(settlement.direction(), CashDirection::Out);
         assert_eq!(
             transaction.origin(),
             TransactionOrigin::Settlement(settlement.id())

@@ -25,6 +25,7 @@ pub(crate) struct TransactionRow {
     origin: String,
     origin_id: Option<Uuid>,
     category_id: Option<Uuid>,
+    title_category_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -46,13 +47,18 @@ impl TransactionRow {
             self.created_at,
             self.deleted_at,
         )
+        .map(|transaction| transaction.with_title_category(self.title_category_id))
         .map_err(corrupt)
     }
 }
 
 macro_rules! columns {
     () => {
-        "SELECT id, company_id, account_id, direction, amount, occurred_on, description, origin, origin_id, category_id, created_at, deleted_at FROM finance.transactions"
+        "SELECT id, company_id, account_id, direction, amount, occurred_on, description, origin, origin_id, category_id,
+       (SELECT ti.category_id FROM finance.settlements s JOIN finance.titles ti ON ti.id = s.title_id
+        WHERE tr.origin = 'settlement' AND s.company_id = tr.company_id AND s.id = tr.origin_id) AS title_category_id,
+       created_at, deleted_at
+FROM finance.transactions tr"
     };
 }
 
@@ -73,7 +79,9 @@ macro_rules! filter {
   AND ($3::DATE IS NULL OR occurred_on >= $3)
   AND ($4::DATE IS NULL OR occurred_on <= $4)
   AND ($5::TEXT IS NULL OR direction = $5)
-  AND ($6::UUID IS NULL OR category_id = $6)"
+  AND ($6::UUID IS NULL OR category_id = $6 OR (origin = 'settlement' AND EXISTS (
+       SELECT 1 FROM finance.settlements s JOIN finance.titles ti ON ti.id = s.title_id
+       WHERE s.company_id = tr.company_id AND s.id = tr.origin_id AND ti.category_id = $6)))"
     };
 }
 
@@ -83,7 +91,7 @@ const LIST: &str = concat!(
     " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $7 OFFSET $8"
 );
 
-const COUNT: &str = concat!("SELECT count(*) FROM finance.transactions", filter!());
+const COUNT: &str = concat!("SELECT count(*) FROM finance.transactions tr", filter!());
 
 const REMOVE: &str = "
 UPDATE finance.transactions SET deleted_at = $3

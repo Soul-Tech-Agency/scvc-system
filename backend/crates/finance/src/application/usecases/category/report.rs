@@ -95,6 +95,7 @@ mod tests {
             Settlement::new(
                 company_id,
                 title.id(),
+                title.kind().cash_direction(),
                 1,
                 Uuid::now_v7(),
                 1_000,

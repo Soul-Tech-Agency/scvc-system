@@ -13,6 +13,19 @@ use crate::enterprise::entities::{Account, Category, Settings, Transaction};
 use crate::enterprise::value_objects::{SystemCategory, TransactionOrigin};
 
 impl State {
+    fn read_transaction(&self, transaction: &Transaction) -> Transaction {
+        let category_id = match transaction.origin() {
+            TransactionOrigin::Settlement(id) => self
+                .settlements
+                .iter()
+                .find(|s| s.id() == id)
+                .and_then(|s| self.titles.iter().find(|t| t.id() == s.title_id()))
+                .map(|t| t.category_id()),
+            _ => None,
+        };
+        transaction.clone().with_title_category(category_id)
+    }
+
     fn view(&self, account: &Account) -> AccountView {
         let moved: i64 = self
             .transactions
@@ -176,12 +189,12 @@ impl TransactionRepository for FakeFinance {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Transaction>, RepositoryError> {
-        Ok(self
-            .state()
+        let state = self.state();
+        Ok(state
             .transactions
             .iter()
             .find(|t| t.id() == id && t.company_id() == company_id && t.deleted_at().is_none())
-            .cloned())
+            .map(|t| state.read_transaction(t)))
     }
 
     async fn find_by_origin(
@@ -206,11 +219,12 @@ impl TransactionRepository for FakeFinance {
         filter: &TransactionFilter,
         page: &PageRequest,
     ) -> Result<Page<Transaction>, RepositoryError> {
-        let mut items: Vec<Transaction> = self
-            .state()
+        let state = self.state();
+        let mut items: Vec<Transaction> = state
             .transactions
             .iter()
             .filter(|t| t.company_id() == company_id && t.deleted_at().is_none())
+            .map(|t| state.read_transaction(t))
             .filter(|t| filter.account_id.is_none_or(|id| t.account_id() == id))
             .filter(|t| filter.from.is_none_or(|d| t.occurred_on() >= d))
             .filter(|t| filter.to.is_none_or(|d| t.occurred_on() <= d))
@@ -218,9 +232,8 @@ impl TransactionRepository for FakeFinance {
             .filter(|t| {
                 filter
                     .category_id
-                    .is_none_or(|id| t.origin().category_id() == Some(id))
+                    .is_none_or(|id| t.category_id() == Some(id))
             })
-            .cloned()
             .collect();
         items.sort_by(|a, b| {
             (b.occurred_on(), b.created_at(), b.id()).cmp(&(

@@ -182,7 +182,7 @@ async fn a_missing_lousa_or_a_changed_status_writes_nothing(pool: PgPool) {
             .await,
     );
     let mut canceled = pending.clone();
-    canceled.undo(false);
+    canceled.reject(false, "insufficient_stock");
     done(
         writer
             .commit(Changes {
@@ -206,6 +206,15 @@ async fn a_missing_lousa_or_a_changed_status_writes_nothing(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(count, 1);
+    let stored = PgPurchaseRepository::new(pool.clone())
+        .find(company_id, pending.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (stored.status(), stored.rejection_code()),
+        (CommercialStatus::Canceled, Some("insufficient_stock"))
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -433,6 +442,7 @@ async fn a_paid_input_purchase_settles_its_payable_in_the_same_transaction(pool:
     let settlement = Settlement::new(
         company_id,
         title.id(),
+        title.kind().cash_direction(),
         1,
         cash.id(),
         650_000,

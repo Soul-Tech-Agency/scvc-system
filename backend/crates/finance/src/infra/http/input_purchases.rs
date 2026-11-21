@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as FinanceState;
+use super::schemas;
 use super::titles::{InstallmentBody, installments};
 use crate::application::usecases::input_purchase::get::GetInputPurchaseRequest;
 use crate::application::usecases::input_purchase::list::ListInputPurchasesRequest;
@@ -47,6 +48,7 @@ pub(crate) struct ListInputPurchasesQuery {
     per_page: Option<u32>,
     supplier_id: Option<Uuid>,
     product_id: Option<Uuid>,
+    #[param(value_type = Option<schemas::InputPurchaseStatus>)]
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
@@ -61,6 +63,7 @@ pub(crate) struct InputPurchaseData {
     category_id: Uuid,
     items: Vec<InputPurchaseItemData>,
     total: i64,
+    #[schema(value_type = schemas::InputPurchaseStatus)]
     status: String,
     created_at: DateTime<Utc>,
 }

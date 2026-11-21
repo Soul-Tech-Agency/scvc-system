@@ -64,6 +64,7 @@ mod tests {
     use crate::application::repositories::fakes::FakeFinance;
     use crate::application::usecases::support::owner;
     use crate::enterprise::entities::tests::date;
+    use crate::enterprise::value_objects::CashDirection;
 
     #[tokio::test]
     async fn filters_by_title() {
@@ -74,6 +75,7 @@ mod tests {
             Settlement::new(
                 company_id,
                 title_id,
+                CashDirection::In,
                 1,
                 Uuid::now_v7(),
                 10,
@@ -88,6 +90,7 @@ mod tests {
             Settlement::new(
                 company_id,
                 Uuid::now_v7(),
+                CashDirection::Out,
                 1,
                 Uuid::now_v7(),
                 10,

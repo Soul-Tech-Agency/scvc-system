@@ -7,6 +7,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as FinanceState;
+use super::schemas;
 use crate::application::usecases::withdrawal::cancel::CancelWithdrawalRequest;
 use crate::application::usecases::withdrawal::get::GetWithdrawalRequest;
 use crate::application::usecases::withdrawal::list::ListWithdrawalsRequest;
@@ -26,6 +27,7 @@ pub(crate) struct ListWithdrawalsQuery {
     producer_id: Option<Uuid>,
     product_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
+    #[param(value_type = Option<schemas::CommercialStatus>)]
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
@@ -43,6 +45,7 @@ pub(crate) struct WithdrawalData {
     harvest_id: Option<Uuid>,
     fee_per_sack: Option<i64>,
     value: Option<i64>,
+    #[schema(value_type = schemas::CommercialStatus)]
     status: String,
     created_at: DateTime<Utc>,
 }

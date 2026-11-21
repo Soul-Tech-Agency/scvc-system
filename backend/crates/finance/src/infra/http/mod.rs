@@ -5,6 +5,7 @@ mod freights;
 mod input_purchases;
 mod purchases;
 mod sales;
+mod schemas;
 mod settings;
 mod settlements;
 mod titles;
@@ -49,7 +50,13 @@ use crate::infra::database::{
         input_purchases::register, input_purchases::list, input_purchases::get,
         freights::register, freights::list, freights::get, freights::update, freights::remove,
     ),
-    components(schemas(shared_kernel::http::ErrorBody, shared_kernel::PageMeta)),
+    components(schemas(
+        shared_kernel::http::ErrorBody, shared_kernel::PageMeta,
+        schemas::AccountKind, schemas::CashDirection, schemas::TitleKind, schemas::CategoryKind,
+        schemas::TitleOrigin, schemas::InstallmentStatus, schemas::TitleStatusFilter,
+        schemas::TransactionOrigin, schemas::CommercialStatus, schemas::InputPurchaseStatus,
+        schemas::FreightTerms, schemas::FreightMethod, schemas::SaleSource,
+    )),
     tags((name = "finance", description = "Contas, lançamentos, títulos, baixas, categorias, lousa, compras, vendas, retiradas, compras de insumos e fretes"))
 )]
 pub struct ApiDoc;

@@ -102,6 +102,7 @@ pub(crate) struct Purchase {
     contract_id: Option<Uuid>,
     items: Vec<PurchaseItem>,
     status: CommercialStatus,
+    rejection_code: Option<String>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -129,6 +130,7 @@ impl Purchase {
             contract_id: None,
             items,
             status: CommercialStatus::Pending,
+            rejection_code: None,
             version: 0,
             created_at: now,
         })
@@ -143,6 +145,7 @@ impl Purchase {
         contract_id: Option<Uuid>,
         items: Vec<PurchaseItem>,
         status: CommercialStatus,
+        rejection_code: Option<String>,
         version: i64,
         created_at: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
@@ -155,6 +158,7 @@ impl Purchase {
             contract_id,
             items,
             status,
+            rejection_code,
             version,
             created_at,
         })
@@ -197,6 +201,18 @@ impl Purchase {
             CommercialStatus::Canceled
         };
         true
+    }
+
+    pub(crate) fn reject(&mut self, keeps_title: bool, code: &str) -> bool {
+        if !self.undo(keeps_title) {
+            return false;
+        }
+        self.rejection_code = Some(code.to_string());
+        true
+    }
+
+    pub(crate) fn rejection_code(&self) -> Option<&str> {
+        self.rejection_code.as_deref()
     }
 
     pub(crate) fn value(&self) -> Option<i64> {
@@ -337,6 +353,21 @@ pub(crate) mod tests {
         let mut other = purchase(Uuid::now_v7(), 1_000);
         assert!(other.undo(false));
         assert_eq!(other.status(), CommercialStatus::Canceled);
+        assert_eq!(other.rejection_code(), None);
+    }
+
+    #[test]
+    fn rejecting_keeps_the_code_only_when_it_cancels_or_reverts() {
+        let mut bought = purchase(Uuid::now_v7(), 1_000);
+        assert!(bought.reject(false, "insufficient_stock"));
+        assert_eq!(bought.status(), CommercialStatus::Canceled);
+        assert_eq!(bought.rejection_code(), Some("insufficient_stock"));
+        assert!(!bought.reject(true, "product_not_found"));
+        assert_eq!(bought.rejection_code(), Some("insufficient_stock"));
+        let mut paid = purchase(Uuid::now_v7(), 1_000);
+        assert!(paid.reject(true, "owner_not_found"));
+        assert_eq!(paid.status(), CommercialStatus::Reverted);
+        assert_eq!(paid.rejection_code(), Some("owner_not_found"));
     }
 
     #[test]

@@ -20,6 +20,9 @@ pub(crate) fn matches_title(title: &Title, filter: &TitleFilter, today: NaiveDat
             .category_id
             .is_none_or(|id| title.category_id() == id)
         && filter.origin.is_none_or(|o| title.origin().as_str() == o)
+        && filter
+            .origin_id
+            .is_none_or(|id| title.origin().origin_id() == Some(id))
         && match filter.status {
             None => true,
             Some(TitleStatusFilter::Open) => next.is_some(),
