@@ -26,6 +26,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | NCM | `ProductTax.ncm` |
 | Inscrição estadual (IE) | `state_registration` |
 | Regime tributário (CRT) | `TaxRegime` |
+| Classificação de IBS/CBS (CST e cClassTrib) | the IBS/CBS classification in `TaxRule.taxes` |
+| Calculadora de tributos da reforma (Receita Federal) | the tax calculator (see IBS and CBS calculation) |
 | Certificado digital A1 | the profile's certificate |
 | Homologação / produção | `NfeEnvironment::Homologation` / `Production` |
 | Nota rejeitada / denegada | `IssueStatus::Rejected` / `Denied` |
@@ -40,6 +42,18 @@ Business terms (as users say them, in Portuguese) and their names in code.
   - `cancel(certificate, environment, access_key, protocol, reason)`: `Canceled` (protocol and the event's XML) or `Rejected`;
   - `danfe(authorized_xml)`: the DANFE in PDF.
 - The implementation, built by `app`, is `FiscalCrateGateway`, with the `fiscal` crate, a Rust port of sped-nfe that builds the XML (with IBS and CBS), signs it, and talks to SEFAZ. It doesn't make the DANFE, so this gateway renders it with a PDF crate, following the official DANFE layout. There is no other engine.
+- The IBS and CBS values the document carries come from a second gateway, to the Receita's calculator (see IBS and CBS calculation).
+
+## IBS and CBS calculation
+
+Decided by the user on 2026-11-21 (backlog #26, [tax-reform-calculator](../../../docs/product/features/tax-reform-calculator.md)); the technical study is `docs/architecture/tax-calculator-feasibility.md`.
+
+- The IBS and CBS of an issued note are computed by the Receita Federal's official calculator (Calculadora de Tributos da Reforma Tributária, MIT), never typed and never computed by this module's own code. The values go on the note as the calculator returns them, with its rounding, and are never recomputed.
+- Both calculators are in scope: `calculadora-rtc-regime-regular` and `calculadora-rtc-simples-nacional`; each note is computed under its issuer's regime (`FiscalProfile.tax_regime`; the exact mapping is Pending 4).
+- The calculator runs as a separate Java service on the platform's server, outside the Rust binary, and is called only through a gateway (see Gateways in `backend/CLAUDE.md`), like `NfeGateway`: no type of it appears outside `infra/gateways/`, and the call is never inside a database transaction. Its interface is set by the technical study.
+- The calculator doesn't classify: the note sends, per item, the CST and `cClassTrib` of the note's rule (`TaxRule.taxes`), which the accountant fills, plus the date, the place, the NCM, and the item's value. ICMS, PIS, and COFINS stay as the rule says.
+- Only the sale's NF-e is calculated for now (`FiscalOperation::Sale`); the other notes in the backlog come with their own features.
+- What is still open before this can be built: Pending 4 to 7.
 
 ## Homologation first
 
@@ -124,13 +138,13 @@ The taxes of one kind of operation, for one kind of customer, in or out of the s
 | ncm | `Option<String>` | 8 digits: a rule only for that NCM (e.g., corn), when the accountant says a crop differs; `None` = every product |
 | nature | `String` | the natureza da operação |
 | cfop | `String` | 4 digits |
-| taxes | `serde_json::Value` (`JSONB`) | the CST or CSOSN and the rates of ICMS (including deferral), PIS, COFINS, IBS, and CBS, and the IBS/CBS classification; its exact shape is set with the accountant (see Pending) |
+| taxes | `serde_json::Value` (`JSONB`) | the CST or CSOSN and the rates of ICMS (including deferral), PIS, and COFINS; for IBS and CBS, only their classification, the CST and the `cClassTrib`, never their rates or values (see IBS and CBS calculation); its exact shape is set with the accountant (see Pending) |
 | additional_info | `Option<String>` | the legal text the note must carry |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
 - One rule per scope (`operation`, `profile_id`, `destination`, `ncm`) among the rules not removed; another one is `RepositoryError::Conflict`.
-- Tax values are always data from the accountant: never invent a CFOP, a CST, or a rate in code, and never create a rule with values on the company's behalf.
+- Tax values are always data from the accountant: never invent a CFOP, a CST, a `cClassTrib`, or a rate in code, and never create a rule with values on the company's behalf. The one exception is the IBS and CBS values (rates, reductions, bases, and amounts), which come from the Receita Federal's calculator (see IBS and CBS calculation); their classification is still the accountant's.
 
 ### Invoice
 
@@ -207,14 +221,14 @@ The note's `indIEDest` comes from the recipient's state registration, not from t
 2. Builds the `NfeDocument`:
    - emitter: the profile, with the company's document (CNPJ or CPF);
    - recipient: the buyer, with `indIEDest`;
-   - one item per sale item: the product's name, NCM, and unit; the rule's CFOP; the quantity in kg; the unit price, the price per saca divided by 60; the item's value; the rule's taxes;
+   - one item per sale item: the product's name, NCM, and unit; the rule's CFOP; the quantity in kg; the unit price, the price per saca divided by 60; the item's value; the rule's taxes, with the IBS and CBS values from the calculator (see IBS and CBS calculation);
    - transport: when the sale has a freight, `modFrete` by its terms (`Cif`: by the issuer, `Fob`: by the recipient), the carrier, and the ticket's plates (`TicketDirectory`); otherwise, no freight;
    - payment: the installments of the sale's receivable;
    - additional information: the rule's text plus the user's.
 3. In one transaction, takes the series' next number (`UPDATE ... SET next_number = next_number + 1 RETURNING`) and saves the invoice as `Processing`, with the rule used.
 4. Signs it (`sign`) and saves the signed XML and the access key; then transmits it (`transmit`), saves SEFAZ's answer in its `answers`, and sets its status: `Authorized` (also saving the authorized XML and the DANFE from `danfe`), `Rejected`, `Denied`, or still `Processing` (the answer's reference is the receipt). The SEFAZ calls are never inside a database transaction.
 
-- A `Rejected` note can be sent again after the data is fixed, with the same number (`RetryInvoiceUseCase`), choosing its rule again. A `Denied` note keeps its number and can't be sent again.
+- A `Rejected` note can be sent again after the data is fixed, with the same number (`RetryInvoiceUseCase`), choosing its rule again and calculating its IBS and CBS again. A `Denied` note keeps its number and can't be sent again.
 - Every 5 minutes, `app` runs `CheckProcessingInvoicesUseCase`, which resolves the notes `Processing` for more than 2 minutes: with a signed XML, through `query`; without one, by signing and transmitting again.
 - `CancelInvoiceUseCase` cancels an `Authorized` note with a reason, through `cancel`, saving the answer and, when accepted, the `cancellation` and the event's XML. If SEFAZ refuses (e.g., past the deadline), the note stays `Authorized` with the refusal in its `answers`, and the usecase returns `DomainError::Rule` with code `cancel_rejected` and SEFAZ's message.
 
@@ -323,6 +337,10 @@ All tables live in the `fiscal` schema (see Migrations in `backend/CLAUDE.md`) a
 
 ## Pending (do not implement until defined)
 
-1. **Tax data:** the exact fields of `TaxRule.taxes` (including CST for the normal regime and CSOSN for Simples Nacional) and their values for each profile and operation (CFOP, ICMS on corn including deferral, PIS, COFINS, IBS, and CBS), defined with the accountant during the homologation tests. The rest of the tax rules is decided (see Choosing a note's tax rule).
+1. **Tax data:** the exact fields of `TaxRule.taxes` (including CST for the normal regime and CSOSN for Simples Nacional) and their values for each profile and operation (CFOP, ICMS on corn including deferral, PIS, COFINS, and the IBS/CBS CST and `cClassTrib`), defined with the accountant during the homologation tests. IBS and CBS rates are not rule data (see IBS and CBS calculation). The rest of the tax rules is decided (see Choosing a note's tax rule).
 2. **More notes:** decided: in scope. The correction letter (CC-e), voiding unused numbers (inutilização), contingency, the return of stored grain on a withdrawal, and transfers between companies of different owners are features to specify, in `docs/product/backlog.md` (at the repository root); their CFOPs and taxes depend on the accountant.
 3. **Note of a sale a fixar:** the grain of a sale under a `ToBeFixed` sale contract leaves before its price is fixed, but a note is issued only for a `Priced` sale. How that note is issued (e.g., at an estimated price, then a complementary note once fixed) is defined with the accountant.
+4. **Simples Nacional calculation:** which calculator each `TaxRegime` uses (`Simples`, `SimplesExcess`, `Mei`, and a Simples company that collects IBS/CBS outside the Simples), and where the Simples calculator's inputs come from (activity, annex, Fator R, revenue), which `FiscalProfile` doesn't hold; defined with the accountant and the technical study.
+5. **IBS and CBS rates from 2027:** from 2027 the calculator needs the nominal rates (CBS, state IBS, municipal IBS) from the caller until it carries them; who provides them (the accountant, per company, or a table kept by the platform) and from which date each applies.
+6. **Place of the operation:** which UF and municipality the calculation uses for a sale (the issuer's or the recipient's address), defined with the accountant.
+7. **When the calculation fails:** the error codes and pt-BR messages when the rule has no IBS/CBS classification, when the calculator refuses an item, or when it is unavailable (the rule holds no IBS/CBS values to fall back on; whether the note is refused, or the Receita's online calculator is used as a fallback, is the user's decision), and whether the note stores the calculator's version and result.
