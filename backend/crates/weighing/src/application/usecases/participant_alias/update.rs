@@ -49,10 +49,15 @@ impl UpdateParticipantAliasUseCase {
             .ok_or(UseCaseError::NotFound("participant_alias"))?;
         let before = snapshot(&alias);
         let previous = alias.partner_id();
-        alias.link(
-            request.partner_id.unwrap_or(previous),
-            request.own_stock.unwrap_or(alias.own_stock()),
-        )?;
+        let (partner_id, own_stock) = match (request.partner_id, request.own_stock) {
+            (Some(Some(partner_id)), None) => (Some(partner_id), false),
+            (None, Some(true)) => (None, true),
+            (partner_id, own_stock) => (
+                partner_id.unwrap_or(previous),
+                own_stock.unwrap_or(alias.own_stock()),
+            ),
+        };
+        alias.link(partner_id, own_stock)?;
         if let Some(Some(partner_id)) = request.partner_id
             && !self.partners.exists(actor.company_id(), partner_id).await?
         {
@@ -235,10 +240,38 @@ mod absent_fields {
             .await
             .unwrap()
             .data;
+        let relinked = usecase
+            .handle(&owner(company), update(Some(Some(partner)), None))
+            .await
+            .unwrap()
+            .data;
+        let own_again = usecase
+            .handle(&owner(company), update(None, Some(true)))
+            .await
+            .unwrap()
+            .data;
+        let both = usecase
+            .handle(&owner(company), update(Some(Some(partner)), Some(true)))
+            .await;
 
         assert_eq!(unchanged.partner_id(), Some(partner));
         assert_eq!(unlinked.partner_id(), None);
         assert!(own.own_stock());
         assert!(kept_own.own_stock());
+        assert_eq!(
+            (relinked.partner_id(), relinked.own_stock()),
+            (Some(partner), false)
+        );
+        assert_eq!(
+            (own_again.partner_id(), own_again.own_stock()),
+            (None, true)
+        );
+        assert!(matches!(
+            both,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "own_stock",
+                ..
+            }))
+        ));
     }
 }
