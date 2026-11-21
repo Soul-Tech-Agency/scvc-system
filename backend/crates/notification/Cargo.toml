@@ -8,6 +8,7 @@ publish.workspace = true
 shared_kernel = { workspace = true, features = ["postgres"] }
 async-trait.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 lettre.workspace = true
 reqwest.workspace = true
 serde.workspace = true

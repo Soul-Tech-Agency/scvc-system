@@ -9,6 +9,7 @@ unmaintained = "workspace"
 unsound = "workspace"
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no safe upgrade; accepted by the user, review by 2027-02-20" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained with no safe upgrade; accepted by the user on 2026-11-20, review by 2027-02-20" },
 ]
 
 [licenses]
