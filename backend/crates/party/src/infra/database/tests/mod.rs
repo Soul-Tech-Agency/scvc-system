@@ -29,6 +29,17 @@ pub(super) fn caller() -> Caller {
     Caller::new(None, CallerKind::Anonymous)
 }
 
+const OUTBOX_MIGRATION: &str =
+    include_str!("../../../../../../app/migrations/20261120000000_create_outbox_events.up.sql");
+
+pub(super) async fn create_outbox(pool: &PgPool) {
+    sqlx::raw_sql("CREATE SCHEMA outbox")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(OUTBOX_MIGRATION).execute(pool).await.unwrap();
+}
+
 pub(super) async fn outbox_types(pool: &PgPool) -> Vec<String> {
     sqlx::query_scalar("SELECT event_type FROM outbox.events ORDER BY created_at, id")
         .fetch_all(pool)

@@ -3,15 +3,16 @@ use shared_kernel::PageRequest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, ana, bia, catalog, registered_company};
+use super::{action, ana, bia, catalog, create_outbox, registered_company};
 use crate::application::repositories::{CompanyRepository, MemberRepository};
 use crate::enterprise::entities::company::tests::{company, with_member};
 use crate::enterprise::value_objects::Role;
 use crate::infra::database::{PgCompanyRepository, PgMemberRepository};
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn finds_a_member_with_its_users_contacts(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgMemberRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let company = company(owner.id());
@@ -37,9 +38,10 @@ async fn finds_a_member_with_its_users_contacts(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_leaves_out_removed_members(pool: PgPool) {
+    create_outbox(&pool).await;
     let repository = PgMemberRepository::new(pool.clone(), catalog());
     let companies = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -69,9 +71,10 @@ async fn list_leaves_out_removed_members(pool: PgPool) {
     assert_eq!(page.items[0].member.user_id(), owner.id());
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn the_member_list_has_an_index_by_company(pool: PgPool) {
+    create_outbox(&pool).await;
     let definition: String = sqlx::query_scalar(
         "SELECT indexdef FROM pg_indexes WHERE schemaname = 'party' AND indexname = 'members_company_idx'",
     )

@@ -3,7 +3,7 @@ use shared_kernel::value_objects::{Email, PartnerType, Permission, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, ana, bia, catalog, registered_company};
+use super::{action, ana, bia, catalog, create_outbox, registered_company};
 use crate::application::queries::{
     Contact, find_companies, find_member_contacts, find_membership, find_partner_details,
     find_partners, find_user_by_contact, find_user_contacts,
@@ -16,9 +16,10 @@ use crate::enterprise::entities::{Partner, PartnerFields};
 use crate::enterprise::value_objects::Role;
 use crate::infra::database::{PgCompanyRepository, PgPartnerRepository, PgUserRepository};
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_membership_gives_role_permissions_and_kind(pool: PgPool) {
+    create_outbox(&pool).await;
     let companies = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -68,9 +69,10 @@ async fn find_membership_gives_role_permissions_and_kind(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_company_has_no_membership_contacts_or_summary(pool: PgPool) {
+    create_outbox(&pool).await;
     let companies = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
     let company = company(owner.id());
@@ -115,9 +117,10 @@ async fn a_removed_company_has_no_membership_contacts_or_summary(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_companies_gives_the_summary(pool: PgPool) {
+    create_outbox(&pool).await;
     let owner = ana(&pool).await;
     let company = company(owner.id());
     registered_company(&pool, &company).await;
@@ -133,9 +136,10 @@ async fn find_companies_gives_the_summary(pool: PgPool) {
     assert!(find_companies(&pool, &[]).await.unwrap().is_empty());
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_member_contacts_flags_owners(pool: PgPool) {
+    create_outbox(&pool).await;
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
     let company = with_member(company(owner.id()), member.id(), Role::Restricted);
@@ -151,9 +155,10 @@ async fn find_member_contacts_flags_owners(pool: PgPool) {
     assert_eq!(of(member.id()).phone, *member.phone());
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_user_by_contact_includes_unconfirmed_users(pool: PgPool) {
+    create_outbox(&pool).await;
     let users = PgUserRepository::new(pool.clone(), super::catalog());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
     users
@@ -192,9 +197,10 @@ async fn find_user_by_contact_includes_unconfirmed_users(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn removed_users_are_left_out(pool: PgPool) {
+    create_outbox(&pool).await;
     let users = PgUserRepository::new(pool.clone(), super::catalog());
     let mut user = ana(&pool).await;
     let other = bia(&pool).await;
@@ -216,9 +222,10 @@ async fn removed_users_are_left_out(pool: PgPool) {
     assert!(find_user_contacts(&pool, &[]).await.unwrap().is_empty());
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn partner_queries_filter_by_company_and_removal(pool: PgPool) {
+    create_outbox(&pool).await;
     let partners = PgPartnerRepository::new(pool.clone());
     let owner = ana(&pool).await;
     let company = company(owner.id());
