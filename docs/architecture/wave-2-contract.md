@@ -196,7 +196,7 @@ pub struct FinancePorts {
 #[async_trait] pub trait PartnerDirectory: Send + Sync {
     async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError>;
 }
-pub struct CatalogProduct { pub id: Uuid, pub name: String, pub category: String, pub subcategory: Option<String> }
+pub struct CatalogProduct { pub id: Uuid, pub name: String, pub category: String, pub subcategory: Option<String>, pub removed: bool }
 #[async_trait] pub trait ProductCatalog: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<CatalogProduct>, UseCaseError>;
 }
@@ -213,7 +213,7 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 ```
 
 - `FinancePorts` keeps the router and subscribers signatures stable when #10 and #11 add ports.
-- `ProductCatalog::find` returns products not removed (`inventory::find_products`); a purchase, board price, or input purchase of a removed product is `NotFound`. `ApplyMovementUseCase` never needs the catalog: the category comes in `MovementRegistered`.
+- `ProductCatalog::find` returns removed products too, as the doc says ("the products that exist"), with `removed: bool` in `CatalogProduct` (decision d below); a purchase, board price, or input purchase of a removed product is `NotFound`. `ApplyMovementUseCase` takes the category from `MovementRegistered` and only the name from the catalog.
 - `StockDirectory::quantity` is a convenience check before `PurchaseRegistered`; the real guard is `inventory`'s `PurchaseRejected`.
 - Money rules: `quantity_grams × price_per_sack / 60_000` in `i128`, half up; freight `rate × measure` with `rust_decimal`, rounded to the cent with `RoundingStrategy::MidpointAwayFromZero` (half up for these positive values), then `i64::try_from` (an overflow is `DomainError::Invalid` on `measure`). `measure` is validated before the database: at most 3 decimal places and within `NUMERIC(12,3)` (below 1,000,000,000), else 422 `invalid`. Dates the business sees (`purchased_on`, `sold_on`, `withdrawn_on`, "today" for overdue) are in Brasília time.
 - Concurrency: `Title` is saved with its `version`. `ApplyMovementUseCase` writes everything one movement causes in one transaction; `sales.movement_id` and `withdrawals.movement_id` are unique, so a redelivered movement can't create two.
@@ -221,6 +221,15 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 - **`installments.settled` is stored**, kept by the settlement writes, with `CHECK (settled BETWEEN 0 AND amount)`. Settlements have `CHECK (amount > 0)`, `CHECK (interest >= 0)`, `CHECK (discount >= 0)`, and `CHECK (amount + interest - discount > 0)`.
 - **`titles.next_due_on`** (the earliest `due_on` of an installment not fully settled, `NULL` when all are settled) is updated in the same transaction as any change to installments or settlements. The title list's order is `next_due_on ASC NULLS LAST, id`, served by `(company_id, next_due_on, id)`.
 - **Accounts:** `remove` and `purge` take `FOR UPDATE` on the account before checking its balance or transactions; every write of a transaction (manual, transfer, settlement) takes `FOR SHARE` on its account(s), by id, so an account can't be removed while an entry is being written. The balance comes from `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL`.
+
+**W2-F decisions (2026-11-22, on `agent/w12` `525a165b`)**
+
+- **(a) One writer per operation: accepted.** `OperationWriter::commit(Changes)` writes everything one usecase or one movement causes (entities, titles with their version check, settlements with their transactions, the inbox entry, the `ActionPerformed`s, the events) in one transaction, in a fixed order (accounts and titles locked by id first). Because the bag loses the compile-time "no write without audit" of `backend/CLAUDE.md`, `commit` refuses a `Changes` with any entity write and no `ActionPerformed` (`RepositoryError::Unexpected`), and each usecase's tests assert its actions.
+- **(b) `sales.source` (`exit` / `transfer`) and `sales.occurred_at`: accepted.** They come from the movement and are internal: `occurred_at` is the moment whose lousa prices a sale to a producer, and `source` finds the sales that wait for a lousa (`(company_id, product_id, occurred_at) WHERE status = 'pending' AND source = 'transfer'`). Not in the API.
+- **(c) #10 tables move to #10.** `contracts`, `fixations`, and `contract_links` leave wave 2's first migration (it hasn't been released, so it can still change): #10 designs and reviews them with their behavior. Wave 2 keeps only the nullable seams of section 1 (`purchases.contract_id`, `sales.contract_id`, `sale_items.fixation_id`, always `NULL`, without FK); #10's migration adds the tables and the composite FKs to them (cheap on columns that are all `NULL`).
+- **(d) Product names from `ProductCatalog`: accepted**, for title descriptions (`Compra de {product} em ...`). Since a product can be removed between its movement and `finance` applying it, `finance`'s catalog includes removed products (`removed: bool`); the adapter calls a new `inventory::find_products_including_removed(pool, company_id, ids) -> Vec<(ProductSummary, bool)>`.
+- **(e) The reversal gap: closed in the event.** A `Reversal` can arrive before the movement it reverses was applied, and `finance` can't tell "not applied yet" (retry) from "nothing to undo" (the reversal of an `Entry`). `MovementRegistered` grows two fields, filled only for a `Reversal`: `reversed_kind: Option<MovementKind>` and `reversed_transfer_purpose: Option<TransferPurpose>` (`#[serde(default)]`; payloads only grow). `finance`: the reversal of an `Exit` or of a `Sale`/`Purchase` transfer whose operation isn't found returns an error (retried, as the doc says); the reversal of anything else changes nothing; with both fields absent (an event from before the change), it keeps today's behavior.
+- **(f) Category and settings seed: audited.** Creating the company's categories, or its `Settings`, on the first read is a change, so it records one `ActionPerformed` (`finance.category.seed`, `finance.settings.seed`; actor the caller who read; `after` with the names and keys, no personal data), in the same transaction, only when rows were actually inserted (`ON CONFLICT DO NOTHING ... RETURNING`).
 
 **Routes** (standard routes; money in cents, quantities in grams, prices per saca in cents)
 
