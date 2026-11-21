@@ -6,7 +6,7 @@ mod stock_balance_repository;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::{Page, PageRequest};
 use uuid::Uuid;
 
@@ -21,6 +21,7 @@ pub(crate) struct State {
     pub(crate) balances: HashMap<BalanceAddress, BalanceState>,
     pub(crate) actions: Vec<ActionPerformed>,
     pub(crate) events: Vec<EventEnvelope>,
+    pub(crate) inbox: Vec<InboxEntry>,
 }
 
 #[derive(Default)]

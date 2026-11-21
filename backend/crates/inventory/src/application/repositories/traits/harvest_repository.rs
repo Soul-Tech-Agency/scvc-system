@@ -33,6 +33,12 @@ pub(crate) trait HarvestRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Harvest>, RepositoryError>;
+    async fn find_containing(
+        &self,
+        company_id: Uuid,
+        crop: Crop,
+        date: NaiveDate,
+    ) -> Result<Option<Harvest>, RepositoryError>;
     async fn exists_name(
         &self,
         company_id: Uuid,

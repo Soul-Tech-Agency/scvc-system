@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -11,7 +12,7 @@ use crate::application::repositories::{
     HarvestCost, HarvestFilter, HarvestRepository, Outcome, Refusal,
 };
 use crate::enterprise::entities::Harvest;
-use crate::enterprise::value_objects::MovementOrigin;
+use crate::enterprise::value_objects::{Crop, MovementOrigin};
 
 impl FakeInventory {
     fn save_harvest(
@@ -50,6 +51,26 @@ impl HarvestRepository for FakeInventory {
         id: Uuid,
     ) -> Result<Option<Harvest>, RepositoryError> {
         Ok(self.harvest(id).filter(|h| h.company_id() == company_id))
+    }
+
+    async fn find_containing(
+        &self,
+        company_id: Uuid,
+        crop: Crop,
+        date: NaiveDate,
+    ) -> Result<Option<Harvest>, RepositoryError> {
+        Ok(self
+            .state()
+            .harvests
+            .iter()
+            .filter(|h| {
+                h.company_id() == company_id
+                    && h.crop() == crop
+                    && h.deleted_at().is_none()
+                    && h.contains(date)
+            })
+            .max_by_key(|h| (h.starts_on(), h.id()))
+            .cloned())
     }
 
     async fn exists_name(
