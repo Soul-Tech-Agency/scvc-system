@@ -71,7 +71,11 @@ fn invalid(field: &'static str, message: &str) -> DomainError {
     DomainError::invalid(field, message)
 }
 
-fn check_origin(kind: MovementKind, origin: MovementOrigin, purpose: Option<TransferPurpose>) -> Result<(), DomainError> {
+fn check_origin(
+    kind: MovementKind,
+    origin: MovementOrigin,
+    purpose: Option<TransferPurpose>,
+) -> Result<(), DomainError> {
     let valid = match origin {
         MovementOrigin::Manual => kind != MovementKind::Reversal,
         MovementOrigin::Ticket(_) => matches!(kind, MovementKind::Entry | MovementKind::Exit),
@@ -84,7 +88,10 @@ fn check_origin(kind: MovementKind, origin: MovementOrigin, purpose: Option<Tran
     if valid {
         Ok(())
     } else {
-        Err(invalid("origin", "Origem incompatível com o tipo do movimento."))
+        Err(invalid(
+            "origin",
+            "Origem incompatível com o tipo do movimento.",
+        ))
     }
 }
 
@@ -110,7 +117,10 @@ fn check_lines(kind: MovementKind, lines: &[MovementLine]) -> Result<(), DomainE
     if numbered && shape {
         Ok(())
     } else {
-        Err(invalid("quantity", "As linhas não correspondem ao tipo do movimento."))
+        Err(invalid(
+            "quantity",
+            "As linhas não correspondem ao tipo do movimento.",
+        ))
     }
 }
 
@@ -175,7 +185,10 @@ fn clean_reason(reason: Option<String>) -> Option<String> {
 impl Movement {
     pub(crate) fn new(draft: MovementDraft, now: DateTime<Utc>) -> Result<Self, DomainError> {
         if draft.occurred_at > now {
-            return Err(invalid("occurred_at", "A data do movimento não pode ser no futuro."));
+            return Err(invalid(
+                "occurred_at",
+                "A data do movimento não pode ser no futuro.",
+            ));
         }
         check_origin(draft.kind, draft.origin, draft.transfer_purpose)?;
         check_lines(draft.kind, &draft.lines)?;
@@ -443,7 +456,10 @@ pub(crate) mod tests {
         let mut loss = draft(MovementKind::Loss, lines);
         loss.reason = Some("  ".into());
 
-        assert_eq!(invalid_field(Movement::new(loss.clone(), Utc::now())), Some("reason"));
+        assert_eq!(
+            invalid_field(Movement::new(loss.clone(), Utc::now())),
+            Some("reason")
+        );
         loss.reason = Some(" Quebra técnica ".into());
         let movement = Movement::new(loss, Utc::now()).unwrap();
         assert_eq!(movement.reason(), Some("Quebra técnica"));
@@ -509,7 +525,12 @@ pub(crate) mod tests {
             Some("transfer_purpose")
         );
         assert_eq!(
-            invalid_field(transfer(Some(TransferPurpose::Correction), partner, partner, None)),
+            invalid_field(transfer(
+                Some(TransferPurpose::Correction),
+                partner,
+                partner,
+                None
+            )),
             Some("destination")
         );
         assert!(
@@ -546,7 +567,10 @@ pub(crate) mod tests {
             MovementKind::Reversal,
             vec![line(Uuid::now_v7(), Uuid::now_v7(), 5)],
         );
-        assert_eq!(invalid_field(Movement::new(reversal.clone(), Utc::now())), Some("origin"));
+        assert_eq!(
+            invalid_field(Movement::new(reversal.clone(), Utc::now())),
+            Some("origin")
+        );
         reversal.origin = MovementOrigin::Reversal(Uuid::now_v7());
         assert!(Movement::new(reversal, Utc::now()).is_ok());
     }

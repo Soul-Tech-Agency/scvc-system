@@ -103,7 +103,10 @@ impl MovementRepository for FakeInventory {
         let mut saved = Vec::with_capacity(movements.len());
         for mut movement in movements {
             if let MovementOrigin::Reversal(id) = movement.origin()
-                && state.movements.iter().any(|m| m.origin() == MovementOrigin::Reversal(id))
+                && state
+                    .movements
+                    .iter()
+                    .any(|m| m.origin() == MovementOrigin::Reversal(id))
             {
                 return Err(RepositoryError::Conflict("movements_reversal_key".into()).into());
             }

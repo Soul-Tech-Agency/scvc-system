@@ -13,7 +13,11 @@ use crate::enterprise::value_objects::MovementOrigin;
 use crate::enterprise::value_objects::rules::{harvest_has_stock, harvest_in_use, harvest_overlap};
 
 impl FakeInventory {
-    fn save_harvest(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError> {
+    fn save_harvest(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<(), UseCaseError> {
         let mut state = self.state();
         if state.harvests.iter().any(|h| h.overlaps(harvest)) {
             return Err(harvest_overlap().into());
@@ -80,15 +84,27 @@ impl HarvestRepository for FakeInventory {
         Ok(paginate(harvests, page))
     }
 
-    async fn register(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError> {
+    async fn register(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<(), UseCaseError> {
         self.save_harvest(harvest, action)
     }
 
-    async fn update(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError> {
+    async fn update(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<(), UseCaseError> {
         self.save_harvest(harvest, action)
     }
 
-    async fn remove(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError> {
+    async fn remove(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<(), UseCaseError> {
         let mut state = self.state();
         if state
             .balances

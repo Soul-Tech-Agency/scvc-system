@@ -24,9 +24,10 @@ impl MovementOrigin {
     pub(crate) fn id(&self) -> Option<Uuid> {
         match self {
             Self::Manual => None,
-            Self::Ticket(id) | Self::Purchase(id) | Self::InputPurchase(id) | Self::Reversal(id) => {
-                Some(*id)
-            }
+            Self::Ticket(id)
+            | Self::Purchase(id)
+            | Self::InputPurchase(id)
+            | Self::Reversal(id) => Some(*id),
         }
     }
 

@@ -64,10 +64,7 @@ pub(crate) fn decrease_cost(value: i64, quantity: i64, moved: i64) -> i64 {
     if quantity <= 0 {
         return 0;
     }
-    let cost = round_half_up(
-        i128::from(value) * i128::from(moved),
-        i128::from(quantity),
-    );
+    let cost = round_half_up(i128::from(value) * i128::from(moved), i128::from(quantity));
     i64::try_from(cost).unwrap_or(value)
 }
 
@@ -186,7 +183,10 @@ mod tests {
             average_cost(1_830_000, 3_000_000, MeasurementUnit::Liter, false),
             Some(610)
         );
-        assert_eq!(average_cost(1_000, 3, MeasurementUnit::Unit, false), Some(333));
+        assert_eq!(
+            average_cost(1_000, 3, MeasurementUnit::Unit, false),
+            Some(333)
+        );
         assert_eq!(average_cost(5, 2, MeasurementUnit::Unit, false), Some(3));
         assert_eq!(average_cost(0, 0, MeasurementUnit::Liter, false), None);
         assert_eq!(average_cost(100, 10, MeasurementUnit::Kilogram, true), None);
@@ -221,11 +221,23 @@ mod tests {
 
         let result = priced(
             draft(MovementKind::Exit, vec![exit]),
-            &[(key, BalanceState { quantity: 4, value: 40 })],
+            &[(
+                key,
+                BalanceState {
+                    quantity: 4,
+                    value: 40,
+                },
+            )],
             &[],
         );
 
-        assert!(matches!(result, Err(DomainError::Rule { code: "insufficient_stock", .. })));
+        assert!(matches!(
+            result,
+            Err(DomainError::Rule {
+                code: "insufficient_stock",
+                ..
+            })
+        ));
         let missing = line(Uuid::now_v7(), Uuid::now_v7(), -1);
         assert!(priced(draft(MovementKind::Exit, vec![missing]), &[], &[]).is_err());
     }
@@ -241,7 +253,18 @@ mod tests {
         let mut transfer = draft(MovementKind::Transfer, vec![origin, destination]);
         transfer.transfer_purpose = Some(TransferPurpose::Sale);
 
-        let movement = priced(transfer, &[(key, BalanceState { quantity: 3, value: 10 })], &[]).unwrap();
+        let movement = priced(
+            transfer,
+            &[(
+                key,
+                BalanceState {
+                    quantity: 3,
+                    value: 10,
+                },
+            )],
+            &[],
+        )
+        .unwrap();
 
         assert_eq!(movement.lines()[0].cost, -3);
         assert_eq!(movement.lines()[1].cost, 3);
@@ -265,7 +288,13 @@ mod tests {
 
         let movement = priced(
             draft(MovementKind::Exit, vec![exit]),
-            &[(key, BalanceState { quantity: 3, value: 10 })],
+            &[(
+                key,
+                BalanceState {
+                    quantity: 3,
+                    value: 10,
+                },
+            )],
             &[],
         )
         .unwrap();
@@ -285,8 +314,14 @@ mod tests {
         .unwrap();
         entry.set_costs(&[1_000]);
         let mut reversal = entry.reversal(Utc::now());
-        let balances: HashMap<_, _> =
-            [(at(&entry_line), BalanceState { quantity: 20, value: 600 })].into();
+        let balances: HashMap<_, _> = [(
+            at(&entry_line),
+            BalanceState {
+                quantity: 20,
+                value: 600,
+            },
+        )]
+        .into();
 
         let priced = price_lines(&mut reversal, &balances, &HashSet::new()).unwrap();
 

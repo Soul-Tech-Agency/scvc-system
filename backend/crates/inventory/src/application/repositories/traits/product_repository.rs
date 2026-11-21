@@ -14,8 +14,11 @@ pub(crate) struct ProductFilter {
 
 #[async_trait]
 pub(crate) trait ProductRepository: Send + Sync {
-    async fn find_by_id(&self, company_id: Uuid, id: Uuid)
-    -> Result<Option<Product>, RepositoryError>;
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Product>, RepositoryError>;
     async fn find_including_removed(
         &self,
         company_id: Uuid,
@@ -33,11 +36,18 @@ pub(crate) trait ProductRepository: Send + Sync {
         filter: &ProductFilter,
         page: &PageRequest,
     ) -> Result<Page<Product>, RepositoryError>;
-    async fn register(&self, product: &Product, action: &ActionPerformed)
-    -> Result<(), RepositoryError>;
-    async fn update(&self, product: &Product, action: &ActionPerformed)
-    -> Result<(), RepositoryError>;
-    async fn remove(&self, product: &Product, action: &ActionPerformed) -> Result<(), UseCaseError>;
+    async fn register(
+        &self,
+        product: &Product,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+    async fn update(
+        &self,
+        product: &Product,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+    async fn remove(&self, product: &Product, action: &ActionPerformed)
+    -> Result<(), UseCaseError>;
     async fn purge(
         &self,
         product: &Product,

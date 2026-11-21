@@ -243,8 +243,16 @@ sub_item!(PpeType {
 impl FuelType {
     pub(crate) fn unit(&self) -> Option<super::MeasurementUnit> {
         match self {
-            Self::DieselS10 | Self::DieselS500 | Self::Gasoline | Self::AdditizedGasoline | Self::Ethanol | Self::AviationGasoline | Self::Arla32 => Some(super::MeasurementUnit::Liter),
-            Self::Lpg | Self::Firewood | Self::WoodChips | Self::WoodPellets | Self::RiceHusk => Some(super::MeasurementUnit::Kilogram),
+            Self::DieselS10
+            | Self::DieselS500
+            | Self::Gasoline
+            | Self::AdditizedGasoline
+            | Self::Ethanol
+            | Self::AviationGasoline
+            | Self::Arla32 => Some(super::MeasurementUnit::Liter),
+            Self::Lpg | Self::Firewood | Self::WoodChips | Self::WoodPellets | Self::RiceHusk => {
+                Some(super::MeasurementUnit::Kilogram)
+            }
             Self::Other => None,
         }
     }

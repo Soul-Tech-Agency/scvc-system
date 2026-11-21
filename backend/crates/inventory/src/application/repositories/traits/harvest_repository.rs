@@ -22,8 +22,11 @@ pub(crate) struct HarvestCost {
 
 #[async_trait]
 pub(crate) trait HarvestRepository: Send + Sync {
-    async fn find_by_id(&self, company_id: Uuid, id: Uuid)
-    -> Result<Option<Harvest>, RepositoryError>;
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Harvest>, RepositoryError>;
     async fn find_including_removed(
         &self,
         company_id: Uuid,
@@ -41,9 +44,15 @@ pub(crate) trait HarvestRepository: Send + Sync {
         filter: &HarvestFilter,
         page: &PageRequest,
     ) -> Result<Page<Harvest>, RepositoryError>;
-    async fn register(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError>;
-    async fn update(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError>;
-    async fn remove(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError>;
+    async fn register(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<(), UseCaseError>;
+    async fn update(&self, harvest: &Harvest, action: &ActionPerformed)
+    -> Result<(), UseCaseError>;
+    async fn remove(&self, harvest: &Harvest, action: &ActionPerformed)
+    -> Result<(), UseCaseError>;
     async fn purge(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError>;
     async fn costs(
         &self,

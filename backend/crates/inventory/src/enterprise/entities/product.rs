@@ -145,7 +145,12 @@ pub(crate) mod tests {
     #[test]
     fn rejects_an_empty_name() {
         assert!(matches!(
-            Product::new(Uuid::now_v7(), " ", ProductCategory::Other, MeasurementUnit::Unit),
+            Product::new(
+                Uuid::now_v7(),
+                " ",
+                ProductCategory::Other,
+                MeasurementUnit::Unit
+            ),
             Err(DomainError::Invalid { field: "name", .. })
         ));
     }

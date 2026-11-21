@@ -159,7 +159,10 @@ pub(crate) mod tests {
                 date("2026-01-02"),
                 date("2026-01-01")
             ),
-            Err(DomainError::Invalid { field: "ends_on", .. })
+            Err(DomainError::Invalid {
+                field: "ends_on",
+                ..
+            })
         ));
     }
 

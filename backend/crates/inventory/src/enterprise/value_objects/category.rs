@@ -148,15 +148,47 @@ mod tests {
         let mut all = vec![ProductCategory::Other];
         all.extend(Crop::ALL.iter().map(|c| ProductCategory::Grain(*c)));
         all.extend(Crop::ALL.iter().map(|c| ProductCategory::Seed(*c)));
-        all.extend(FertilizerType::ALL.iter().map(|c| ProductCategory::Fertilizer(*c)));
-        all.extend(SoilAmendmentType::ALL.iter().map(|c| ProductCategory::SoilAmendment(*c)));
-        all.extend(AgrochemicalType::ALL.iter().map(|c| ProductCategory::Agrochemical(*c)));
-        all.extend(BiologicalType::ALL.iter().map(|c| ProductCategory::Biological(*c)));
-        all.extend(FeedType::ALL.iter().map(|c| ProductCategory::AnimalFeed(*c)));
-        all.extend(VeterinaryType::ALL.iter().map(|c| ProductCategory::Veterinary(*c)));
+        all.extend(
+            FertilizerType::ALL
+                .iter()
+                .map(|c| ProductCategory::Fertilizer(*c)),
+        );
+        all.extend(
+            SoilAmendmentType::ALL
+                .iter()
+                .map(|c| ProductCategory::SoilAmendment(*c)),
+        );
+        all.extend(
+            AgrochemicalType::ALL
+                .iter()
+                .map(|c| ProductCategory::Agrochemical(*c)),
+        );
+        all.extend(
+            BiologicalType::ALL
+                .iter()
+                .map(|c| ProductCategory::Biological(*c)),
+        );
+        all.extend(
+            FeedType::ALL
+                .iter()
+                .map(|c| ProductCategory::AnimalFeed(*c)),
+        );
+        all.extend(
+            VeterinaryType::ALL
+                .iter()
+                .map(|c| ProductCategory::Veterinary(*c)),
+        );
         all.extend(FuelType::ALL.iter().map(|c| ProductCategory::Fuel(*c)));
-        all.extend(LubricantType::ALL.iter().map(|c| ProductCategory::Lubricant(*c)));
-        all.extend(PackagingType::ALL.iter().map(|c| ProductCategory::Packaging(*c)));
+        all.extend(
+            LubricantType::ALL
+                .iter()
+                .map(|c| ProductCategory::Lubricant(*c)),
+        );
+        all.extend(
+            PackagingType::ALL
+                .iter()
+                .map(|c| ProductCategory::Packaging(*c)),
+        );
         all.extend(PartType::ALL.iter().map(|c| ProductCategory::Parts(*c)));
         all.extend(PpeType::ALL.iter().map(|c| ProductCategory::Ppe(*c)));
 

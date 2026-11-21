@@ -99,7 +99,11 @@ impl ProductRepository for FakeInventory {
         Ok(())
     }
 
-    async fn remove(&self, product: &Product, action: &ActionPerformed) -> Result<(), UseCaseError> {
+    async fn remove(
+        &self,
+        product: &Product,
+        action: &ActionPerformed,
+    ) -> Result<(), UseCaseError> {
         let mut state = self.state();
         if state
             .balances
