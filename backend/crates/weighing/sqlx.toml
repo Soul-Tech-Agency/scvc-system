@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["weighing"]
+table-name = "weighing._sqlx_migrations"
