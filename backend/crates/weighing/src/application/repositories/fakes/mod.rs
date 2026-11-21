@@ -413,6 +413,19 @@ impl TicketRepository for FakeWeighing {
             .map(|t| (t.clone(), state.links(t))))
     }
 
+    async fn find_including_removed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<(Ticket, StockLinks)>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .tickets
+            .iter()
+            .find(|t| t.company_id() == company_id && t.id() == id)
+            .map(|t| (t.clone(), state.links(t))))
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

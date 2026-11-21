@@ -1,6 +1,7 @@
 pub(crate) mod alert;
 pub(crate) mod scale;
 pub(crate) mod stock;
+pub(crate) mod ticket;
 
 use serde_json::{Value, json};
 use shared_kernel::events::{

@@ -56,6 +56,11 @@ pub(crate) trait TicketRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<(Ticket, StockLinks)>, RepositoryError>;
+    async fn find_including_removed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<(Ticket, StockLinks)>, RepositoryError>;
     async fn list(
         &self,
         company_id: Uuid,
