@@ -30,7 +30,7 @@ impl Company {
         let id = Uuid::now_v7();
         Ok(Self {
             id,
-            name: required_name(name)?,
+            name: company_name(name)?,
             document,
             kind,
             version: 0,
@@ -119,7 +119,7 @@ impl Company {
     }
 
     pub(crate) fn rename(&mut self, name: &str) -> Result<(), DomainError> {
-        self.name = required_name(name)?;
+        self.name = company_name(name)?;
         Ok(())
     }
 
@@ -196,6 +196,13 @@ impl Company {
         self.members = members;
         Ok(())
     }
+}
+
+fn company_name(value: &str) -> Result<String, DomainError> {
+    if value.chars().any(char::is_control) {
+        return Err(DomainError::invalid("name", "Informe o nome."));
+    }
+    required_name(value)
 }
 
 fn member_mut(members: &mut [Member], member_id: Uuid) -> Result<&mut Member, DomainError> {
@@ -282,6 +289,31 @@ pub(crate) mod tests {
             result,
             Err(DomainError::Invalid { field: "name", .. })
         ));
+    }
+
+    #[test]
+    fn rejects_control_characters_in_the_name() {
+        for name in ["Fazenda\r\nBoa Vista", "Fazenda\nBoa Vista", "Fazenda\u{0}"] {
+            let result = Company::new(
+                name,
+                Document::new("11222333000181").unwrap(),
+                CompanyKind::GrainMerchant,
+                Uuid::now_v7(),
+            );
+
+            assert!(matches!(
+                result,
+                Err(DomainError::Invalid { field: "name", .. })
+            ));
+        }
+        let mut company = company(Uuid::now_v7());
+        let before = company.name().to_string();
+
+        assert!(matches!(
+            company.rename("Outro\rnome"),
+            Err(DomainError::Invalid { field: "name", .. })
+        ));
+        assert_eq!(company.name(), before);
     }
 
     #[test]
