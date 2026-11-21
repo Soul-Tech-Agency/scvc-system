@@ -45,6 +45,37 @@ pub struct BalanceChange {
     pub delta: i64,
 }
 
+macro_rules! ticket_answer {
+    ($name:ident, $field:ident, $field_type:ty) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        pub struct $name {
+            pub ticket_id: Uuid,
+            pub company_id: Uuid,
+            pub $field: $field_type,
+        }
+
+        impl Event for $name {
+            const TYPE: &'static str = stringify!($name);
+        }
+    };
+}
+
+ticket_answer!(TicketStockPosted, movement_id, Uuid);
+ticket_answer!(TicketStockRejected, code, String);
+ticket_answer!(TicketStockReversed, movement_id, Uuid);
+ticket_answer!(TicketStockReversalRejected, code, String);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurchaseRejected {
+    pub purchase_id: Uuid,
+    pub company_id: Uuid,
+    pub code: String,
+}
+
+impl Event for PurchaseRejected {
+    const TYPE: &'static str = "PurchaseRejected";
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
@@ -165,6 +196,82 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<MovementRegistered>(json).ok(),
             Some(movement_registered())
+        );
+    }
+
+    fn frozen<E: Event + std::fmt::Debug + PartialEq + Clone>(
+        event: E,
+        expected: serde_json::Value,
+        name: &str,
+    ) {
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json, expected);
+        assert_eq!(serde_json::from_value::<E>(json).ok(), Some(event));
+        assert_eq!(E::TYPE, name);
+        assert!(!E::SENSITIVE);
+    }
+
+    #[test]
+    fn the_ticket_answers_and_purchase_rejected_are_frozen() {
+        let ids = json!({
+            "ticket_id": "00000000-0000-0000-0000-000000000001",
+            "company_id": "00000000-0000-0000-0000-000000000002"
+        });
+        let with = |key: &str, value: serde_json::Value| {
+            let mut expected = ids.clone();
+            expected[key] = value;
+            expected
+        };
+        let movement = json!("00000000-0000-0000-0000-000000000003");
+
+        frozen(
+            TicketStockPosted {
+                ticket_id: id(1),
+                company_id: id(2),
+                movement_id: id(3),
+            },
+            with("movement_id", movement.clone()),
+            "TicketStockPosted",
+        );
+        frozen(
+            TicketStockRejected {
+                ticket_id: id(1),
+                company_id: id(2),
+                code: "insufficient_stock".into(),
+            },
+            with("code", json!("insufficient_stock")),
+            "TicketStockRejected",
+        );
+        frozen(
+            TicketStockReversed {
+                ticket_id: id(1),
+                company_id: id(2),
+                movement_id: id(3),
+            },
+            with("movement_id", movement),
+            "TicketStockReversed",
+        );
+        frozen(
+            TicketStockReversalRejected {
+                ticket_id: id(1),
+                company_id: id(2),
+                code: "movement_not_found".into(),
+            },
+            with("code", json!("movement_not_found")),
+            "TicketStockReversalRejected",
+        );
+        frozen(
+            PurchaseRejected {
+                purchase_id: id(1),
+                company_id: id(2),
+                code: "owner_not_found".into(),
+            },
+            json!({
+                "purchase_id": "00000000-0000-0000-0000-000000000001",
+                "company_id": "00000000-0000-0000-0000-000000000002",
+                "code": "owner_not_found"
+            }),
+            "PurchaseRejected",
         );
     }
 

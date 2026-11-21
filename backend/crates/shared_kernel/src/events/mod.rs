@@ -1,13 +1,22 @@
 mod audit;
 mod auth;
+mod finance;
 mod inventory;
 mod party;
+mod weighing;
 
 pub use audit::{ActionPerformed, RequestHandled};
 pub use auth::{LoginCodeRequested, UserConfirmed};
-pub use inventory::{BalanceChange, MovementRegistered, ProductPurged};
+pub use finance::{InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered};
+pub use inventory::{
+    BalanceChange, MovementRegistered, ProductPurged, PurchaseRejected, TicketStockPosted,
+    TicketStockRejected, TicketStockReversalRejected, TicketStockReversed,
+};
 pub use party::{
     CompanyRemoved, MemberAdded, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
+};
+pub use weighing::{
+    TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingStockDetected,
 };
 
 use std::fmt;

@@ -22,7 +22,7 @@ src/
 ├── events/
 │   ├── mod.rs          # Event, EventEnvelope, EventSubscriber, InboxEntry
 │   ├── audit.rs        # ActionPerformed, RequestHandled
-│   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs
+│   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs, finance.rs
 ├── postgres/           # feature postgres: outbox.rs, inbox.rs
 └── value_objects/      # one file per value object
 ```
