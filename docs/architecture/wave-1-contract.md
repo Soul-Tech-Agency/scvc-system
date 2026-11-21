@@ -21,6 +21,30 @@ In wave 1, `inventory`'s `reverse` can only meet a `Sale` transfer (a `Purchase`
 
 ## 2. Owners of the shared files and the slice plan
 
+Every shared file has one owner. Nobody else edits it; a need goes to its owner.
+
+| File | Owner | When |
+|---|---|---|
+| `backend/Cargo.toml` (members and `[workspace.dependencies]`), `backend/Cargo.lock`, `backend/deny.toml` | **W1-K** | in W1-K; later changes go back to W1-K's owner. At integration, the Maestro resolves `Cargo.lock` by regenerating it |
+| `crates/shared_kernel/**` (code and `CLAUDE.md` catalog) | **W1-K** | section 3 |
+| Each new crate's skeleton: `Cargo.toml`, `sqlx.toml`, empty `migrations/`, the layered folders, and `lib.rs` with the exact signatures of sections 4–6 and `todo!()` bodies | **W1-K** | so W1-W compiles against it at once |
+| Everything else inside `crates/notification`, `crates/audit`, `crates/inventory` | W1-N, W1-A, W1-I | after W1-K |
+| `backend/app/**` (`main.rs`, `config.rs`, adapters, dispatcher registration, jobs, `.env.example`), `backend/openapi.json` | **W1-W** | section 7 |
+
+Module developers add no dependency themselves: W1-K puts in each crate's `Cargo.toml` every dependency section 4–6 names (from `[workspace.dependencies]`), so `Cargo.lock` stays stable while they work.
+
+**Slices**
+
+| Slice | Owner (proposed) | Depends on | Content |
+|---|---|---|---|
+| W1-K | Backend Dev A (built the kernel in S0a/S0b) | — | section 3, the three crate skeletons, workspace dependencies (`lettre`, `reqwest`), `cargo deny check` green |
+| W1-N | Backend Dev 1 | W1-K | `notification`, section 4 |
+| W1-A | Backend Dev 2 | W1-K | `audit`, section 5 |
+| W1-I | Backend Dev 3 | W1-K | `inventory`, section 6 |
+| W1-W | the slice #0 `app` developer (S3) | W1-K to start; W1-N, W1-A, W1-I merged to finish | section 7 |
+
+W1-K is small and goes first. Then W1-N, W1-A, W1-I, and W1-W run in parallel; W1-W wires against the stubs and finishes, with `openapi.json`, once the three are merged. Each slice goes through `backend-qa`, and `security-qa` reviews the wave as a whole.
+
 ## 3. shared_kernel additions
 
 ## 4. notification
