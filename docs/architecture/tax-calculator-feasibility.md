@@ -133,3 +133,22 @@ Questions 1 to 3 of the first version are answered (section 0). Still open:
 2. **Rates from 2027:** who provides each state's and municipality's IBS rate and the CBS rate until the calculator carries them: the accountant, per company, in the system?
 3. **Producer purchases:** should the system compute the presumed credit of a purchase from a rural producer who isn't a taxpayer, or check the IBS/CBS of the notes received? The calculator does neither alone; it would be a new feature.
 4. **Sending data out:** is calling the Receita's online calculator acceptable (sale values and codes, no personal data, but the company's operations), as a fallback when ours is down? The recommendation is no.
+
+## 10. Deployment: two calculators, one image
+
+- **Two processes, not one.** Each calculator is its own Spring Boot application (its own JAR, port, and endpoints); merging them would mean forking the Receita's code. Both read the **same SQLite file**, built from the regime regular's Flyway scripts (the Simples README says so). Running both inside one container under a supervisor saves no memory and hides a crash from the health check.
+- **So: one image, two containers.** A multi-stage build we own: stage 1 builds both JARs from pinned tags (a regime regular and a Simples release published together) and the SQLite file with `flyway:migrate`; stage 2 is a Java 25 runtime (JRE only) with both JARs and the file. Compose runs it twice with different commands: `tax-regular` (port 8080) and `tax-simples` (port 8082), on the API's private network, no published port, file system read-only, offline profile (no version check against the internet). One build guarantees both read the same tables.
+- **Where it builds:** in CI, never on the server (Maven downloads a few hundred MB of dependencies and the build is heavy); the server only pulls the image.
+- **Health:** `GET /api/versao` on each, which also gives the app and database versions.
+
+**Weight on the shared server** (12 vCPU, 47 GB RAM, slow SSD). Estimates, to be measured on the first homologation deploy:
+
+| | Each calculator | Both |
+|---|---|---|
+| Memory | heap capped at 384 MB (`-Xmx384m`), about 0.5–0.7 GB resident with metaspace, threads, and JIT; container limit 768 MB | about 1.0–1.5 GB, around 3% of the RAM |
+| CPU | near zero when idle; a note is a few milliseconds; a burst of one core for 10–30 s at start (JIT); limit 1 vCPU | under 1 vCPU in normal use |
+| Disk | image about 350 MB (JRE plus JARs; shared layers count once); the SQLite file a few MB, read-only, kept in the page cache after the first reads | one image |
+| Slow SSD | only the start (loading classes) is slower; then nothing is read from disk per request; logs go to stdout | — |
+
+- JVM flags: `-Xmx384m -XX:+UseSerialGC -XX:-UseBASE64Intrinsics` (the last one is the Receita's mitigation of 1.7.1). Serial GC suits a small heap with low traffic.
+- Updating: a new image tag in the deploy; the two restart one after the other, and `fiscal` retries a call that hits a restart (section 13).
