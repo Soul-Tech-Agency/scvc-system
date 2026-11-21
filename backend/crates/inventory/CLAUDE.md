@@ -322,6 +322,7 @@ Each line updates its balance with a single guarded SQL statement. The one excep
 - For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease's cost is `round(value::numeric * $q / quantity)` (half up, in `numeric`) from the locked row, and the `UPDATE ... WHERE quantity >= $q` sets `value` to `GREATEST(value - cost, 0)`, or 0 when the quantity reaches 0.
 - Harvest overlap is checked without a database extension: harvest `register` and `update` take `pg_advisory_xact_lock(hashtextextended('inventory.harvest:' || company_id || ':' || crop, 0))`, then look for an overlapping harvest of the same crop not removed (`harvest_overlap`), then write, in one transaction.
 - `stock_balances` also has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net.
+- An outbound ticket's harvest choice (see Harvests) first takes `FOR SHARE` on every candidate harvest, by id, then `FOR UPDATE` on all the producer's candidate balances (those harvests and sem safra) in the canonical order, and only then picks one; its decrease is still guarded by `quantity >= $q`.
 
 ## Ports
 

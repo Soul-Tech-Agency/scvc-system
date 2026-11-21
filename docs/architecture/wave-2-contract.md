@@ -125,6 +125,9 @@ pub async fn find_tickets(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Resu
 - `TicketData`: every field of `Ticket` with `net_weight_kg` and `final_weight_kg`, `product`, `participants` (`partner_type`, `name`, `alias_id`), `discounts` (`name`, `alias_id`, `measured_value`, `discount_percentage`, `weight_kg`), the stock fields, `third_party`, `corrected` (always `false` until #7), `created_at`, `deleted_at`. Not `sent_fingerprint`.
 - Decimals (`measured_value`, `discount_percentage`) are JSON strings (`"18.000"`) in requests and responses, read with `rust_decimal`'s `serde-str`: no floating point anywhere.
 - The two jobs and the subscribers act with `Actor::system(None, ticket_company_id)`. A ticket's stock transitions are its own transaction with its event and `ActionPerformed`.
+- **Stock transitions are guarded:** every change of `ticket_stock` is `UPDATE weighing.ticket_stock ... WHERE ticket_id = $1 AND stock_status = $expected` joined to a ticket not removed (`deleted_at IS NULL`). 0 rows affected means another writer got there first: the usecase does nothing more (no event, no `ActionPerformed`; for a subscriber, only the inbox entry). The jobs, `repost`, `revert`, and `apply_stock_result` all go this way; `remove` and `purge` take `FOR UPDATE` on the ticket before checking its status.
+- **Alias upserts in a fixed order**, so two tickets of the same scale can't deadlock: the product alias, then the participant aliases by `(partner_type, external_id)`, then the discount aliases by `external_id`. Each is `INSERT ... ON CONFLICT (...) DO UPDATE SET name = EXCLUDED.name, normalized_name = EXCLUDED.normalized_name WHERE <alias>.name IS DISTINCT FROM EXCLUDED.name`, then a read of the alias: a row is rewritten only when its name changed.
+- **Decimals are validated before the database** (`DomainError::Invalid`, 422, with the field): at most 3 decimal places, and within the column's range: `measured_value` `NUMERIC(9,3)` (0 to 999999.999), `discount_percentage` `NUMERIC(6,3)` (0 to 100, the doc's rule, inside 999.999).
 - Rule codes: from the doc, `ticket_conflict` (409, `UseCaseError::Conflict`), `invalid_responsible`, `scale_has_tickets`, `ticket_not_repostable`, `ticket_not_posted`, `ticket_in_stock`, `product_not_in_kilograms`; named here, `name_in_use` (scale name). Texts: question 2.
 
 ## 5. Scale automation integration
@@ -198,8 +201,12 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 - `FinancePorts` keeps the router and subscribers signatures stable when #10 and #11 add ports.
 - `ProductCatalog::find` returns products not removed (`inventory::find_products`); a purchase, board price, or input purchase of a removed product is `NotFound`. `ApplyMovementUseCase` never needs the catalog: the category comes in `MovementRegistered`.
 - `StockDirectory::quantity` is a convenience check before `PurchaseRegistered`; the real guard is `inventory`'s `PurchaseRejected`.
-- Money rules: `quantity_grams × price_per_sack / 60_000` in `i128`, half up; freight `rate × measure` with `rust_decimal`, half up to the cent. Dates the business sees (`purchased_on`, `sold_on`, `withdrawn_on`, "today" for overdue) are in Brasília time.
+- Money rules: `quantity_grams × price_per_sack / 60_000` in `i128`, half up; freight `rate × measure` with `rust_decimal`, rounded to the cent with `RoundingStrategy::MidpointAwayFromZero` (half up for these positive values), then `i64::try_from` (an overflow is `DomainError::Invalid` on `measure`). `measure` is validated before the database: at most 3 decimal places and within `NUMERIC(12,3)` (below 1,000,000,000), else 422 `invalid`. Dates the business sees (`purchased_on`, `sold_on`, `withdrawn_on`, "today" for overdue) are in Brasília time.
 - Concurrency: `Title` is saved with its `version`. `ApplyMovementUseCase` writes everything one movement causes in one transaction; `sales.movement_id` and `withdrawals.movement_id` are unique, so a redelivered movement can't create two.
+- **Title version, everywhere:** every flow that changes a title's installments or depends on "has settlements" (settlement `register` and `remove`, title `update`, withdrawal `update` and `cancel`, freight `update` and `remove`, the cancellations of `ApplyMovementUseCase` and `PurchaseRejected`) loads the title and writes it with `UPDATE finance.titles SET ..., version = version + 1 WHERE id = $1 AND version = $v`; 0 rows is `RepositoryError::Conflict` and nothing is written. A settlement and its installment's new `settled` go in that same transaction.
+- **`installments.settled` is stored**, kept by the settlement writes, with `CHECK (settled BETWEEN 0 AND amount)`. Settlements have `CHECK (amount > 0)`, `CHECK (interest >= 0)`, `CHECK (discount >= 0)`, and `CHECK (amount + interest - discount > 0)`.
+- **`titles.next_due_on`** (the earliest `due_on` of an installment not fully settled, `NULL` when all are settled) is updated in the same transaction as any change to installments or settlements. The title list's order is `next_due_on ASC NULLS LAST, id`, served by `(company_id, next_due_on, id)`.
+- **Accounts:** `remove` and `purge` take `FOR UPDATE` on the account before checking its balance or transactions; every write of a transaction (manual, transfer, settlement) takes `FOR SHARE` on its account(s), by id, so an account can't be removed while an entry is being written. The balance comes from `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL`.
 
 **Routes** (standard routes; money in cents, quantities in grams, prices per saca in cents)
 
@@ -237,7 +244,7 @@ pub fn subscribers(pool: PgPool, partners: Arc<dyn PartnerDirectory>) -> Vec<Arc
 
 - Usecases `PostTicketStockUseCase`, `ReverseTicketStockUseCase`, `RegisterPurchaseTransferUseCase`, `RegisterInputPurchaseEntriesUseCase`, all `System` only, with `Actor::system(event.request_id, company_id)`.
 - Publishes `TicketStockPosted`, `TicketStockRejected`, `TicketStockReversed`, `TicketStockReversalRejected`, and `PurchaseRejected`. An answer without a movement writes the inbox entry and the event with `outbox::enqueue_events`, no `ActionPerformed`; one with a movement also publishes `MovementRegistered` (with `source_ticket_id`, `purchase_id`, or `input_purchase_id` from the origin), all in one transaction.
-- Same locks as wave 1: `FOR SHARE` on products and harvests by id, balances `FOR UPDATE` in canonical order, decreases guarded by `quantity >= $q`. An outbound ticket's harvest choice reads the producer's balances under those locks.
+- Same locks as wave 1: `FOR SHARE` on products and harvests by id, balances `FOR UPDATE` in canonical order, decreases guarded by `quantity >= $q`. An outbound ticket's harvest choice first takes `FOR SHARE` on every candidate harvest (the product's crop, `starts_on` on or before the ticket's date), by id, then `FOR UPDATE` on all the producer's candidate balances (those harvests and sem safra) in canonical order, and only then picks; the chosen balance's decrease is still guarded by `quantity >= $q`.
 - Rejection codes (text in the event, never shown as an HTTP error): `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `insufficient_stock`, `movement_not_found`.
 - `ReverseMovementUseCase` now meets `Purchase` transfers and `InputPurchase` entries for real (all entries of a purchase together); no code change is expected, but its tests cover both.
 - No new route and no new migration (the `origin` `CHECK` already accepts every value).
@@ -287,6 +294,24 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 
 - Each first migration creates every table of its doc (including the #7 and #10 seams of section 1), its inbox, its `CHECK`s on every stored enum value, and composite FKs with `company_id` for every reference inside the module (`(company_id, scale_id)`, `(company_id, title_id)`, `(company_id, account_id)`, `(company_id, category_id)`, ...), with `UNIQUE (company_id, id)` on the referenced tables. Tables are empty then, so plain `CREATE INDEX` is fine.
 - References to other modules (`partner_id`, `product_id`, `harvest_id`, `ticket_id`, `movement_id`) have no FK, as always.
+- **Ticket children carry `company_id`:** `ticket_products`, `ticket_participants`, `ticket_discounts`, `ticket_stock`, and `ticket_corrections` have `company_id`, with composite FKs `(company_id, ticket_id)` → `tickets (company_id, id)` and `(company_id, alias_id)` → the alias tables `(company_id, id)`; each alias column has its own index (`ticket_products (alias_id)`, `ticket_participants (alias_id)`, `ticket_discounts (alias_id)`).
+- **`CHECK`s:** `weighing.tickets` has `CHECK (discount_weight_kg BETWEEN 0 AND gross_weight_kg - tare_weight_kg)`; `finance.titles` unique `(origin, origin_id) WHERE origin_id IS NOT NULL AND deleted_at IS NULL`; the settlement and installment `CHECK`s of section 6.
+- **One index per list order and per filter, starting with `company_id`:**
+
+| Table | Indexes |
+|---|---|
+| `weighing.tickets` | `(company_id, second_weighing_at DESC, id DESC)`; `(company_id, scale_code)` |
+| `weighing.ticket_stock` | partial on `awaiting_links` (the jobs) |
+| `finance.transactions` | `(company_id, occurred_on DESC, created_at DESC, id DESC)`; `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL`; `(origin, origin_id)` |
+| `finance.titles` | `(company_id, next_due_on, id)`; `(company_id, partner_id)` |
+| `finance.settlements` | `(company_id, settled_on DESC, id DESC)`; `(title_id)`; `(account_id)` |
+| `finance.purchases` | `(company_id, purchased_on DESC, id DESC)`; `(company_id, producer_id)` |
+| `finance.sales` | `(company_id, sold_on DESC, id DESC)`; `(company_id, buyer_id)` |
+| `finance.withdrawals` | `(company_id, withdrawn_on DESC, id DESC)`; `(company_id, producer_id)` |
+| `finance.input_purchases` | `(company_id, purchased_on DESC, id DESC)`; `(company_id, supplier_id)` |
+| `finance.freights` | `(company_id, created_at DESC, id DESC)`; `(company_id, ticket_id)`; `(company_id, carrier_id)` |
+
+  Lists not named here (`purchase`, `sale`, `withdrawal` default order) use the date column `DESC, id DESC`. Filters not in the table (`product_id`, `harvest_id`, `status`) are served by these indexes plus a filter, until volume says otherwise.
 - `weighing.tickets.net_weight_kg` and `final_weight_kg` are `GENERATED ALWAYS AS (...) STORED`; decimals are `NUMERIC(9,3)`, `NUMERIC(6,3)`, and `NUMERIC(12,3)` as the docs say.
 
 ## 10. Questions for the user
