@@ -4,7 +4,29 @@
 
 ## 1. What each repository does
 
+All three are MIT, published by the Receita Federal (built by Serpro, Java package `br.gov.serpro.rtc`), with a changelog, semantic versions, ADRs, and a roadmap.
+
+| Repository | What it does | Language / runtime | Data |
+|---|---|---|---|
+| `calculadora-rtc-regime-regular` | REST API (`/api/calculadora`, port 8080) that computes CBS, IBS (state and municipal parts), and Imposto Seletivo for one operation of the regime regular, item by item; serves the official tables as "dados abertos" (CST, `cClassTrib`, legal grounds, NCM, NBS, reference rates); builds and validates the IBS/CBS XML groups of NF-e, NFC-e, NFS-e against the XSD; unified tax base of NF-e/NFS-e | Java 25, Spring Boot 4.1.2, Maven; formulas stored as JEXL expressions in the data (ADR001) | an embedded **SQLite** file opened read-only (ADR004), built from 70+ Flyway scripts in `flyway/sql` (ADR009) |
+| `calculadora-rtc-simples-nacional` | REST API (port 8082) that computes CBS and IBS for an issuer in the **Simples Nacional** (activities, annexes, Fator R) | Java 25, Spring Boot 4.1.2 | the same SQLite file, built from the regime regular's Flyway scripts |
+| `calculadora-rtc-gerador-danfse` | HTTP service that renders the **DANFSe** (the PDF of a service note, NFS-e) from its XML; also builds to WebAssembly | Go 1.27, Echo; Docker image on `alpine` | an in-memory catalog of places |
+
+- Two endpoints compute: `POST /regime-geral` fails the whole operation at the first error (422); `POST /observabilidade/regime-geral` answers 200 with a state per item (`CALCULADO`, `CALCULO_SIMULADO`, `INCONSISTENCIA_ENTRADA`, `NAO_IMPLEMENTADO`, `FALHA_TECNICA`) and a calculation memory in text.
+- The DANFSe generator is for services (NFS-e). This system issues NF-e for goods (grain), and `fiscal` already renders the DANFE (see `backend/crates/fiscal/CLAUDE.md`, Issuing engine), so this repository doesn't apply. The Simples Nacional calculator applies only if a client company (or the farm issuing with a CPF) is in the Simples Nacional.
+- The Receita also runs an online install (`piloto-cbs.tributos.gov.br/servico/calculadora-consumo`), the reference the offline package compares its version with (`GET /versao/status`).
+
 ## 2. How it could be integrated
+
+The calculator **does not classify the operation**: the caller sends the CST and the `cClassTrib` of each item (and, from 2027, the nominal rates; see section 3). It checks that they fit the NCM and the date, applies the reductions, deferral, and rounding of that classification, and returns the values and the XML group. The choice of classification for "corn sold by a rural producer to a cooperative in another state" stays with us, from the accountant's `TaxRule` (see `fiscal`, Choosing a note's tax rule).
+
+| Option | How | For | Against |
+|---|---|---|---|
+| **A. Separate service in a container** | build the official JAR and its SQLite file in our own image, pinned to a release; `app` runs it next to the API (same host, private network); `fiscal` calls it through a gateway (`TaxCalculatorGateway`, like `NfeGateway`) | the official engine and tables, unchanged; updating is changing a version and rebuilding the image; the observability endpoint explains each item | a JVM (≈ 300–500 MB of memory) on a shared server; one more process to deploy, monitor, and keep in step with the legislation; Java 25 build in CI |
+| **B. The online API of the Receita** | `fiscal` calls `piloto-cbs.tributos.gov.br` | nothing to run or update | it is a pilot, with no SLA stated; sending every sale (partner, values) to a third party needs an LGPD basis; issuing stops when it is down |
+| **C. Port the rules to Rust** | read the tables and reimplement the formulas in `fiscal` | one binary, no JVM | the formulas are JEXL expressions in the data plus Java code (rounding, deferral, government purchases, observability); every release would be ported by hand, and a wrong cent is a SEFAZ rejection (e.g., rejection 1091, fixed only in 1.7.2) |
+| **D. Library** | — | — | not possible: it is a Spring Boot application, not a library, and there is no Rust binding; JNI or an embedded JVM is option A with more risk |
+| **E. Tables only** | load the official tables (CST, `cClassTrib`, NCM links, reduction percentages) into `fiscal` and compute with our own short code for the few classifications a grain company uses | no JVM; validates the accountant's rules against the official links | still a partial port (section 5 says how small); needs its own update job |
 
 ## 3. Input data
 
