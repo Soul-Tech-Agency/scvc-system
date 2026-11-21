@@ -711,3 +711,180 @@ mod tests {
         assert_eq!(s.fake.state().inbox.len(), 3);
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use shared_kernel::events::BalanceChange;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::ports::fakes::{FakePorts, at};
+    use crate::application::repositories::fakes::FakeFinance;
+    use crate::enterprise::entities::BoardPrice;
+    use crate::enterprise::value_objects::CommercialStatus;
+
+    struct Setup {
+        fake: Arc<FakeFinance>,
+        ports: Arc<FakePorts>,
+        company_id: Uuid,
+        corn: Uuid,
+    }
+
+    fn setup() -> Setup {
+        let ports = FakePorts::new();
+        let company_id = Uuid::now_v7();
+        let corn = ports.add_grain(company_id);
+        Setup {
+            fake: FakeFinance::new(),
+            ports,
+            company_id,
+            corn,
+        }
+    }
+
+    impl Setup {
+        fn usecase(&self) -> ApplyMovementUseCase {
+            let f = &self.fake;
+            ApplyMovementUseCase::new(
+                MovementRepositories {
+                    writer: f.clone(),
+                    purchases: f.clone(),
+                    sales: f.clone(),
+                    withdrawals: f.clone(),
+                    input_purchases: f.clone(),
+                    titles: f.clone(),
+                    board_prices: f.clone(),
+                    settings: f.clone(),
+                    categories: f.clone(),
+                },
+                self.ports.ports(),
+            )
+        }
+
+        fn change(&self, owner_id: Option<Uuid>, delta: i64) -> BalanceChange {
+            BalanceChange {
+                company_id: self.company_id,
+                product_id: self.corn,
+                owner_id,
+                harvest_id: None,
+                delta,
+            }
+        }
+
+        fn movement(&self, kind: MovementKind, changes: Vec<BalanceChange>) -> MovementRegistered {
+            MovementRegistered {
+                movement_id: Uuid::now_v7(),
+                company_id: self.company_id,
+                product_id: self.corn,
+                category: GRAIN.into(),
+                kind,
+                transfer_purpose: None,
+                counterparty_id: None,
+                source_ticket_id: None,
+                input_purchase_id: None,
+                purchase_id: None,
+                reverses_id: None,
+                occurred_at: at("2026-03-10T10:00:00-03:00"),
+                changes,
+            }
+        }
+
+        async fn apply_by(
+            &self,
+            actor: &Actor,
+            movement: MovementRegistered,
+        ) -> Result<bool, UseCaseError> {
+            self.usecase()
+                .handle(
+                    actor,
+                    ApplyMovementRequest {
+                        inbox: InboxEntry {
+                            event_id: Uuid::now_v7(),
+                            subscriber: "finance.MovementRegistered",
+                        },
+                        movement,
+                    },
+                )
+                .await
+                .map(|r| r.applied)
+        }
+
+        async fn apply(&self, movement: MovementRegistered) -> Result<bool, UseCaseError> {
+            self.apply_by(&Actor::system(None, self.company_id), movement)
+                .await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reversal_applied_before_its_exit_leaves_no_live_sale() {
+        let s = setup();
+        let mut exit = s.movement(MovementKind::Exit, vec![s.change(None, -6_000_000)]);
+        exit.counterparty_id = Some(Uuid::now_v7());
+        let mut reversal = s.movement(MovementKind::Reversal, vec![s.change(None, 6_000_000)]);
+        reversal.reverses_id = Some(exit.movement_id);
+
+        let first = s.apply(reversal).await;
+        let second = s.apply(exit).await;
+
+        let live: Vec<_> = s
+            .fake
+            .state()
+            .sales
+            .iter()
+            .filter(|sale| sale.status() != CommercialStatus::Canceled)
+            .map(|sale| sale.id())
+            .collect();
+        assert!(
+            first.is_err() || live.is_empty(),
+            "reversal: {first:?}, exit: {second:?}, live sales: {live:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sale_transfer_worth_less_than_half_a_cent_does_not_fail_the_movement() {
+        let s = setup();
+        s.fake.add_board_price(
+            BoardPrice::restore(
+                Uuid::now_v7(),
+                s.company_id,
+                s.corn,
+                at("2026-03-10T08:00:00-03:00"),
+                5_900,
+                Utc::now(),
+            )
+            .unwrap(),
+        );
+        let producer = Uuid::now_v7();
+        let mut transfer = s.movement(
+            MovementKind::Transfer,
+            vec![s.change(None, -4), s.change(Some(producer), 4)],
+        );
+        transfer.transfer_purpose = Some(TransferPurpose::Sale);
+
+        let result = s.apply(transfer).await;
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn only_the_system_applies_a_movement() {
+        let s = setup();
+        let user = Actor::user(
+            None,
+            Uuid::now_v7(),
+            s.company_id,
+            true,
+            std::collections::BTreeSet::new(),
+        );
+        let mut exit = s.movement(MovementKind::Exit, vec![s.change(None, -6_000_000)]);
+        exit.counterparty_id = Some(Uuid::now_v7());
+
+        let result = s.apply_by(&user, exit).await;
+
+        assert!(
+            matches!(result, Err(UseCaseError::Forbidden(_))),
+            "{result:?}"
+        );
+        assert!(s.fake.state().sales.is_empty());
+    }
+}

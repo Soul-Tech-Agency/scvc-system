@@ -142,6 +142,12 @@ async fn the_table_rejects_an_unknown_channel_or_template(pool: PgPool) {
             .await
             .is_ok()
     );
+    assert!(
+        insert("whatsapp", "tickets_awaiting_stock")
+            .execute(&pool)
+            .await
+            .is_ok()
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -209,4 +215,95 @@ async fn purge_user_deletes_only_their_deliveries_once_per_event(pool: PgPool) {
     .unwrap();
     assert_eq!(after, vec![json!({ "deliveries": 2 })]);
     assert!(repository.is_processed(&entry).await.unwrap());
+}
+
+mod qa_tests {
+    use std::sync::Arc;
+
+    use shared_kernel::Actor;
+
+    use super::*;
+    use crate::application::gateways::fakes::FakeMessageGateway;
+    use crate::application::ports::fakes::{FakeRecipients, Person};
+    use crate::application::usecases::delivery::Sender;
+    use crate::application::usecases::delivery::send_alert::{SendAlertRequest, SendAlertUseCase};
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn an_alert_to_two_owners_saves_two_deliveries_of_the_event_and_a_redelivery_sends_nothing(
+        pool: PgPool,
+    ) {
+        create_outbox(&pool).await;
+        let company_id = Uuid::now_v7();
+        let recipients = FakeRecipients::new();
+        let first = Person {
+            owner: true,
+            ..Person::new("ana@example.com", "+5514999999999")
+        };
+        let second = Person {
+            owner: true,
+            ..Person::new("caio@example.com", "+5514977776666")
+        };
+        recipients.add_member(company_id, first.clone());
+        recipients.add_member(company_id, second.clone());
+        let gateway = FakeMessageGateway::new();
+        let usecase = SendAlertUseCase::new(
+            Sender::new(
+                Arc::new(PgDeliveryRepository::new(pool.clone())),
+                gateway.clone(),
+                "Armazém".into(),
+            ),
+            recipients,
+        );
+        let inbox = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "notification.TicketsAwaitingStockDetected",
+        };
+        let request = || SendAlertRequest {
+            inbox: inbox.clone(),
+            scale_name: "Entrada".into(),
+            responsible_user_id: Uuid::now_v7(),
+            ticket_count: 1,
+        };
+
+        usecase
+            .handle(&Actor::system(None, company_id), request())
+            .await
+            .unwrap();
+        usecase
+            .handle(&Actor::system(None, company_id), request())
+            .await
+            .unwrap();
+
+        let stored: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+            "SELECT user_id, channel, destination, template FROM notification.deliveries \
+             WHERE event_id = $1 ORDER BY destination",
+        )
+        .bind(inbox.event_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            stored,
+            vec![
+                (
+                    second.user_id,
+                    "whatsapp".to_string(),
+                    "+5514977776666".to_string(),
+                    "tickets_awaiting_stock".to_string()
+                ),
+                (
+                    first.user_id,
+                    "whatsapp".to_string(),
+                    "+5514999999999".to_string(),
+                    "tickets_awaiting_stock".to_string()
+                ),
+            ]
+        );
+        assert_eq!(gateway.sent().len(), 2);
+        assert_eq!(
+            outbox_types(&pool).await,
+            vec!["ActionPerformed", "ActionPerformed"]
+        );
+    }
 }

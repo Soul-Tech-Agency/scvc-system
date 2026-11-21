@@ -437,3 +437,78 @@ mod qa_tests {
         assert_eq!(purged_envelope.decode::<ProductPurged>().ok(), Some(purged));
     }
 }
+
+#[cfg(test)]
+mod qa_wave_2_tests {
+    use super::*;
+    use crate::Caller;
+    use crate::events::EventEnvelope;
+
+    #[test]
+    fn the_ticket_answers_carry_their_own_type_in_the_envelope() {
+        let caller = Caller::system(None);
+        let ticket_id = Uuid::from_u128(1);
+        let company_id = Uuid::from_u128(2);
+        let envelopes = [
+            EventEnvelope::new(
+                &caller,
+                &TicketStockPosted {
+                    ticket_id,
+                    company_id,
+                    movement_id: Uuid::from_u128(3),
+                },
+            ),
+            EventEnvelope::new(
+                &caller,
+                &TicketStockRejected {
+                    ticket_id,
+                    company_id,
+                    code: "insufficient_stock".into(),
+                },
+            ),
+            EventEnvelope::new(
+                &caller,
+                &TicketStockReversed {
+                    ticket_id,
+                    company_id,
+                    movement_id: Uuid::from_u128(3),
+                },
+            ),
+            EventEnvelope::new(
+                &caller,
+                &TicketStockReversalRejected {
+                    ticket_id,
+                    company_id,
+                    code: "movement_not_found".into(),
+                },
+            ),
+            EventEnvelope::new(
+                &caller,
+                &PurchaseRejected {
+                    purchase_id: Uuid::from_u128(4),
+                    company_id,
+                    code: "owner_not_found".into(),
+                },
+            ),
+        ];
+
+        assert_eq!(
+            envelopes
+                .iter()
+                .map(|envelope| envelope.event_type.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "TicketStockPosted",
+                "TicketStockRejected",
+                "TicketStockReversed",
+                "TicketStockReversalRejected",
+                "PurchaseRejected"
+            ]
+        );
+        assert!(envelopes[1].decode::<TicketStockPosted>().is_err());
+        assert_eq!(
+            envelopes[1].decode::<TicketStockRejected>().unwrap().code,
+            "insufficient_stock"
+        );
+    }
+}

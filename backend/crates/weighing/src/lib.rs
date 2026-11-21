@@ -59,16 +59,13 @@ pub fn router(
 }
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    let _ = pool;
-    todo!()
+    infra::events::subscribers(pool)
 }
 
 pub fn request_ticket_stock_usecase(pool: PgPool) -> RequestTicketStockUseCase {
-    let _ = pool;
-    todo!()
+    RequestTicketStockUseCase::new(Arc::new(infra::database::PgTicketRepository::new(pool)))
 }
 
 pub fn alert_awaiting_tickets_usecase(pool: PgPool) -> AlertAwaitingTicketsUseCase {
-    let _ = pool;
-    todo!()
+    AlertAwaitingTicketsUseCase::new(Arc::new(infra::database::PgTicketRepository::new(pool)))
 }

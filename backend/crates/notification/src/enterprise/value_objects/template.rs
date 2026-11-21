@@ -76,6 +76,10 @@ pub(crate) enum Content {
     MemberAdded {
         company_name: String,
     },
+    TicketsAwaitingStock {
+        scale_name: String,
+        ticket_count: i64,
+    },
 }
 
 impl fmt::Debug for Content {
@@ -103,6 +107,7 @@ impl Content {
         match self {
             Self::Code { purpose, .. } => Template::for_code(*purpose),
             Self::MemberAdded { .. } => Template::MemberAdded,
+            Self::TicketsAwaitingStock { .. } => Template::TicketsAwaitingStock,
         }
     }
 
@@ -115,12 +120,30 @@ impl Content {
                     "Você foi adicionado à empresa {company_name} no {app_name}. Para acessar, entre com o seu e-mail ou telefone."
                 ),
             ),
+            Self::TicketsAwaitingStock {
+                scale_name,
+                ticket_count,
+            } => (
+                None,
+                tickets_awaiting_stock(scale_name, *ticket_count, app_name),
+            ),
         };
         Rendered {
             subject: subject.filter(|_| channel == Channel::Email),
             body,
         }
     }
+}
+
+fn tickets_awaiting_stock(scale_name: &str, ticket_count: i64, app_name: &str) -> String {
+    let tickets = if ticket_count == 1 {
+        "1 ticket está".to_string()
+    } else {
+        format!("{ticket_count} tickets estão")
+    };
+    format!(
+        "Balança {scale_name}: {tickets} há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no {app_name}."
+    )
 }
 
 fn code_texts(
@@ -334,6 +357,37 @@ mod tests {
         );
         assert_eq!(whatsapp.subject, None);
         assert_eq!(whatsapp.body, email.body);
+    }
+
+    #[test]
+    fn tickets_awaiting_stock_with_one_ticket_is_singular() {
+        let content = Content::TicketsAwaitingStock {
+            scale_name: "Balança 1".into(),
+            ticket_count: 1,
+        };
+
+        let rendered = content.render(Channel::WhatsApp, "Armazém");
+
+        assert_eq!(content.template(), Template::TicketsAwaitingStock);
+        assert_eq!(rendered.subject, None);
+        assert_eq!(
+            rendered.body,
+            "Balança Balança 1: 1 ticket está há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no Armazém."
+        );
+    }
+
+    #[test]
+    fn tickets_awaiting_stock_with_more_tickets_is_plural() {
+        let rendered = Content::TicketsAwaitingStock {
+            scale_name: "Entrada".into(),
+            ticket_count: 3,
+        }
+        .render(Channel::WhatsApp, "Armazém");
+
+        assert_eq!(
+            rendered.body,
+            "Balança Entrada: 3 tickets estão há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no Armazém."
+        );
     }
 
     #[test]
