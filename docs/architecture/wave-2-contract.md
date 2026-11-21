@@ -125,6 +125,10 @@ pub async fn find_tickets(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Resu
 - `TicketData`: every field of `Ticket` with `net_weight_kg` and `final_weight_kg`, `product`, `participants` (`partner_type`, `name`, `alias_id`), `discounts` (`name`, `alias_id`, `measured_value`, `discount_percentage`, `weight_kg`), the stock fields, `third_party`, `corrected` (always `false` until #7), `created_at`, `deleted_at`. Not `sent_fingerprint`.
 - Decimals (`measured_value`, `discount_percentage`) are JSON strings (`"18.000"`) in requests and responses, read with `rust_decimal`'s `serde-str`: no floating point anywhere.
 - The two jobs and the subscribers act with `Actor::system(None, ticket_company_id)`. A ticket's stock transitions are its own transaction with its event and `ActionPerformed`.
+- **Audit actions:** `weighing.ticket.register`, `weighing.ticket.request_stock`, `weighing.ticket.repost`, `weighing.ticket.revert`, `weighing.ticket.apply_stock_result` (one per ticket), and `weighing.scale.alert_awaiting` (one per scale).
+- **`revert` clears `stock_rejection`**, like `repost`: a rejection kept from before would describe a state the ticket left.
+- **The stock job** (`RequestTicketStockUseCase`) takes at most 500 tickets per run, oldest `second_weighing_at` first; each ticket is its own transaction, and one that fails is logged (ticket id and company, never names or plates) and skipped, without stopping the run. The rest wait for the next minute.
+- **`PATCH /participant-aliases/{id}`:** an absent field means no change (`backend/CLAUDE.md`, HTTP); `"partner_id": null` unlinks, `"own_stock": false` clears it. Linking a partner clears `own_stock`, and setting `own_stock` clears `partner_id`, since they never go together.
 - **Stock transitions are guarded:** every change of `ticket_stock` is `UPDATE weighing.ticket_stock ... WHERE ticket_id = $1 AND stock_status = $expected` joined to a ticket not removed (`deleted_at IS NULL`). 0 rows affected means another writer got there first: the usecase does nothing more (no event, no `ActionPerformed`; for a subscriber, only the inbox entry). The jobs, `repost`, `revert`, and `apply_stock_result` all go this way; `remove` and `purge` take `FOR UPDATE` on the ticket before checking its status.
 - **Alias upserts in a fixed order**, so two tickets of the same scale can't deadlock: the product alias, then the participant aliases by `(partner_type, external_id)`, then the discount aliases by `external_id`. Each is `INSERT ... ON CONFLICT (...) DO UPDATE SET name = EXCLUDED.name, normalized_name = EXCLUDED.normalized_name WHERE <alias>.name IS DISTINCT FROM EXCLUDED.name`, then a read of the alias: a row is rewritten only when its name changed.
 - **Decimals are validated before the database** (`DomainError::Invalid`, 422, with the field): at most 3 decimal places, and within the column's range: `measured_value` `NUMERIC(9,3)` (0 to 999999.999), `discount_percentage` `NUMERIC(6,3)` (0 to 100, the doc's rule, inside 999.999).
@@ -150,6 +154,16 @@ The automation (outside this repository) is a program with an `auth` integration
 ```
 
   Only the first eight fields are required; the others may be absent or `null`. Unknown fields are rejected (`deny_unknown_fields`, 400), so a typo never passes silently.
+- **Size limits** (Security G1), checked after trimming, in characters; above them, 422 `invalid` with the field (`external_id`, `participants.0.name`, ...). Generous for real scale software:
+
+| Field | Limit |
+|---|---|
+| `external_id`, `scale_code`, and the `external_id` of the product, participants, and discounts | 64 |
+| `name` of the product, participants, and discounts | 200 |
+| `tractor_plate` and each of `trailer_plates` (after `Plate` normalization) | 10 |
+| `trailer_plates` | at most 5 |
+| `participants` | at most 5 (one per `PartnerType`) |
+| `discounts` | at most 30 |
 - **Answers:** 201 with the ticket when created; 200 with the existing ticket, as it is now, for a resend with identical data; 409 `ticket_conflict`; 404 when the scale isn't the key's company's or is removed; 422 `invalid` (with `field`) for a broken invariant; 403 without `ticket:create`; 401 for a bad key.
 - **`sent_fingerprint`:** SHA-256 (lowercase hex) of the canonical JSON of the request after normalization, fixed now so #7 and #8 never change it:
   - fields in this order: `scale_id`, `external_id`, `scale_code`, `direction`, `tare_weight_kg`, `gross_weight_kg`, `first_weighing_at`, `second_weighing_at`, `tractor_plate`, `trailer_plates`, `product`, `participants`, `discounts`, `third_party`;
@@ -302,6 +316,7 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 - Each first migration creates every table of its doc (including the #7 and #10 seams of section 1), its inbox, its `CHECK`s on every stored enum value, and composite FKs with `company_id` for every reference inside the module (`(company_id, scale_id)`, `(company_id, title_id)`, `(company_id, account_id)`, `(company_id, category_id)`, ...), with `UNIQUE (company_id, id)` on the referenced tables. Tables are empty then, so plain `CREATE INDEX` is fine.
 - References to other modules (`partner_id`, `product_id`, `harvest_id`, `ticket_id`, `movement_id`) have no FK, as always.
 - **Ticket children carry `company_id`:** `ticket_products`, `ticket_participants`, `ticket_discounts`, `ticket_stock`, and `ticket_corrections` have `company_id`, with composite FKs `(company_id, ticket_id)` → `tickets (company_id, id)` and `(company_id, alias_id)` → the alias tables `(company_id, id)`; each alias column has its own index (`ticket_products (alias_id)`, `ticket_participants (alias_id)`, `ticket_discounts (alias_id)`).
+- **Participant alias type:** `ticket_participants (company_id, alias_id, partner_type)` → `participant_aliases (company_id, id, partner_type)`, with `UNIQUE (company_id, id, partner_type)` on `participant_aliases`, so a participant always points to an alias of its own type.
 - **`CHECK`s:** `weighing.tickets` has `CHECK (discount_weight_kg BETWEEN 0 AND gross_weight_kg - tare_weight_kg)`; `finance.titles` unique `(origin, origin_id) WHERE origin_id IS NOT NULL AND deleted_at IS NULL`; the settlement and installment `CHECK`s of section 6.
 - **One index per list order and per filter, starting with `company_id`:**
 
