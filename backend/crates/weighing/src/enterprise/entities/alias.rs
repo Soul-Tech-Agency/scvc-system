@@ -202,6 +202,7 @@ impl DiscountAlias {
         self.id
     }
 
+    #[cfg(test)]
     pub(crate) fn company_id(&self) -> Uuid {
         self.company_id
     }

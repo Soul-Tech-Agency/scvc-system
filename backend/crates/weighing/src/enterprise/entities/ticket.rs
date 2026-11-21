@@ -668,6 +668,7 @@ impl Ticket {
         Some(expected)
     }
 
+    #[cfg(test)]
     pub(crate) fn mark_alerted(&mut self, at: DateTime<Utc>) {
         self.stock.alerted_at = Some(at);
     }
