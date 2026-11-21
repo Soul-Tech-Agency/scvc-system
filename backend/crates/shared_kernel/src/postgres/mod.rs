@@ -27,6 +27,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn unique_violation_is_a_conflict_with_the_constraint_name(pool: sqlx::PgPool) {
         sqlx::query("CREATE TABLE things (name TEXT CONSTRAINT things_name_key UNIQUE)")
             .execute(&pool)
@@ -49,6 +50,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn other_database_errors_are_unexpected(pool: sqlx::PgPool) {
         let error = sqlx::query("SELECT * FROM missing_table")
             .execute(&pool)

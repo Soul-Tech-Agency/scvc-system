@@ -7,6 +7,7 @@ mod cors;
 mod csrf;
 mod rate_limit;
 mod request_id;
+mod sources;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -21,11 +22,9 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 pub use audit::{AuditSink, PgAuditSink};
-pub use authentication::Identity;
-pub use client::ClientAddress;
 pub use company_kind::restrict_to_kinds;
 pub use rate_limit::RateLimiter;
-pub use request_id::RequestId;
+pub use sources::{AuthAuthenticator, PartyCompanyAccess};
 
 use crate::config::{ClientIpHeader, Config};
 

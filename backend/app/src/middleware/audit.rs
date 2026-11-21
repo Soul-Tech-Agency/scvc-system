@@ -62,6 +62,10 @@ pub async fn record(
     let (mut parts, body) = request.into_parts();
     let client = ClientAddress::from_parts(&parts, state.client_ip_header);
     parts.extensions.insert(client.clone());
+    parts.extensions.insert(auth::ClientInfo {
+        ip: client.ip.map(|ip| ip.to_string()),
+        user_agent: client.user_agent.clone(),
+    });
     let request_id = parts.extensions.get::<RequestId>().map(|RequestId(id)| *id);
     let method = parts.method.clone();
     let route = matched
@@ -244,6 +248,38 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(recorded(&sink).request_id.to_string(), header);
+    }
+
+    #[tokio::test]
+    async fn hands_the_client_info_to_the_handlers() {
+        let sink = Arc::new(FakeSink::default());
+        let app = Router::new()
+            .route(
+                "/client",
+                get(|request: Request| async move {
+                    let info = request
+                        .extensions()
+                        .get::<auth::ClientInfo>()
+                        .cloned()
+                        .unwrap();
+                    format!("{:?}|{:?}", info.ip, info.user_agent)
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                AuditState {
+                    sink,
+                    client_ip_header: ClientIpHeader::XForwardedFor,
+                },
+                record,
+            ))
+            .layer(axum::middleware::from_fn(super::super::request_id::assign));
+
+        let response = app.oneshot(request("GET", "/client")).await.unwrap();
+
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body, "Some(\"203.0.113.7\")|Some(\"agent\")");
     }
 
     #[tokio::test]

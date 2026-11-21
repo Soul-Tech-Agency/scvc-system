@@ -7,13 +7,11 @@ use axum::http::{HeaderMap, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::cookie::CookieJar;
-use shared_kernel::UseCaseError;
 use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{Authenticator, CompanyAccess};
-
-pub const SESSION_COOKIE: &str = "session";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Identity {
@@ -37,6 +35,18 @@ pub struct AuthenticationState {
     pub expired_session_cookie: HeaderValue,
 }
 
+enum Rejection {
+    Unauthenticated,
+    StaleSession,
+    Internal(RepositoryError),
+}
+
+impl From<RepositoryError> for Rejection {
+    fn from(error: RepositoryError) -> Self {
+        Self::Internal(error)
+    }
+}
+
 pub async fn authenticate(
     State(state): State<AuthenticationState>,
     mut request: Request,
@@ -44,31 +54,42 @@ pub async fn authenticate(
 ) -> Response {
     let identity = match identify(&state, request.headers()).await {
         Ok(identity) => identity,
-        Err(response) => return response,
+        Err(Rejection::Unauthenticated) => return UseCaseError::Unauthenticated.into_response(),
+        Err(Rejection::StaleSession) => {
+            let mut response = UseCaseError::Unauthenticated.into_response();
+            response
+                .headers_mut()
+                .insert(SET_COOKIE, state.expired_session_cookie.clone());
+            return response;
+        }
+        Err(Rejection::Internal(error)) => return super::internal(error),
     };
+    if let Identity::User { session_id, .. } = identity {
+        request
+            .extensions_mut()
+            .insert(auth::CurrentSession { id: session_id });
+    }
     request.extensions_mut().insert(identity);
     next.run(request).await
 }
 
-async fn identify(state: &AuthenticationState, headers: &HeaderMap) -> Result<Identity, Response> {
+async fn identify(state: &AuthenticationState, headers: &HeaderMap) -> Result<Identity, Rejection> {
     if let Some(authorization) = headers.get(AUTHORIZATION) {
         let key = authorization
             .to_str()
             .ok()
             .and_then(|value| value.strip_prefix("Bearer "))
-            .ok_or_else(unauthenticated)?;
+            .ok_or(Rejection::Unauthenticated)?;
         let key = state
             .authenticator
             .key(key)
-            .await
-            .map_err(super::internal)?
-            .ok_or_else(unauthenticated)?;
+            .await?
+            .ok_or(Rejection::Unauthenticated)?;
         let kind = state
             .companies
             .kind(key.company_id)
-            .await
-            .map_err(super::internal)?
-            .ok_or_else(unauthenticated)?;
+            .await?
+            .ok_or(Rejection::Unauthenticated)?;
         return Ok(Identity::Integration {
             key_id: key.key_id,
             company_id: key.company_id,
@@ -77,30 +98,19 @@ async fn identify(state: &AuthenticationState, headers: &HeaderMap) -> Result<Id
         });
     }
 
-    let Some(cookie) = CookieJar::from_headers(headers)
-        .get(SESSION_COOKIE)
-        .map(|c| c.value().to_string())
-    else {
+    let jar = CookieJar::from_headers(headers);
+    let Some(cookie) = jar.get(auth::SESSION_COOKIE) else {
         return Ok(Identity::Anonymous);
     };
-    match state.authenticator.session(&cookie).await {
-        Ok(Some(session)) => Ok(Identity::User {
-            user_id: session.user_id,
-            session_id: session.session_id,
-        }),
-        Ok(None) => {
-            let mut response = unauthenticated();
-            response
-                .headers_mut()
-                .insert(SET_COOKIE, state.expired_session_cookie.clone());
-            Err(response)
-        }
-        Err(error) => Err(super::internal(error)),
-    }
-}
-
-fn unauthenticated() -> Response {
-    UseCaseError::Unauthenticated.into_response()
+    let session = state
+        .authenticator
+        .session(cookie.value())
+        .await?
+        .ok_or(Rejection::StaleSession)?;
+    Ok(Identity::User {
+        user_id: session.user_id,
+        session_id: session.session_id,
+    })
 }
 
 #[cfg(test)]
@@ -112,7 +122,6 @@ pub(crate) mod tests {
     use axum::body::Body;
     use axum::http::StatusCode;
     use axum::routing::get;
-    use shared_kernel::RepositoryError;
     use tower::ServiceExt;
 
     use super::*;
@@ -272,6 +281,46 @@ pub(crate) mod tests {
                 }
             )
         );
+    }
+
+    #[tokio::test]
+    async fn valid_session_cookie_hands_the_current_session_to_the_handlers() {
+        let session = session();
+        let authenticator = Arc::new(FakeAuthenticator {
+            sessions: vec![("token".into(), session.clone())],
+            ..Default::default()
+        });
+        let app = Router::new()
+            .route(
+                "/session",
+                get(|request: Request| async move {
+                    request
+                        .extensions()
+                        .get::<auth::CurrentSession>()
+                        .map(|current| current.id.to_string())
+                        .unwrap_or_default()
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                AuthenticationState {
+                    authenticator,
+                    companies: Arc::new(FakeCompanies::default()),
+                    expired_session_cookie: HeaderValue::from_static("session=; Max-Age=0"),
+                },
+                authenticate,
+            ));
+        let request = axum::http::Request::builder()
+            .uri("/session")
+            .header("cookie", "session=token")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body, session.session_id.to_string());
     }
 
     #[tokio::test]
