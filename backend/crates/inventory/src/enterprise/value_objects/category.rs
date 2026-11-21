@@ -23,23 +23,6 @@ pub(crate) enum ProductCategory {
     Other,
 }
 
-pub(crate) const CATEGORIES: &[&str] = &[
-    "grain",
-    "seed",
-    "fertilizer",
-    "soil_amendment",
-    "agrochemical",
-    "biological",
-    "animal_feed",
-    "veterinary",
-    "fuel",
-    "lubricant",
-    "packaging",
-    "parts",
-    "ppe",
-    "other",
-];
-
 fn invalid_category() -> DomainError {
     DomainError::invalid("category", "Categoria inválida.")
 }
@@ -197,7 +180,6 @@ mod tests {
                 ProductCategory::parse(category.as_str(), category.subcategory()).ok(),
                 Some(category)
             );
-            assert!(CATEGORIES.contains(&category.as_str()));
         }
     }
 

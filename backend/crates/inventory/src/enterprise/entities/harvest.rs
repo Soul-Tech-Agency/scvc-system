@@ -115,10 +115,12 @@ impl Harvest {
         self.deleted_at = Some(at);
     }
 
+    #[cfg(test)]
     pub(crate) fn contains(&self, date: NaiveDate) -> bool {
         self.starts_on <= date && date <= self.ends_on
     }
 
+    #[cfg(test)]
     pub(crate) fn overlaps(&self, other: &Harvest) -> bool {
         self.id != other.id
             && self.company_id == other.company_id

@@ -6,6 +6,7 @@ macro_rules! sub_item {
         }
 
         impl $name {
+            #[cfg(test)]
             pub(crate) const ALL: &'static [$name] = &[$(Self::$variant,)+];
 
             pub(crate) fn as_str(&self) -> &'static str {

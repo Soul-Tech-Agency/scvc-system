@@ -353,6 +353,7 @@ impl Movement {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn touches(&self, company_id: Uuid) -> bool {
         self.lines.iter().any(|l| l.company_id == company_id)
     }

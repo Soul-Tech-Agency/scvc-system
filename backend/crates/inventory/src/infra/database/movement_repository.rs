@@ -62,7 +62,6 @@ struct LockedProduct {
 
 #[derive(FromRow)]
 struct LockedHarvest {
-    id: Uuid,
     removed: bool,
 }
 
@@ -116,7 +115,7 @@ ORDER BY id
 FOR SHARE";
 
 const LOCK_HARVESTS: &str = "
-SELECT id, deleted_at IS NOT NULL AS removed
+SELECT deleted_at IS NOT NULL AS removed
 FROM inventory.harvests
 WHERE id = ANY($1)
 ORDER BY id
