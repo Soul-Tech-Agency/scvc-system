@@ -1,5 +1,7 @@
 mod audit_partitions;
 mod auth_cleanup;
+mod ticket_alerts;
+mod ticket_stock;
 mod unconfirmed_users;
 
 use std::sync::Arc;
@@ -15,9 +17,13 @@ use tokio::task::JoinHandle;
 
 pub use audit_partitions::AuditPartitionsJob;
 pub use auth_cleanup::AuthCleanupJob;
+pub use ticket_alerts::TicketAlertsJob;
+pub use ticket_stock::TicketStockJob;
 pub use unconfirmed_users::UnconfirmedUsersJob;
 
 pub const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
+pub const HOURLY: Duration = Duration::from_secs(60 * 60);
+pub const EVERY_MINUTE: Duration = Duration::from_secs(60);
 
 #[async_trait]
 pub trait Job: Send + Sync {
