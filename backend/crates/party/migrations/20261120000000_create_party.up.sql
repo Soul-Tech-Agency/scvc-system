@@ -39,6 +39,7 @@ CREATE TABLE party.members (
 
 CREATE UNIQUE INDEX members_company_user_key ON party.members (company_id, user_id) WHERE deleted_at IS NULL;
 CREATE INDEX members_user_idx ON party.members (user_id);
+CREATE INDEX members_company_idx ON party.members (company_id, created_at, id);
 
 CREATE TABLE party.member_permissions (
   member_id  UUID NOT NULL REFERENCES party.members (id) ON DELETE CASCADE,
