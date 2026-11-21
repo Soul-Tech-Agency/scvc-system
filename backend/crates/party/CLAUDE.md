@@ -125,6 +125,7 @@ A person or company the company does business with. Belongs to a company.
 - `Role`: `Owner` or `Restricted`. Stored as `owner` / `restricted`.
 - `CompanyPurgeStatus`: `AwaitingCode`, `Scheduled`, `Canceled`, or `Exporting`. Stored as `awaiting_code` / `scheduled` / `canceled` / `exporting`.
 - `Permission`: from `shared_kernel`; only permissions in the catalog `app` builds can be granted.
+- A stored permission no longer in the catalog is ignored on load (a warning is logged) and never deleted: saving a member writes only the permissions in the catalog.
 - `CompanyKind`: from `shared_kernel`, because every module declares the kinds it serves; stored as `farm` or `grain_merchant`.
 - `PartnerType`: fixed enum from `shared_kernel`, because `weighing` uses it too; stored as `customer`, `producer`, `carrier`, `grain_merchant`, or `driver`. Companies cannot create their own types. A partner can have several types.
 

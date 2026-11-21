@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
@@ -77,11 +79,12 @@ const DELETE_UNCONFIRMED: &str = "DELETE FROM party.users WHERE id = $1 AND conf
 
 pub(crate) struct PgUserRepository {
     pool: PgPool,
+    catalog: Arc<[&'static str]>,
 }
 
 impl PgUserRepository {
-    pub(crate) fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub(crate) fn new(pool: PgPool, catalog: Arc<[&'static str]>) -> Self {
+        Self { pool, catalog }
     }
 
     async fn exists(&self, sql: &'static str, value: &str) -> Result<bool, RepositoryError> {
@@ -197,7 +200,7 @@ impl UserRepository for PgUserRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         for company in companies {
-            save_company(&mut tx, company).await?;
+            save_company(&mut tx, company, &self.catalog).await?;
         }
         update_user(&mut tx, user).await?;
         outbox::enqueue(&mut tx, action, events).await?;
@@ -213,7 +216,7 @@ impl UserRepository for PgUserRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         for company in companies {
-            save_company(&mut tx, company).await?;
+            save_company(&mut tx, company, &self.catalog).await?;
         }
         sqlx::query(DELETE)
             .bind(user.id())

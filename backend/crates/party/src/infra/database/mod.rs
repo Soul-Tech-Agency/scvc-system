@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use crate::application::usecases::user::purge_unconfirmed::PurgeUnconfirmedUsersUseCase;
 
 pub(crate) fn purge_unconfirmed_users_usecase(pool: PgPool) -> PurgeUnconfirmedUsersUseCase {
-    PurgeUnconfirmedUsersUseCase::new(Arc::new(PgUserRepository::new(pool)))
+    PurgeUnconfirmedUsersUseCase::new(Arc::new(PgUserRepository::new(pool, Arc::new([]))))
 }
 
 #[cfg(test)]
