@@ -104,7 +104,7 @@ WHERE company_id = $1 AND id = $2 AND ($3 OR deleted_at IS NULL)
 FOR UPDATE";
 
 const HAS_TRANSACTIONS: &str =
-    "SELECT EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = $1)";
+    "SELECT EXISTS (SELECT 1 FROM finance.transactions WHERE company_id = $1 AND account_id = $2)";
 
 const BALANCE: &str = "
 SELECT (a.opening_balance + COALESCE((
@@ -156,9 +156,13 @@ async fn lock(
     Ok(found.is_some())
 }
 
-async fn has_transactions(conn: &mut PgConnection, id: Uuid) -> Result<bool, RepositoryError> {
+async fn has_transactions(
+    conn: &mut PgConnection,
+    account: &Account,
+) -> Result<bool, RepositoryError> {
     Ok(sqlx::query_scalar(HAS_TRANSACTIONS)
-        .bind(id)
+        .bind(account.company_id())
+        .bind(account.id())
         .fetch_one(&mut *conn)
         .await?)
 }
@@ -283,7 +287,7 @@ impl AccountRepository for PgAccountRepository {
         if !lock(&mut tx, account, false).await? {
             return Ok(Outcome::Refused(Refusal::AccountNotFound));
         }
-        if opening_changed && has_transactions(&mut tx, account.id()).await? {
+        if opening_changed && has_transactions(&mut tx, &account).await? {
             return Ok(Outcome::Refused(Refusal::AccountLockedByTransactions));
         }
         if let Err(error) = write_update(&mut tx, account).await {
@@ -327,7 +331,7 @@ impl AccountRepository for PgAccountRepository {
         if !lock(&mut tx, account, true).await? {
             return Ok(Outcome::Refused(Refusal::AccountNotFound));
         }
-        if has_transactions(&mut tx, account.id()).await? {
+        if has_transactions(&mut tx, &account).await? {
             return Ok(Outcome::Refused(Refusal::AccountHasTransactions));
         }
         sqlx::query(DELETE)

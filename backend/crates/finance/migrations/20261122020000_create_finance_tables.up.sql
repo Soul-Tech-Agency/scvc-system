@@ -69,6 +69,7 @@ CREATE TABLE finance.transactions (
 );
 
 CREATE INDEX transactions_company_occurred_idx ON finance.transactions (company_id, occurred_on DESC, created_at DESC, id DESC);
+CREATE INDEX transactions_account_idx ON finance.transactions (company_id, account_id);
 CREATE INDEX transactions_balance_idx ON finance.transactions (account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL;
 CREATE INDEX transactions_origin_idx ON finance.transactions (origin, origin_id);
 CREATE INDEX transactions_category_idx ON finance.transactions (category_id) WHERE category_id IS NOT NULL;
