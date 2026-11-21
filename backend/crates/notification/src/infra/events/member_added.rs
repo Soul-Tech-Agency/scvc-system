@@ -105,12 +105,7 @@ mod tests {
         let state = repository.state();
         assert_eq!(state.inbox.len(), 1);
         assert_eq!(state.inbox[0].subscriber, "notification.MemberAdded");
-        assert!(
-            state
-                .actions
-                .iter()
-                .all(|a| a.company_id == Some(company_id))
-        );
+        assert!(state.actions.iter().all(|a| a.company_id.is_none()));
     }
 
     #[tokio::test]
