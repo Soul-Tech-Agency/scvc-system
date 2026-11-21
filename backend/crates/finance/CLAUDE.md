@@ -577,6 +577,11 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 | `finance.categories` | categories; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
 | `finance.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
 
+- `finance.sales` also keeps `source` (`exit` or `transfer`, the movement that created it) and `occurred_at` (the movement's moment, whose lousa prices a sale to a producer), with an index on `(company_id, product_id, occurred_at)` among the `pending` sales from a `transfer`. Neither is in the API.
+- `contracts`, `fixations`, and `contract_links` are created by the migration of contracts (backlog #10), not before; until then `purchases.contract_id`, `sales.contract_id`, and `sale_items.fixation_id` are always `NULL` and have no foreign key.
+- Everything one usecase or one movement causes is written by one `OperationWriter::commit`, in one transaction; it refuses entity writes without an `ActionPerformed`.
+- Creating the company's categories or settings on the first read records `finance.category.seed` or `finance.settings.seed`, only when rows were inserted.
+- `ApplyMovementUseCase` reads `reversed_kind` and `reversed_transfer_purpose` from a reversal's `MovementRegistered`: the reversal of an `Exit` or of a `Sale` or `Purchase` transfer whose operation isn't applied yet returns an error, to be retried; any other reversal changes nothing.
 - Account `remove` and `purge` take `FOR UPDATE` on the account before checking it; every write of a transaction takes `FOR SHARE` on its account(s), by id.
 - Freight `value` is rounded to the cent with `rust_decimal`'s `MidpointAwayFromZero`, then converted with `i64::try_from`. Decimals are checked against their column (at most 3 places, within `NUMERIC(12,3)`) before the database, as `DomainError::Invalid`.
 
