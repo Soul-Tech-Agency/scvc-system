@@ -12,7 +12,9 @@ use crate::application::repositories::{
 };
 use crate::application::usecases::operations::{board_price_on, purchase_title};
 use crate::application::usecases::title::{InstallmentFields, plan};
-use crate::application::usecases::{accepted, grain, product, snapshot, system_category};
+use crate::application::usecases::{
+    accepted, grain, installments_total, product, snapshot, system_category,
+};
 use crate::enterprise::entities::{Purchase, PurchaseDraft, SpotPrice};
 use crate::enterprise::value_objects::rules::{
     harvest_crop_mismatch, installments_total_mismatch, insufficient_stock,
@@ -135,7 +137,7 @@ impl RegisterPurchaseUseCase {
             }
             (Some(installments), Some(value)) => {
                 let plan = plan(installments);
-                if plan.iter().map(|(_, amount)| *amount).sum::<i64>() != value {
+                if installments_total(&plan)? != value {
                     return Err(installments_total_mismatch().into());
                 }
                 Some(plan)
@@ -398,5 +400,24 @@ pub(crate) mod tests {
             .await;
 
         assert!(is_not_found(&result));
+    }
+
+    #[tokio::test]
+    async fn installments_that_overflow_are_invalid() {
+        let s = setup();
+
+        let result = usecase(&s)
+            .handle(
+                &owner(s.company_id),
+                request(
+                    &s,
+                    1_000,
+                    true,
+                    Some(&[("2026-04-09", i64::MAX), ("2026-05-09", i64::MAX)]),
+                ),
+            )
+            .await;
+
+        assert_eq!(invalid_field(&result), Some("installments"));
     }
 }

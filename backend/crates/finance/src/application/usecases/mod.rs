@@ -48,6 +48,11 @@ pub(crate) fn accepted<T>(outcome: Outcome<T>) -> Result<T, UseCaseError> {
     })
 }
 
+pub(crate) fn installments_total(plan: &[(NaiveDate, i64)]) -> Result<i64, DomainError> {
+    crate::enterprise::value_objects::money::sum(plan.iter().map(|(_, amount)| *amount))
+        .ok_or_else(|| DomainError::invalid("installments", "Valor grande demais."))
+}
+
 pub(crate) fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
     match actor.caller().kind() {
         CallerKind::System => Ok(()),

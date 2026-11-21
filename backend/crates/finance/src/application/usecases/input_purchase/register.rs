@@ -12,7 +12,7 @@ use crate::application::repositories::{
 use crate::application::usecases::settlement::description;
 use crate::application::usecases::title::{InstallmentFields, plan};
 use crate::application::usecases::{
-    GRAIN, Generated, accepted, checked_category, generated_title, snapshot,
+    GRAIN, Generated, accepted, checked_category, generated_title, installments_total, snapshot,
 };
 use crate::enterprise::entities::{
     InputPurchase, InputPurchaseDraft, InputPurchaseItem, Settlement, Transaction, TransactionDraft,
@@ -129,7 +129,7 @@ impl RegisterInputPurchaseUseCase {
         let installments = match (request.installments, &request.paid_from) {
             (Some(installments), None) => {
                 let plan = plan(installments);
-                if plan.iter().map(|(_, amount)| *amount).sum::<i64>() != purchase.total() {
+                if installments_total(&plan)? != purchase.total() {
                     return Err(installments_total_mismatch().into());
                 }
                 plan
@@ -438,5 +438,23 @@ mod tests {
             .await;
 
         assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
+    }
+
+    #[tokio::test]
+    async fn installments_that_overflow_are_invalid() {
+        let s = setup().await;
+
+        let result = usecase(&s)
+            .handle(
+                &owner(s.company_id),
+                request(
+                    &s,
+                    Some(&[("2026-04-09", i64::MAX), ("2026-05-09", i64::MAX)]),
+                    None,
+                ),
+            )
+            .await;
+
+        assert_eq!(invalid_field(&result), Some("installments"));
     }
 }
