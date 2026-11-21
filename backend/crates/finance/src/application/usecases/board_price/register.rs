@@ -71,7 +71,10 @@ impl RegisterBoardPriceUseCase {
         let product = product(self.ports.products.as_ref(), company_id, request.product_id).await?;
         grain(&product)?;
 
+        let settings = self.settings.get(company_id, &settings_seed(actor)).await?;
+        let markup = settings.withdrawal_markup_per_sack();
         let mut changes = Changes {
+            settings_read: Some(settings),
             board_price: Some(board_price.clone()),
             actions: vec![
                 ActionPerformed::new(
@@ -89,11 +92,6 @@ impl RegisterBoardPriceUseCase {
             .waiting_for_board(company_id, request.product_id, board_price.effective_at())
             .await?;
         if !waiting.is_empty() {
-            let markup = self
-                .settings
-                .get(company_id, &settings_seed(actor))
-                .await?
-                .withdrawal_markup_per_sack();
             let category_id =
                 system_category(self.categories.as_ref(), actor, SystemCategory::GrainSale).await?;
             for mut sale in waiting {

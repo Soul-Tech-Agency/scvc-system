@@ -61,6 +61,7 @@ impl UpdateSettingsUseCase {
             .settings_repository
             .get(company_id, &settings_seed(actor))
             .await?;
+        let read = settings.clone();
         let before = snapshot::settings(&settings);
         settings.update(
             request
@@ -72,6 +73,7 @@ impl UpdateSettingsUseCase {
         )?;
 
         let mut changes = Changes {
+            settings_read: Some(read),
             settings: Some(settings.clone()),
             actions: vec![
                 ActionPerformed::new(actor, "finance.settings.update", "settings", company_id)

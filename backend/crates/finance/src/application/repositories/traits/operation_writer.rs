@@ -26,6 +26,7 @@ impl<T, S> Write<T, S> {
 #[derive(Debug, Default)]
 pub(crate) struct Changes {
     pub(crate) inbox: Option<InboxEntry>,
+    pub(crate) settings_read: Option<Settings>,
     pub(crate) settings: Option<Settings>,
     pub(crate) board_price: Option<BoardPrice>,
     pub(crate) purchases: Vec<Write<Purchase, CommercialStatus>>,

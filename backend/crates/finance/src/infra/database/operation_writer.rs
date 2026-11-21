@@ -11,7 +11,7 @@ use crate::application::repositories::{
 use crate::enterprise::entities::{
     BoardPrice, Freight, InputPurchase, Purchase, Sale, Settings, Withdrawal,
 };
-use crate::enterprise::value_objects::{CommercialStatus, InputPurchaseStatus};
+use crate::enterprise::value_objects::{CommercialStatus, InputPurchaseStatus, SaleSource};
 
 const UPSERT_SETTINGS: &str = "
 INSERT INTO finance.settings (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
@@ -23,6 +23,25 @@ SET withdrawal_markup_per_sack = EXCLUDED.withdrawal_markup_per_sack,
 const INSERT_BOARD_PRICE: &str = "
 INSERT INTO finance.board_prices (id, company_id, product_id, effective_at, price_per_sack, created_at)
 VALUES ($1, $2, $3, $4, $5, $6)";
+
+const LOCK_SETTINGS: &str = "
+SELECT withdrawal_markup_per_sack, drying_cleaning_fee_per_sack FROM finance.settings
+WHERE company_id = $1 FOR UPDATE";
+
+const PENDING_WITHDRAWAL: &str = "
+SELECT EXISTS (SELECT 1 FROM finance.withdrawals WHERE company_id = $1 AND status = 'pending')";
+
+const SALE_WAITING: &str = "
+SELECT EXISTS (
+  SELECT 1 FROM finance.sales
+  WHERE company_id = $1 AND product_id = $2 AND occurred_at >= $3
+    AND status = 'pending' AND source = 'transfer' AND price_per_sack IS NULL AND contract_id IS NULL
+)";
+
+const BOARD_PRICE_IN_EFFECT: &str = "
+SELECT id FROM finance.board_prices
+WHERE company_id = $1 AND product_id = $2 AND effective_at <= $3
+ORDER BY effective_at DESC LIMIT 1";
 
 const SHARE_BOARD_PRICE: &str =
     "SELECT id FROM finance.board_prices WHERE company_id = $1 AND id = $2 FOR SHARE";
@@ -138,6 +157,74 @@ async fn share(
         .fetch_optional(&mut *conn)
         .await?;
     Ok(found.is_some())
+}
+
+async fn settings_unchanged(
+    conn: &mut PgConnection,
+    read: &Settings,
+) -> Result<bool, RepositoryError> {
+    let current: Option<(i64, Option<i64>)> = sqlx::query_as(LOCK_SETTINGS)
+        .bind(read.company_id())
+        .fetch_optional(&mut *conn)
+        .await?;
+    Ok(current
+        == Some((
+            read.withdrawal_markup_per_sack(),
+            read.drying_cleaning_fee_per_sack(),
+        )))
+}
+
+async fn exists(
+    conn: &mut PgConnection,
+    query: sqlx::query::QueryScalar<'_, sqlx::Postgres, bool, sqlx::postgres::PgArguments>,
+) -> Result<bool, RepositoryError> {
+    Ok(query.fetch_one(&mut *conn).await?)
+}
+
+async fn pricing_still_holds(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<bool, RepositoryError> {
+    if let Some(settings) = &changes.settings
+        && settings.drying_cleaning_fee_per_sack().is_some()
+        && exists(
+            conn,
+            sqlx::query_scalar(PENDING_WITHDRAWAL).bind(settings.company_id()),
+        )
+        .await?
+    {
+        return Ok(false);
+    }
+    if let Some(board_price) = &changes.board_price
+        && exists(
+            conn,
+            sqlx::query_scalar(SALE_WAITING)
+                .bind(board_price.company_id())
+                .bind(board_price.product_id())
+                .bind(board_price.effective_at()),
+        )
+        .await?
+    {
+        return Ok(false);
+    }
+    for write in &changes.sales {
+        let Write::Insert(sale) = write else {
+            continue;
+        };
+        if sale.source() != SaleSource::Transfer || sale.contract_id().is_some() {
+            continue;
+        }
+        let in_effect: Option<Uuid> = sqlx::query_scalar(BOARD_PRICE_IN_EFFECT)
+            .bind(sale.company_id())
+            .bind(sale.product_id())
+            .bind(sale.occurred_at())
+            .fetch_optional(&mut *conn)
+            .await?;
+        if in_effect != sale.items().first().and_then(|i| i.board_price_id) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 async fn write_settings(
@@ -525,6 +612,11 @@ impl OperationWriter for PgOperationWriter {
         {
             return Ok(Outcome::Done(false));
         }
+        if let Some(read) = &changes.settings_read
+            && !settings_unchanged(&mut tx, read).await?
+        {
+            return Err(stale("settings"));
+        }
         if let Some(settings) = &changes.settings {
             write_settings(&mut tx, settings).await?;
         }
@@ -551,6 +643,9 @@ impl OperationWriter for PgOperationWriter {
         }
         for write in &changes.freights {
             write_freight(&mut tx, write).await?;
+        }
+        if !pricing_still_holds(&mut tx, &changes).await? {
+            return Err(stale("pricing"));
         }
         let transactions: Vec<_> = changes.settlements.iter().map(|(_, t)| t).collect();
         if let Some(refusal) = check_transactions(&mut tx, &transactions).await? {

@@ -137,7 +137,9 @@ impl ApplyMovementUseCase {
                     .settings
                     .get(company_id, &settings_seed(actor))
                     .await?;
-                if let Some(fee) = settings.drying_cleaning_fee_per_sack() {
+                let fee = settings.drying_cleaning_fee_per_sack();
+                changes.settings_read = Some(settings);
+                if let Some(fee) = fee {
                     withdrawal.charge_fee(fee)?;
                     let name =
                         product_name(self.ports.products.as_ref(), company_id, change.product_id)
@@ -204,18 +206,19 @@ impl ApplyMovementUseCase {
             },
             Utc::now(),
         )?;
+        let settings = self
+            .repositories
+            .settings
+            .get(company_id, &settings_seed(actor))
+            .await?;
+        let markup = settings.withdrawal_markup_per_sack();
+        changes.settings_read = Some(settings);
         if let Some(board) = self
             .repositories
             .board_prices
             .in_effect(company_id, own.product_id, movement.occurred_at)
             .await?
         {
-            let markup = self
-                .repositories
-                .settings
-                .get(company_id, &settings_seed(actor))
-                .await?
-                .withdrawal_markup_per_sack();
             sale.price_at_board(board.id(), board.price_per_sack(), markup)?;
             let name =
                 product_name(self.ports.products.as_ref(), company_id, own.product_id).await?;

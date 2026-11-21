@@ -628,3 +628,175 @@ async fn a_write_without_an_action_is_refused(pool: PgPool) {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_change_decided_on_other_settings_or_leaving_a_withdrawal_pending_writes_nothing(
+    pool: PgPool,
+) {
+    let writer = PgOperationWriter::new(pool.clone());
+    let settings = PgSettingsRepository::new(pool.clone());
+    let withdrawals = PgWithdrawalRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let read = settings.get(company_id, &action(company_id)).await.unwrap();
+    let pending = Withdrawal::new(
+        company_id,
+        Uuid::now_v7(),
+        None,
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        6_000_000,
+        Utc::now(),
+        None,
+    )
+    .unwrap();
+    done(
+        writer
+            .commit(Changes {
+                settings_read: Some(read.clone()),
+                withdrawals: vec![Write::Insert(pending.clone())],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+    let markup = Settings::restore(company_id, 1_200, None).unwrap();
+    done(
+        writer
+            .commit(Changes {
+                settings_read: Some(read.clone()),
+                settings: Some(markup.clone()),
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                settings_read: Some(read.clone()),
+                settings: Some(Settings::restore(company_id, 1_000, Some(250)).unwrap()),
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                settings_read: Some(markup.clone()),
+                settings: Some(Settings::restore(company_id, 1_200, Some(250)).unwrap()),
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+
+    assert_eq!(
+        settings.get(company_id, &action(company_id)).await.unwrap(),
+        markup
+    );
+    assert_eq!(withdrawals.pending(company_id).await.unwrap().len(), 1);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_lousa_leaving_a_sale_waiting_or_a_sale_missing_the_lousa_in_effect_writes_nothing(
+    pool: PgPool,
+) {
+    let writer = PgOperationWriter::new(pool.clone());
+    let settings = PgSettingsRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let product_id = Uuid::now_v7();
+    let read = settings.get(company_id, &action(company_id)).await.unwrap();
+    let transfer = |occurred_at| {
+        Sale::new(
+            company_id,
+            SaleDraft {
+                movement_id: Uuid::now_v7(),
+                source: SaleSource::Transfer,
+                ticket_id: None,
+                buyer_id: Some(Uuid::now_v7()),
+                product_id,
+                quantity: 6_000_000,
+                occurred_at,
+                harvest_id: None,
+            },
+            Utc::now(),
+        )
+        .unwrap()
+    };
+    let waiting = transfer(Utc::now() - Duration::minutes(30));
+    done(
+        writer
+            .commit(Changes {
+                settings_read: Some(read.clone()),
+                sales: vec![Write::Insert(waiting.clone())],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+
+    let entry = board(company_id, product_id);
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                settings_read: Some(read.clone()),
+                board_price: Some(entry.clone()),
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+    let mut priced = waiting.clone();
+    priced
+        .price_at_board(
+            entry.id(),
+            entry.price_per_sack(),
+            read.withdrawal_markup_per_sack(),
+        )
+        .unwrap();
+    done(
+        writer
+            .commit(Changes {
+                settings_read: Some(read.clone()),
+                board_price: Some(entry.clone()),
+                sales: vec![Write::Update(priced, CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+
+    let unpriced = transfer(Utc::now());
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                settings_read: Some(read.clone()),
+                sales: vec![Write::Insert(unpriced.clone())],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+    let mut at_lousa = unpriced;
+    at_lousa
+        .price_at_board(
+            entry.id(),
+            entry.price_per_sack(),
+            read.withdrawal_markup_per_sack(),
+        )
+        .unwrap();
+    done(
+        writer
+            .commit(Changes {
+                settings_read: Some(read),
+                sales: vec![Write::Insert(at_lousa)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+}

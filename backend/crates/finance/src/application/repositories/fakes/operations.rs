@@ -109,6 +109,14 @@ impl OperationWriter for FakeFinance {
         {
             return Ok(Outcome::Done(false));
         }
+        if let Some(read) = &changes.settings_read
+            && state
+                .settings
+                .get(&read.company_id())
+                .is_none_or(|current| current != read)
+        {
+            return Err(RepositoryError::Conflict("settings".into()));
+        }
         if let Some(refusal) = state.check(&changes)? {
             return refused(refusal);
         }
