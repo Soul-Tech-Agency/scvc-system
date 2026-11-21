@@ -47,6 +47,40 @@ W1-K is small and goes first. Then W1-N, W1-A, W1-I, and W1-W run in parallel; W
 
 ## 3. shared_kernel additions
 
+All from the kernel's catalog, unchanged; none is sensitive and none has `expires_at`.
+
+```rust
+// value_objects: text_enum, serde snake_case, ToSchema with feature http
+pub enum MovementKind { Entry, Exit, Transfer, Adjustment, Loss, Reversal }   // entry / exit / transfer / adjustment / loss / reversal
+pub enum TransferPurpose { Purchase, Sale, Correction }                        // purchase / sale / correction
+
+// events/party.rs
+pub struct MemberAdded { pub company_id: Uuid, pub company_name: String, pub user_id: Uuid }   // TYPE "MemberAdded"
+
+// events/inventory.rs
+pub struct ProductPurged { pub product_id: Uuid, pub company_id: Uuid }                          // TYPE "ProductPurged"
+pub struct MovementRegistered {                                                                  // TYPE "MovementRegistered"
+    pub movement_id: Uuid,
+    pub company_id: Uuid,
+    pub product_id: Uuid,
+    pub category: String,
+    pub kind: MovementKind,
+    pub transfer_purpose: Option<TransferPurpose>,
+    pub counterparty_id: Option<Uuid>,
+    pub source_ticket_id: Option<Uuid>,
+    pub input_purchase_id: Option<Uuid>,
+    pub purchase_id: Option<Uuid>,
+    pub reverses_id: Option<Uuid>,
+    pub occurred_at: DateTime<Utc>,
+    pub changes: Vec<BalanceChange>,
+}
+pub struct BalanceChange { pub company_id: Uuid, pub product_id: Uuid, pub owner_id: Option<Uuid>, pub harvest_id: Option<Uuid>, pub delta: i64 }
+```
+
+- Each event gets a round-trip test and its exact JSON test, like `CallerKind`: these payloads are frozen once published.
+- `MemberAdded` is published by `party` in #1; `notification` consumes it in this wave, so both sides use the kernel's struct.
+- Nothing else is added: `Template`, `ActorKind`, and `ProductCategory` belong to their modules.
+
 ## 4. notification
 
 ## 5. audit
