@@ -31,11 +31,11 @@ pub use /* usecase */ {CleanUpUseCase, CleanUpRequest, CleanUpResponse};
 #[derive(Clone)]
 pub struct AuthConfig { /* private */ }
 impl AuthConfig {
-    pub fn new(code_secret: Vec<u8>, log_codes: bool) -> Self;   // Debug prints the secret as "[redacted]"
+    pub fn new(code_secret: Vec<u8>, log_codes: bool) -> Result<Self, DomainError>;   // Debug prints the secret as "[redacted]"
 }
 ```
 
-- `code_secret` is the raw bytes of `AUTH_CODE_SECRET`; `app` refuses to start when it has fewer than 32 bytes. `log_codes` is `APP_ENV == development`. No `AppEnv` type crosses the boundary.
+- `code_secret` is the raw bytes of `AUTH_CODE_SECRET`. `AuthConfig::new` rejects fewer than 32 bytes with `DomainError::Invalid` (field `code_secret`), and `app`'s `Config` checks the same when it reads the environment; `app` turns either error into a configuration error and exits with failure at startup (Maestro decision, 2026-11-21). `log_codes` is `APP_ENV == development`. No `AppEnv` type crosses the boundary.
 - Out of slice #0, so not built: `party`'s subscribers for `ContactChangeConfirmed`, `CompanyPurgeConfirmed`, `CompanyExportReady`; `auth`'s for `ContactChangeRequested`, `CompanyPurgeRequested`, `CompanyPurged`.
 
 Job usecases (`System` only; any other caller gets `Forbidden("system")`):
@@ -139,10 +139,12 @@ pub struct ClientInfo { pub ip: Option<String>, pub user_agent: Option<String> }
 | Clear it on `DELETE /auth/sessions/current`, on `DELETE /auth/sessions/{id}` when `id` is the current session, and on `DELETE /auth/sessions` (end all) | `auth` handler, with `expired_session_cookie()` |
 | Read the cookie, call `authenticate_session`, insert `Caller` and `CurrentSession` | `app` middleware |
 | Cookie that doesn't authenticate: 401 `unauthenticated` **plus** `expired_session_cookie()`, so the browser drops it and the next `/auth/codes` works | `app` middleware |
-| Compute the IP (`CLIENT_IP_HEADER` rules, parsed as `IpAddr`, else the connection address) and the `User-Agent`; insert `ClientInfo` before the rate limit | `app` middleware (it reuses `ClientInfo` for the rate limit and `RequestHandled`) |
+| Compute the IP (`CLIENT_IP_HEADER`: with `x-forwarded-for`, its **last** address, the one the proxy appended, since earlier ones can be forged by the client; with `cf-connecting-ip`, its value; parsed as `IpAddr`, else the connection address) and the `User-Agent`; insert `ClientInfo` before the rate limit | `app` middleware (it reuses `ClientInfo` for the rate limit and `RequestHandled`) |
 | `Authorization: Bearer` present: the key is used and the cookie ignored (no `CurrentSession`, no CSRF check) | `app` middleware |
 | A key whose company `find_companies` doesn't return (removed): 401 | `app` middleware |
 | Rate limit: `POST /users` shares the `/auth/*` limiter (20 per minute per IP, 429 `too_many_requests`) | `app` middleware (user decision, 2026-11-20) |
+| The limiter's key is the IPv4 address, or the IPv6 address's /64 prefix (one client usually holds a whole /64) | `app` middleware (Maestro decision, 2026-11-21) |
+| 405 Method Not Allowed answers with the kernel's `ErrorBody` (`method_not_allowed`, "Requisição inválida."), like the unknown-route 404 | `app` (Maestro decision, 2026-11-21) |
 
 **In `auth`'s handlers**
 
