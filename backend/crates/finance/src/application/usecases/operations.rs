@@ -15,7 +15,7 @@ pub(crate) fn purchase_title(
     installments: Option<Vec<(NaiveDate, i64)>>,
     now: DateTime<Utc>,
 ) -> Result<Option<Title>, DomainError> {
-    let Some(value) = purchase.value() else {
+    let Some(value) = purchase.value().filter(|v| *v > 0) else {
         return Ok(None);
     };
     generated_title(
@@ -42,7 +42,7 @@ pub(crate) fn sale_title(
     category_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Option<Title>, DomainError> {
-    let (Some(buyer_id), Some(value)) = (sale.buyer_id(), sale.value()) else {
+    let (Some(buyer_id), Some(value)) = (sale.buyer_id(), sale.value().filter(|v| *v > 0)) else {
         return Ok(None);
     };
     if sale.status() != crate::enterprise::value_objects::CommercialStatus::Priced {
@@ -311,5 +311,21 @@ mod tests {
             (false, Some(TitleChange::Remove(_)))
         ));
         assert_eq!(undo_title(None, Utc::now()), (false, None));
+    }
+
+    #[test]
+    fn an_operation_worth_zero_has_no_title() {
+        let company_id = Uuid::now_v7();
+        let mut bought = crate::enterprise::entities::purchase::tests::purchase(company_id, 4);
+        bought
+            .set_spot_price(Some(
+                crate::enterprise::entities::SpotPrice::new(Uuid::now_v7(), 5_900, 0).unwrap(),
+            ))
+            .unwrap();
+        assert_eq!(bought.value(), Some(0));
+        assert_eq!(
+            purchase_title(&bought, "Milho", Uuid::now_v7(), None, Utc::now()).unwrap(),
+            None
+        );
     }
 }
