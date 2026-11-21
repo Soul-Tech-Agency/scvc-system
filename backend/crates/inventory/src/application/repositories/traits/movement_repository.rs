@@ -1,10 +1,11 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::events::EventEnvelope;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::{MovementAction, Outcome};
 use crate::enterprise::entities::Movement;
 use crate::enterprise::value_objects::MovementOrigin;
 
@@ -43,7 +44,7 @@ pub(crate) trait MovementRepository: Send + Sync {
     async fn register(
         &self,
         movements: Vec<Movement>,
-        action: &ActionPerformed,
+        action: MovementAction,
         events: &[EventEnvelope],
-    ) -> Result<Vec<Movement>, UseCaseError>;
+    ) -> Result<Outcome<Vec<Movement>>, RepositoryError>;
 }

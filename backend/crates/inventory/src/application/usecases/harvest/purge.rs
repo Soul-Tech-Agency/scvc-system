@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::snapshot;
 use crate::application::repositories::HarvestRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Harvest;
 
 pub(crate) struct PurgeHarvestRequest {
@@ -41,7 +42,7 @@ impl PurgeHarvestUseCase {
         let action =
             ActionPerformed::new(actor, "inventory.harvest.purge", "harvest", harvest.id())
                 .before(snapshot(&harvest));
-        self.harvest_repository.purge(&harvest, &action).await?;
+        accepted(self.harvest_repository.purge(&harvest, &action).await?)?;
 
         Ok(PurgeHarvestResponse { data: harvest })
     }

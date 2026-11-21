@@ -1,8 +1,9 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::Outcome;
 use crate::enterprise::entities::Product;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,18 +41,21 @@ pub(crate) trait ProductRepository: Send + Sync {
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Outcome<()>, RepositoryError>;
     async fn update(
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
-    async fn remove(&self, product: &Product, action: &ActionPerformed)
-    -> Result<(), UseCaseError>;
+    ) -> Result<Outcome<()>, RepositoryError>;
+    async fn remove(
+        &self,
+        product: &Product,
+        action: &ActionPerformed,
+    ) -> Result<Outcome<()>, RepositoryError>;
     async fn purge(
         &self,
         product: &Product,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), UseCaseError>;
+    ) -> Result<Outcome<()>, RepositoryError>;
 }

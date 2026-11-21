@@ -3,18 +3,21 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::events::EventEnvelope;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::corrupt;
-use crate::application::repositories::{MovementFilter, MovementRepository};
+use super::{corrupt, refuse_conflict};
+use crate::application::repositories::{
+    MovementAction, MovementFilter, MovementRepository, Outcome, Refusal,
+};
 use crate::enterprise::entities::stock_balance::{BalanceAddress, PricedLine};
-use crate::enterprise::entities::{BalanceState, Movement, MovementLine, price_lines};
+use crate::enterprise::entities::{
+    BalanceState, Movement, MovementLine, PricingError, price_lines,
+};
 use crate::enterprise::value_objects::MovementOrigin;
-use crate::enterprise::value_objects::rules::insufficient_stock;
 
 #[derive(FromRow)]
 struct MovementRow {
@@ -65,9 +68,6 @@ struct LockedHarvest {
     removed: bool,
 }
 
-const COLUMNS: &str = "m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason, \
-                       m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at";
-
 const FIND_VISIBLE: &str = "
 SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
        m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at
@@ -75,9 +75,13 @@ FROM inventory.movements m
 WHERE m.id = $1
   AND EXISTS (SELECT 1 FROM inventory.movement_lines l WHERE l.movement_id = m.id AND l.company_id = $2)";
 
-const FILTER: &str = "
-FROM inventory.movements m
-WHERE EXISTS (
+macro_rules! movement_filter {
+    () => {
+        "
+FROM inventory.movement_lines d
+JOIN inventory.movements m ON m.id = d.movement_id
+WHERE d.company_id = $1 AND (d.line = 1 OR m.company_id <> $1)
+  AND EXISTS (
     SELECT 1 FROM inventory.movement_lines l
     WHERE l.movement_id = m.id AND l.company_id = $1
       AND ($2::UUID IS NULL OR l.product_id = $2)
@@ -89,7 +93,17 @@ WHERE EXISTS (
   AND ($7::TEXT IS NULL OR m.origin = $7)
   AND ($8::UUID IS NULL OR m.origin_id = $8)
   AND ($9::TIMESTAMPTZ IS NULL OR m.occurred_at >= $9)
-  AND ($10::TIMESTAMPTZ IS NULL OR m.occurred_at < $10)";
+  AND ($10::TIMESTAMPTZ IS NULL OR m.occurred_at < $10)"
+    };
+}
+
+const LIST: &str = concat!(
+    "SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason, m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at",
+    movement_filter!(),
+    " ORDER BY d.created_at DESC, d.movement_id DESC LIMIT $11 OFFSET $12"
+);
+
+const COUNT: &str = concat!("SELECT count(*)", movement_filter!());
 
 const FIND_BY_ORIGIN: &str = "
 SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
@@ -120,6 +134,13 @@ FROM inventory.harvests
 WHERE id = ANY($1)
 ORDER BY id
 FOR SHARE";
+
+const CREATE_BALANCES: &str = "
+INSERT INTO inventory.stock_balances (company_id, product_id, owner_id, harvest_id, quantity, value)
+SELECT company_id, product_id, owner_id, harvest_id, 0, 0
+FROM UNNEST($1::UUID[], $2::UUID[], $3::UUID[], $4::UUID[]) AS k(company_id, product_id, owner_id, harvest_id)
+ORDER BY company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST
+ON CONFLICT ON CONSTRAINT stock_balances_key DO NOTHING";
 
 const LOCK_BALANCES: &str = "
 SELECT b.company_id, b.product_id, b.owner_id, b.harvest_id, b.quantity, b.value
@@ -159,10 +180,6 @@ FROM UNNEST($4::SMALLINT[], $5::UUID[], $6::UUID[], $7::UUID[], $8::UUID[], $9::
 
 pub(crate) struct PgMovementRepository {
     pool: PgPool,
-}
-
-fn repository(error: sqlx::Error) -> UseCaseError {
-    RepositoryError::from(error).into()
 }
 
 fn into_movement(row: MovementRow, lines: Vec<MovementLine>) -> Result<Movement, RepositoryError> {
@@ -221,14 +238,10 @@ async fn with_lines(
         .collect()
 }
 
-fn removed_conflict(what: &str) -> UseCaseError {
-    RepositoryError::Conflict(format!("{what}_removed")).into()
-}
-
 async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<HashSet<Uuid>, UseCaseError> {
+) -> Result<Outcome<HashSet<Uuid>>, RepositoryError> {
     let reversal = movements.iter().all(|m| m.kind() == MovementKind::Reversal);
     let mut products: Vec<Uuid> = movements
         .iter()
@@ -239,10 +252,9 @@ async fn lock_references(
     let locked = sqlx::query_as::<_, LockedProduct>(LOCK_PRODUCTS)
         .bind(&products)
         .fetch_all(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     if locked.len() != products.len() || (!reversal && locked.iter().any(|p| p.removed)) {
-        return Err(removed_conflict("product"));
+        return Ok(Outcome::Refused(Refusal::ProductNotFound));
     }
     let mut harvests: Vec<Uuid> = movements
         .iter()
@@ -259,25 +271,26 @@ async fn lock_references(
         let locked_harvests = sqlx::query_as::<_, LockedHarvest>(LOCK_HARVESTS)
             .bind(&harvests)
             .fetch_all(&mut *conn)
-            .await
-            .map_err(repository)?;
+            .await?;
         if locked_harvests.len() != harvests.len()
             || (!reversal && locked_harvests.iter().any(|h| h.removed))
         {
-            return Err(removed_conflict("harvest"));
+            return Ok(Outcome::Refused(Refusal::HarvestNotFound));
         }
     }
-    Ok(locked
-        .into_iter()
-        .filter(|p| p.category == "grain")
-        .map(|p| p.id)
-        .collect())
+    Ok(Outcome::Done(
+        locked
+            .into_iter()
+            .filter(|p| p.category == "grain")
+            .map(|p| p.id)
+            .collect(),
+    ))
 }
 
 async fn lock_balances(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<HashMap<BalanceAddress, BalanceState>, UseCaseError> {
+) -> Result<HashMap<BalanceAddress, BalanceState>, RepositoryError> {
     let mut addresses: Vec<BalanceAddress> = movements
         .iter()
         .flat_map(|m| {
@@ -288,14 +301,24 @@ async fn lock_balances(
         .collect();
     addresses.sort();
     addresses.dedup();
+    let companies: Vec<Uuid> = addresses.iter().map(|a| a.company_id).collect();
+    let products: Vec<Uuid> = addresses.iter().map(|a| a.product_id).collect();
+    let owners: Vec<Option<Uuid>> = addresses.iter().map(|a| a.owner_id).collect();
+    let harvests: Vec<Option<Uuid>> = addresses.iter().map(|a| a.harvest_id).collect();
+    sqlx::query(CREATE_BALANCES)
+        .bind(&companies)
+        .bind(&products)
+        .bind(&owners)
+        .bind(&harvests)
+        .execute(&mut *conn)
+        .await?;
     let rows = sqlx::query_as::<_, BalanceRow>(LOCK_BALANCES)
-        .bind(addresses.iter().map(|a| a.company_id).collect::<Vec<_>>())
-        .bind(addresses.iter().map(|a| a.product_id).collect::<Vec<_>>())
-        .bind(addresses.iter().map(|a| a.owner_id).collect::<Vec<_>>())
-        .bind(addresses.iter().map(|a| a.harvest_id).collect::<Vec<_>>())
+        .bind(&companies)
+        .bind(&products)
+        .bind(&owners)
+        .bind(&harvests)
         .fetch_all(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -329,7 +352,10 @@ fn advance(balances: &mut HashMap<BalanceAddress, BalanceState>, priced: &[Price
     }
 }
 
-async fn apply(conn: &mut PgConnection, mut priced: Vec<PricedLine>) -> Result<(), UseCaseError> {
+async fn apply(
+    conn: &mut PgConnection,
+    mut priced: Vec<PricedLine>,
+) -> Result<bool, RepositoryError> {
     priced.sort_by_key(|l| l.address);
     for line in priced {
         let a = line.address;
@@ -342,8 +368,7 @@ async fn apply(conn: &mut PgConnection, mut priced: Vec<PricedLine>) -> Result<(
                 .bind(line.quantity)
                 .bind(line.cost)
                 .execute(&mut *conn)
-                .await
-                .map_err(repository)?;
+                .await?;
         } else {
             let done = sqlx::query(DECREASE)
                 .bind(a.company_id)
@@ -353,17 +378,16 @@ async fn apply(conn: &mut PgConnection, mut priced: Vec<PricedLine>) -> Result<(
                 .bind(-line.quantity)
                 .bind(line.cost)
                 .execute(&mut *conn)
-                .await
-                .map_err(repository)?;
+                .await?;
             if done.rows_affected() == 0 {
-                return Err(insufficient_stock().into());
+                return Ok(false);
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
-async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), UseCaseError> {
+async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), RepositoryError> {
     sqlx::query(INSERT_MOVEMENT)
         .bind(movement.id())
         .bind(movement.company_id())
@@ -377,8 +401,7 @@ async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), UseC
         .bind(movement.occurred_at())
         .bind(movement.created_at())
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     let lines = movement.lines();
     sqlx::query(INSERT_LINES)
         .bind(movement.id())
@@ -392,8 +415,7 @@ async fn insert(conn: &mut PgConnection, movement: &Movement) -> Result<(), UseC
         .bind(lines.iter().map(|l| l.quantity).collect::<Vec<_>>())
         .bind(lines.iter().map(|l| l.cost).collect::<Vec<_>>())
         .execute(&mut *conn)
-        .await
-        .map_err(repository)?;
+        .await?;
     Ok(())
 }
 
@@ -427,10 +449,7 @@ impl MovementRepository for PgMovementRepository {
     ) -> Result<Page<Movement>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         let kind = filter.kind.map(|k| k.as_str());
-        let select = format!(
-            "SELECT {COLUMNS} {FILTER} ORDER BY m.created_at DESC, m.id DESC LIMIT $11 OFFSET $12"
-        );
-        let rows = sqlx::query_as::<_, MovementRow>(sqlx::AssertSqlSafe(select))
+        let rows = sqlx::query_as::<_, MovementRow>(LIST)
             .bind(company_id)
             .bind(filter.product_id)
             .bind(filter.owner_id)
@@ -443,22 +462,23 @@ impl MovementRepository for PgMovementRepository {
             .bind(filter.to)
             .bind(page.limit())
             .bind(page.offset())
+            .persistent(false)
             .fetch_all(&mut *conn)
             .await?;
-        let total: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {FILTER}")))
-                .bind(company_id)
-                .bind(filter.product_id)
-                .bind(filter.owner_id)
-                .bind(filter.harvest_id)
-                .bind(kind)
-                .bind(filter.used_in_harvest_id)
-                .bind(filter.origin.as_deref())
-                .bind(filter.origin_id)
-                .bind(filter.from)
-                .bind(filter.to)
-                .fetch_one(&mut *conn)
-                .await?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .bind(company_id)
+            .bind(filter.product_id)
+            .bind(filter.owner_id)
+            .bind(filter.harvest_id)
+            .bind(kind)
+            .bind(filter.used_in_harvest_id)
+            .bind(filter.origin.as_deref())
+            .bind(filter.origin_id)
+            .bind(filter.from)
+            .bind(filter.to)
+            .persistent(false)
+            .fetch_one(&mut *conn)
+            .await?;
         Ok(Page {
             items: with_lines(&mut conn, rows).await?,
             total,
@@ -490,22 +510,36 @@ impl MovementRepository for PgMovementRepository {
     async fn register(
         &self,
         movements: Vec<Movement>,
-        action: &ActionPerformed,
+        action: MovementAction,
         events: &[EventEnvelope],
-    ) -> Result<Vec<Movement>, UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(repository)?;
-        let grain = lock_references(&mut tx, &movements).await?;
+    ) -> Result<Outcome<Vec<Movement>>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let grain = match lock_references(&mut tx, &movements).await? {
+            Outcome::Done(grain) => grain,
+            Outcome::Refused(refusal) => return Ok(Outcome::Refused(refusal)),
+        };
         let mut balances = lock_balances(&mut tx, &movements).await?;
         let mut saved = Vec::with_capacity(movements.len());
         for mut movement in movements {
-            let priced = price_lines(&mut movement, &balances, &grain)?;
+            let priced = match price_lines(&mut movement, &balances, &grain) {
+                Ok(priced) => priced,
+                Err(PricingError::InsufficientStock) => {
+                    return Ok(Outcome::Refused(Refusal::InsufficientStock));
+                }
+                Err(PricingError::TooLarge) => return Ok(Outcome::Refused(Refusal::TooLarge)),
+            };
             advance(&mut balances, &priced);
-            apply(&mut tx, priced).await?;
-            insert(&mut tx, &movement).await?;
+            if !apply(&mut tx, priced).await? {
+                return Ok(Outcome::Refused(Refusal::InsufficientStock));
+            }
+            if let Err(error) = insert(&mut tx, &movement).await {
+                return refuse_conflict(error, "movements_reversal_key", Refusal::NotReversible);
+            }
             saved.push(movement);
         }
-        outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository)?;
-        Ok(saved)
+        let action = action(&saved);
+        outbox::enqueue(&mut tx, &action, events).await?;
+        tx.commit().await?;
+        Ok(Outcome::Done(saved))
     }
 }

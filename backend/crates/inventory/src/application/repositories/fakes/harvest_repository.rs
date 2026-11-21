@@ -3,31 +3,32 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeInventory, paginate};
-use crate::application::repositories::{HarvestCost, HarvestFilter, HarvestRepository};
+use crate::application::repositories::{
+    HarvestCost, HarvestFilter, HarvestRepository, Outcome, Refusal,
+};
 use crate::enterprise::entities::Harvest;
 use crate::enterprise::value_objects::MovementOrigin;
-use crate::enterprise::value_objects::rules::{harvest_has_stock, harvest_in_use, harvest_overlap};
 
 impl FakeInventory {
     fn save_harvest(
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         if state.harvests.iter().any(|h| h.overlaps(harvest)) {
-            return Err(harvest_overlap().into());
+            return Ok(Outcome::Refused(Refusal::HarvestOverlap));
         }
         match state.harvests.iter_mut().find(|h| h.id() == harvest.id()) {
             Some(stored) => *stored = harvest.clone(),
             None => state.harvests.push(harvest.clone()),
         }
         state.record(action, &[]);
-        Ok(())
+        Ok(Outcome::Done(()))
     }
 }
 
@@ -88,7 +89,7 @@ impl HarvestRepository for FakeInventory {
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         self.save_harvest(harvest, action)
     }
 
@@ -96,7 +97,7 @@ impl HarvestRepository for FakeInventory {
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         self.save_harvest(harvest, action)
     }
 
@@ -104,33 +105,37 @@ impl HarvestRepository for FakeInventory {
         &self,
         harvest: &Harvest,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         if state
             .balances
             .iter()
             .any(|(a, b)| a.harvest_id == Some(harvest.id()) && b.quantity != 0)
         {
-            return Err(harvest_has_stock().into());
+            return Ok(Outcome::Refused(Refusal::HarvestHasStock));
         }
         if let Some(stored) = state.harvests.iter_mut().find(|h| h.id() == harvest.id()) {
             *stored = harvest.clone();
         }
         state.record(action, &[]);
-        Ok(())
+        Ok(Outcome::Done(()))
     }
 
-    async fn purge(&self, harvest: &Harvest, action: &ActionPerformed) -> Result<(), UseCaseError> {
+    async fn purge(
+        &self,
+        harvest: &Harvest,
+        action: &ActionPerformed,
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         if state.movements.iter().any(|m| {
             m.used_in_harvest_id() == Some(harvest.id())
                 || m.lines().iter().any(|l| l.harvest_id == Some(harvest.id()))
         }) {
-            return Err(harvest_in_use().into());
+            return Ok(Outcome::Refused(Refusal::HarvestInUse));
         }
         state.harvests.retain(|h| h.id() != harvest.id());
         state.record(action, &[]);
-        Ok(())
+        Ok(Outcome::Done(()))
     }
 
     async fn costs(
