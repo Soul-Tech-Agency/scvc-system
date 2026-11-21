@@ -12,4 +12,4 @@ CREATE TABLE outbox.events (
   failed_at       TIMESTAMPTZ
 );
 
-CREATE INDEX events_pending_idx ON outbox.events (created_at, id) WHERE failed_at IS NULL;
+CREATE INDEX events_pending_idx ON outbox.events (event_type, created_at, id) WHERE failed_at IS NULL;
