@@ -276,6 +276,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_partner_purge_never_matches_an_actor_with_the_same_id() {
+        let fake = FakeAudit::new();
+        let partner_id = Uuid::now_v7();
+        fake.state().changes.push(record_about(&[], partner_id));
+
+        let response = usecase(&fake)
+            .handle(
+                &Caller::system(None),
+                request(SubjectKind::Partner, partner_id, Uuid::now_v7()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.change_records, 0);
+        assert_eq!(fake.state().changes[0].actor_id(), Some(partner_id));
+    }
+
+    #[tokio::test]
     async fn works_in_batches_of_five_hundred() {
         let fake = FakeAudit::new();
         let user_id = Uuid::now_v7();

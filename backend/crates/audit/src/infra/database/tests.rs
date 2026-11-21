@@ -896,3 +896,82 @@ async fn purged_ids_are_replaced_in_the_entity_id_and_inside_the_json(pool: PgPo
     .unwrap();
     assert_eq!(leftovers, 0);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_partner_purge_ignores_the_actor_and_replaces_every_personal_field(pool: PgPool) {
+    setup(&pool).await;
+    let changes = PgChangeRecordRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let partner_id = Uuid::now_v7();
+    let acting_with_the_same_id = change_about(company_id, partner_id, &[]);
+    let about_partner = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        before: Some(json!({
+            "name": "Ana",
+            "phone": "+5514999999999",
+            "document": "52998224725",
+            "drivers": [{ "name": "Bia" }, { "name": "Caio" }],
+            "types": ["producer"],
+        })),
+        after: Some(
+            json!({ "name": "Ana Souza", "phone": "+5514988888888", "types": ["producer"] }),
+        ),
+        personal_fields: vec![
+            "/name".into(),
+            "/phone".into(),
+            "/document".into(),
+            "/drivers/0/name".into(),
+            "/drivers/1/name".into(),
+        ],
+        subject_ids: vec![partner_id],
+        ..change_record::tests::fields(ActorKind::System, None)
+    })
+    .unwrap();
+    for record in [&acting_with_the_same_id, &about_partner] {
+        changes.register(record, NONE).await.unwrap();
+    }
+
+    let response = anonymize_usecase(&pool)
+        .handle(
+            &Caller::system(None),
+            AnonymizeRecordsRequest {
+                kind: SubjectKind::Partner,
+                subject_id: partner_id,
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "audit.PartnerPurged",
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.change_records, 1);
+    assert_eq!(
+        changes
+            .find(company_id, acting_with_the_same_id.id())
+            .await
+            .unwrap(),
+        Some(acting_with_the_same_id)
+    );
+    let stored = changes
+        .find(company_id, about_partner.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored.before(),
+        Some(&json!({
+            "name": "[anonymized]",
+            "phone": "[anonymized]",
+            "document": "[anonymized]",
+            "drivers": [{ "name": "[anonymized]" }, { "name": "[anonymized]" }],
+            "types": ["producer"],
+        }))
+    );
+    assert_eq!(
+        stored.after(),
+        Some(&json!({ "name": "[anonymized]", "phone": "[anonymized]", "types": ["producer"] }))
+    );
+}

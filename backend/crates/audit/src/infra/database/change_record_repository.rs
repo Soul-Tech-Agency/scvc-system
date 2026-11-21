@@ -12,7 +12,7 @@ use crate::application::repositories::traits::change_record_repository::{
 };
 use crate::application::repositories::traits::{LateCheck, RegisterOutcome};
 use crate::enterprise::entities::{ChangeRecord, ChangeRecordFields, PurgedSubject};
-use crate::enterprise::value_objects::ActorKind;
+use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 const COLUMNS: &str = "id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id, \
     before, after, personal_fields, subject_ids, occurred_at, anonymized_at";
@@ -205,11 +205,12 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         let mut tx = self.pool.begin().await?;
         let mut records = sqlx::query_as::<_, ChangeRecordRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM audit.change_records \
-             WHERE actor_id = $1 OR subject_ids @> ARRAY[$1::uuid] \
+             WHERE subject_ids @> ARRAY[$1::uuid] OR ($3 AND actor_id = $1) \
              ORDER BY occurred_at, id LIMIT $2 FOR UPDATE"
         )))
         .bind(subject.subject_id())
         .bind(limit)
+        .bind(subject.kind() == SubjectKind::User)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()

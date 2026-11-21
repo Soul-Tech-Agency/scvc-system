@@ -13,6 +13,7 @@ use super::traits::purged_subject_repository::PurgedSubjectRepository;
 use super::traits::request_record_repository::{RequestRecordFilter, RequestRecordRepository};
 use super::traits::{LateCheck, RegisterOutcome};
 use crate::enterprise::entities::{ChangeRecord, PurgedSubject, RequestRecord};
+use crate::enterprise::value_objects::SubjectKind;
 
 #[derive(Default)]
 pub(crate) struct FakeState {
@@ -258,7 +259,10 @@ impl ChangeRecordRepository for FakeAudit {
         for record in state
             .changes
             .iter_mut()
-            .filter(|record| record.actor_id() == Some(id) || record.subject_ids().contains(&id))
+            .filter(|record| {
+                record.subject_ids().contains(&id)
+                    || (subject.kind() == SubjectKind::User && record.actor_id() == Some(id))
+            })
             .take(usize::try_from(limit).unwrap())
         {
             if record.anonymize(subject, now) {
