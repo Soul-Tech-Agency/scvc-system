@@ -509,10 +509,10 @@ async fn write_freight(
 impl OperationWriter for PgOperationWriter {
     async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        if let Some(entry) = &changes.inbox {
-            if !inbox::record(&mut tx, INBOX, entry).await? {
-                return Ok(Outcome::Done(false));
-            }
+        if let Some(entry) = &changes.inbox
+            && !inbox::record(&mut tx, INBOX, entry).await?
+        {
+            return Ok(Outcome::Done(false));
         }
         if let Some(settings) = &changes.settings {
             write_settings(&mut tx, settings).await?;

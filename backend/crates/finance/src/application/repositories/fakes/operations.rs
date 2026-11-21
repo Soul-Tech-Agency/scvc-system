@@ -36,21 +36,20 @@ impl State {
                 Write::Insert(_) => true,
                 Write::Update(_, status) => *status == CommercialStatus::Pending,
             };
-            if let Some(spot) = write.entity().spot_price().filter(|_| fresh) {
-                if !self
+            if let Some(spot) = write.entity().spot_price().filter(|_| fresh)
+                && !self
                     .board_prices
                     .iter()
                     .any(|b| b.id() == spot.board_price_id())
-                {
-                    return Ok(Some(Refusal::BoardPriceNotFound));
-                }
+            {
+                return Ok(Some(Refusal::BoardPriceNotFound));
             }
         }
         for write in &changes.input_purchases {
-            if let Write::Insert(purchase) = write {
-                if !self.category_live(purchase.company_id(), purchase.category_id()) {
-                    return Ok(Some(Refusal::CategoryNotFound));
-                }
+            if let Write::Insert(purchase) = write
+                && !self.category_live(purchase.company_id(), purchase.category_id())
+            {
+                return Ok(Some(Refusal::CategoryNotFound));
             }
         }
         for (_, transaction) in &changes.settlements {
@@ -77,24 +76,24 @@ impl State {
 impl OperationWriter for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
         let mut state = self.state();
-        if let Some(inbox) = &changes.inbox {
-            if state.inbox.contains(&(inbox.event_id, inbox.subscriber)) {
-                return Ok(Outcome::Done(false));
-            }
+        if let Some(inbox) = &changes.inbox
+            && state.inbox.contains(&(inbox.event_id, inbox.subscriber))
+        {
+            return Ok(Outcome::Done(false));
         }
         if let Some(refusal) = state.check(&changes)? {
             return refused(refusal);
         }
-        if let Some(board_price) = &changes.board_price {
-            if state.board_prices.iter().any(|b| {
+        if let Some(board_price) = &changes.board_price
+            && state.board_prices.iter().any(|b| {
                 b.company_id() == board_price.company_id()
                     && b.product_id() == board_price.product_id()
                     && b.effective_at() == board_price.effective_at()
-            }) {
-                return Err(RepositoryError::Conflict(
-                    "board_prices_effective_key".into(),
-                ));
-            }
+            })
+        {
+            return Err(RepositoryError::Conflict(
+                "board_prices_effective_key".into(),
+            ));
         }
         let mut next = State {
             purchases: state.purchases.clone(),

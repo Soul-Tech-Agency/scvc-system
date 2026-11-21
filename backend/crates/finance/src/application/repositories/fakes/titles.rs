@@ -153,7 +153,7 @@ impl SettlementRepository for FakeFinance {
             .filter(|s| filter.to.is_none_or(|d| s.settled_on() <= d))
             .cloned()
             .collect();
-        items.sort_by(|a, b| (b.settled_on(), b.id()).cmp(&(a.settled_on(), a.id())));
+        items.sort_by_key(|i| std::cmp::Reverse((i.settled_on(), i.id())));
         Ok(paginate(items, page))
     }
 
@@ -169,10 +169,10 @@ impl SettlementRepository for FakeFinance {
             return refused(refusal);
         }
         let change = TitleChange::Update(title.clone());
-        if let Some(refusal) = state.check_title(&change)? {
-            if refusal != Refusal::CategoryNotFound {
-                return refused(refusal);
-            }
+        if let Some(refusal) = state.check_title(&change)?
+            && refusal != Refusal::CategoryNotFound
+        {
+            return refused(refusal);
         }
         state.apply_title(&change);
         state.settlements.push(settlement.clone());
@@ -190,10 +190,10 @@ impl SettlementRepository for FakeFinance {
     ) -> Result<Outcome<()>, RepositoryError> {
         let mut state = self.state();
         let change = TitleChange::Update(title.clone());
-        if let Some(refusal) = state.check_title(&change)? {
-            if refusal != Refusal::CategoryNotFound {
-                return refused(refusal);
-            }
+        if let Some(refusal) = state.check_title(&change)?
+            && refusal != Refusal::CategoryNotFound
+        {
+            return refused(refusal);
         }
         state.apply_title(&change);
         if let Some(slot) = state
@@ -203,14 +203,13 @@ impl SettlementRepository for FakeFinance {
         {
             *slot = settlement.clone();
         }
-        if let Some(transaction) = transaction {
-            if let Some(slot) = state
+        if let Some(transaction) = transaction
+            && let Some(slot) = state
                 .transactions
                 .iter_mut()
                 .find(|t| t.id() == transaction.id())
-            {
-                *slot = transaction.clone();
-            }
+        {
+            *slot = transaction.clone();
         }
         state.record(action, &[]);
         Ok(Outcome::Done(()))

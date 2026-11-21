@@ -62,10 +62,10 @@ impl ApplyMovementUseCase {
             ..Changes::default()
         };
         if movement.category != GRAIN {
-            if movement.kind == MovementKind::Reversal {
-                if let Some(id) = movement.input_purchase_id {
-                    self.undo_input_purchase(actor, id, &mut changes).await?;
-                }
+            if movement.kind == MovementKind::Reversal
+                && let Some(id) = movement.input_purchase_id
+            {
+                self.undo_input_purchase(actor, id, &mut changes).await?;
             }
         } else {
             match (movement.kind, movement.transfer_purpose) {

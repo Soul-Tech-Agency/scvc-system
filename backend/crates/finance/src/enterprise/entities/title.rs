@@ -176,6 +176,7 @@ impl Title {
         self.installments.iter().map(Installment::amount).sum()
     }
 
+    #[cfg(test)]
     pub(crate) fn settled(&self) -> i64 {
         self.installments.iter().map(Installment::settled).sum()
     }
@@ -196,6 +197,7 @@ impl Title {
             .min()
     }
 
+    #[cfg(test)]
     pub(crate) fn installment(&self, number: i16) -> Option<&Installment> {
         self.installments.iter().find(|i| i.number == number)
     }

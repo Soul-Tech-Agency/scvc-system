@@ -63,6 +63,7 @@ impl Transaction {
         self.deleted_at = Some(now);
     }
 
+    #[cfg(test)]
     pub(crate) fn signed_amount(&self) -> i64 {
         self.direction.signed(self.amount)
     }

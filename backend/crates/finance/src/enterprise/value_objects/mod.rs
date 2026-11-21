@@ -12,6 +12,7 @@ macro_rules! stored_enum {
                 }
             }
 
+            #[allow(dead_code)]
             pub(crate) fn parse(value: &str) -> Result<Self, shared_kernel::DomainError> {
                 match value {
                     $($text => Ok(Self::$variant),)+
@@ -144,6 +145,7 @@ impl CashDirection {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn signed(&self, amount: i64) -> i64 {
         match self {
             Self::In => amount,

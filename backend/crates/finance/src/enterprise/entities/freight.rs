@@ -188,6 +188,7 @@ impl Freight {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn draft(&self) -> &FreightDraft {
         &self.draft
     }

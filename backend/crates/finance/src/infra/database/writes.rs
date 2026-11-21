@@ -93,10 +93,10 @@ pub(crate) async fn check_transactions(
         if opening.is_some_and(|o| transaction.occurred_on() < o) {
             return Ok(Some(Refusal::BeforeOpening));
         }
-        if let Some(category_id) = transaction.origin().category_id() {
-            if !share_category(conn, transaction.company_id(), category_id).await? {
-                return Ok(Some(Refusal::CategoryNotFound));
-            }
+        if let Some(category_id) = transaction.origin().category_id()
+            && !share_category(conn, transaction.company_id(), category_id).await?
+        {
+            return Ok(Some(Refusal::CategoryNotFound));
         }
     }
     Ok(None)

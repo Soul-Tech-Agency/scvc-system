@@ -90,7 +90,7 @@ impl BoardPriceRepository for FakeFinance {
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| (b.effective_at(), b.id()).cmp(&(a.effective_at(), a.id())));
+        items.sort_by_key(|i| std::cmp::Reverse((i.effective_at(), i.id())));
         Ok(paginate(items, page))
     }
 
@@ -146,7 +146,7 @@ impl PurchaseRepository for FakeFinance {
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| (b.purchased_on(), b.id()).cmp(&(a.purchased_on(), a.id())));
+        items.sort_by_key(|i| std::cmp::Reverse((i.purchased_on(), i.id())));
         Ok(paginate(items, page))
     }
 }
@@ -209,7 +209,7 @@ impl SaleRepository for FakeFinance {
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| (b.sold_on(), b.id()).cmp(&(a.sold_on(), a.id())));
+        items.sort_by_key(|i| std::cmp::Reverse((i.sold_on(), i.id())));
         Ok(paginate(items, page))
     }
 }
@@ -270,7 +270,7 @@ impl WithdrawalRepository for FakeFinance {
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| (b.withdrawn_on(), b.id()).cmp(&(a.withdrawn_on(), a.id())));
+        items.sort_by_key(|i| std::cmp::Reverse((i.withdrawn_on(), i.id())));
         Ok(paginate(items, page))
     }
 }
@@ -309,7 +309,7 @@ impl InputPurchaseRepository for FakeFinance {
             .filter(|p| filter.to.is_none_or(|d| p.purchased_on() <= d))
             .cloned()
             .collect();
-        items.sort_by(|a, b| (b.purchased_on(), b.id()).cmp(&(a.purchased_on(), a.id())));
+        items.sort_by_key(|i| std::cmp::Reverse((i.purchased_on(), i.id())));
         Ok(paginate(items, page))
     }
 }
@@ -343,7 +343,7 @@ impl FreightRepository for FakeFinance {
             .filter(|f| filter.to.is_none_or(|at| f.created_at() < at))
             .cloned()
             .collect();
-        items.sort_by(|a, b| (b.created_at(), b.id()).cmp(&(a.created_at(), a.id())));
+        items.sort_by_key(|i| std::cmp::Reverse((i.created_at(), i.id())));
         Ok(paginate(items, page))
     }
 }

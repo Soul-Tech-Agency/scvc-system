@@ -63,6 +63,7 @@ pub(crate) struct Withdrawal {
 }
 
 impl Withdrawal {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         company_id: Uuid,
         movement_id: Uuid,

@@ -61,10 +61,6 @@ impl FakeFinance {
         self.state().accounts.push(account);
     }
 
-    pub(crate) fn add_category(&self, category: Category) {
-        self.state().categories.push(category);
-    }
-
     pub(crate) fn add_title(&self, title: Title) {
         self.state().titles.push(title);
     }
@@ -95,10 +91,6 @@ impl FakeFinance {
 
     pub(crate) fn add_input_purchase(&self, input_purchase: InputPurchase) {
         self.state().input_purchases.push(input_purchase);
-    }
-
-    pub(crate) fn add_freight(&self, freight: Freight) {
-        self.state().freights.push(freight);
     }
 
     pub(crate) fn set_settings(&self, settings: Settings) {

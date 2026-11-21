@@ -63,10 +63,10 @@ impl UpdateSaleUseCase {
         if sale.status() != CommercialStatus::Pending {
             return Err(sale_not_pending().into());
         }
-        if let Some(Some(buyer_id)) = request.buyer_id {
-            if !self.ports.partners.exists(company_id, buyer_id).await? {
-                return Err(UseCaseError::NotFound("partner"));
-            }
+        if let Some(Some(buyer_id)) = request.buyer_id
+            && !self.ports.partners.exists(company_id, buyer_id).await?
+        {
+            return Err(UseCaseError::NotFound("partner"));
         }
         let before = snapshot::sale(&sale);
         sale.update(request.buyer_id, request.price_per_sack)?;
