@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as WeighingState;
+use super::enums;
 use crate::application::usecases::ticket::get::GetTicketRequest;
 use crate::application::usecases::ticket::list::ListTicketsRequest;
 use crate::application::usecases::ticket::purge::PurgeTicketRequest;
@@ -19,6 +20,7 @@ use crate::application::usecases::ticket::remove::RemoveTicketRequest;
 use crate::application::usecases::ticket::repost::RepostTicketRequest;
 use crate::application::usecases::ticket::revert::RevertTicketRequest;
 use crate::enterprise::entities::Ticket;
+use shared_kernel::value_objects::PartnerType;
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +32,7 @@ pub(crate) struct ProductBody {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ParticipantBody {
+    #[schema(value_type = PartnerType)]
     partner_type: String,
     external_id: String,
     name: String,
@@ -55,6 +58,7 @@ pub(crate) struct RegisterTicketBody {
     scale_id: Uuid,
     external_id: String,
     scale_code: String,
+    #[schema(value_type = enums::TicketDirection)]
     direction: String,
     tare_weight_kg: i32,
     gross_weight_kg: i32,
@@ -89,12 +93,15 @@ pub(crate) struct ListTicketsQuery {
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
     scale_code: Option<String>,
+    #[param(value_type = Option<enums::TicketDirection>)]
     direction: Option<String>,
+    #[param(value_type = Option<enums::TicketStockStatus>)]
     stock_status: Option<String>,
     product_alias_id: Option<Uuid>,
     participant_alias_id: Option<Uuid>,
     product_id: Option<Uuid>,
     partner_id: Option<Uuid>,
+    #[param(value_type = Option<PartnerType>)]
     partner_type: Option<String>,
 }
 
@@ -106,7 +113,7 @@ pub(crate) struct TicketProductData {
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct TicketParticipantData {
-    partner_type: String,
+    partner_type: PartnerType,
     name: String,
     alias_id: Uuid,
 }
@@ -128,7 +135,7 @@ pub(crate) struct TicketData {
     scale_id: Uuid,
     external_id: String,
     scale_code: String,
-    direction: String,
+    direction: enums::TicketDirection,
     tare_weight_kg: i32,
     gross_weight_kg: i32,
     net_weight_kg: i32,
@@ -140,7 +147,7 @@ pub(crate) struct TicketData {
     product: Option<TicketProductData>,
     participants: Vec<TicketParticipantData>,
     discounts: Vec<TicketDiscountData>,
-    stock_status: String,
+    stock_status: enums::TicketStockStatus,
     stock_movement_id: Option<Uuid>,
     stock_rejection: Option<String>,
     harvest_id: Option<Uuid>,
@@ -159,7 +166,7 @@ impl From<&Ticket> for TicketData {
             scale_id: ticket.scale_id(),
             external_id: ticket.external_id().to_string(),
             scale_code: ticket.scale_code().to_string(),
-            direction: ticket.direction().as_str().to_string(),
+            direction: ticket.direction().into(),
             tare_weight_kg: ticket.tare_weight_kg(),
             gross_weight_kg: ticket.gross_weight_kg(),
             net_weight_kg: ticket.net_weight_kg(),
@@ -180,7 +187,7 @@ impl From<&Ticket> for TicketData {
                 .participants()
                 .iter()
                 .map(|p| TicketParticipantData {
-                    partner_type: p.partner_type.as_str().to_string(),
+                    partner_type: p.partner_type,
                     name: p.name.clone(),
                     alias_id: p.alias_id,
                 })
@@ -196,7 +203,7 @@ impl From<&Ticket> for TicketData {
                     weight_kg: d.weight_kg,
                 })
                 .collect(),
-            stock_status: stock.status.as_str().to_string(),
+            stock_status: stock.status.into(),
             stock_movement_id: stock.movement_id,
             stock_rejection: stock.rejection.clone(),
             harvest_id: stock.harvest_id,

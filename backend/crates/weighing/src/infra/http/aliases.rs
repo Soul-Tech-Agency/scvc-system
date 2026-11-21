@@ -16,12 +16,13 @@ use crate::application::usecases::product_alias::get::GetProductAliasRequest;
 use crate::application::usecases::product_alias::list::ListProductAliasesRequest;
 use crate::application::usecases::product_alias::update::UpdateProductAliasRequest;
 use crate::enterprise::entities::{DiscountAlias, ParticipantAlias, ProductAlias};
+use shared_kernel::value_objects::PartnerType;
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ParticipantAliasData {
     id: Uuid,
     scale_id: Uuid,
-    partner_type: String,
+    partner_type: PartnerType,
     external_id: String,
     name: String,
     partner_id: Option<Uuid>,
@@ -34,7 +35,7 @@ impl From<&ParticipantAlias> for ParticipantAliasData {
         Self {
             id: alias.id(),
             scale_id: alias.scale_id(),
-            partner_type: alias.partner_type().as_str().to_string(),
+            partner_type: alias.partner_type(),
             external_id: alias.external_id().to_string(),
             name: alias.name().to_string(),
             partner_id: alias.partner_id(),
@@ -127,6 +128,7 @@ pub(crate) struct ListParticipantAliasesQuery {
     page: Option<u32>,
     per_page: Option<u32>,
     scale_id: Option<Uuid>,
+    #[param(value_type = Option<PartnerType>)]
     partner_type: Option<String>,
     linked: Option<bool>,
     partner_id: Option<Uuid>,

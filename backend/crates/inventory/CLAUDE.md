@@ -294,7 +294,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `movement:create` | origin `Manual`; see Movement, Stock and owners, and Transfer between companies; a `Reversal` never comes in its request (see Tickets and Reversing a movement), nor a `Purchase` transfer, which comes only from `finance` (see Purchases); for a product outside `Grain`, a manual `Entry` and an `Adjustment` increase carry the `cost` the user types (see Average cost); updates the balances in the same transaction (see Concurrency) |
-| get / list | owner or `movement:read` | with its lines; see Transfer between companies for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
+| get / list | owner or `movement:read` | with its lines and `reversed_by`: the id of the `Reversal` whose origin is the movement, or `None` when it wasn't reversed; see Transfer between companies for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `own_stock` (a line of the active company in the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
 | post_ticket_stock | `System` only | `PostTicketStockUseCase`; see Tickets |
 | reverse_ticket_stock | `System` only | `ReverseTicketStockUseCase`; see Tickets |
 | reverse | owner or `movement:create` | `ReverseMovementUseCase`; see Reversing a movement |
@@ -306,7 +306,7 @@ stock_balance:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory` |
+| list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, and the product's `category` and `subcategory` |
 | get / register / update / remove / purge | — | not exposed |
 
 ## Concurrency

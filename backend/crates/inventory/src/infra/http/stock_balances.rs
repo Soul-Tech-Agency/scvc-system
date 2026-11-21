@@ -6,6 +6,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as InventoryState;
+use super::enums;
 use crate::application::usecases::stock_balance::list::ListStockBalancesRequest;
 use crate::enterprise::entities::StockBalance;
 
@@ -17,8 +18,10 @@ pub(crate) struct ListStockBalancesQuery {
     product_id: Option<Uuid>,
     owner_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
+    #[param(value_type = Option<enums::ProductCategory>)]
     category: Option<String>,
     subcategory: Option<String>,
+    own_stock: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -60,7 +63,7 @@ pub(crate) struct StockBalanceListResponse {
         (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
-        (status = 422, description = "Paginação inválida", body = ErrorBody),
+        (status = 422, description = "Paginação inválida ou `own_stock` com `owner_id`", body = ErrorBody),
         (status = 500, description = "Erro interno", body = ErrorBody),
     ),
     security(("session" = []), ("integration_key" = []))
@@ -80,6 +83,7 @@ pub(crate) async fn list(
                 harvest_id: query.harvest_id,
                 category: query.category,
                 subcategory: query.subcategory,
+                own_stock: query.own_stock.unwrap_or(false),
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )

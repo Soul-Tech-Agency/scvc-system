@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as InventoryState;
+use super::enums;
 use crate::application::usecases::movement::get::GetMovementRequest;
 use crate::application::usecases::movement::list::ListMovementsRequest;
 use crate::application::usecases::movement::register::{
@@ -69,10 +70,12 @@ pub(crate) struct ListMovementsQuery {
     harvest_id: Option<Uuid>,
     kind: Option<MovementKind>,
     used_in_harvest_id: Option<Uuid>,
+    #[param(value_type = Option<enums::MovementOrigin>)]
     origin: Option<String>,
     origin_id: Option<Uuid>,
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
+    own_stock: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -91,7 +94,7 @@ pub(crate) struct MovementData {
     id: Uuid,
     company_id: Uuid,
     kind: MovementKind,
-    origin: String,
+    origin: enums::MovementOrigin,
     origin_id: Option<Uuid>,
     transfer_purpose: Option<TransferPurpose>,
     reason: Option<String>,
@@ -100,6 +103,7 @@ pub(crate) struct MovementData {
     occurred_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     lines: Vec<MovementLineData>,
+    reversed_by: Option<Uuid>,
 }
 
 impl From<&Movement> for MovementData {
@@ -108,7 +112,7 @@ impl From<&Movement> for MovementData {
             id: movement.id(),
             company_id: movement.company_id(),
             kind: movement.kind(),
-            origin: movement.origin().as_str().to_string(),
+            origin: movement.origin().into(),
             origin_id: movement.origin().id(),
             transfer_purpose: movement.transfer_purpose(),
             reason: movement.reason().map(str::to_string),
@@ -129,6 +133,7 @@ impl From<&Movement> for MovementData {
                     cost: l.cost,
                 })
                 .collect(),
+            reversed_by: movement.reversed_by(),
         }
     }
 }
@@ -213,7 +218,7 @@ pub(crate) async fn register(
         (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
-        (status = 422, description = "Paginação ou origem inválida", body = ErrorBody),
+        (status = 422, description = "Paginação ou origem inválida, ou `own_stock` com `owner_id`", body = ErrorBody),
         (status = 500, description = "Erro interno", body = ErrorBody),
     ),
     security(("session" = []), ("integration_key" = []))
@@ -237,6 +242,7 @@ pub(crate) async fn list(
                 origin_id: query.origin_id,
                 from: query.from,
                 to: query.to,
+                own_stock: query.own_stock.unwrap_or(false),
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )

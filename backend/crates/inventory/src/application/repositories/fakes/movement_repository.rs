@@ -20,6 +20,7 @@ fn matches(movement: &Movement, company_id: Uuid, filter: &MovementFilter) -> bo
             && filter.product_id.is_none_or(|p| l.product_id == p)
             && filter.owner_id.is_none_or(|o| l.owner_id == Some(o))
             && filter.harvest_id.is_none_or(|h| l.harvest_id == Some(h))
+            && (!filter.own_stock || l.owner_id.is_none())
     });
     line && filter.kind.is_none_or(|k| movement.kind() == k)
         && filter
@@ -36,6 +37,14 @@ fn matches(movement: &Movement, company_id: Uuid, filter: &MovementFilter) -> bo
         && filter.to.is_none_or(|t| movement.occurred_at() < t)
 }
 
+fn with_reversal(movements: &[Movement], movement: &Movement) -> Movement {
+    let reversed_by = movements
+        .iter()
+        .find(|r| r.origin() == MovementOrigin::Reversal(movement.id()))
+        .map(Movement::id);
+    movement.clone().with_reversed_by(reversed_by)
+}
+
 #[async_trait]
 impl MovementRepository for FakeInventory {
     async fn find_visible(
@@ -43,12 +52,12 @@ impl MovementRepository for FakeInventory {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Movement>, RepositoryError> {
-        Ok(self
-            .state()
+        let state = self.state();
+        Ok(state
             .movements
             .iter()
             .find(|m| m.id() == id && m.touches(company_id))
-            .cloned())
+            .map(|m| with_reversal(&state.movements, m)))
     }
 
     async fn list(
@@ -57,12 +66,12 @@ impl MovementRepository for FakeInventory {
         filter: &MovementFilter,
         page: &PageRequest,
     ) -> Result<Page<Movement>, RepositoryError> {
-        let mut movements: Vec<Movement> = self
-            .state()
+        let state = self.state();
+        let mut movements: Vec<Movement> = state
             .movements
             .iter()
             .filter(|m| matches(m, company_id, filter))
-            .cloned()
+            .map(|m| with_reversal(&state.movements, m))
             .collect();
         movements.sort_by_key(|m| std::cmp::Reverse((m.created_at(), m.id())));
         Ok(paginate(movements, page))

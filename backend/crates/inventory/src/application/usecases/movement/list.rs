@@ -19,6 +19,7 @@ pub(crate) struct ListMovementsRequest {
     pub(crate) origin_id: Option<Uuid>,
     pub(crate) from: Option<DateTime<Utc>>,
     pub(crate) to: Option<DateTime<Utc>>,
+    pub(crate) own_stock: bool,
     pub(crate) page: PageRequest,
 }
 
@@ -52,6 +53,13 @@ impl ListMovementsUseCase {
         {
             return Err(DomainError::invalid("origin", "Origem inválida.").into());
         }
+        if request.own_stock && request.owner_id.is_some() {
+            return Err(DomainError::invalid(
+                "own_stock",
+                "Escolha um parceiro ou o estoque próprio, não os dois.",
+            )
+            .into());
+        }
         let filter = MovementFilter {
             product_id: request.product_id,
             owner_id: request.owner_id,
@@ -62,6 +70,7 @@ impl ListMovementsUseCase {
             origin_id: request.origin_id,
             from: request.from,
             to: request.to,
+            own_stock: request.own_stock,
         };
         let page = self
             .movement_repository
@@ -93,6 +102,7 @@ mod tests {
             origin_id: None,
             from: None,
             to: None,
+            own_stock: false,
             page: PageRequest::new(None, None).unwrap(),
         }
     }
@@ -152,5 +162,72 @@ mod tests {
         );
         assert_eq!(exits.data, vec![second]);
         assert_eq!(invalid_field(&bad_origin), Some("origin"));
+    }
+
+    #[tokio::test]
+    async fn own_stock_keeps_movements_with_a_line_in_the_company_own_stock() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let producer_id = Uuid::now_v7();
+        let own = Movement::new(
+            draft(MovementKind::Entry, vec![line(company_id, product_id, 5)]),
+            Utc::now(),
+        )
+        .unwrap();
+        let mut producer_line = line(company_id, product_id, 5);
+        producer_line.owner_id = Some(producer_id);
+        let producer =
+            Movement::new(draft(MovementKind::Entry, vec![producer_line]), Utc::now()).unwrap();
+        fake.state().movements.extend([own.clone(), producer]);
+        let usecase = ListMovementsUseCase::new(fake.clone());
+
+        let only_own = usecase
+            .handle(
+                &owner(company_id),
+                ListMovementsRequest {
+                    own_stock: true,
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let both = usecase
+            .handle(
+                &owner(company_id),
+                ListMovementsRequest {
+                    own_stock: true,
+                    owner_id: Some(producer_id),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert_eq!(only_own.data, vec![own]);
+        assert_eq!(invalid_field(&both), Some("own_stock"));
+    }
+
+    #[tokio::test]
+    async fn fills_reversed_by_with_the_reversal_id() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let entry = Movement::new(
+            draft(MovementKind::Entry, vec![line(company_id, product_id, 5)]),
+            Utc::now(),
+        )
+        .unwrap();
+        let reversal = entry.reversal(Utc::now() + chrono::Duration::seconds(1));
+        fake.state()
+            .movements
+            .extend([entry.clone(), reversal.clone()]);
+        let usecase = ListMovementsUseCase::new(fake.clone());
+
+        let all = usecase.handle(&owner(company_id), request()).await.unwrap();
+
+        assert_eq!(all.data[0].id(), reversal.id());
+        assert_eq!(all.data[0].reversed_by(), None);
+        assert_eq!(all.data[1].id(), entry.id());
+        assert_eq!(all.data[1].reversed_by(), Some(reversal.id()));
     }
 }

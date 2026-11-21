@@ -689,3 +689,116 @@ async fn a_sum_beyond_bigint_is_refused_instead_of_failing(pool: PgPool) {
 
     assert_eq!(refusal(result), Some(Refusal::TooLarge));
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn reads_fill_reversed_by_and_filter_the_own_stock(pool: PgPool) {
+    use crate::application::repositories::{StockBalanceFilter, StockBalanceRepository};
+    use crate::infra::database::PgStockBalanceRepository;
+
+    let repository = PgMovementRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    let partner = Uuid::now_v7();
+    let own = registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            3,
+            10,
+        ),
+    )
+    .await;
+    let theirs = registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            Some(partner),
+            None,
+            2,
+            0,
+        ),
+    )
+    .await;
+    let sale = registered(
+        &pool,
+        transfer(
+            Some(TransferPurpose::Sale),
+            MovementLine::new(1, company_id, fuel.id(), None, None, -1, 0),
+            MovementLine::new(2, company_id, fuel.id(), Some(partner), None, 1, 0),
+        ),
+    )
+    .await;
+    let reversal = sale.reversal(Utc::now());
+    done(
+        repository
+            .register(
+                vec![reversal.clone()],
+                boxed(reversal.id()),
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
+            .await,
+    );
+    let page = PageRequest::new(None, None).unwrap();
+
+    let got = repository
+        .find_visible(company_id, sale.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let all = repository
+        .list(company_id, &MovementFilter::default(), &page)
+        .await
+        .unwrap();
+    let own_stock = repository
+        .list(
+            company_id,
+            &MovementFilter {
+                own_stock: true,
+                ..MovementFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+    let balances = PgStockBalanceRepository::new(pool.clone())
+        .list(
+            company_id,
+            &StockBalanceFilter {
+                own_stock: true,
+                ..StockBalanceFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(got.reversed_by(), Some(reversal.id()));
+    let reversed_by: Vec<_> = all
+        .items
+        .iter()
+        .map(|m| (m.id(), m.reversed_by()))
+        .collect();
+    assert_eq!(
+        reversed_by,
+        vec![
+            (reversal.id(), None),
+            (sale.id(), Some(reversal.id())),
+            (theirs.id(), None),
+            (own.id(), None),
+        ]
+    );
+    let own_ids: Vec<_> = own_stock.items.iter().map(Movement::id).collect();
+    assert_eq!(own_ids, vec![reversal.id(), sale.id(), own.id()]);
+    assert_eq!(own_stock.total, 3);
+    assert_eq!(balances.total, 1);
+    assert_eq!(balances.items[0].owner_id, None);
+    assert_eq!(balances.items[0].quantity, 3);
+}
