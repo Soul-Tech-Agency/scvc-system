@@ -222,3 +222,121 @@ mod tests {
         assert!(!output.contains("instance-token-123"));
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use shared_kernel::value_objects::Channel;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::task::JoinHandle;
+
+    use super::*;
+    use crate::enterprise::value_objects::Template;
+    use crate::infra::gateways::error_chain;
+
+    const TOKEN: &str = "instance-token-xyz";
+
+    fn message() -> Message {
+        Message {
+            channel: Channel::WhatsApp,
+            destination: "+55 (14) 99999-9999".into(),
+            template: Template::LoginCode,
+            subject: None,
+            body: "654321 é o seu código.".into(),
+        }
+    }
+
+    async fn server(status: &'static str) -> (String, JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                let read = socket.read(&mut buffer).await.unwrap();
+                request.extend_from_slice(&buffer[..read]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if read == 0 {
+                    break;
+                }
+            }
+            let body = r#"{"error":"bad number 5514999999999"}"#;
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            String::from_utf8(request).unwrap()
+        });
+        (format!("http://{address}"), handle)
+    }
+
+    fn gateway(api_url: String) -> EvolutionGateway {
+        EvolutionGateway::new(EvolutionConfig {
+            api_url,
+            instance: "armazem".into(),
+            instance_token: TOKEN.into(),
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn keeps_a_path_prefix_and_sends_only_the_phones_digits() {
+        let (url, handle) = server("200 OK").await;
+
+        gateway(format!("{url}/evolution"))
+            .send(&message())
+            .await
+            .unwrap();
+
+        let request = handle.await.unwrap();
+        assert!(request.starts_with("POST /evolution/message/sendText/armazem HTTP/1.1"));
+        assert!(request.contains(r#""number":"5514999999999""#));
+    }
+
+    #[tokio::test]
+    async fn an_error_never_carries_the_token_the_phone_the_text_or_the_url() {
+        let (url, handle) = server("500 Internal Server Error").await;
+
+        let error = gateway(url.clone()).send(&message()).await.unwrap_err();
+
+        handle.await.unwrap();
+        let chain = error_chain(&error);
+        assert_eq!(error.to_string(), "evolution failed");
+        for secret in [TOKEN, "5514999999999", "654321", url.as_str(), "armazem"] {
+            assert!(!chain.contains(secret), "{secret} leaked in {chain}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_provider_is_a_gateway_error_without_the_url() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+
+        let error = gateway(url.clone()).send(&message()).await.unwrap_err();
+
+        assert!(matches!(
+            error,
+            UseCaseError::Gateway {
+                service: "evolution",
+                ..
+            }
+        ));
+        assert!(!error_chain(&error).contains(&url));
+    }
+}

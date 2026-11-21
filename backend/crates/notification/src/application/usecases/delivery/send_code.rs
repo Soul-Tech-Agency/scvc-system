@@ -299,3 +299,53 @@ mod tests {
         assert!(!output.contains("ana@example.com"));
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use std::sync::Arc;
+
+    use chrono::Duration;
+
+    use super::*;
+    use crate::application::gateways::fakes::FakeMessageGateway;
+    use crate::application::repositories::fakes::FakeDeliveries;
+
+    #[tokio::test]
+    async fn the_audit_record_never_carries_the_code_or_the_text() {
+        let repository = FakeDeliveries::new();
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let usecase = SendCodeUseCase::new(Sender::new(
+            repository.clone(),
+            gateway.clone(),
+            "Armazém".into(),
+        ));
+        let user_id = Uuid::now_v7();
+
+        usecase
+            .handle(
+                &Caller::system(None),
+                SendCodeRequest {
+                    inbox: InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "notification.LoginCodeRequested",
+                    },
+                    user_id,
+                    purpose: LoginCodePurpose::SignUp,
+                    channel: Channel::Email,
+                    destination: "ana@example.com".into(),
+                    code: "987654".into(),
+                    expires_at: Utc::now() + Duration::minutes(10),
+                },
+            )
+            .await
+            .unwrap();
+
+        let state = repository.state();
+        assert_eq!(state.actions.len(), 1);
+        let action = serde_json::to_string(&state.actions[0]).unwrap();
+        assert!(!action.contains("987654"));
+        assert!(!action.contains("Confirme seu cadastro"));
+        assert!(action.contains("\"/destination\""));
+        assert!(action.contains(&user_id.to_string()));
+    }
+}

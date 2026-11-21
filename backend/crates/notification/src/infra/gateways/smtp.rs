@@ -152,3 +152,57 @@ mod tests {
         assert!(!output.contains("mailer"));
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use shared_kernel::value_objects::Channel;
+
+    use super::*;
+    use crate::enterprise::value_objects::Template;
+    use crate::infra::gateways::error_chain;
+
+    fn gateway() -> SmtpGateway {
+        SmtpGateway::new(SmtpConfig {
+            host: "smtp.example.com".into(),
+            port: 587,
+            username: "mailer".into(),
+            password: "s3cret-password".into(),
+            from: "Armazém <no-reply@example.com>".into(),
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_invalid_destination_error_never_carries_the_destination_or_the_code() {
+        let message = Message {
+            channel: Channel::Email,
+            destination: "ana-at-example.com 999".into(),
+            template: Template::LoginCode,
+            subject: Some("Seu código de acesso: 654321".into()),
+            body: "Use o código 654321.".into(),
+        };
+
+        let error = gateway().send(&message).await.unwrap_err();
+
+        let chain = error_chain(&error);
+        assert_eq!(error.to_string(), "smtp failed");
+        assert!(!chain.contains("ana-at-example.com"));
+        assert!(!chain.contains("654321"));
+        assert!(!chain.contains("s3cret-password"));
+    }
+
+    #[test]
+    fn an_email_without_subject_still_builds() {
+        let message = Message {
+            channel: Channel::Email,
+            destination: "ana@example.com".into(),
+            template: Template::MemberAdded,
+            subject: None,
+            body: "Você foi adicionado à empresa Armazém São José.".into(),
+        };
+
+        let raw = String::from_utf8(gateway().email(&message).unwrap().formatted()).unwrap();
+
+        assert!(raw.contains("To: ana@example.com"));
+    }
+}
