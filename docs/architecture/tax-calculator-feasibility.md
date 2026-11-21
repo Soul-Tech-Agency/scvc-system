@@ -189,7 +189,7 @@ The Simples calculator **does not compute the effective rate**: the rate that co
 | `fatorR` | payroll over revenue ≥ 28%; only matters for activity 09 (services, Annex III or V) | not for grain sales; sent `false`, or the month's value if a service activity ever appears |
 | revenue (RBT12) | not an input; it is inside the effective rates | — (the system doesn't compute it) |
 
-- **The month's rates:** a new `SimplesRates` record in `fiscal` per company and month (period of apuração), with the line above. A note for a month without it is refused (`DomainError::Rule`, e.g., `simples_rates_missing`, text to approve).
+- **The month's rates:** a new `SimplesRates` record in `fiscal` per company and month (period of apuração), with the line above. A note for a month without it is refused (`DomainError::Rule`, `simples_rates_missing`: "Faltam as alíquotas do Simples Nacional deste mês. Peça-as ao seu contador.", text to approve).
 - **Later:** the Receita plans (Release 16) to let the local calculator fetch each company's rates from the Receita Integra, with authentication. When it ships, the typed line can give way to that, as another decision.
 - The calculator also ships preloaded rates "for the first bracket" per annex and year; they are right only for a company in the first bracket, so they are not used unless the user decides (question 7).
 
