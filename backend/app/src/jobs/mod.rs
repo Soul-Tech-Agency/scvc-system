@@ -268,8 +268,24 @@ mod qa_tests {
         let keys = [
             AuthCleanupJob::new(lazy_pool(), auth_cleanup_usecase()).lock_key(),
             UnconfirmedUsersJob::new(unconfirmed_usecase()).lock_key(),
+            AuditPartitionsJob::new(audit::ensure_partitions_usecase(lazy_pool())).lock_key(),
         ];
-        assert_ne!(keys[0], keys[1]);
+        let unique: std::collections::BTreeSet<i64> = keys.into_iter().collect();
+        assert_eq!(unique.len(), keys.len());
+        assert!(keys.contains(&0x5343_5643_0004));
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn audit_partitions_run_at_startup_after_the_migration(pool: PgPool) {
+        audit::migrate(&pool).await.unwrap();
+        let job = AuditPartitionsJob::new(audit::ensure_partitions_usecase(pool.clone()));
+
+        let first = run_required(&pool, &job).await.unwrap();
+        let second = run_required(&pool, &job).await.unwrap();
+
+        assert_ne!(first, "created 0 partitions");
+        assert_eq!(second, "created 0 partitions");
     }
 
     fn lazy_pool() -> PgPool {
