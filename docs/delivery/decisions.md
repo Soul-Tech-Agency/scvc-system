@@ -1,0 +1,186 @@
+# Decisions
+
+Append-only log of the user's decisions. Reversals are new entries; past entries are never rewritten.
+
+## 2026-11-20: Environment validation agent runs on this project only
+
+- **Decision:** the delegation test recruited its agent with `agent scvc-system 2 auto`, not `agent all-win 2 auto`.
+- **Context:** the Maestro of the SCVC group never starts agents on the other group's project.
+- **Rejected:** running on `all-win` as first written; skipping the test.
+
+## 2026-11-20: `agent <project> <account> auto` names agents automatically
+
+- **Decision:** the `agent` script now turns `auto` into `w1`, `w2`, ..., and new worktrees open already trusted. Recruit with `auto`.
+- **Context:** before the fix, `auto` was taken as a literal name, so every `auto` agent would share one worktree and branch.
+
+## 2026-11-20: Maestri agents write code, subagents only read
+
+- **Decision:** both are used. Every task that writes code goes to an agent recruited in Maestri, in its own worktree (`agent scvc-system <account> auto`), told to follow its role definition in `.claude/agents/<role>.md`. Subagents from `.claude/agents/` are used only for short, read-only tasks inside a session (quick review, research, spec check); a subagent never writes code.
+- **Context:** the project's `CLAUDE.md` delegates to `.claude/agents/` subagents; the Maestro role recruits agents in separate worktrees.
+- **Rejected:** only subagents; only Maestri agents.
+- **Canonical document:** this entry, until the project's `CLAUDE.md` is updated.
+
+## 2026-11-20: Test agent removed; delivery record created
+
+- **Decision:** remove the test agent (`agent rm scvc-system auto`, `git branch -D agent/auto`) and create `docs/delivery/` (`board.md`, `decisions.md`, `log/`).
+- **Context:** the test worktree and branch were already gone when the Maestro went to remove them.
+
+## 2026-11-20: Slice #0 plan approved, with S0 split in two
+
+- **Decision:** the slice #0 plan is approved. S0 splits into S0a (workspace `Cargo.toml` with pinned dependencies, skeletons of `party`, `auth`, and `app`, and the kernel's core types that S1 and S2 use), integrated quickly into `integration/slice-0`, and S0b (the rest of the kernel: the `http` and `postgres` features, outbox and inbox), in parallel with wave 2. S1 and S2 depend only on S0a; S3 depends on S0b.
+- **Context:** S0 as one piece would hold up wave 2.
+- **Also:** the Code Reviewer moves to account 2, because account 1 is loaded. The Database Architect and QA [Security] are recruited only when there is code to review.
+
+## 2026-11-20: Devs and QA commit on their own branch
+
+- **Decision:** every dev and QA agent commits only on its own branch `agent/<name>`; DevOps does the merges. This overrides the "never commits" line of the developer roles.
+- **Rejected:** only DevOps commits.
+
+## 2026-11-20: Slice integration goes through a local integration branch
+
+- **Decision:** DevOps integrates into the local branch `integration/slice-0` and runs the checks there; the verdicts go to the user. A local merge into `main` happens only with the user's ok, and a push only when the user asks.
+
+## 2026-11-20: Adding a member stays out of slice #0
+
+- **Decision:** member `register` (adding a member by an existing account) is not part of #0. It is #1, done by the same developer as `party`.
+- **Canonical document:** [backlog](../product/backlog.md), #1.
+
+## 2026-11-20: Postgres version — open
+
+- **Decision:** the local containers use the production version. The user's answer came as an unfilled placeholder, so the version is still open.
+
+## 2026-11-20: Slice #0 business rules from the contract questions
+
+- **Removed companies list:** `GET /companies?removed=true` stays out of #0; it belongs to #22.
+- **Sign-up with a contact or document already taken:** the error says which field is taken (`email_in_use`, `phone_in_use`, `document_in_use`). Accepted trade-off: account existence becomes discoverable through sign-up. Required mitigation: `POST /users` is rate-limited per IP, like `/auth/*`.
+- **Members list:** with `member:read`, each member shows name and e-mail only; the phone shows only to callers who can manage members (which permission that is: open).
+- **User-facing word:** "empresa", not "companhia", in the error texts. Final texts: `last_owner` "A empresa precisa ter pelo menos um dono."; `sole_owner` "Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta." (lists every such company); `document_in_use` for company and partner "Já existe uma empresa com este CPF ou CNPJ." / "Já existe um parceiro com este CPF ou CNPJ."; `name_in_use` "Já existe uma chave com este nome.". The sign-up texts (`email_in_use`, `phone_in_use`, `document_in_use`) are open: as given they mention a password, and the system has none.
+- **Sole owner:** the block on removing or purging one's account also applies when the company is removed and not yet purged.
+- **Postgres:** a production database exists. Local containers use production's major version, which the user will confirm with `SELECT version()`; 17 only if this project uses a new, separate database (open).
+- **Architect's technical decisions approved:** runtime `FromRow` queries with `#[sqlx::test]`; a cookie that doesn't authenticate gets 401 and is cleared; Bearer wins over the cookie; the 3 session routes; the `todo!()` public surface first; the error codes; 403 for granting a permission one doesn't hold.
+- **Canonical documents:** [contract](../architecture/slice-0-contract.md) (Software Architect); `backend/crates/party/CLAUDE.md` and `backend/crates/auth/CLAUDE.md` (product-owner).
+
+## 2026-11-20: "empresa" in every user-facing text
+
+- **Decision:** every text the user reads (screens, messages, e-mails, PDFs, export file and folder names) says "empresa", never "companhia". Code, API, and database keep `company`; nothing is renamed there.
+- **Canonical documents:** every module `CLAUDE.md` and spec with pt-BR texts (product-owner).
+
+## 2026-11-20: Member phone visibility
+
+- **Decision:** a member's phone is visible to the company owner, to members holding the new permission `member_contact:read`, and to the member themself; hidden for everyone else in member `get` and `list`.
+- **Context:** no permission meant "can manage members". The user's "give it to owner/admin by default" maps to: the owner has it as every permission; there is no admin role, so a `Restricted` member gets it only when granted.
+- **Canonical document:** `backend/crates/party/CLAUDE.md`.
+
+## 2026-11-20: Postgres placement and TLS
+
+- **Decision:** the new backend uses the same Postgres server as production, in the same database unless it is a separate service (e.g. the scale app); same major version as production; `sslmode=verify-full` whenever the connection leaves the host.
+- **Open:** the production major version (`SELECT version()`, to be sent by the user).
+
+## 2026-11-20: Security findings default and dependency audit policy
+
+- **Decision:** a low-risk finding with a small fix is fixed now; otherwise it is logged as an accepted risk with a date to fix.
+- **Decision:** dependency audit in CI on every PR and weekly: backend `cargo audit` and `cargo deny` (advisories, licenses, banned and duplicate crates); frontend the package manager's audit (`pnpm audit`). High/critical fails the build; medium/low warns and opens an issue. Every ignored advisory has a written reason and a review date in the config.
+
+## 2026-11-20: Sign-up duplicate texts — open
+
+- **Context:** the user's answer describes password recovery by link; the system has no passwords (login by code), and the answer's principle ("never reveal whether the e-mail has an account") contradicts the earlier decision that sign-up says which field is taken. Asked the user to resolve.
+
+## 2026-11-20: Sign-up duplicate texts (option a)
+
+- **Decision:** sign-up keeps saying which field is taken, with the per-IP limit; the earlier "recover password" answer is withdrawn. Texts: `email_in_use` "Este e-mail já está cadastrado. Entre com o código que enviaremos para ele."; `phone_in_use` "Este telefone já está cadastrado. Entre com o código que enviaremos para ele por WhatsApp."; `document_in_use` (user register) "Este CPF/CNPJ já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o administrador da empresa." The response never shows which e-mail or phone belongs to that document.
+- **Context:** the user's reason is that the login screen already reveals whether an e-mail has an account. Per `auth`'s spec it does not (`POST /auth/codes` always answers 202 with the same body); the Maestro told the user. Sign-up is now the only place that reveals it.
+- **Rejected:** a generic sign-up answer that never reveals an account.
+
+## 2026-11-20: Production schema check and local dependency audit
+
+- **Decision:** before the first deploy, the Database Architect checks read-only that schemas `party`, `auth`, and `outbox` don't exist in the production database, and reports before anything runs.
+- **Decision:** install `cargo-audit` and `cargo-deny` for the `dev` user only (`cargo install --locked`, no sudo) and run the dependency gate locally for slice #0 until CI may run.
+- **Open:** the production Postgres version (the answer came as an unfilled placeholder again).
+
+## 2026-11-20: Sign-up document text and Postgres version
+
+- **Decision:** `document_in_use` on user register ends with "fale com o suporte" (there is no admin role, and document disputes go to the platform's support), and names the document by its kind: "Este CPF já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o suporte." or the same with "CNPJ".
+- **Decision:** production runs PostgreSQL 16.15; local containers use `postgres:16.15`.
+- **Rejected:** "administrador da empresa"; the literal "CPF/CNPJ".
+
+## 2026-11-20: Accepted risk — chrono and chrono-tz unmaintained
+
+- **Decision:** ignore RUSTSEC-2026-0543 (chrono 0.4.45) and RUSTSEC-2026-0555 (chrono-tz 0.10.4), both "unmaintained" with no vulnerability, in `backend/deny.toml`, with a written reason and review date 2027-02-20. The Software Architect evaluates moving to jiff as a separate task after slice #0.
+- **Accepted by:** the user.
+- **Rejected:** warn on every unmaintained crate (`unmaintained = "none"`); switch to jiff now.
+
+## 2026-11-21: Permissions outside the catalog are kept (Maestro, pending user confirmation)
+
+- **Decision:** saving a member's permissions never deletes `party.member_permissions` rows whose permission is not in the current catalog; load ignores them for authorization. Taken by the Maestro while the user was asleep, because the project rule forbids losing production data and the alternative would delete rows; to be confirmed by the user.
+- **Rejected:** letting the next save delete those rows (data loss, needs explicit user approval).
+- **Canonical document:** `backend/crates/party/CLAUDE.md` (Backend Dev B adds the line).
+
+## 2026-11-21: webpki-roots license — open
+
+- **Context:** the sqlx TLS feature (contract decision for `verify-full`) brings `webpki-roots`, licensed CDLA-Permissive-2.0, which `cargo deny` rejected. DevOps allowed it for that crate only, in a separate revertible commit on `agent/w10`. Waiting for the user to accept or reject.
+
+## 2026-11-21: chrono-tz left the dependency tree
+
+- **Context:** after the S3 changes `chrono-tz` is no longer in `Cargo.lock`, so `backend/deny.toml` ignores only RUSTSEC-2026-0543 (chrono). The 2026-11-20 acceptance for chrono stands; nothing to accept for chrono-tz.
+
+## 2026-11-21: Accepted risks from the slice #0 security review (under the 2026-11-20 policy)
+
+- **Decision:** logged as accepted risks with a date to fix, following the user's policy for findings without a small fix; fix date: before the first production deploy.
+  - Response time of `POST /auth/codes` can reveal whether a contact has an account (low); fix: emit the code off the request path or equalize timing. Also raised to the user as a question.
+  - Documented 429 on auth endpoints is not produced yet (low); fix: per-IP and global limits in the app middleware, required in the app review.
+  - The 500 log writes the database error message (low); fix: log only the error kind; revisit when logs are shipped off the server.
+- **Accepted by:** the user's policy; individual confirmation asked in the morning summary.
+
+## 2026-11-21: Accepted risk — outbox events without a subscriber (under the 2026-11-20 policy)
+
+- **Decision:** `RequestHandled` and `ActionPerformed` accumulate in `outbox.events` with no retention until the audit module subscribes; review by 2027-01-31 or when the audit module exists. Low-level follow-ups recorded: DB pool size set explicitly when notification (#3) lands; outbox CHECKs on attempts and failed_at; auth cleanup indexes; `sessions.ip` NOT NULL.
+
+## 2026-11-21: AuthConfig::new returns Result (Maestro, technical)
+
+- **Decision:** keep `auth::AuthConfig::new` returning `Result` with an English operator-facing config error; the app maps it to a startup configuration error. Contract updated by the Software Architect.
+- **Rejected:** reverting to `-> Self` with the 32-byte rule only in the app.
+
+## 2026-11-21: AuthConfig::new error type (correction)
+
+- **Decision:** `AuthConfig::new` returns `Result<Self, DomainError>`; the English `AuthConfigError` from the earlier entry was reverted because `backend/CLAUDE.md` allows only shared_kernel error types. This replaces the error-type part of the earlier 2026-11-21 entry.
+
+## 2026-11-21: Wave 1 plan (Maestro, delivery)
+
+- **Decision:** after slice #0, build backlog #3 notification, #4 audit and #5 inventory in parallel on top of the unmerged slice #0 (`agent/w10` 7ef72a1a), per [wave-1-contract.md](../architecture/wave-1-contract.md). #1 and #2 wait because the security question on unverified contacts (P1) affects them. `notification` consumes `MemberAdded` in wave 1; `party` publishes it in #1. Inventory uses provisional error texts and the recommended average-cost unit until the user answers (display only, cheap to change).
+
+## 2026-11-21: chrono-tz back in use
+
+- **Context:** `notification` and `inventory` show dates in Brasília time with `chrono-tz`, so it is back in `Cargo.lock` and `backend/deny.toml` ignores RUSTSEC-2026-0555 again under the user's 2026-11-20 acceptance (review 2027-02-20). This supersedes the earlier 2026-11-21 note that it had left the tree. `quoted_printable` (0BSD, via lettre) has a per-crate license exception pending the user, like `webpki-roots`.
+
+## 2026-11-21: Accepted risk — code delivered after the user's purge (under the 2026-11-20 policy)
+
+- **Decision:** a `LoginCodeRequested` processed after the same user's `UserPurged` can still create a delivery holding the destination, kept with no retention; window of about 10 minutes. Fix with the deliveries retention decision (user question). Review at that decision.
+
+## 2026-11-21: Inventory technical limits (Maestro, technical)
+
+- **Decision:** quantity and cost above 10^15 are rejected as invalid to prevent bigint overflow (a technical ceiling far above any real value, not a business limit); repositories that check rules under lock return an outcome inside `Result<_, RepositoryError>` so `backend/CLAUDE.md` holds unchanged.
+
+## 2026-11-21: Accepted risk — UserRegistered data in failed outbox events (under the 2026-11-20 policy)
+
+- **Decision:** `UserRegistered` carries e-mail and phone and is not sensitive; if its subscriber fails 10 times the event stays failed in the outbox with that data. Review together with the deliveries retention decision. `chrono-tz` stays declared in `inventory` for the Brasília-time rule of scale tickets (#6).
+
+## 2026-11-21: Tax reform calculator (#26) — first decisions
+
+- **Decision:** (1) IBS and CBS are computed by the Receita Federal's official calculator; the accountant's tax rule keeps only the classification (CST and `cClassTrib`), the values come from the calculator (option a). (2) The server may run the calculator as a separate Java service. (3) Timing: together with #11/#12 going to production, right after wave 2. (4) Scope of the first slice: only the NF-e of a grain sale. (5) Simples Nacional applies: there are client companies in the Simples, and the user's own grain merchant is in the Simples Nacional, so the Simples Nacional calculator is in scope too.
+- **Context:** user asked to use the calculator the Receita published (github.com/ReceitaFederal, MIT). Inputs: PO draft `docs/product/features/tax-reform-calculator.md` (agent/w6 1a2086b5) and Architect study `docs/architecture/tax-calculator-feasibility.md` (agent/w1 5cecb393).
+- **Rejected:** (b) calculator suggests and the accountant approves each rule; (c) accountant's fixed values with the calculator only checking; porting the rules to Rust (Architect recommendation, implied by 1 and 2); starting before Jan 2027 ahead of wave 2; operations other than the sale NF-e in the first slice.
+- **Canonical docs:** `backend/crates/fiscal/CLAUDE.md` (IBS and CBS calculation), `docs/product/features/tax-rules.md`, `docs/product/features/tax-reform-calculator.md` (agent/w6 4ec70f8d); study `docs/architecture/tax-calculator-feasibility.md` (agent/w1 1ce6a631).
+
+## 2026-11-21: Merge slice #0 and wave 1 into main (user)
+
+- **Decision:** the user authorized merging `agent/w10` (slice #0 at 7ef72a1a plus wave 1, head 72b46697) into `main`, with no push yet.
+- **Context:** the `cargo deny` gate passes with per-crate license exceptions for `webpki-roots` (CDLA-Permissive-2.0) and `quoted_printable` (0BSD) still pending the user (question 1); that question stays open and blocks the push.
+- **Rejected:** pushing to GitHub now.
+
+## 2026-11-21: Merge executed by the Maestro (user)
+
+- **Decision:** the user authorized the Maestro to run the fast-forward merge of `agent/w10` into `main` itself (no push), because DevOps #2's session refused an authorization relayed by another agent.
+
+## 2026-11-21: Home dashboard (user)
+
+- **Decision:** the home screen shows a dashboard with stock, finance and today's scale tickets, each part shown according to the logged-in member's permissions. Sent to the Product Owner to specify.
