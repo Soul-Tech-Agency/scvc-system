@@ -352,3 +352,62 @@ pub(crate) fn router(pool: PgPool, ports: FinancePorts) -> Router {
         )
         .with_state(usecases)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Patch {
+        #[serde(default, deserialize_with = "nullable")]
+        value: Option<Option<i64>>,
+    }
+
+    #[test]
+    fn nullable_tells_absent_from_null() {
+        let parse = |json: &str| serde_json::from_str::<Patch>(json).unwrap().value;
+        assert_eq!(parse("{}"), None);
+        assert_eq!(parse(r#"{"value":null}"#), Some(None));
+        assert_eq!(parse(r#"{"value":5}"#), Some(Some(5)));
+    }
+
+    #[test]
+    fn the_spec_documents_every_route_with_decimals_as_strings() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let paths = spec["paths"].as_object().unwrap();
+        for path in [
+            "/accounts/{id}/transfer",
+            "/titles/{id}/purge",
+            "/finance/reports/categories",
+            "/finance/settings",
+            "/board-prices/{id}",
+            "/sales/{id}/cancel",
+            "/withdrawals/{id}/cancel",
+            "/input-purchases/{id}",
+            "/freights/{id}",
+        ] {
+            assert!(paths.contains_key(path), "{path}");
+        }
+        assert_eq!(paths.len(), 29);
+        let measure = &spec["components"]["schemas"]["FreightPaymentData"]["properties"]["measure"];
+        assert!(measure.to_string().contains("string"));
+    }
+
+    #[test]
+    fn a_freight_measure_is_read_from_a_string() {
+        let body: freights::RegisterFreightBody = serde_json::from_str(
+            r#"{"ticket_id":null,"terms":"fob","company_pays":true,"payment":{"method":"per_km","rate":350,"measure":"120.5","due_on":"2026-03-20"}}"#,
+        )
+        .unwrap();
+        let fields: crate::application::usecases::freight::FreightFields = body.into_fields();
+        assert_eq!(
+            fields
+                .payment
+                .and_then(|p| p.measure)
+                .map(|m| m.to_string()),
+            Some("120.5".into())
+        );
+    }
+}

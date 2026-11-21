@@ -61,6 +61,13 @@ pub(crate) struct RegisterFreightBody {
     fields: FreightBody,
 }
 
+#[cfg(test)]
+impl RegisterFreightBody {
+    pub(crate) fn into_fields(self) -> FreightFields {
+        self.fields.into()
+    }
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ListFreightsQuery {
