@@ -275,7 +275,9 @@ impl TicketDraft {
             .collect::<Result<Vec<_>, DomainError>>()?;
         check_discounts(
             header.net_weight_kg(),
-            discounts.iter().map(|d| (d.external_id.as_str(), d.weight_kg)),
+            discounts
+                .iter()
+                .map(|d| (d.external_id.as_str(), d.weight_kg)),
         )?;
         Ok(Self {
             header,
@@ -446,7 +448,11 @@ impl StockLinks {
     }
 
     pub(crate) fn partner_ids(&self) -> Vec<Uuid> {
-        let mut ids: Vec<Uuid> = self.participants.iter().filter_map(|p| p.partner_id).collect();
+        let mut ids: Vec<Uuid> = self
+            .participants
+            .iter()
+            .filter_map(|p| p.partner_id)
+            .collect();
         ids.sort();
         ids.dedup();
         ids
@@ -662,6 +668,10 @@ impl Ticket {
         Some(expected)
     }
 
+    pub(crate) fn mark_alerted(&mut self, at: DateTime<Utc>) {
+        self.stock.alerted_at = Some(at);
+    }
+
     pub(crate) fn ensure_removable(&self) -> Result<(), DomainError> {
         if self.stock.status.in_stock() {
             return Err(rules::ticket_in_stock());
@@ -845,7 +855,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn ticket(fields: TicketFields) -> Ticket {
-        resolve(&TicketDraft::new(fields).unwrap().with_fingerprint("f".into()))
+        resolve(
+            &TicketDraft::new(fields)
+                .unwrap()
+                .with_fingerprint("f".into()),
+        )
     }
 
     pub(crate) fn links(product_id: Option<Uuid>, producer: Option<Uuid>) -> StockLinks {
@@ -873,7 +887,10 @@ pub(crate) mod tests {
 
         assert_eq!(draft.external_id(), "900");
         assert_eq!(draft.tractor_plate().unwrap().as_str(), "ABC1D23");
-        assert_eq!(draft.discounts()[0].measured_value.unwrap().to_string(), "18");
+        assert_eq!(
+            draft.discounts()[0].measured_value.unwrap().to_string(),
+            "18"
+        );
         assert_eq!(ticket.net_weight_kg(), 33000);
         assert_eq!(ticket.discount_weight_kg(), 1485);
         assert_eq!(ticket.final_weight_kg(), 31515);
@@ -892,7 +909,10 @@ pub(crate) mod tests {
             ),
             (Box::new(|f| f.external_id = " ".into()), "external_id"),
             (Box::new(|f| f.scale_code = String::new()), "scale_code"),
-            (Box::new(|f| f.tractor_plate = Some("-".into())), "tractor_plate"),
+            (
+                Box::new(|f| f.tractor_plate = Some("-".into())),
+                "tractor_plate",
+            ),
             (
                 Box::new(|f| f.trailer_plates = vec!["".into()]),
                 "trailer_plates",
@@ -921,8 +941,14 @@ pub(crate) mod tests {
         let mut exact = fields(company, Uuid::now_v7());
         exact.discounts[0].weight_kg = 33000;
 
-        assert_eq!(invalid(TicketDraft::new(repeated_type)), Some("participants"));
-        assert_eq!(invalid(TicketDraft::new(repeated_discount)), Some("discounts"));
+        assert_eq!(
+            invalid(TicketDraft::new(repeated_type)),
+            Some("participants")
+        );
+        assert_eq!(
+            invalid(TicketDraft::new(repeated_discount)),
+            Some("discounts")
+        );
         assert_eq!(invalid(TicketDraft::new(too_heavy)), Some("discounts"));
         assert_eq!(invalid(TicketDraft::new(negative)), Some("weight_kg"));
         assert!(TicketDraft::new(exact).is_ok());
@@ -1076,7 +1102,10 @@ pub(crate) mod tests {
             Some(StockStatus::ReversalRequested)
         );
         assert_eq!(ticket.stock().status, StockStatus::Posted);
-        assert_eq!(ticket.stock().rejection.as_deref(), Some("insufficient_stock"));
+        assert_eq!(
+            ticket.stock().rejection.as_deref(),
+            Some("insufficient_stock")
+        );
 
         ticket.revert().unwrap();
         assert_eq!(

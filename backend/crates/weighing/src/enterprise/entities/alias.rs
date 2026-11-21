@@ -45,7 +45,11 @@ impl ParticipantAlias {
         Ok(alias)
     }
 
-    pub(crate) fn link(&mut self, partner_id: Option<Uuid>, own_stock: bool) -> Result<(), DomainError> {
+    pub(crate) fn link(
+        &mut self,
+        partner_id: Option<Uuid>,
+        own_stock: bool,
+    ) -> Result<(), DomainError> {
         if own_stock && self.partner_type != PartnerType::Producer {
             return Err(DomainError::invalid(
                 "own_stock",
@@ -244,7 +248,10 @@ pub(crate) mod tests {
         let partner_id = Uuid::now_v7();
 
         alias.link(Some(partner_id), false).unwrap();
-        assert_eq!((alias.partner_id(), alias.own_stock()), (Some(partner_id), false));
+        assert_eq!(
+            (alias.partner_id(), alias.own_stock()),
+            (Some(partner_id), false)
+        );
         alias.link(None, true).unwrap();
         assert_eq!((alias.partner_id(), alias.own_stock()), (None, true));
         alias.link(None, false).unwrap();

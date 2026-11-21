@@ -43,7 +43,9 @@ mod tests {
                 .to_string(),
             "18"
         );
-        assert!(checked_decimal(decimal("999999.999"), "measured_value", MAX_MEASURED_VALUE).is_ok());
+        assert!(
+            checked_decimal(decimal("999999.999"), "measured_value", MAX_MEASURED_VALUE).is_ok()
+        );
         assert!(checked_decimal(decimal("100"), "discount_percentage", MAX_PERCENTAGE).is_ok());
         assert!(checked_decimal(decimal("0"), "discount_percentage", MAX_PERCENTAGE).is_ok());
     }
