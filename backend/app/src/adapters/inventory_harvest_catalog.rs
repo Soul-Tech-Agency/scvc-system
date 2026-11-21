@@ -15,6 +15,10 @@ impl InventoryHarvestCatalog {
     }
 }
 
+fn to_finance(harvest: inventory::HarvestSummary) -> (Uuid, String) {
+    (harvest.id, harvest.crop)
+}
+
 #[async_trait]
 impl weighing::HarvestCatalog for InventoryHarvestCatalog {
     async fn exists(&self, company_id: Uuid, harvest_id: Uuid) -> Result<bool, UseCaseError> {
@@ -36,7 +40,28 @@ impl finance::HarvestCatalog for InventoryHarvestCatalog {
         Ok(inventory::find_harvests(&self.pool, company_id, ids)
             .await?
             .into_iter()
-            .map(|harvest| (harvest.id, harvest.name))
+            .map(to_finance)
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+
+    use super::*;
+
+    #[test]
+    fn finance_gets_the_harvest_crop_not_its_name() {
+        let id = Uuid::now_v7();
+        let harvest = inventory::HarvestSummary {
+            id,
+            name: "Soja 2025/26".into(),
+            crop: "soybean".into(),
+            starts_on: NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(),
+            ends_on: NaiveDate::from_ymd_opt(2026, 8, 31).unwrap(),
+        };
+
+        assert_eq!(to_finance(harvest), (id, "soybean".to_string()));
     }
 }
