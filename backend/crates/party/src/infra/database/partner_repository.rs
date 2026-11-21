@@ -66,8 +66,8 @@ LEFT JOIN party.partner_addresses a ON a.partner_id = p.id
 WHERE p.company_id = $1 AND p.deleted_at IS NULL
   AND ($2::TEXT IS NULL OR $2 = ANY(p.types))
   AND (($3::TEXT IS NULL AND $4::TEXT IS NULL)
-       OR p.normalized_name LIKE '%' || $3 || '%'
-       OR p.document LIKE $4 || '%')
+       OR strpos(p.normalized_name, $3) > 0
+       OR left(p.document, length($4)) = $4)
 ORDER BY p.created_at DESC, p.id DESC
 LIMIT $5 OFFSET $6";
 
@@ -77,8 +77,8 @@ FROM party.partners p
 WHERE p.company_id = $1 AND p.deleted_at IS NULL
   AND ($2::TEXT IS NULL OR $2 = ANY(p.types))
   AND (($3::TEXT IS NULL AND $4::TEXT IS NULL)
-       OR p.normalized_name LIKE '%' || $3 || '%'
-       OR p.document LIKE $4 || '%')";
+       OR strpos(p.normalized_name, $3) > 0
+       OR left(p.document, length($4)) = $4)";
 
 const INSERT: &str = "
 INSERT INTO party.partners (id, company_id, name, normalized_name, phone, document, types, state_registration, created_at, deleted_at)
