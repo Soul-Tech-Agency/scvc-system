@@ -364,13 +364,14 @@ impl CategoryRepository for FakeFinance {
         if state.category_name_taken(category) {
             return refused(Refusal::CategoryNameInUse);
         }
-        if let Some(slot) = state
+        let Some(slot) = state
             .categories
             .iter_mut()
-            .find(|c| c.id() == category.id())
-        {
-            *slot = category.clone();
-        }
+            .find(|c| c.id() == category.id() && c.deleted_at().is_none())
+        else {
+            return refused(Refusal::CategoryNotFound);
+        };
+        *slot = category.clone();
         state.record(action, &[]);
         Ok(Outcome::Done(()))
     }

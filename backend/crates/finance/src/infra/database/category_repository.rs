@@ -97,7 +97,7 @@ WHERE company_id = $1 AND deleted_at IS NULL AND ($2::TEXT IS NULL OR kind = $2)
 
 const UPDATE: &str = "
 UPDATE finance.categories SET name = $3, deleted_at = $4
-WHERE company_id = $1 AND id = $2";
+WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL";
 
 const LOCK: &str = "
 SELECT id FROM finance.categories
@@ -158,15 +158,19 @@ async fn insert(
     Ok(())
 }
 
-async fn write_update(conn: &mut PgConnection, category: &Category) -> Result<(), RepositoryError> {
-    sqlx::query(UPDATE)
+async fn write_update(
+    conn: &mut PgConnection,
+    category: &Category,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query(UPDATE)
         .bind(category.company_id())
         .bind(category.id())
         .bind(category.name())
         .bind(category.deleted_at())
         .execute(&mut *conn)
-        .await?;
-    Ok(())
+        .await?
+        .rows_affected()
+        > 0)
 }
 
 async fn system_keys<'e>(
@@ -317,8 +321,10 @@ impl CategoryRepository for PgCategoryRepository {
         action: &ActionPerformed,
     ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        if let Err(error) = write_update(&mut tx, category).await {
-            return name_in_use(error);
+        match write_update(&mut tx, category).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(Outcome::Refused(Refusal::CategoryNotFound)),
+            Err(error) => return name_in_use(error),
         }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
@@ -347,7 +353,9 @@ impl CategoryRepository for PgCategoryRepository {
         if in_use {
             return Ok(Outcome::Refused(Refusal::CategoryInUse));
         }
-        write_update(&mut tx, category).await?;
+        if !write_update(&mut tx, category).await? {
+            return Ok(Outcome::Refused(Refusal::CategoryNotFound));
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(Outcome::Done(()))
