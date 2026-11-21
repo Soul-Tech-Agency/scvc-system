@@ -178,12 +178,12 @@ Errors are only `shared_kernel` types, written with `thiserror`. Modules never d
 | `UseCaseError::NotFound(entity)` | a record, or a reference to another module, that doesn't exist in the company | 404 `not_found` |
 | `UseCaseError::Conflict { code, message }` | a conflict the usecase detects (e.g., a ticket resent with other data) | 409, the conflict's `code` |
 | `UseCaseError::Gateway { service, source }` | an external service failed | 502 `gateway_error` |
-| `RepositoryError::Conflict(_)` | a unique violation or a version mismatch | 409 `conflict` |
+| `RepositoryError::Conflict(_)` | a unique or exclusion violation, or a version mismatch | 409 `conflict` |
 | `RepositoryError::Unexpected(source)` | any other database error | 500 `internal` |
 
 - Entities and value objects return `DomainError`, repositories `RepositoryError`, and usecases `UseCaseError`; `?` converts.
 - A repository returns `Option` when the record may not exist, and the usecase turns `None` into `NotFound`.
-- In `infra/database`, a unique violation becomes `RepositoryError::Conflict`, and any other sqlx error becomes `Unexpected`, keeping it as the source.
+- In `infra/database`, a unique or exclusion violation becomes `RepositoryError::Conflict`, and any other sqlx error becomes `Unexpected`, keeping it as the source.
 - `message` is shown to users, so it is in pt-BR (`"Saldo insuficiente."`); `code` and `field` are English snake_case.
 
 ## Pagination

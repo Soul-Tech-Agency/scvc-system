@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["inventory"]
+table-name = "inventory._sqlx_migrations"

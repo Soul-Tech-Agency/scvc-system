@@ -26,6 +26,7 @@ allow = [
 ]
 exceptions = [
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    { allow = ["0BSD"], crate = "quoted_printable" },
 ]
 
 [licenses.private]

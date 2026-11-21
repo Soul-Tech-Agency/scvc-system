@@ -1,0 +1,21 @@
+[package]
+name = "notification"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+shared_kernel = { workspace = true, features = ["postgres"] }
+async-trait.workspace = true
+chrono.workspace = true
+lettre.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
