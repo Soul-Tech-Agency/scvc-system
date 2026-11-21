@@ -131,3 +131,33 @@ mod tests {
         assert!(is_forbidden(&user));
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use super::*;
+    use crate::application::repositories::fakes::FakeWeighing;
+
+    #[tokio::test]
+    async fn the_purge_action_names_the_purged_partner_in_subject_ids() {
+        let fake = FakeWeighing::new();
+        let company = Uuid::now_v7();
+        let partner = Uuid::now_v7();
+
+        UnlinkPartnerUseCase::new(fake.clone())
+            .handle(
+                &Actor::system(None, company),
+                UnlinkPartnerRequest {
+                    partner_id: partner,
+                    inbox: InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "weighing.PartnerPurged",
+                    },
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = fake.actions();
+        assert_eq!(actions.last().unwrap().subject_ids, vec![partner]);
+    }
+}

@@ -8,6 +8,7 @@ pub struct CatalogProduct {
     pub name: String,
     pub category: String,
     pub subcategory: Option<String>,
+    pub removed: bool,
 }
 
 #[async_trait]

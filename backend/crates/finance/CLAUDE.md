@@ -456,15 +456,15 @@ finance_report:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md` |
+| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md`; a harvest of another crop than the product's is `DomainError::Rule` with code `harvest_crop_mismatch` ("A safra não é da cultura do produto.") |
 | purchase get / list | owner or `purchase:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
 | purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, or undoes either; only while `Pending` (`purchase_not_pending`) |
 | sale get / list | owner or `sale:read` | filters: `buyer_id`, `product_id`, `harvest_id`, status, a period |
 | sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract (of the sale's harvest); only while `Pending` (`sale_not_pending`) |
 | sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled` |
 | withdrawal get / list | owner or `withdrawal:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
-| withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) |
-| withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is removed, if it has no settlement |
+| withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) and isn't `Canceled` or `Reverted` (`DomainError::Rule` with code `withdrawal_not_open`: "Esta retirada foi cancelada ou desfeita e não pode mudar.") |
+| withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is removed, if it has no settlement; one already `Canceled` or `Reverted` is `withdrawal_not_open` |
 | apply_movement | `System` only | `ApplyMovementUseCase`, called by the `MovementRegistered` subscriber (see `docs/stock-and-pricing.md`) |
 
 Sales and withdrawals are never created through the API: they follow the stock. Purchases, sales, and withdrawals are never removed or purged: a mistake is undone by reversing their movement in `inventory`.
@@ -564,7 +564,7 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 | `finance.purchases` | purchases; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, producer_id)` |
 | `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
 | `finance.purchase_items` | the items of each purchase |
-| `finance.sales` | sales; unique `movement_id`; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
+| `finance.sales` | sales; unique `movement_id`; `source` (`exit` / `transfer`, the movement it came from) and the movement's `occurred_at`, so a sale to a producer waiting for a lousa is found and priced at its moment; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
 | `finance.sale_items` | the items of each sale |
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
 | `finance.settings` | one row per company |
@@ -583,6 +583,8 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 - Creating the company's categories or settings on the first read records `finance.category.seed` or `finance.settings.seed`, only when rows were inserted.
 - `ApplyMovementUseCase` reads `reversed_kind` and `reversed_transfer_purpose` from a reversal's `MovementRegistered`: the reversal of an `Exit` or of a `Sale` or `Purchase` transfer whose operation isn't applied yet returns an error, to be retried; any other reversal changes nothing.
 - Account `remove` and `purge` take `FOR UPDATE` on the account before checking it; every write of a transaction takes `FOR SHARE` on its account(s), by id.
+- `finance.withdrawals` and `finance.freights` have a `version`, written with `WHERE version = $v` (and, for a withdrawal, its expected status) by every update.
+- Pricing is serialized per company on its `finance.settings` row. A change priced from the settings (settings update, board price register, a withdrawal or a sale to a producer from a movement) carries the settings it read; `commit` takes `FOR UPDATE` on that row first, before any other lock, and answers `RepositoryError::Conflict` when the row changed. Inside the same transaction it then re-checks what the change assumed, with a conflict when it no longer holds: a settings update that sets the fee leaves no `Pending` withdrawal; a new board price leaves no sale waiting for a lousa at or after its moment; a new sale to a producer used the lousa in effect at its moment (none when it waits). A movement's conflict fails its event, which is delivered again.
 - Freight `value` is rounded to the cent with `rust_decimal`'s `MidpointAwayFromZero`, then converted with `i64::try_from`. Decimals are checked against their column (at most 3 places, within `NUMERIC(12,3)`) before the database, as `DomainError::Invalid`.
 
 ## Pending (do not implement until defined)

@@ -1,4 +1,5 @@
 mod aliases;
+mod qa_http;
 mod scales;
 mod stock;
 mod tickets;

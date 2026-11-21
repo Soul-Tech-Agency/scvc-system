@@ -2731,6 +2731,7 @@ dependencies = [
  "shared_kernel",
  "sqlx",
  "tokio",
+ "tower",
  "tracing",
  "unicode-normalization",
  "utoipa",

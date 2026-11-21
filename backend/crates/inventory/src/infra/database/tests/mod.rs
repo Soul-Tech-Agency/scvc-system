@@ -2,6 +2,7 @@ mod harvests;
 mod movements;
 mod products;
 mod qa;
+mod qa_wave_2;
 mod queries;
 mod tickets;
 
