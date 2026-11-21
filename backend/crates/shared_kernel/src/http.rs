@@ -11,7 +11,7 @@ use crate::actor::{Actor, Caller, CallerKind};
 use crate::error::{DomainError, RepositoryError, UseCaseError};
 
 const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
-const INTERNAL_MESSAGE: &str = "Erro interno. Tente novamente.";
+pub const INTERNAL_MESSAGE: &str = "Erro interno. Tente novamente.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ErrorBody {
