@@ -71,6 +71,14 @@ From LC 214/2025 and EC 132/2023; the dates are the law's, and the accountant co
 
 ## 7. Risks
 
+- **Maintenance and pace.** Two releases a month, data and code; a wrong or stale table is a note rejected by SEFAZ or a wrong tax. Someone has to watch the releases and update the image (or the tables), with a test of our grain cases on each update. The calculator answers for its own cases with `NAO_IMPLEMENTADO` where a rule isn't built yet.
+- **Versions and contract.** The JSON contract changed in minor releases: 1.7.0 removed fields (`memoriaCalculo` moved) and 1.7.2 changed cents on totals and effective rates. Pin an exact release, never "latest"; read the changelog before each bump. Its rounding (2 decimals per field, effective rate with 4) must be the one that goes on the note, so `fiscal` takes the calculator's values as they come and never recomputes them.
+- **Rates from 2027 are not in it.** Whoever integrates keeps the per-entity rates (section 4).
+- **License.** MIT: use, change, and ship inside our image freely, keeping the notice. No obligation to publish our code.
+- **Dependency security.** A JVM stack (Spring Boot 4, Jackson 3, sqlite-jdbc, JEXL, Lombok) outside our `cargo deny` and with its own CVE stream; 1.7.1 already shipped a JDK mitigation. The DANFSe image uses `alpine:latest`, unpinned. Mitigations: build our own image from a pinned tag and commit, scan it in CI, run it without internet access (the offline profile, no version check), on a private network reachable only by the API, read-only file system, no secret given to it. The input carries values and codes only, no personal data; the online option (B) would send the operation to a third party.
+- **Operating cost.** A JVM on the shared server (memory, start time); it must be up to issue notes, so `fiscal` needs a timeout and an error the user understands.
+- **Institutional.** It is an official reference, but it says it doesn't replace SEFAZ's validation; the accountant still owns the classification.
+
 ## 8. Recommendation
 
 ## 9. Questions for the user
