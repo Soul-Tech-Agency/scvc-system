@@ -3941,6 +3941,48 @@
         },
         "type": "object"
       },
+      "UpdateFreightBody": {
+        "properties": {
+          "carrier_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "company_pays": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "informed_value": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "payment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FreightPaymentBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terms": {
+            "example": "cif",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdateHarvestBody": {
         "properties": {
           "ends_on": {
@@ -8380,7 +8422,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FreightBody"
+                "$ref": "#/components/schemas/UpdateFreightBody"
               }
             }
           },
