@@ -35,7 +35,7 @@ One operation (`OperacaoInput`) per call, with its items (`ItemOperacaoInput`):
 | Field | Meaning | Where it would come from here |
 |---|---|---|
 | `dhFatoGerador` | moment of the taxable event; selects the tables and the year's rules | the note's issue time |
-| `uf`, `municipio` | UF and IBGE code of the place of the operation; select the IBS rates of the state and the municipality | which place (the issuer's or the recipient's) is a tax question for the accountant; the partner's and the company's addresses must carry the IBGE code |
+| `uf`, `municipio` | UF and IBGE code of the place of the operation; select the IBS rates of the state and the municipality | which place (the issuer's or the recipient's) is a tax question for the accountant; the kernel's `Address` already has `city_code` (IBGE) |
 | `tpDoc` | optional; `55` NF-e: checks the classification is allowed on that document | always 55 |
 | item `ncm` (or `nbs` for a service) | 8 digits; must be linked to the `cClassTrib` | `ProductTax.ncm` in `fiscal` |
 | item `cst`, `cClassTrib` | the IBS/CBS situation and classification (e.g., CST `200`, `cClassTrib` `200003` for a basic-basket item, 100% reduction) | the accountant's `TaxRule.taxes` for the scope (operation, customer profile, destination, NCM) |
@@ -47,6 +47,12 @@ One operation (`OperacaoInput`) per call, with its items (`ItemOperacaoInput`):
 There is **no field for the producer's regime or the buyer's profile**: they decide which CST and `cClassTrib` are sent, and that choice is the caller's.
 
 ## 4. Table data and how it changes
+
+- **What the file holds:** CST (`SITUACAO_TRIBUTARIA`), `cClassTrib` (`CLASSIFICACAO_TRIBUTARIA`, ≈ 190 codes, with credit indicators and the formula of each treatment), the NCM/NBS links per classification and the LC 214/2025 annexes, reduction percentages per classification and tax, reference rates, municipalities and UFs, DF-e types, all with validity dates. Every row has `inicio_vigencia`/`fim_vigencia`, so a past date is computed with the tables of that date.
+- **Where it comes from:** the official tables published by the Receita and the CG-IBS on the DF-e portal (the `cClassTrib` table is the "IT 2025.002", now v1.71), the NCM from Classif/MDIC, municipalities from the IBGE. Serpro turns each publication into a Flyway script (`V0011 ... nova_tabela_cclasstrib_portal_03_10_2025`, `V0073 ... IT 2025.002 v.1.71`).
+- **How often:** 73 scripts since 2025; the classification table changed about once a month in 2026. Releases of the regime regular: 1.2.4 (July) to 1.7.2 (November 18), about two a month, some only for the data or security.
+- **How to update:** rebuild the SQLite file from the new release's scripts (`flyway:migrate`), replace the file, restart; `GET /versao/status` compares the local version with the online install.
+- **Rates:** the file holds only the **2026 test rates** (CBS 0.9%, IBS state 0.1%, IBS municipal 0%, valid until 2026-12-31). The rates from 2027 (the Senate's reference rates and each state's and municipality's own) aren't published yet, so from 2027 the caller sends them (`aliquotasNominais`). Whoever integrates must keep a table of rates per UF and municipality until the calculator carries them; the roadmap doesn't promise a date.
 
 ## 5. Coverage for grain
 
