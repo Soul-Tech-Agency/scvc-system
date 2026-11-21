@@ -11,6 +11,73 @@ use crate::enterprise::value_objects::{
     Direction, MAX_MEASURED_VALUE, MAX_PERCENTAGE, Plate, StockStatus, checked_decimal, rules,
 };
 
+const MAX_CODE: usize = 64;
+const MAX_NAME: usize = 200;
+const MAX_PLATE: usize = 10;
+const MAX_TRAILER_PLATES: usize = 5;
+const MAX_PARTICIPANTS: usize = 5;
+const MAX_DISCOUNTS: usize = 30;
+
+macro_rules! indexed {
+    ($prefix:literal, $suffix:literal, [$($i:literal),+]) => {
+        [$(concat!($prefix, ".", $i, $suffix)),+]
+    };
+}
+
+const TRAILER_PLATES: [&str; MAX_TRAILER_PLATES] = indexed!("trailer_plates", "", [0, 1, 2, 3, 4]);
+const PARTICIPANT_CODES: [&str; MAX_PARTICIPANTS] =
+    indexed!("participants", ".external_id", [0, 1, 2, 3, 4]);
+const PARTICIPANT_NAMES: [&str; MAX_PARTICIPANTS] =
+    indexed!("participants", ".name", [0, 1, 2, 3, 4]);
+const DISCOUNT_CODES: [&str; MAX_DISCOUNTS] = indexed!(
+    "discounts",
+    ".external_id",
+    [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+        25, 26, 27, 28, 29
+    ]
+);
+const DISCOUNT_NAMES: [&str; MAX_DISCOUNTS] = indexed!(
+    "discounts",
+    ".name",
+    [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+        25, 26, 27, 28, 29
+    ]
+);
+
+fn limited(field: &'static str, value: &str, max: usize) -> Result<String, DomainError> {
+    let value = required(field, value)?;
+    if value.chars().count() > max {
+        return Err(DomainError::invalid(
+            field,
+            format!("Use no máximo {max} caracteres."),
+        ));
+    }
+    Ok(value)
+}
+
+fn at_most(field: &'static str, len: usize, max: usize) -> Result<(), DomainError> {
+    if len > max {
+        return Err(DomainError::invalid(
+            field,
+            format!("Envie no máximo {max} itens."),
+        ));
+    }
+    Ok(())
+}
+
+fn limited_plate(value: &str, field: &'static str) -> Result<Plate, DomainError> {
+    let plate = Plate::new(value, field)?;
+    if plate.as_str().chars().count() > MAX_PLATE {
+        return Err(DomainError::invalid(
+            field,
+            format!("Use no máximo {MAX_PLATE} caracteres."),
+        ));
+    }
+    Ok(plate)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProductCode {
     pub(crate) external_id: String,
@@ -206,12 +273,19 @@ pub(crate) struct TicketDraft {
 
 impl TicketDraft {
     pub(crate) fn new(fields: TicketFields) -> Result<Self, DomainError> {
+        at_most(
+            "trailer_plates",
+            fields.trailer_plates.len(),
+            MAX_TRAILER_PLATES,
+        )?;
+        at_most("participants", fields.participants.len(), MAX_PARTICIPANTS)?;
+        at_most("discounts", fields.discounts.len(), MAX_DISCOUNTS)?;
         let header = Header {
             id: Uuid::now_v7(),
             company_id: fields.company_id,
             scale_id: fields.scale_id,
-            external_id: required("external_id", &fields.external_id)?,
-            scale_code: required("scale_code", &fields.scale_code)?,
+            external_id: limited("external_id", &fields.external_id, MAX_CODE)?,
+            scale_code: limited("scale_code", &fields.scale_code, MAX_CODE)?,
             direction: fields.direction,
             tare_weight_kg: fields.tare_weight_kg,
             gross_weight_kg: fields.gross_weight_kg,
@@ -220,12 +294,13 @@ impl TicketDraft {
             tractor_plate: fields
                 .tractor_plate
                 .as_deref()
-                .map(|p| Plate::new(p, "tractor_plate"))
+                .map(|p| limited_plate(p, "tractor_plate"))
                 .transpose()?,
             trailer_plates: fields
                 .trailer_plates
                 .iter()
-                .map(|p| Plate::new(p, "trailer_plates"))
+                .zip(TRAILER_PLATES)
+                .map(|(p, field)| limited_plate(p, field))
                 .collect::<Result<_, _>>()?,
             third_party: fields.third_party,
             created_at: micros(Utc::now()),
@@ -235,19 +310,20 @@ impl TicketDraft {
             .product
             .map(|p| {
                 Ok::<_, DomainError>(ProductCode {
-                    external_id: required("product", &p.external_id)?,
-                    name: required("product", &p.name)?,
+                    external_id: limited("product.external_id", &p.external_id, MAX_CODE)?,
+                    name: limited("product.name", &p.name, MAX_NAME)?,
                 })
             })
             .transpose()?;
         let participants = fields
             .participants
             .into_iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(i, p)| {
                 Ok(ParticipantCode {
                     partner_type: p.partner_type,
-                    external_id: required("participants", &p.external_id)?,
-                    name: required("participants", &p.name)?,
+                    external_id: limited(PARTICIPANT_CODES[i], &p.external_id, MAX_CODE)?,
+                    name: limited(PARTICIPANT_NAMES[i], &p.name, MAX_NAME)?,
                 })
             })
             .collect::<Result<Vec<_>, DomainError>>()?;
@@ -255,10 +331,11 @@ impl TicketDraft {
         let discounts = fields
             .discounts
             .into_iter()
-            .map(|d| {
+            .enumerate()
+            .map(|(i, d)| {
                 Ok(DiscountCode {
-                    external_id: required("discounts", &d.external_id)?,
-                    name: required("discounts", &d.name)?,
+                    external_id: limited(DISCOUNT_CODES[i], &d.external_id, MAX_CODE)?,
+                    name: limited(DISCOUNT_NAMES[i], &d.name, MAX_NAME)?,
                     measured_value: optional_decimal(
                         d.measured_value,
                         "measured_value",
@@ -638,6 +715,7 @@ impl Ticket {
         match (self.stock.status, self.stock.movement_id) {
             (StockStatus::Posted, Some(movement_id)) => {
                 self.stock.status = StockStatus::ReversalRequested;
+                self.stock.rejection = None;
                 Ok(movement_id)
             }
             _ => Err(rules::ticket_not_posted()),
@@ -890,7 +968,14 @@ pub(crate) mod tests {
         assert_eq!(draft.tractor_plate().unwrap().as_str(), "ABC1D23");
         assert_eq!(
             draft.discounts()[0].measured_value.unwrap().to_string(),
-            "18"
+            "18.000"
+        );
+        assert_eq!(
+            draft.discounts()[0]
+                .discount_percentage
+                .unwrap()
+                .to_string(),
+            "4.500"
         );
         assert_eq!(ticket.net_weight_kg(), 33000);
         assert_eq!(ticket.discount_weight_kg(), 1485);
@@ -917,7 +1002,7 @@ pub(crate) mod tests {
             ),
             (
                 Box::new(|f| f.trailer_plates = vec!["".into()]),
-                "trailer_plates",
+                "trailer_plates.0",
             ),
         ];
         for (change, field) in cases {
@@ -974,7 +1059,96 @@ pub(crate) mod tests {
             invalid(TicketDraft::new(percentage)),
             Some("discount_percentage")
         );
-        assert_eq!(invalid(TicketDraft::new(empty_name)), Some("product"));
+        assert_eq!(invalid(TicketDraft::new(empty_name)), Some("product.name"));
+    }
+
+    #[test]
+    fn a_draft_limits_text_lengths_and_list_sizes() {
+        let company = Uuid::now_v7();
+        let long = |n: usize| "Ç".repeat(n);
+        type Change = Box<dyn Fn(&mut TicketFields)>;
+        let cases: Vec<(Change, &str)> = vec![
+            (Box::new(move |f| f.external_id = long(65)), "external_id"),
+            (Box::new(move |f| f.scale_code = long(65)), "scale_code"),
+            (
+                Box::new(move |f| f.product.as_mut().unwrap().external_id = long(65)),
+                "product.external_id",
+            ),
+            (
+                Box::new(move |f| f.product.as_mut().unwrap().name = long(201)),
+                "product.name",
+            ),
+            (
+                Box::new(move |f| f.participants[1].external_id = long(65)),
+                "participants.1.external_id",
+            ),
+            (
+                Box::new(move |f| f.participants[0].name = long(201)),
+                "participants.0.name",
+            ),
+            (
+                Box::new(move |f| f.discounts[0].external_id = long(65)),
+                "discounts.0.external_id",
+            ),
+            (
+                Box::new(move |f| f.discounts[0].name = long(201)),
+                "discounts.0.name",
+            ),
+            (
+                Box::new(|f| f.tractor_plate = Some("ABC-1D23-XYZ9".into())),
+                "tractor_plate",
+            ),
+            (
+                Box::new(|f| f.trailer_plates.push("AAAAA111111".into())),
+                "trailer_plates.1",
+            ),
+            (
+                Box::new(|f| f.trailer_plates = vec!["XYZ9K87".into(); 6]),
+                "trailer_plates",
+            ),
+            (
+                Box::new(|f| {
+                    f.participants = vec![f.participants[0].clone(); 6];
+                }),
+                "participants",
+            ),
+            (
+                Box::new(|f| f.discounts = vec![f.discounts[0].clone(); 31]),
+                "discounts",
+            ),
+        ];
+        for (change, field) in cases {
+            let mut fields = fields(company, Uuid::now_v7());
+            change(&mut fields);
+            assert_eq!(invalid(TicketDraft::new(fields)), Some(field));
+        }
+    }
+
+    #[test]
+    fn a_draft_accepts_every_limit_after_trimming() {
+        let mut fields = fields(Uuid::now_v7(), Uuid::now_v7());
+        fields.external_id = format!("  {}  ", "Ç".repeat(64));
+        fields.scale_code = "x".repeat(64);
+        fields.product.as_mut().unwrap().name = "N".repeat(200);
+        fields.participants[0].name = "N".repeat(200);
+        fields.discounts[0].external_id = "1".repeat(64);
+        fields.tractor_plate = Some("ABC-12345-67".into());
+        fields.trailer_plates = vec!["XYZ9K87".into(); 5];
+        fields.discounts = (0..30)
+            .map(|i| DiscountCode {
+                external_id: i.to_string(),
+                name: "D".repeat(200),
+                measured_value: None,
+                discount_percentage: None,
+                weight_kg: 0,
+            })
+            .collect();
+
+        let draft = TicketDraft::new(fields).unwrap();
+
+        assert_eq!(draft.external_id().chars().count(), 64);
+        assert_eq!(draft.tractor_plate().unwrap().as_str(), "ABC1234567");
+        assert_eq!(draft.discounts().len(), 30);
     }
 
     #[test]
@@ -1110,6 +1284,7 @@ pub(crate) mod tests {
         );
 
         ticket.revert().unwrap();
+        assert_eq!(ticket.stock().rejection, None);
         assert_eq!(
             ticket.apply(StockResult::Reversed(Uuid::now_v7())),
             Some(StockStatus::ReversalRequested)

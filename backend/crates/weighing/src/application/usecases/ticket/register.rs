@@ -238,6 +238,9 @@ pub(crate) mod tests {
         assert_eq!(fake.participant_aliases().len(), 1);
         assert_eq!(fake.discount_aliases().len(), 1);
         assert_eq!(response.data.sent_fingerprint().len(), 64);
+        let discount = &response.data.discounts()[0];
+        assert_eq!(discount.measured_value.unwrap().to_string(), "18.000");
+        assert_eq!(discount.discount_percentage.unwrap().to_string(), "4.500");
         assert!(fake.event_types().is_empty());
         let action = &fake.actions()[0];
         assert_eq!(action.action, "weighing.ticket.register");

@@ -12,7 +12,7 @@ use crate::enterprise::value_objects::rules;
 
 pub(crate) struct UpdateProductAliasRequest {
     pub(crate) id: Uuid,
-    pub(crate) product_id: Option<Uuid>,
+    pub(crate) product_id: Option<Option<Uuid>>,
 }
 
 pub(crate) struct UpdateProductAliasResponse {
@@ -47,7 +47,7 @@ impl UpdateProductAliasUseCase {
             .find_product(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("product_alias"))?;
-        if let Some(product_id) = request.product_id {
+        if let Some(Some(product_id)) = request.product_id {
             let product = self
                 .products
                 .find(actor.company_id(), &[product_id])
@@ -60,7 +60,9 @@ impl UpdateProductAliasUseCase {
             }
         }
         let before = snapshot(&alias);
-        alias.link(request.product_id);
+        if let Some(product_id) = request.product_id {
+            alias.link(product_id);
+        }
 
         let action = ActionPerformed::new(
             actor,
@@ -118,13 +120,13 @@ mod tests {
                 &actor,
                 UpdateProductAliasRequest {
                     id: alias.id(),
-                    product_id: Some(product),
+                    product_id: Some(Some(product)),
                 },
             )
             .await
             .unwrap()
             .data;
-        let unlinked = usecase
+        let unchanged = usecase
             .handle(
                 &actor,
                 UpdateProductAliasRequest {
@@ -135,8 +137,20 @@ mod tests {
             .await
             .unwrap()
             .data;
+        let unlinked = usecase
+            .handle(
+                &actor,
+                UpdateProductAliasRequest {
+                    id: alias.id(),
+                    product_id: Some(None),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
 
         assert_eq!(linked.product_id(), Some(product));
+        assert_eq!(unchanged.product_id(), Some(product));
         assert_eq!(unlinked.product_id(), None);
         assert_eq!(
             fake.actions().last().unwrap().action,
@@ -158,9 +172,11 @@ mod tests {
         };
 
         let unknown = usecase
-            .handle(&owner(company), request(Some(Uuid::now_v7())))
+            .handle(&owner(company), request(Some(Some(Uuid::now_v7()))))
             .await;
-        let not_kg = usecase.handle(&owner(company), request(Some(liters))).await;
+        let not_kg = usecase
+            .handle(&owner(company), request(Some(Some(liters))))
+            .await;
         let forbidden = usecase
             .handle(&restricted(company, &["product_alias:read"]), request(None))
             .await;
