@@ -78,6 +78,5 @@ pub fn router(pool: PgPool, ports: FinancePorts) -> Router {
 }
 
 pub fn subscribers(pool: PgPool, ports: FinancePorts) -> Vec<Arc<dyn EventSubscriber>> {
-    let _ = (pool, ports);
-    todo!()
+    infra::events::subscribers(pool, ports)
 }
