@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Utc;
-use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, InboxEntry, InputPurchaseRegistered};
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -118,14 +117,20 @@ impl RegisterInputPurchaseEntriesUseCase {
             return Ok(RegisterInputPurchaseEntriesResponse { data: Vec::new() });
         }
 
-        let base = ActionPerformed::new(
-            actor,
-            "inventory.movement.register_input_purchase_entries",
-            "input_purchase",
-            event.input_purchase_id,
-        );
+        let owned_actor = actor.clone();
         let action: MovementAction = Box::new(move |saved: &[Movement]| {
-            base.after(Value::Array(saved.iter().map(snapshot).collect()))
+            saved
+                .iter()
+                .map(|entry| {
+                    ActionPerformed::new(
+                        &owned_actor,
+                        "inventory.movement.register_input_purchase_entries",
+                        "movement",
+                        entry.id(),
+                    )
+                    .after(snapshot(entry))
+                })
+                .collect()
         });
         let owned_actor = actor.clone();
         let events: MovementEvents = Box::new(move |saved: &[Movement]| {
@@ -250,9 +255,16 @@ mod tests {
             .unwrap();
         assert_eq!(registered.input_purchase_id, Some(purchase_id));
         assert_eq!(registered.category, "fuel");
+        let actions = f.inventory.actions();
+        assert_eq!(actions.len(), 2);
+        assert!(
+            actions
+                .iter()
+                .all(|a| a.action == "inventory.movement.register_input_purchase_entries")
+        );
         assert_eq!(
-            f.inventory.actions()[0].action,
-            "inventory.movement.register_input_purchase_entries"
+            actions.iter().map(|a| a.entity_id).collect::<Vec<_>>(),
+            entries.iter().map(Movement::id).collect::<Vec<_>>()
         );
     }
 
@@ -335,6 +347,25 @@ mod tests {
             )
             .await;
 
+        let costly = usecase(&f)
+            .handle(
+                &actor,
+                request(vec![InputPurchaseItem {
+                    product_id: f.diesel.id(),
+                    quantity: 1,
+                    cost: MAX_AMOUNT + 1,
+                }]),
+            )
+            .await;
+
+        assert!(matches!(
+            costly,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "cost",
+                ..
+            }))
+        ));
+        assert!(f.inventory.state().inbox.is_empty());
         assert!(matches!(
             zero,
             Err(UseCaseError::Domain(DomainError::Invalid {

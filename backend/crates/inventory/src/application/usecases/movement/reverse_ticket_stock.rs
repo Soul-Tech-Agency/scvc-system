@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::{registered, require_system, snapshot, subject_ids};
 use crate::application::repositories::{
-    MovementAction, MovementEvents, MovementRepository, Outcome, ProductRepository, Refusal,
-    WriteExtra,
+    MovementEvents, MovementRepository, Outcome, ProductRepository, Refusal, WriteExtra,
+    single_action,
 };
 use crate::application::usecases::accepted;
 use crate::enterprise::entities::Movement;
@@ -91,7 +91,7 @@ impl ReverseTicketStockUseCase {
         )
         .before(snapshot(&movement))
         .subject_ids(subject_ids(&movement));
-        let action: MovementAction = Box::new(move |saved: &[Movement]| match saved.first() {
+        let action = single_action(move |saved: &[Movement]| match saved.first() {
             Some(reversal) => base.after(snapshot(reversal)),
             None => base,
         });

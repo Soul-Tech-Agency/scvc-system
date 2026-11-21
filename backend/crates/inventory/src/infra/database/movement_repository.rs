@@ -632,9 +632,15 @@ impl MovementRepository for PgMovementRepository {
             }
             saved.push(movement);
         }
-        let action = action(&saved);
-        let events = events(&saved);
-        outbox::enqueue(&mut tx, &action, &events).await?;
+        let mut actions = action(&saved).into_iter();
+        let first = actions.next().ok_or_else(|| {
+            RepositoryError::Unexpected("a movement write needs an ActionPerformed".into())
+        })?;
+        let events: Vec<EventEnvelope> = actions
+            .map(|other| other.envelope())
+            .chain(events(&saved))
+            .collect();
+        outbox::enqueue(&mut tx, &first, &events).await?;
         tx.commit().await?;
         Ok(Outcome::Done(saved))
     }

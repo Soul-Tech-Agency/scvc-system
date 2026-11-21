@@ -465,6 +465,18 @@ async fn input_purchase_entries_land_even_for_a_removed_product(pool: PgPool) {
 
     assert_eq!(entries.len(), 1);
     assert!(again.is_empty());
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT payload->'payload'->>'action' FROM outbox.events WHERE event_type = 'ActionPerformed' \
+         AND payload->'payload'->>'entity_id' = $1::TEXT",
+    )
+    .bind(entries[0].id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        vec!["inventory.movement.register_input_purchase_entries".to_string()]
+    );
     assert_eq!(
         balance(&pool, company_id, fuel.id(), None, None).await,
         Some((2_000_000, 1_200_000))

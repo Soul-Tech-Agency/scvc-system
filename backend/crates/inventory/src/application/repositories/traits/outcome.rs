@@ -27,7 +27,13 @@ pub(crate) enum Outcome<T> {
     Refused(Refusal),
 }
 
-pub(crate) type MovementAction = Box<dyn FnOnce(&[Movement]) -> ActionPerformed + Send>;
+pub(crate) type MovementAction = Box<dyn FnOnce(&[Movement]) -> Vec<ActionPerformed> + Send>;
+
+pub(crate) fn single_action(
+    build: impl FnOnce(&[Movement]) -> ActionPerformed + Send + 'static,
+) -> MovementAction {
+    Box::new(move |saved| vec![build(saved)])
+}
 
 pub(crate) type MovementEvents = Box<dyn FnOnce(&[Movement]) -> Vec<EventEnvelope> + Send>;
 
