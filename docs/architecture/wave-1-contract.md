@@ -276,3 +276,21 @@ Each module has its own schema and its own `_sqlx_migrations` table (`sqlx.toml`
 - Every migration starts with `SET LOCAL lock_timeout = '5s'` and has its down file.
 
 ## 9. Questions for the user
+
+Business decisions this contract doesn't take. Until answered, W1-I uses the placeholders below and changes only the texts later.
+
+1. **Texts of `inventory`'s rule errors** (pt-BR, users read them). Placeholders:
+
+| Code | Placeholder |
+|---|---|
+| `insufficient_stock` | Saldo insuficiente. |
+| `harvest_overlap` | Já existe uma safra desta cultura neste período. |
+| `harvest_has_stock` | A safra ainda tem saldo em estoque. |
+| `harvest_in_use` | A safra já foi usada em movimentos e não pode ser apagada. |
+| `product_has_stock` | O produto ainda tem saldo em estoque. |
+| `product_in_use` | O produto já foi usado em movimentos e não pode ser apagado. |
+| `movement_not_reversible` | Este movimento não pode ser estornado. |
+| `companies_not_same_owner` | Só é possível transferir entre empresas do mesmo dono (mesmo CPF ou raiz de CNPJ). |
+| `name_in_use` | Já existe um produto / uma safra com este nome. |
+
+2. **Average cost in `GET /stock-balances`:** the doc says each balance comes "with its `value` and average cost", but the quantity is in grams, milliliters, or units, so cents per gram or milliliter is usually below 1 cent. In what unit is the average cost shown (per kg, per L, per unit), and how is it rounded? Recommendation: the API returns `average_cost` in cents per kg, L, or unit, rounded half up, for display only; the stock keeps using `value` and `quantity`.
