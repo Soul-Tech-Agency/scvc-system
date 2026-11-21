@@ -311,13 +311,16 @@ stock_balance:read
 
 ## Concurrency
 
-Each line updates its balance with a single atomic SQL statement, never read and then written:
+Each line updates its balance with a single guarded SQL statement. The one exception to "never read and then written" is the average cost: before its lines, a movement locks the existing balances it touches with `SELECT ... FOR UPDATE`, in the canonical order below, and computes each decrease's cost from the locked row.
+
+- First, the movement takes `SELECT ... FOR SHARE` on the products and the harvests it uses, ordered by id. Product and harvest `remove` and `purge` take `FOR UPDATE` on their row, so their "no stock" or "never used" check can't pass while a movement is being written.
 
 - Increase: `INSERT ... ON CONFLICT (company_id, product_id, owner_id, harvest_id) DO UPDATE SET quantity = stock_balances.quantity + EXCLUDED.quantity`.
 - Decrease: `UPDATE ... SET quantity = quantity - $q WHERE ... AND quantity >= $q`. If no row is affected, the stock is insufficient: return `DomainError::Rule` with code `insufficient_stock` and roll back the whole movement.
 - To match the company's own stock (`owner_id` is `NULL`), compare with `owner_id IS NOT DISTINCT FROM $n`, never with `=`, which is never true for `NULL`. The same goes for `harvest_id`, which is `NULL` for grain without harvest and for every other product.
-- A movement with two lines touches two balances. Update them in a consistent order, by `(company_id, product_id, owner_id, harvest_id)` with `None` first, so that two opposite transfers can't deadlock.
-- For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease computes the cost from the row's `quantity` and `value` before the update, takes it out (setting `value` to 0 when the quantity reaches 0), and returns it.
+- A movement with two lines touches two balances. Lock and update them in the canonical order `(company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST)`, so that two opposite transfers can't deadlock.
+- For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease's cost is `round(value::numeric * $q / quantity)` (half up, in `numeric`) from the locked row, and the `UPDATE ... WHERE quantity >= $q` sets `value` to `GREATEST(value - cost, 0)`, or 0 when the quantity reaches 0.
+- Harvest overlap is checked without a database extension: harvest `register` and `update` take `pg_advisory_xact_lock(hashtextextended('inventory.harvest:' || company_id || ':' || crop, 0))`, then look for an overlapping harvest of the same crop not removed (`harvest_overlap`), then write, in one transaction.
 - `stock_balances` also has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net.
 
 ## Ports
@@ -372,10 +375,10 @@ All tables live in the `inventory` schema (see Migrations in `backend/CLAUDE.md`
 | Table | Description |
 |---|---|
 | `inventory.products` | products; unique `(company_id, name)` among those not removed; a `CHECK` constraint allows only valid `(category, subcategory)` pairs: each category accepts only its own sub-items, and `Other` requires `subcategory` to be `NULL` |
-| `inventory.harvests` | harvests; unique `(company_id, name)` among those not removed; an exclusion constraint (`btree_gist`) so that harvests of the same crop in a company, not removed, never overlap: `EXCLUDE USING gist (company_id WITH =, crop WITH =, daterange(starts_on, ends_on, '[]') WITH &&) WHERE (deleted_at IS NULL)`, a safety net behind the usecase's `harvest_overlap` check |
-| `inventory.movements` | the ledger's headers; rows are only inserted; `origin` and `origin_id` (`NULL` only for `manual`), with a `CHECK` tying the origin to the kind; `CHECK` constraints tying `transfer_purpose`, `reason`, `counterparty_id`, and `used_in_harvest_id` to the kind; unique `origin_id` among the `purchase` origins and among the `reversal` origins (partial unique indexes); indexes on `(company_id, occurred_at)`, `(origin, origin_id)`, and `used_in_harvest_id` |
-| `inventory.movement_lines` | one row per balance a movement changes; primary key `(movement_id, line)`, where `line` is 1 for the origin and 2 for a transfer's destination; `CHECK (quantity <> 0)`; indexes on `(company_id, product_id)`, `owner_id`, and `harvest_id` |
-| `inventory.stock_balances` | current balances; unique `(company_id, product_id, owner_id, harvest_id)` with `NULLS NOT DISTINCT` (PostgreSQL 15+), because `owner_id` is `NULL` for the company's own stock and `harvest_id` for stock without harvest; `CHECK (quantity >= 0)` and `CHECK (value >= 0)` |
+| `inventory.harvests` | harvests; unique `(company_id, name)` among those not removed; `CHECK (ends_on >= starts_on)`; overlaps are prevented by the usecase under an advisory lock (see Concurrency), not by an exclusion constraint, so the module needs no extension |
+| `inventory.movements` | the ledger's headers; rows are only inserted; `origin` and `origin_id` (`NULL` only for `manual`), with a `CHECK` tying the origin to the kind; `CHECK` constraints tying `transfer_purpose`, `reason`, `counterparty_id`, and `used_in_harvest_id` to the kind; unique `origin_id` among the `purchase` origins and among the `reversal` origins (partial unique indexes); indexes on `(company_id, occurred_at)`, `(origin, origin_id)`, and `used_in_harvest_id`; foreign key `used_in_harvest_id` → `harvests` |
+| `inventory.movement_lines` | one row per balance a movement changes; primary key `(movement_id, line)`, where `line` is 1 for the origin and 2 for a transfer's destination; copies the movement's `occurred_at` and `created_at`; foreign keys to `products` and `harvests`; `CHECK (quantity <> 0)`; indexes on `(company_id, created_at DESC, movement_id DESC)`, `(company_id, product_id)`, `owner_id`, and `harvest_id` |
+| `inventory.stock_balances` | current balances; unique `(company_id, product_id, owner_id, harvest_id)` with `NULLS NOT DISTINCT` (PostgreSQL 15+), because `owner_id` is `NULL` for the company's own stock and `harvest_id` for stock without harvest; foreign keys to `products` and `harvests`; `CHECK (quantity >= 0)` and `CHECK (value >= 0)` |
 | `inventory.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
 
 A `CHECK` constraint passes when its expression evaluates to `NULL`. So, in the `(category, subcategory)` check, the branch of each category with sub-items must test `subcategory IS NOT NULL` explicitly. Without it, a grain product with no sub-item is accepted.

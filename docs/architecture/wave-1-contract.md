@@ -126,6 +126,7 @@ impl ChannelRouter { pub fn new(email: Arc<dyn MessageGateway>, whatsapp: Arc<dy
 - Libraries: `lettre` (`smtp-transport`, `builder`, `tokio1-rustls-tls`, no default features) and `reqwest` (`json`, `rustls-tls`, no default features), so no OpenSSL. Both clients time out at 10 seconds.
 - Each delivery saved goes with its `ActionPerformed` (`notification.delivery.register`); `PurgeUserDeliveriesUseCase` records one `notification.user_purged` with the count.
 - `SendCodeUseCase` returns `Ok` without writing when `expires_at` has passed, so the dispatcher deletes the event.
+- `notification.deliveries` has `CHECK`s restricting `channel` to `email`/`whatsapp` and `template` to the eleven `Template` values. **Kept as the doc says, pending the user:** deliveries stay until their user is purged (no retention period).
 
 ## 5. audit
 
@@ -161,9 +162,16 @@ impl EnsurePartitionsUseCase {
 **Decisions**
 
 - Partitions are by calendar month in UTC (`[YYYY-MM-01 00:00Z, next month)`), named `audit.request_records_YYYY_MM` and `audit.change_records_YYYY_MM`. There is no `DEFAULT` partition: a record whose month has no partition fails and is retried by the outbox.
-- `EnsurePartitionsUseCase` is `System` only, creates with `CREATE TABLE IF NOT EXISTS ... PARTITION OF`, and is idempotent.
+- `EnsurePartitionsUseCase` (`System` only) covers every month from **2026-11** (the outbox may hold events since slice #0) up to the current month + 2. It first reads which partitions exist (`pg_inherits` joined with `pg_class`), creates only the missing ones, each in its own transaction with `SET LOCAL lock_timeout = '5s'`, and is idempotent.
+- Indexes are declared on the partitioned parents only, so every partition inherits them. The per-company index is `(company_id, occurred_at, id)` on both tables (it serves the lists' `occurred_at DESC, id DESC` order).
+- **Registering** a `RequestRecord` or `ChangeRecord` is `INSERT ... ON CONFLICT (id, occurred_at) DO NOTHING`, with no inbox row: `id` is the event's id and `occurred_at` the envelope's, so a redelivery hits the same key. `audit.inbox` is used only by the purge subscribers. Registering writes no `ActionPerformed`.
+- **Anonymization batching** (`UserPurged`, `PartnerPurged`), several transactions, resumable:
+  1. One transaction records the subject in `purged_subjects` (`ON CONFLICT DO NOTHING`, then reads the stored `replacement_id`, so a redelivery reuses it). From then on, late records are anonymized at registration.
+  2. Then batches of at most 500 records, one transaction each, selecting the records that still carry the purged id (`actor_id = $id`, or `subject_ids @> ARRAY[$id]`). Anonymizing replaces that id, so a done record no longer matches: the batches need no cursor, and a crash resumes where it stopped.
+  3. When a batch comes back empty, a last transaction writes the inbox entry and one `ActionPerformed` (`audit.records.anonymize`, actor `System`, counts only).
 - `ActorKind` comes from the envelope's `CallerKind`; `actor_id` is the user's or key's id.
-- Registering a record writes no `ActionPerformed`; the inbox entry and the record go in one transaction. Each anonymization writes one `ActionPerformed` (`audit.records.anonymize`, actor `System`) with counts only.
+- `CHECK`s on `purged_subjects`: `kind IN ('user', 'partner', 'company')`, and `replacement_id` is `NOT NULL` for `user` and `partner` and `NULL` for `company`.
+- **Kept as the doc says, pending the user:** `purged_subjects` gives late records the same random `replacement_id` (not a pseudonym derived from the id).
 - `purged_subjects.subject_hash` is the SHA-256 of the id's 16 bytes, hex lowercase.
 
 ## 6. inventory
@@ -237,6 +245,17 @@ pub async fn find_balances(pool: &PgPool, company_id: Uuid, keys: &[BalanceKey])
 
 **Rule codes** (`DomainError::Rule`; texts in question 1): from the doc, `harvest_overlap`, `harvest_has_stock`, `harvest_in_use`, `insufficient_stock`, `movement_not_reversible`, `companies_not_same_owner`; named here for rules the doc states without a code, `product_has_stock` (product `remove`), `product_in_use` (product `purge`), `name_in_use` (product and harvest names).
 
+**Data and concurrency** (Database Architect's review, 2026-11-21; the doc's Concurrency and Tables sections say the same)
+
+- **Harvest overlap without an extension (decided):** no `btree_gist`, no exclusion constraint. Harvest `register` and `update` take `pg_advisory_xact_lock(hashtextextended('inventory.harvest:' || company_id || ':' || crop, 0))`, then look for an overlapping harvest of that crop not removed (`harvest_overlap`), then write, in the same transaction. The lock serializes only that company's harvests of that crop. Plus `CHECK (ends_on >= starts_on)` on `inventory.harvests`. Reason: the production database is shared with the current system and installing an extension there is still an open user decision; the lock gives the same guarantee without one.
+- **Kernel (W1-K):** an exclusion violation (SQLSTATE `23P01`) also becomes `RepositoryError::Conflict`, like a unique violation.
+- **Locks when registering a movement:** first `SELECT ... FOR SHARE` on the products and the harvests it uses, ordered by id; product and harvest `remove` and `purge` take `FOR UPDATE` on their row, so they can't pass their "no stock" or "never used" check while a movement is being written.
+- **Balances, in canonical order** `(company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST)`: the movement locks the existing balances it touches with `SELECT ... FOR UPDATE` in that order, then applies each line. This read before the write is the **explicit exception** to the doc's "never read and then written", needed by the average cost; the write itself stays guarded:
+  - decrease: `UPDATE ... SET quantity = quantity - $q, value = CASE WHEN quantity = $q THEN 0 ELSE GREATEST(value - round(value::numeric * $q / quantity)::bigint, 0) END WHERE ... AND quantity >= $q`; no row affected is `insufficient_stock`. The line's `cost` is `round(value::numeric * $q / quantity)` (half up, in `numeric`) computed from the row read under `FOR UPDATE`, which nobody can change before the `UPDATE` (`RETURNING` would show the new values);
+  - increase: the doc's `INSERT ... ON CONFLICT ... DO UPDATE`, adding the cost.
+- **Foreign keys inside the module:** `movement_lines.product_id` → `products`, `movement_lines.harvest_id` → `harvests`, `movements.used_in_harvest_id` → `harvests`, `stock_balances.product_id` → `products`, `stock_balances.harvest_id` → `harvests`.
+- **`movement_lines` copies** the movement's `occurred_at` and `created_at`, with an index on `(company_id, created_at DESC, movement_id DESC)` for the lists of the active company.
+
 ## 7. app wiring
 
 All of it is W1-W's, in `backend/app/`.
@@ -271,7 +290,7 @@ Each module has its own schema and its own `_sqlx_migrations` table (`sqlx.toml`
 | `inventory` | `inventory._sqlx_migrations` | `20261121030000`–`20261121035900` | — |
 
 - Each new module's first migration (`<block start>_create_<module>_tables`) creates every table of its doc, its inbox, and its indexes. The tables are empty then, so plain `CREATE INDEX` is fine; later indexes on large tables follow the `CONCURRENTLY` rule.
-- `inventory`'s first migration runs `CREATE EXTENSION IF NOT EXISTS btree_gist` (a trusted extension: the database owner can create it).
+- No migration creates an extension: `inventory` checks harvest overlaps without `btree_gist` (section 6).
 - `audit`'s first migration creates the partitioned parents only; partitions come from `EnsurePartitionsUseCase` (section 5).
 - Every migration starts with `SET LOCAL lock_timeout = '5s'` and has its down file.
 
@@ -294,3 +313,5 @@ Business decisions this contract doesn't take. Until answered, W1-I uses the pla
 | `name_in_use` | Já existe um produto / uma safra com este nome. |
 
 2. **Average cost in `GET /stock-balances`:** the doc says each balance comes "with its `value` and average cost", but the quantity is in grams, milliliters, or units, so cents per gram or milliliter is usually below 1 cent. In what unit is the average cost shown (per kg, per L, per unit), and how is it rounded? Recommendation: the API returns `average_cost` in cents per kg, L, or unit, rounded half up, for display only; the stock keeps using `value` and `quantity`.
+3. **Retention of `notification.deliveries`** (Database Architect): they hold destinations (personal data) and stay until their user is purged. Should they expire after a period? Until answered, the doc's behavior holds.
+4. **Late audit records of a purged subject** (Database Architect): they get the subject's random `replacement_id` from `purged_subjects`; the alternative is a pseudonym derived from the id. Until answered, the doc's behavior holds.
