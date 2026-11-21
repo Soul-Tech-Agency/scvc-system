@@ -2,7 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::{non_negative, positive};
+use super::{non_negative, positive, within};
 use crate::enterprise::value_objects::CommercialStatus;
 use crate::enterprise::value_objects::money::value_of;
 use crate::enterprise::value_objects::rules::purchase_not_pending;
@@ -20,10 +20,16 @@ impl SpotPrice {
         board_price: i64,
         premium: i64,
     ) -> Result<Self, DomainError> {
+        let board_price = positive("board_price", board_price)?;
+        let premium = non_negative("premium", premium)?;
+        board_price
+            .checked_add(premium)
+            .ok_or_else(|| DomainError::invalid("premium", "Valor grande demais."))
+            .and_then(|price| within("premium", price))?;
         Ok(Self {
             board_price_id,
-            board_price: positive("board_price", board_price)?,
-            premium: non_negative("premium", premium)?,
+            board_price,
+            premium,
         })
     }
 
@@ -331,5 +337,33 @@ pub(crate) mod tests {
         let mut other = purchase(Uuid::now_v7(), 1_000);
         assert!(other.undo(false));
         assert_eq!(other.status(), CommercialStatus::Canceled);
+    }
+
+    #[test]
+    fn a_spot_price_over_the_money_limit_is_invalid() {
+        use crate::enterprise::value_objects::money::MAX_AMOUNT;
+        let field = |result: Result<SpotPrice, DomainError>| match result {
+            Err(DomainError::Invalid { field, .. }) => Some(field),
+            _ => None,
+        };
+
+        assert_eq!(
+            field(SpotPrice::new(
+                Uuid::now_v7(),
+                5_900,
+                9_223_372_036_854_775_000
+            )),
+            Some("premium")
+        );
+        assert_eq!(
+            field(SpotPrice::new(Uuid::now_v7(), MAX_AMOUNT, 1)),
+            Some("premium")
+        );
+        assert_eq!(
+            SpotPrice::new(Uuid::now_v7(), MAX_AMOUNT - 1, 1)
+                .ok()
+                .map(|s| s.price_per_sack()),
+            Some(MAX_AMOUNT)
+        );
     }
 }
