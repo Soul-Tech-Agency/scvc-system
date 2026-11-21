@@ -74,6 +74,7 @@ pub struct InputPurchaseItem { pub product_id: Uuid, pub quantity: i64, pub cost
 - `TYPE` is the struct's name. Each event gets the round-trip and exact-JSON tests of wave 1: payloads are frozen once published.
 - `code` in the rejections is the `inventory` rule code as text (`insufficient_stock`, `product_not_found`, ...), so a new code needs no kernel change.
 - `occurred_at` of the two `finance` events is the start of `purchased_on` in Brasília time, converted to UTC.
+- **`MovementRegistered` grows** (decision e of section 6): `#[serde(default)] pub reversed_kind: Option<MovementKind>` and `#[serde(default)] pub reversed_transfer_purpose: Option<TransferPurpose>`, set by `inventory` only on a `Reversal` (the reversed movement's kind and purpose). Owner: Backend Dev A, as kernel owner; the exact-JSON test gains a reversal case and a case without the fields.
 
 ## 4. weighing
 
@@ -125,6 +126,10 @@ pub async fn find_tickets(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Resu
 - `TicketData`: every field of `Ticket` with `net_weight_kg` and `final_weight_kg`, `product`, `participants` (`partner_type`, `name`, `alias_id`), `discounts` (`name`, `alias_id`, `measured_value`, `discount_percentage`, `weight_kg`), the stock fields, `third_party`, `corrected` (always `false` until #7), `created_at`, `deleted_at`. Not `sent_fingerprint`.
 - Decimals (`measured_value`, `discount_percentage`) are JSON strings (`"18.000"`) in requests and responses, read with `rust_decimal`'s `serde-str`: no floating point anywhere.
 - The two jobs and the subscribers act with `Actor::system(None, ticket_company_id)`. A ticket's stock transitions are its own transaction with its event and `ActionPerformed`.
+- **Audit actions:** `weighing.ticket.register`, `weighing.ticket.request_stock`, `weighing.ticket.repost`, `weighing.ticket.revert`, `weighing.ticket.apply_stock_result` (one per ticket), and `weighing.scale.alert_awaiting` (one per scale).
+- **`revert` clears `stock_rejection`**, like `repost`: a rejection kept from before would describe a state the ticket left.
+- **The stock job** (`RequestTicketStockUseCase`) takes at most 500 tickets per run, oldest `second_weighing_at` first; each ticket is its own transaction, and one that fails is logged (ticket id and company, never names or plates) and skipped, without stopping the run. The rest wait for the next minute.
+- **`PATCH /participant-aliases/{id}`:** an absent field means no change (`backend/CLAUDE.md`, HTTP); `"partner_id": null` unlinks, `"own_stock": false` clears it. Linking a partner clears `own_stock`, and setting `own_stock` clears `partner_id`, since they never go together.
 - **Stock transitions are guarded:** every change of `ticket_stock` is `UPDATE weighing.ticket_stock ... WHERE ticket_id = $1 AND stock_status = $expected` joined to a ticket not removed (`deleted_at IS NULL`). 0 rows affected means another writer got there first: the usecase does nothing more (no event, no `ActionPerformed`; for a subscriber, only the inbox entry). The jobs, `repost`, `revert`, and `apply_stock_result` all go this way; `remove` and `purge` take `FOR UPDATE` on the ticket before checking its status.
 - **Alias upserts in a fixed order**, so two tickets of the same scale can't deadlock: the product alias, then the participant aliases by `(partner_type, external_id)`, then the discount aliases by `external_id`. Each is `INSERT ... ON CONFLICT (...) DO UPDATE SET name = EXCLUDED.name, normalized_name = EXCLUDED.normalized_name WHERE <alias>.name IS DISTINCT FROM EXCLUDED.name`, then a read of the alias: a row is rewritten only when its name changed.
 - **Decimals are validated before the database** (`DomainError::Invalid`, 422, with the field): at most 3 decimal places, and within the column's range: `measured_value` `NUMERIC(9,3)` (0 to 999999.999), `discount_percentage` `NUMERIC(6,3)` (0 to 100, the doc's rule, inside 999.999).
@@ -150,6 +155,16 @@ The automation (outside this repository) is a program with an `auth` integration
 ```
 
   Only the first eight fields are required; the others may be absent or `null`. Unknown fields are rejected (`deny_unknown_fields`, 400), so a typo never passes silently.
+- **Size limits** (Security G1), checked after trimming, in characters; above them, 422 `invalid` with the field (`external_id`, `participants.0.name`, ...). Generous for real scale software:
+
+| Field | Limit |
+|---|---|
+| `external_id`, `scale_code`, and the `external_id` of the product, participants, and discounts | 64 |
+| `name` of the product, participants, and discounts | 200 |
+| `tractor_plate` and each of `trailer_plates` (after `Plate` normalization) | 10 |
+| `trailer_plates` | at most 5 |
+| `participants` | at most 5 (one per `PartnerType`) |
+| `discounts` | at most 30 |
 - **Answers:** 201 with the ticket when created; 200 with the existing ticket, as it is now, for a resend with identical data; 409 `ticket_conflict`; 404 when the scale isn't the key's company's or is removed; 422 `invalid` (with `field`) for a broken invariant; 403 without `ticket:create`; 401 for a bad key.
 - **`sent_fingerprint`:** SHA-256 (lowercase hex) of the canonical JSON of the request after normalization, fixed now so #7 and #8 never change it:
   - fields in this order: `scale_id`, `external_id`, `scale_code`, `direction`, `tare_weight_kg`, `gross_weight_kg`, `first_weighing_at`, `second_weighing_at`, `tractor_plate`, `trailer_plates`, `product`, `participants`, `discounts`, `third_party`;
@@ -182,7 +197,7 @@ pub struct FinancePorts {
 #[async_trait] pub trait PartnerDirectory: Send + Sync {
     async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError>;
 }
-pub struct CatalogProduct { pub id: Uuid, pub name: String, pub category: String, pub subcategory: Option<String> }
+pub struct CatalogProduct { pub id: Uuid, pub name: String, pub category: String, pub subcategory: Option<String>, pub removed: bool }
 #[async_trait] pub trait ProductCatalog: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<CatalogProduct>, UseCaseError>;
 }
@@ -199,14 +214,24 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 ```
 
 - `FinancePorts` keeps the router and subscribers signatures stable when #10 and #11 add ports.
-- `ProductCatalog::find` returns products not removed (`inventory::find_products`); a purchase, board price, or input purchase of a removed product is `NotFound`. `ApplyMovementUseCase` never needs the catalog: the category comes in `MovementRegistered`.
+- `ProductCatalog::find` returns removed products too, as the doc says ("the products that exist"), with `removed: bool` in `CatalogProduct` (decision d below); a purchase, board price, or input purchase of a removed product is `NotFound`. `ApplyMovementUseCase` takes the category from `MovementRegistered` and only the name from the catalog.
 - `StockDirectory::quantity` is a convenience check before `PurchaseRegistered`; the real guard is `inventory`'s `PurchaseRejected`.
 - Money rules: `quantity_grams × price_per_sack / 60_000` in `i128`, half up; freight `rate × measure` with `rust_decimal`, rounded to the cent with `RoundingStrategy::MidpointAwayFromZero` (half up for these positive values), then `i64::try_from` (an overflow is `DomainError::Invalid` on `measure`). `measure` is validated before the database: at most 3 decimal places and within `NUMERIC(12,3)` (below 1,000,000,000), else 422 `invalid`. Dates the business sees (`purchased_on`, `sold_on`, `withdrawn_on`, "today" for overdue) are in Brasília time.
 - Concurrency: `Title` is saved with its `version`. `ApplyMovementUseCase` writes everything one movement causes in one transaction; `sales.movement_id` and `withdrawals.movement_id` are unique, so a redelivered movement can't create two.
 - **Title version, everywhere:** every flow that changes a title's installments or depends on "has settlements" (settlement `register` and `remove`, title `update`, withdrawal `update` and `cancel`, freight `update` and `remove`, the cancellations of `ApplyMovementUseCase` and `PurchaseRejected`) loads the title and writes it with `UPDATE finance.titles SET ..., version = version + 1 WHERE id = $1 AND version = $v`; 0 rows is `RepositoryError::Conflict` and nothing is written. A settlement and its installment's new `settled` go in that same transaction.
+- **Operation version and settlement FK:** `finance.sales` and `finance.purchases` carry a `version` too (as withdrawals and freights), written with `WHERE version = $v` by every update. `finance.installments` has `UNIQUE (company_id, title_id, number)`, and `finance.settlements` references it with `FOREIGN KEY (company_id, title_id, installment_number) ... DEFERRABLE INITIALLY DEFERRED`, so a title's installments can be rewritten (deleted and inserted again) inside one transaction without breaking the reference before the commit.
 - **`installments.settled` is stored**, kept by the settlement writes, with `CHECK (settled BETWEEN 0 AND amount)`. Settlements have `CHECK (amount > 0)`, `CHECK (interest >= 0)`, `CHECK (discount >= 0)`, and `CHECK (amount + interest - discount > 0)`.
 - **`titles.next_due_on`** (the earliest `due_on` of an installment not fully settled, `NULL` when all are settled) is updated in the same transaction as any change to installments or settlements. The title list's order is `next_due_on ASC NULLS LAST, id`, served by `(company_id, next_due_on, id)`.
 - **Accounts:** `remove` and `purge` take `FOR UPDATE` on the account before checking its balance or transactions; every write of a transaction (manual, transfer, settlement) takes `FOR SHARE` on its account(s), by id, so an account can't be removed while an entry is being written. The balance comes from `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL`.
+
+**W2-F decisions (2026-11-22, on `agent/w12` `525a165b`)**
+
+- **(a) One writer per operation: accepted.** `OperationWriter::commit(Changes)` writes everything one usecase or one movement causes (entities, titles with their version check, settlements with their transactions, the inbox entry, the `ActionPerformed`s, the events) in one transaction, locking in this fixed order: the inbox entry, then the company's settings row `FOR UPDATE` (it serializes pricing), then the lousas (`board_prices`) `FOR SHARE` by id, then the entities (purchases, sales, withdrawals, input purchases with `FOR SHARE` on their category, freights), then the accounts `FOR SHARE` by id, with the category of each manual transaction, then the titles by id, each after `FOR SHARE` on its category. Because the bag loses the compile-time "no write without audit" of `backend/CLAUDE.md`, `commit` refuses a `Changes` with any entity write and no `ActionPerformed` (`RepositoryError::Unexpected`), and each usecase's tests assert its actions.
+- **(b) `sales.source` (`exit` / `transfer`) and `sales.occurred_at`: accepted.** They come from the movement and are internal: `occurred_at` is the moment whose lousa prices a sale to a producer, and `source` finds the sales that wait for a lousa (`(company_id, product_id, occurred_at) WHERE status = 'pending' AND source = 'transfer'`). Not in the API.
+- **(c) #10 tables move to #10.** `contracts`, `fixations`, and `contract_links` leave wave 2's first migration (it hasn't been released, so it can still change): #10 designs and reviews them with their behavior. Wave 2 keeps only the nullable seams of section 1 (`purchases.contract_id`, `sales.contract_id`, `sale_items.fixation_id`, always `NULL`, without FK); #10's migration adds the tables and the composite FKs to them (cheap on columns that are all `NULL`).
+- **(d) Product names from `ProductCatalog`: accepted**, for title descriptions (`Compra de {product} em ...`). Since a product can be removed between its movement and `finance` applying it, `finance`'s catalog includes removed products (`removed: bool`); the adapter calls a new `inventory::find_products_including_removed(pool, company_id, ids) -> Vec<(ProductSummary, bool)>`.
+- **(e) The reversal gap: closed in the event.** A `Reversal` can arrive before the movement it reverses was applied, and `finance` can't tell "not applied yet" (retry) from "nothing to undo" (the reversal of an `Entry`). `MovementRegistered` grows two fields, filled only for a `Reversal`: `reversed_kind: Option<MovementKind>` and `reversed_transfer_purpose: Option<TransferPurpose>` (`#[serde(default)]`; payloads only grow). `finance`: the reversal of an `Exit` or of a `Sale`/`Purchase` transfer whose operation isn't found returns an error (retried, as the doc says); the reversal of anything else changes nothing; with both fields absent (an event from before the change), it keeps today's behavior.
+- **(f) Category and settings seed: audited.** Creating the company's categories, or its `Settings`, on the first read is a change, so it records one `ActionPerformed` (`finance.category.seed`, `finance.settings.seed`; actor the caller who read; `after` with the names and keys, no personal data), in the same transaction, only when rows were actually inserted (`ON CONFLICT DO NOTHING ... RETURNING`).
 
 **Routes** (standard routes; money in cents, quantities in grams, prices per saca in cents)
 
@@ -214,7 +239,7 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 |---|---|---|
 | accounts | `POST/GET /accounts`, `GET/PATCH/DELETE /accounts/{id}`, `POST /accounts/{id}/purge`, `POST /accounts/{id}/transfer` (body `to_account_id`, `amount`, `occurred_on`, `description`) | — (`name, id` order) |
 | transactions | `POST/GET /transactions`, `GET/DELETE /transactions/{id}` | `account_id`, `from`/`to`, `direction`, `category_id` |
-| titles | `POST/GET /titles`, `GET/PATCH/DELETE /titles/{id}`, `POST /titles/{id}/purge` | `kind`, `partner_id`, `category_id`, `status` (`open`, `overdue`, `settled`), `due_from`/`due_to`, `origin` |
+| titles | `POST/GET /titles`, `GET/PATCH/DELETE /titles/{id}`, `POST /titles/{id}/purge` | `kind`, `partner_id`, `category_id`, `status` (`open`, `overdue`, `settled`; about the title, see below), `due_from`/`due_to`, `origin` |
 | settlements | `POST/GET /settlements` (body `title_id`, `installment_number`, `account_id`, `amount`, `interest`, `discount`, `settled_on`), `GET/DELETE /settlements/{id}` | `title_id`, `account_id`, `from`/`to` |
 | categories | `POST/GET /categories`, `GET/PATCH/DELETE /categories/{id}` | `kind` |
 | report | `GET /finance/reports/categories?from=&to=` | — |
@@ -224,12 +249,13 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 | sales | `GET /sales`, `GET/PATCH /sales/{id}`, `POST /sales/{id}/cancel` | `buyer_id`, `product_id`, `harvest_id`, `status`, `from`/`to` |
 | withdrawals | `GET /withdrawals`, `GET/PATCH /withdrawals/{id}` (body `fee_per_sack`), `POST /withdrawals/{id}/cancel` | `producer_id`, `product_id`, `harvest_id`, `status`, `from`/`to` |
 | input purchases | `POST/GET /input-purchases`, `GET /input-purchases/{id}` | `supplier_id`, `product_id`, `status`, `from`/`to` |
-| freights | `POST/GET /freights`, `GET/PATCH/DELETE /freights/{id}` | `ticket_id`, `carrier_id`, `company_pays`, `from`/`to` |
+| freights | `POST/GET /freights`, `GET/PATCH/DELETE /freights/{id}` | `ticket_id`, `carrier_id`, `company_pays`, `from`/`to` (on `created_at`) |
 
-- Periods on a date column (`occurred_on`, `due_on`, `settled_on`, `purchased_on`, `sold_on`, `withdrawn_on`, the report) take `from`/`to` as `YYYY-MM-DD`, both inclusive; on a time column (`effective_at`, `in_effect_at`), date-times with offset, `[from, to)` as in wave 1.
+- Periods on a date column (`occurred_on`, `due_on`, `settled_on`, `purchased_on`, `sold_on`, `withdrawn_on`, the report) take `from`/`to` as `YYYY-MM-DD`, both inclusive; on a time column (`effective_at`, `in_effect_at`, a freight's `created_at`), date-times with offset, `[from, to)` as in wave 1.
 - `POST /purchases` body: `producer_id`, `product_id`, `harvest_id` (or `null`), `quantity`, `purchased_on`, optional `spot_price` (`board_price_id` optional, `premium`), optional `installments` (`due_on`, `amount`). `PATCH /purchases/{id}` sets or clears `spot_price` while `Pending`.
 - `POST /input-purchases` body: `supplier_id`, `invoice_number`, `purchased_on`, `category_id`, `items` (`product_id`, `quantity`, `cost`), and exactly one of `installments` or `paid_from` (`account_id`, `settled_on`).
-- DTOs carry every field of their entity plus the computed ones of the doc: the account's `balance`; the title's `amount` and each installment's `settled`, `status`, and `overdue`; the purchase's, sale's, and withdrawal's items and `value`.
+- DTOs carry every field of their entity plus the computed ones of the doc: the account's `balance`; the title's `amount` and each installment's `settled`, `status` (`open`: nothing settled; `partial`; `settled`), and `overdue` (a flag: not settled and `due_on` before today, Brasília); the purchase's, sale's, and withdrawal's items and `value`.
+- The title list's `status` filter is about the title, not an installment's status: `open` = an installment not fully settled (`next_due_on IS NOT NULL`), so it includes partially settled and overdue titles; `overdue` = an installment not fully settled is past due (`next_due_on` before today); `settled` = all settled.
 - Rule codes from the doc: `category_kind_mismatch`, `account_has_balance`, `transaction_from_settlement`, `title_total_fixed`, `title_generated`, `title_has_settlements`, `purchase_not_pending`, `sale_not_pending`, `installments_total_mismatch`, `product_is_grain`, `board_price_not_in_effect`, `board_price_missing`, `board_price_in_use`, `system_category`, `category_in_use`, `insufficient_stock`; named here: `product_not_grain` (purchase or board price of a product outside `Grain`), `name_in_use` (account, category), `account_has_transactions` (account `purge`), `settlement_exceeds_installment`, `settlement_total_not_positive`, `transaction_before_opening`. Texts: question 2.
 
 ## 7. Additions to inventory and notification
@@ -272,7 +298,7 @@ All W2-W's, in `backend/app/`.
 |---|---|---|
 | `PartyPartnerDirectory` (exists) | `weighing::PartnerDirectory`, `finance::PartnerDirectory`, `inventory::PartnerDirectory` (already) | `party::find_partners` |
 | `PartyMembershipDirectory` (exists) | `weighing::MembershipDirectory` | `party::find_membership` |
-| `InventoryProductCatalog` | `weighing::ProductCatalog` (`measured_in_kilograms` = `unit == "kilogram"`), `finance::ProductCatalog` | `inventory::find_products` |
+| `InventoryProductCatalog` | `weighing::ProductCatalog` (`measured_in_kilograms` = `unit == "kilogram"`) with `inventory::find_products`; `finance::ProductCatalog` (with `removed`) with `inventory::find_products_including_removed` | `inventory` |
 | `InventoryHarvestCatalog` | `weighing::HarvestCatalog`, `finance::HarvestCatalog` | `inventory::find_harvests` |
 | `InventoryStockDirectory` | `finance::StockDirectory` | `inventory::find_balances` with one `BalanceKey` |
 | `WeighingTicketDirectory` | `finance::TicketDirectory` | `weighing::find_tickets` |
@@ -302,6 +328,7 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 - Each first migration creates every table of its doc (including the #7 and #10 seams of section 1), its inbox, its `CHECK`s on every stored enum value, and composite FKs with `company_id` for every reference inside the module (`(company_id, scale_id)`, `(company_id, title_id)`, `(company_id, account_id)`, `(company_id, category_id)`, ...), with `UNIQUE (company_id, id)` on the referenced tables. Tables are empty then, so plain `CREATE INDEX` is fine.
 - References to other modules (`partner_id`, `product_id`, `harvest_id`, `ticket_id`, `movement_id`) have no FK, as always.
 - **Ticket children carry `company_id`:** `ticket_products`, `ticket_participants`, `ticket_discounts`, `ticket_stock`, and `ticket_corrections` have `company_id`, with composite FKs `(company_id, ticket_id)` → `tickets (company_id, id)` and `(company_id, alias_id)` → the alias tables `(company_id, id)`; each alias column has its own index (`ticket_products (alias_id)`, `ticket_participants (alias_id)`, `ticket_discounts (alias_id)`).
+- **Participant alias type:** `ticket_participants (company_id, alias_id, partner_type)` → `participant_aliases (company_id, id, partner_type)`, with `UNIQUE (company_id, id, partner_type)` on `participant_aliases`, so a participant always points to an alias of its own type.
 - **`CHECK`s:** `weighing.tickets` has `CHECK (discount_weight_kg BETWEEN 0 AND gross_weight_kg - tare_weight_kg)`; `finance.titles` unique `(origin, origin_id) WHERE origin_id IS NOT NULL AND deleted_at IS NULL`; the settlement and installment `CHECK`s of section 6.
 - **One index per list order and per filter, starting with `company_id`:**
 
@@ -351,10 +378,13 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 | `product_is_grain` | Compras de insumo não aceitam produtos da categoria Grãos. |
 | `product_not_grain` | Este produto não é da categoria Grãos. |
 | `board_price_not_in_effect` | Esta lousa não estava em vigor nessa data. |
+| `board_price_missing` | Não há lousa de {produto} em vigor nesse momento. (from the finance doc) |
 | `board_price_in_use` | Esta lousa já foi usada em compras ou vendas. |
 | `system_category` | Categorias do sistema não podem ser excluídas. |
 | `category_in_use` | A categoria está em uso. |
 | `invalid_quantity` (ticket stock) | A quantidade do ticket é inválida. |
 | `counterparty_not_found` (ticket stock) | O cliente do ticket não está cadastrado nesta empresa. |
+| `harvest_crop_mismatch` (purchase register) | A safra não é da cultura do produto. |
+| `withdrawal_not_open` (withdrawal update, cancel) | Esta retirada foi cancelada ou desfeita e não pode mudar. |
 
 3. **An input purchase `inventory` can't register** (an item whose product doesn't exist in the company, or a bad quantity or cost; `finance` validates both, so only a bug or a purge in between causes it). Today the event fails and only the operator sees it; `finance` keeps the purchase `Registered` and its payable. Should `inventory` answer with a rejection event, and `finance` then cancel the input purchase and its payable (or mark it `Reverted` when the payable has settlements, as for a purchase)? This adds an event and a `finance` subscriber. **Provisional:** the failed event, for the operator.

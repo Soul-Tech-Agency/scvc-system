@@ -294,7 +294,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `movement:create` | origin `Manual`; see Movement, Stock and owners, and Transfer between companies; a `Reversal` never comes in its request (see Tickets and Reversing a movement), nor a `Purchase` transfer, which comes only from `finance` (see Purchases); for a product outside `Grain`, a manual `Entry` and an `Adjustment` increase carry the `cost` the user types (see Average cost); updates the balances in the same transaction (see Concurrency) |
-| get / list | owner or `movement:read` | with its lines; see Transfer between companies for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
+| get / list | owner or `movement:read` | with its lines and `reversed_by`: the id of the `Reversal` whose origin is the movement, or `None` when it wasn't reversed; see Transfer between companies for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `own_stock` (a line of the active company in the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
 | post_ticket_stock | `System` only | `PostTicketStockUseCase`; see Tickets |
 | reverse_ticket_stock | `System` only | `ReverseTicketStockUseCase`; see Tickets |
 | reverse | owner or `movement:create` | `ReverseMovementUseCase`; see Reversing a movement |
@@ -306,7 +306,7 @@ stock_balance:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory` |
+| list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, and the product's `category` and `subcategory` |
 | get / register / update / remove / purge | — | not exposed |
 
 ## Concurrency
@@ -339,6 +339,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Query | Returns | Used by |
 |---|---|---|
 | `find_products(company_id, ids)` | `Vec<ProductSummary>` (`id`, `name`, and `category`, `subcategory`, and `unit` as stored, e.g., `grain`, `corn`, `kilogram`) of the products that exist and are not removed | `weighing`, `finance`, and `fiscal`, through their `ProductCatalog` ports |
+| `find_products_including_removed(company_id, ids)` | `Vec<(ProductSummary, bool)>`: the same summaries for the products that exist, removed or not, with `true` when removed | `finance`, through its `ProductCatalog` port (names for titles of movements whose product was removed since) |
 | `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
 | `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
 | `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
@@ -350,7 +351,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
 | `ProductPurged` | after product `purge` | `product_id`, `company_id` | `weighing` (unlinks product aliases) |
-| `MovementRegistered` | every movement, in the same transaction: `register`, `post_ticket_stock`, `reverse_ticket_stock`, `reverse`, `register_input_purchase_entries`, and `register_purchase_transfer` | `movement_id`, `company_id`, `product_id` (the first line's), `category` (the product's, as stored, e.g., `grain`), `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `occurred_at`, and `changes`: its lines, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta`. The ids come from `origin`; for a `Reversal`, `reverses_id` is its origin, and `source_ticket_id`, `input_purchase_id`, and `purchase_id` are those of the movement it reverses | `finance` (purchases, sales, and withdrawals) |
+| `MovementRegistered` | every movement, in the same transaction: `register`, `post_ticket_stock`, `reverse_ticket_stock`, `reverse`, `register_input_purchase_entries`, and `register_purchase_transfer` | `movement_id`, `company_id`, `product_id` (the first line's), `category` (the product's, as stored, e.g., `grain`), `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `reversed_kind`, `reversed_transfer_purpose`, `occurred_at`, and `changes`: its lines, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta`. The ids come from `origin`; for a `Reversal`, `reverses_id` is its origin, and `source_ticket_id`, `input_purchase_id`, and `purchase_id` are those of the movement it reverses, and `reversed_kind` and `reversed_transfer_purpose` are its `kind` and `transfer_purpose` (both `None` on any other kind) | `finance` (purchases, sales, and withdrawals) |
 | `TicketStockPosted` | a ticket's movement exists (see Tickets) | `ticket_id`, `company_id`, `movement_id` | `weighing` (marks the ticket `Posted`) |
 | `TicketStockRejected` | a ticket's movement was refused (see Tickets) | `ticket_id`, `company_id`, `code` | `weighing` (marks the ticket `Rejected`) |
 | `TicketStockReversed` | a ticket's movement was reversed (see Tickets) | `ticket_id`, `company_id`, `movement_id` (the reversal) | `weighing` (marks the ticket `Reverted`) |

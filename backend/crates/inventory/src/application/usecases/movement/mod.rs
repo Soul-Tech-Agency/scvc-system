@@ -1,15 +1,37 @@
 pub(crate) mod get;
 pub(crate) mod list;
+pub(crate) mod post_ticket_stock;
 pub(crate) mod register;
+pub(crate) mod register_input_purchase_entries;
+pub(crate) mod register_purchase_transfer;
 pub(crate) mod reverse;
+pub(crate) mod reverse_ticket_stock;
 
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Value, json};
-use shared_kernel::Actor;
 use shared_kernel::events::{BalanceChange, EventEnvelope, MovementRegistered};
+use shared_kernel::{Actor, CallerKind, UseCaseError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::Movement;
 use crate::enterprise::value_objects::MovementOrigin;
+
+fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
+    if matches!(actor.caller().kind(), CallerKind::System) {
+        Ok(())
+    } else {
+        Err(UseCaseError::Forbidden("system"))
+    }
+}
+
+fn not_after_now(at: DateTime<Utc>, now: DateTime<Utc>) -> DateTime<Utc> {
+    at.min(now)
+}
+
+fn brasilia_date(at: DateTime<Utc>) -> NaiveDate {
+    at.with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive()
+}
 
 fn snapshot(movement: &Movement) -> Value {
     json!({
@@ -82,6 +104,8 @@ fn registered(
                 MovementOrigin::Reversal(id) => Some(id),
                 _ => None,
             },
+            reversed_kind: reversed.map(Movement::kind),
+            reversed_transfer_purpose: reversed.and_then(Movement::transfer_purpose),
             occurred_at: movement.occurred_at(),
             changes: movement
                 .lines()

@@ -66,6 +66,7 @@ pub(crate) struct Movement {
     occurred_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     lines: Vec<MovementLine>,
+    reversed_by: Option<Uuid>,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -237,6 +238,7 @@ impl Movement {
             occurred_at,
             created_at: now,
             lines: draft.lines,
+            reversed_by: None,
         })
     }
 
@@ -268,6 +270,7 @@ impl Movement {
             occurred_at,
             created_at,
             lines,
+            reversed_by: None,
         })
     }
 
@@ -293,7 +296,13 @@ impl Movement {
                     ..l.clone()
                 })
                 .collect(),
+            reversed_by: None,
         }
+    }
+
+    pub(crate) fn with_reversed_by(mut self, reversed_by: Option<Uuid>) -> Self {
+        self.reversed_by = reversed_by;
+        self
     }
 
     pub(crate) fn id(&self) -> Uuid {
@@ -336,8 +345,18 @@ impl Movement {
         self.created_at
     }
 
+    pub(crate) fn reversed_by(&self) -> Option<Uuid> {
+        self.reversed_by
+    }
+
     pub(crate) fn lines(&self) -> &[MovementLine] {
         &self.lines
+    }
+
+    pub(crate) fn assign_harvest(&mut self, harvest_id: Option<Uuid>) {
+        if let Some(line) = self.lines.first_mut() {
+            line.harvest_id = harvest_id;
+        }
     }
 
     pub(crate) fn set_costs(&mut self, costs: &[i64]) {

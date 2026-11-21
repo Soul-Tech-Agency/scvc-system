@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as InventoryState;
+use super::enums;
 use crate::application::usecases::harvest::costs::{HarvestCosts, HarvestCostsRequest};
 use crate::application::usecases::harvest::get::GetHarvestRequest;
 use crate::application::usecases::harvest::list::ListHarvestsRequest;
@@ -20,6 +21,7 @@ use crate::enterprise::entities::Harvest;
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterHarvestBody {
     name: String,
+    #[schema(value_type = enums::Crop)]
     crop: String,
     starts_on: NaiveDate,
     ends_on: NaiveDate,
@@ -37,6 +39,7 @@ pub(crate) struct UpdateHarvestBody {
 pub(crate) struct ListHarvestsQuery {
     page: Option<u32>,
     per_page: Option<u32>,
+    #[param(value_type = Option<enums::Crop>)]
     crop: Option<String>,
     date: Option<NaiveDate>,
 }
@@ -45,7 +48,7 @@ pub(crate) struct ListHarvestsQuery {
 pub(crate) struct HarvestData {
     id: Uuid,
     name: String,
-    crop: String,
+    crop: enums::Crop,
     starts_on: NaiveDate,
     ends_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -57,7 +60,7 @@ impl From<&Harvest> for HarvestData {
         Self {
             id: harvest.id(),
             name: harvest.name().to_string(),
-            crop: harvest.crop().as_str().to_string(),
+            crop: harvest.crop().into(),
             starts_on: harvest.starts_on(),
             ends_on: harvest.ends_on(),
             created_at: harvest.created_at(),

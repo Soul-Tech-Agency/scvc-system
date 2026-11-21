@@ -14,6 +14,7 @@ pub(crate) struct RequestRecordFilter {
     pub(crate) route: Option<String>,
     pub(crate) method: Option<String>,
     pub(crate) status: Option<i16>,
+    pub(crate) request_id: Option<Uuid>,
 }
 
 #[async_trait]

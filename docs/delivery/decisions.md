@@ -184,3 +184,31 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 ## 2026-11-21: Home dashboard (user)
 
 - **Decision:** the home screen shows a dashboard with stock, finance and today's scale tickets, each part shown according to the logged-in member's permissions. Sent to the Product Owner to specify.
+
+## 2026-11-21: Customizable dashboard and branches (user)
+
+- **Decision:** the home dashboard is customizable: a grid where the user picks the information shown, adds cards and several kinds of charts, and computes values with formulas over the shown data (e.g. total sacks of corn x 2.5). The user also asked for an entity to have several CNPJs (branches) so that, when paying for grain or fixing the sack price, they choose which CNPJ issues the invoice and makes the payment. Both sent to the Product Owner to specify; whether "entity" means the user's company, the partner, or both is the first question.
+
+## 2026-11-21: Branches belong to the partner (user)
+
+- **Decision:** in the branches feature, the "entity" with several CNPJs is the partner/producer: when paying for grain or fixing the sack price, the user chooses which of the partner's CNPJs receives the payment and appears on the invoice.
+- **Rejected:** (a) the user's own company having branches that issue notes and pay; (c) both.
+
+## 2026-11-21: Wave 2 into main (user)
+
+- **Decision:** merge the wave 2 trial integration (agent/w10 2b7aafcf: #6 weighing, #9 finance) into main locally. No push (question 0 still open).
+
+## 2026-11-22: Push, licenses, frontend API gaps, screens, dashboard, partner CNPJs (user)
+
+- **Push:** push main to GitHub, provided the tests pass and no secret is in the history. Frontend API gaps (agent/w3 9770e433) merged into main before the push.
+- **Licenses:** CDLA-Permissive-2.0 for `webpki-roots` only and 0BSD for `quoted_printable` only are accepted (closes board question 1).
+- **`compras.csv`:** the purchase `rejection_code` stays out of the export until the U4 texts are written.
+- **U1:** `?ids=` returns removed partners, products and harvests with `deleted_at`, so history shows "(excluído)". Rejected: products/harvests only; none.
+- **U2:** the audit API resolves the actor's current name when reading (`actor_name`), no new stored personal data. Rejected: store the name per record; no change.
+- **U3:** no freight trip date for now; the list keeps filtering by `created_at`.
+- **U4:** texts approved as proposed, except "any other" becomes "A compra foi cancelada por uma regra do estoque. Confira o saldo do produtor." The user asks to confirm that cancellation for lack of grain applies only to purchases: a withdrawal above the balance stays allowed with a warning (a producer's negative balance is normal).
+- **Q25 (design):** cost on a manual non-grain entry is required, 0 allowed.
+- **Q31 (design):** the owner may purge a ticket not in stock with typed confirmation; the purge must write an audit record (who, when, the ticket's data).
+- **Home dashboard #27:** questions 1–20 answered with the recommended options.
+- **Partner CNPJs #28:** questions 2 and 4–16 answered with the recommended options. Q3: several CNPJs of the same root and the same CPF with different state registrations are allowed, but not CPFs of different people in one partner. Rejected: any CNPJ or CPF mixed.
+- **Fixation:** yes, a purchase contract "a fixar" with partial fixations, for producers. Changes the decided rules of #10; sent to the Product Owner to specify.

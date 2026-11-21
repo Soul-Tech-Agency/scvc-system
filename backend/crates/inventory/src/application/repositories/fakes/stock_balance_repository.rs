@@ -24,6 +24,7 @@ impl StockBalanceRepository for FakeInventory {
                 let keep = filter.product_id.is_none_or(|p| a.product_id == p)
                     && filter.owner_id.is_none_or(|o| a.owner_id == Some(o))
                     && filter.harvest_id.is_none_or(|h| a.harvest_id == Some(h))
+                    && (!filter.own_stock || a.owner_id.is_none())
                     && filter
                         .category
                         .as_deref()

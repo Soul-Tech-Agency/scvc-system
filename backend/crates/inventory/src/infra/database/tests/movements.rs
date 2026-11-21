@@ -8,7 +8,7 @@ use super::{
     balance, boxed, done, outbox_types, refusal, registered, saved_harvest, saved_product, single,
 };
 use crate::application::repositories::{MovementFilter, MovementRepository};
-use crate::application::repositories::{Outcome, Refusal};
+use crate::application::repositories::{Outcome, Refusal, WriteExtra, fixed_events};
 use crate::enterprise::entities::harvest::tests::soybean_2025;
 use crate::enterprise::entities::product::tests::{diesel, soybean};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine};
@@ -153,7 +153,12 @@ async fn an_exit_without_stock_writes_nothing(pool: PgPool) {
     let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -6, 0);
 
     let result = repository
-        .register(vec![exit.clone()], boxed(exit.id()), &[])
+        .register(
+            vec![exit.clone()],
+            boxed(exit.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert_eq!(refusal(result), Some(Refusal::InsufficientStock));
@@ -195,7 +200,12 @@ async fn concurrent_exits_never_take_more_than_the_balance(pool: PgPool) {
             let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -4, 0);
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![exit.clone()], boxed(exit.id()), &[])
+                    .register(
+                        vec![exit.clone()],
+                        boxed(exit.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -265,7 +275,12 @@ async fn opposite_transfers_at_the_same_time_do_not_deadlock(pool: PgPool) {
             );
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![movement.clone()], boxed(movement.id()), &[])
+                    .register(
+                        vec![movement.clone()],
+                        boxed(movement.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -446,7 +461,12 @@ async fn a_movement_is_reversed_only_once(pool: PgPool) {
     let first = sale.reversal(Utc::now());
     done(
         repository
-            .register(vec![first.clone()], boxed(first.id()), &[])
+            .register(
+                vec![first.clone()],
+                boxed(first.id()),
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
             .await,
     );
     registered(
@@ -464,7 +484,12 @@ async fn a_movement_is_reversed_only_once(pool: PgPool) {
     .await;
     let second = sale.reversal(Utc::now());
     let again = repository
-        .register(vec![second.clone()], boxed(second.id()), &[])
+        .register(
+            vec![second.clone()],
+            boxed(second.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert!(repository.is_reversed(sale.id()).await.unwrap());
@@ -495,7 +520,12 @@ async fn a_movement_on_a_removed_product_is_a_conflict(pool: PgPool) {
     let entry = single(MovementKind::Entry, company_id, fuel.id(), None, None, 1, 0);
 
     let result = PgMovementRepository::new(pool.clone())
-        .register(vec![entry.clone()], boxed(entry.id()), &[])
+        .register(
+            vec![entry.clone()],
+            boxed(entry.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert_eq!(refusal(result), Some(Refusal::ProductNotFound));
@@ -573,7 +603,12 @@ async fn concurrent_transfers_into_a_new_balance_all_land(pool: PgPool) {
             );
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![movement.clone()], boxed(movement.id()), &[])
+                    .register(
+                        vec![movement.clone()],
+                        boxed(movement.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -644,8 +679,231 @@ async fn a_sum_beyond_bigint_is_refused_instead_of_failing(pool: PgPool) {
     );
 
     let result = PgMovementRepository::new(pool.clone())
-        .register(vec![entry.clone()], boxed(entry.id()), &[])
+        .register(
+            vec![entry.clone()],
+            boxed(entry.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert_eq!(refusal(result), Some(Refusal::TooLarge));
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn reads_fill_reversed_by_and_filter_the_own_stock(pool: PgPool) {
+    use crate::application::repositories::{StockBalanceFilter, StockBalanceRepository};
+    use crate::infra::database::PgStockBalanceRepository;
+
+    let repository = PgMovementRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    let partner = Uuid::now_v7();
+    let own = registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            3,
+            10,
+        ),
+    )
+    .await;
+    let theirs = registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            Some(partner),
+            None,
+            2,
+            0,
+        ),
+    )
+    .await;
+    let sale = registered(
+        &pool,
+        transfer(
+            Some(TransferPurpose::Sale),
+            MovementLine::new(1, company_id, fuel.id(), None, None, -1, 0),
+            MovementLine::new(2, company_id, fuel.id(), Some(partner), None, 1, 0),
+        ),
+    )
+    .await;
+    let reversal = sale.reversal(Utc::now());
+    done(
+        repository
+            .register(
+                vec![reversal.clone()],
+                boxed(reversal.id()),
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
+            .await,
+    );
+    let page = PageRequest::new(None, None).unwrap();
+
+    let got = repository
+        .find_visible(company_id, sale.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let all = repository
+        .list(company_id, &MovementFilter::default(), &page)
+        .await
+        .unwrap();
+    let own_stock = repository
+        .list(
+            company_id,
+            &MovementFilter {
+                own_stock: true,
+                ..MovementFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+    let balances = PgStockBalanceRepository::new(pool.clone())
+        .list(
+            company_id,
+            &StockBalanceFilter {
+                own_stock: true,
+                ..StockBalanceFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(got.reversed_by(), Some(reversal.id()));
+    let reversed_by: Vec<_> = all
+        .items
+        .iter()
+        .map(|m| (m.id(), m.reversed_by()))
+        .collect();
+    assert_eq!(
+        reversed_by,
+        vec![
+            (reversal.id(), None),
+            (sale.id(), Some(reversal.id())),
+            (theirs.id(), None),
+            (own.id(), None),
+        ]
+    );
+    let own_ids: Vec<_> = own_stock.items.iter().map(Movement::id).collect();
+    assert_eq!(own_ids, vec![reversal.id(), sale.id(), own.id()]);
+    assert_eq!(own_stock.total, 3);
+    assert_eq!(balances.total, 1);
+    assert_eq!(balances.items[0].owner_id, None);
+    assert_eq!(balances.items[0].quantity, 3);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn own_stock_and_reversed_by_follow_each_company_of_a_transfer_between_companies(
+    pool: PgPool,
+) {
+    use crate::application::repositories::{StockBalanceFilter, StockBalanceRepository};
+    use crate::infra::database::PgStockBalanceRepository;
+
+    let repository = PgMovementRepository::new(pool.clone());
+    let origin_company = Uuid::now_v7();
+    let destination_company = Uuid::now_v7();
+    let partner = Uuid::now_v7();
+    let origin_fuel = saved_product(&pool, diesel(origin_company)).await;
+    let destination_fuel = saved_product(&pool, diesel(destination_company)).await;
+    let entry = registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            origin_company,
+            origin_fuel.id(),
+            None,
+            None,
+            5,
+            50,
+        ),
+    )
+    .await;
+    let moved = registered(
+        &pool,
+        transfer(
+            None,
+            MovementLine::new(1, origin_company, origin_fuel.id(), None, None, -2, 0),
+            MovementLine::new(
+                2,
+                destination_company,
+                destination_fuel.id(),
+                Some(partner),
+                None,
+                2,
+                0,
+            ),
+        ),
+    )
+    .await;
+    let reversal = moved.reversal(Utc::now());
+    done(
+        repository
+            .register(
+                vec![reversal.clone()],
+                boxed(reversal.id()),
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
+            .await,
+    );
+    let page = PageRequest::new(None, None).unwrap();
+    let own = MovementFilter {
+        own_stock: true,
+        ..MovementFilter::default()
+    };
+
+    let origin_own = repository.list(origin_company, &own, &page).await.unwrap();
+    let destination_own = repository
+        .list(destination_company, &own, &page)
+        .await
+        .unwrap();
+    let destination_all = repository
+        .list(destination_company, &MovementFilter::default(), &page)
+        .await
+        .unwrap();
+    let seen_by_destination = repository
+        .find_visible(destination_company, moved.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let destination_balances = PgStockBalanceRepository::new(pool.clone())
+        .list(
+            destination_company,
+            &StockBalanceFilter {
+                own_stock: true,
+                ..StockBalanceFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+
+    let ids: Vec<_> = origin_own.items.iter().map(Movement::id).collect();
+    assert_eq!(ids, vec![reversal.id(), moved.id(), entry.id()]);
+    assert_eq!(origin_own.total, 3);
+    assert!(destination_own.items.is_empty());
+    assert_eq!(destination_own.total, 0);
+    let reversed_by: Vec<_> = destination_all
+        .items
+        .iter()
+        .map(|m| (m.id(), m.reversed_by()))
+        .collect();
+    assert_eq!(
+        reversed_by,
+        vec![(reversal.id(), None), (moved.id(), Some(reversal.id()))]
+    );
+    assert_eq!(seen_by_destination.reversed_by(), Some(reversal.id()));
+    assert_eq!(destination_balances.total, 0);
 }

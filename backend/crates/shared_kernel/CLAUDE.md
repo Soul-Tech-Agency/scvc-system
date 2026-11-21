@@ -22,7 +22,7 @@ src/
 ├── events/
 │   ├── mod.rs          # Event, EventEnvelope, EventSubscriber, InboxEntry
 │   ├── audit.rs        # ActionPerformed, RequestHandled
-│   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs
+│   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs, finance.rs
 ├── postgres/           # feature postgres: outbox.rs, inbox.rs
 └── value_objects/      # one file per value object
 ```
@@ -337,7 +337,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `TicketStockReversed` | `ticket_id`, `company_id`, `movement_id` | `inventory` | `weighing` |
 | `TicketStockReversalRejected` | `ticket_id`, `company_id`, `code` | `inventory` | `weighing` |
 | `TicketsAwaitingStockDetected` | `company_id`, `scale_id`, `scale_name`, `responsible_user_id`, `ticket_count: i64` | `weighing` | `notification` |
-| `MovementRegistered` | `movement_id`, `company_id`, `product_id`, `category: String` (the product's category as stored, e.g., `grain`), `kind: MovementKind`, `transfer_purpose: Option<TransferPurpose>`, `counterparty_id: Option<Uuid>`, `source_ticket_id: Option<Uuid>`, `input_purchase_id: Option<Uuid>`, `purchase_id: Option<Uuid>`, `reverses_id: Option<Uuid>`, `occurred_at`, `changes: Vec<BalanceChange>` (`company_id`, `product_id`, `owner_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `delta: i64`) | `inventory` | `finance` |
+| `MovementRegistered` | `movement_id`, `company_id`, `product_id`, `category: String` (the product's category as stored, e.g., `grain`), `kind: MovementKind`, `transfer_purpose: Option<TransferPurpose>`, `counterparty_id: Option<Uuid>`, `source_ticket_id: Option<Uuid>`, `input_purchase_id: Option<Uuid>`, `purchase_id: Option<Uuid>`, `reverses_id: Option<Uuid>`, `reversed_kind: Option<MovementKind>` and `reversed_transfer_purpose: Option<TransferPurpose>` (`#[serde(default)]`; set only on a `Reversal`, from the reversed movement), `occurred_at`, `changes: Vec<BalanceChange>` (`company_id`, `product_id`, `owner_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `delta: i64`) | `inventory` | `finance` |
 | `PurchaseRegistered` | `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id: Option<Uuid>`, `quantity: i64`, `occurred_at` | `finance` | `inventory` |
 | `PurchaseRejected` | `purchase_id`, `company_id`, `code` | `inventory` | `finance` |
 | `InputPurchaseRegistered` | `input_purchase_id`, `company_id`, `occurred_at`, `items: Vec<InputPurchaseItem>` (`product_id`, `quantity: i64`, `cost: i64`) | `finance` | `inventory` |

@@ -36,6 +36,7 @@ fn request_query() -> ListRequestRecordsQuery {
         route: None,
         method: None,
         status: None,
+        request_id: None,
     }
 }
 
@@ -148,6 +149,31 @@ async fn the_change_list_filters_by_entity() {
         ApiQuery(ListChangeRecordsQuery {
             entity_id: Some(record.entity_id()),
             ..change_query()
+        }),
+    )
+    .await
+    .unwrap();
+
+    let body = json_of(&response.0);
+    assert_eq!(body["meta"]["total"], json!(1));
+    assert_eq!(body["data"][0]["id"], json!(record.id()));
+}
+
+#[tokio::test]
+async fn the_request_list_filters_by_request_id() {
+    let fake = FakeAudit::new();
+    let company_id = Uuid::now_v7();
+    let record = request_record(company_id);
+    fake.state()
+        .requests
+        .extend([record.clone(), request_record(company_id)]);
+
+    let response = request_records::list(
+        state(&fake),
+        owner(company_id),
+        ApiQuery(ListRequestRecordsQuery {
+            request_id: Some(record.request_id()),
+            ..request_query()
         }),
     )
     .await

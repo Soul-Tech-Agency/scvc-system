@@ -244,6 +244,7 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | contract_id | `Option<Uuid>` | a purchase contract of the producer for this product and this purchase's harvest (see Contract); not together with a spot price |
 | items | `Vec<PurchaseItem>` | one item once priced: `quantity`, `price_per_sack` (`None` while unpriced), `board_price_id` (the lousa entry, when the price came from the lousa: a spot price or a `ToBeFixed` contract), and `value` |
 | status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a payable (a title with this purchase as origin) |
+| rejection_code | `Option<String>` | the `code` of the `PurchaseRejected` that canceled or reverted it (`insufficient_stock`, `invalid_quantity`, `product_not_found`, `owner_not_found`, `harvest_not_found`, ...); `None` otherwise, and for purchases canceled before it was kept |
 
 ### Sale
 
@@ -414,7 +415,7 @@ finance_report:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `transaction:create` | a manual transaction, with its category |
-| get / list | owner or `transaction:read` | `list` is ordered by `occurred_on DESC, created_at DESC, id DESC`; filters: `account_id`, a period, `direction`, `category_id` |
+| get / list | owner or `transaction:read` | `list` is ordered by `occurred_on DESC, created_at DESC, id DESC`; filters: `account_id`, a period, `direction`, `category_id`. A settlement's transaction shows, and is filtered by, its title's category (read from the title, never stored on the transaction); a transfer's has none |
 | remove | owner or `transaction:delete` | a manual one, or a transfer's side, which removes both sides; one from a settlement is removed only with it (`DomainError::Rule` with code `transaction_from_settlement`) |
 
 ### Title
@@ -422,7 +423,7 @@ finance_report:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `title:create` | a manual title, with its category and installments |
-| get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id`, `category_id`, status (open, overdue, settled), a due period, and the origin |
+| get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id`, `category_id`, status (open, overdue, settled), a due period, the origin, and `origin_id` (with the origin, it finds an operation's title; alone, it matches any origin) |
 | update | owner or `title:update` | the description and the category, and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`) |
 | remove | owner or `title:delete` | only a manual title without settlements (`title_generated`, `title_has_settlements`) |
 | purge | owner only | same rule as `remove` |
@@ -432,7 +433,7 @@ finance_report:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `settlement:create` | see Settlement; saves the title and the transaction in one transaction, with the title's version |
-| get / list | owner or `settlement:read` | filters: `title_id`, `account_id`, a period |
+| get / list | owner or `settlement:read` | with `direction`, the direction of the transaction it created (`in` for a receivable, `out` for a payable), read from the title's kind; filters: `title_id`, `account_id`, a period |
 | remove | owner or `settlement:delete` | estorno da baixa: also removes its transaction |
 
 ### Contract, Fixation, and ContractLink
@@ -456,15 +457,15 @@ finance_report:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md` |
+| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md`; a harvest of another crop than the product's is `DomainError::Rule` with code `harvest_crop_mismatch` ("A safra não é da cultura do produto.") |
 | purchase get / list | owner or `purchase:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
 | purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, or undoes either; only while `Pending` (`purchase_not_pending`) |
 | sale get / list | owner or `sale:read` | filters: `buyer_id`, `product_id`, `harvest_id`, status, a period |
 | sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract (of the sale's harvest); only while `Pending` (`sale_not_pending`) |
 | sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled` |
 | withdrawal get / list | owner or `withdrawal:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
-| withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) |
-| withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is removed, if it has no settlement |
+| withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) and isn't `Canceled` or `Reverted` (`DomainError::Rule` with code `withdrawal_not_open`: "Esta retirada foi cancelada ou desfeita e não pode mudar.") |
+| withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is removed, if it has no settlement; one already `Canceled` or `Reverted` is `withdrawal_not_open` |
 | apply_movement | `System` only | `ApplyMovementUseCase`, called by the `MovementRegistered` subscriber (see `docs/stock-and-pricing.md`) |
 
 Sales and withdrawals are never created through the API: they follow the stock. Purchases, sales, and withdrawals are never removed or purged: a mistake is undone by reversing their movement in `inventory`.
@@ -504,7 +505,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 |---|---|---|
 | register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction |
 | get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
-| update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value and updates the payable, only while it has no settlement (`title_has_settlements`) |
+| update | owner or `freight:update` | any field but `ticket_id`, only the ones sent: an absent field keeps the saved value (the carrier stays the one chosen; `payment` and `informed_value` are cleared with `null`, and each is dropped when the new `company_pays` doesn't allow it); `payment` is required only when the result has `company_pays` and no payment; when `company_pays`, recalculates the value and updates the payable, only while it has no settlement (`title_has_settlements`) |
 | remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
 
 ## Ports
@@ -554,17 +555,17 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 |---|---|
 | `finance.accounts` | accounts; unique `(company_id, name)` among those not removed |
 | `finance.bank_accounts` | the bank details of each `bank` account, 1:1 (primary key `account_id`) |
-| `finance.transactions` | transactions; `origin`, `origin_id`, and `category_id`, with a `CHECK` that `category_id` is set only for `manual`; indexes on `(company_id, occurred_on DESC, created_at DESC, id DESC)`, `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL` (the balance), and `(origin, origin_id)` |
+| `finance.transactions` | transactions; `origin`, `origin_id`, and `category_id`, with a `CHECK` that `category_id` is set only for `manual`; indexes on `(company_id, occurred_on DESC, created_at DESC, id DESC)`, `(company_id, account_id)` (whether an account has transactions, removed ones included, and its foreign key), `(account_id) INCLUDE (direction, amount) WHERE deleted_at IS NULL` (the balance), and `(origin, origin_id)` |
 | `finance.titles` | titles; with `version`, written with `WHERE version = $v` by every change to its installments or settlements; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed; `next_due_on` (the earliest `due_on` not fully settled, `NULL` when all are), kept in the same transaction as installments and settlements; indexes on `(company_id, next_due_on, id)` (the list's order, `next_due_on` nulls last) and `(company_id, partner_id)` |
-| `finance.installments` | installments; primary key `(title_id, number)`; `settled` stored, `CHECK (settled BETWEEN 0 AND amount)` |
-| `finance.settlements` | settlements; `CHECK`s `amount > 0`, `interest >= 0`, `discount >= 0`, `amount + interest - discount > 0`; indexes on `(company_id, settled_on DESC, id DESC)`, `(title_id)`, `(account_id)` |
+| `finance.installments` | installments; primary key `(title_id, number)`, unique `(company_id, title_id, number)`; `settled` stored, `CHECK (settled BETWEEN 0 AND amount)` |
+| `finance.settlements` | settlements; foreign key `(company_id, title_id, installment_number)` to `installments`, `DEFERRABLE INITIALLY DEFERRED` because a title's write deletes and inserts its installments again; `CHECK`s `amount > 0`, `interest >= 0`, `discount >= 0`, `amount + interest - discount > 0`; indexes on `(company_id, settled_on DESC, id DESC)`, `(title_id)`, `(account_id)` |
 | `finance.contracts` | contracts; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
-| `finance.purchases` | purchases; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, producer_id)` |
+| `finance.purchases` | purchases; `rejection_code` (nullable), written by the `PurchaseRejected` subscriber in the same transaction as the cancellation; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, producer_id)` |
 | `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
 | `finance.purchase_items` | the items of each purchase |
-| `finance.sales` | sales; unique `movement_id`; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
+| `finance.sales` | sales; unique `movement_id`; `source` (`exit` / `transfer`, the movement it came from) and the movement's `occurred_at`, so a sale to a producer waiting for a lousa is found and priced at its moment; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
 | `finance.sale_items` | the items of each sale |
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
 | `finance.settings` | one row per company |
@@ -577,7 +578,15 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 | `finance.categories` | categories; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
 | `finance.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
 
-- Account `remove` and `purge` take `FOR UPDATE` on the account before checking it; every write of a transaction takes `FOR SHARE` on its account(s), by id.
+- `finance.sales` also keeps `source` (`exit` or `transfer`, the movement that created it) and `occurred_at` (the movement's moment, whose lousa prices a sale to a producer), with an index on `(company_id, product_id, occurred_at)` among the `pending` sales from a `transfer`. Both are read-only in the API (`source`, `occurred_at`): a `pending` sale with `source = transfer` waits for a lousa in effect at `occurred_at`.
+- `contracts`, `fixations`, and `contract_links` are created by the migration of contracts (backlog #10), not before; until then `purchases.contract_id`, `sales.contract_id`, and `sale_items.fixation_id` are always `NULL` and have no foreign key.
+- Everything one usecase or one movement causes is written by one `OperationWriter::commit`, in one transaction; it refuses entity writes without an `ActionPerformed`.
+- Creating the company's categories or settings on the first read records `finance.category.seed` or `finance.settings.seed`, only when rows were inserted.
+- `ApplyMovementUseCase` reads `reversed_kind` and `reversed_transfer_purpose` from a reversal's `MovementRegistered`: the reversal of an `Exit` or of a `Sale` or `Purchase` transfer whose operation isn't applied yet returns an error, to be retried; any other reversal changes nothing.
+- Account `remove` and `purge` take `FOR UPDATE` on the account before checking it; every write of a transaction takes `FOR SHARE` on its account(s), by id. A title `purge` takes `FOR SHARE` on the accounts of its settlements' transactions, by id, before the title's `FOR UPDATE`.
+- `OperationWriter::commit` locks in this order: the inbox entry (its unique key); the company's `finance.settings` row `FOR UPDATE`, when the change carries the settings it read; the board prices a purchase or a sale uses, `FOR SHARE` by id; the entities (purchases, sales, withdrawals, input purchases with `FOR SHARE` on their category, freights), each `UPDATE` guarded by its version; the accounts of the settlements' transactions, `FOR SHARE` by id, with the category of each manual transaction; the titles, updated and removed ones first in id order and then the new ones, each after `FOR SHARE` on its category.
+- `finance.purchases`, `finance.sales`, `finance.withdrawals`, and `finance.freights` have a `version`, written with `WHERE version = $v` (and, for a purchase, a sale, or a withdrawal, its expected status) by every update.
+- Pricing is serialized per company on its `finance.settings` row. A change priced from the settings (settings update, board price register, a withdrawal or a sale to a producer from a movement) carries the settings it read; `commit` takes `FOR UPDATE` on that row before any other lock but the inbox entry, and answers `RepositoryError::Conflict` when the row changed. Inside the same transaction it then re-checks what the change assumed, with a conflict when it no longer holds: a settings update that sets the fee leaves no `Pending` withdrawal; a new board price leaves no sale waiting for a lousa at or after its moment; a new sale to a producer used the lousa in effect at its moment (none when it waits). A movement's conflict fails its event, which is delivered again.
 - Freight `value` is rounded to the cent with `rust_decimal`'s `MidpointAwayFromZero`, then converted with `i64::try_from`. Decimals are checked against their column (at most 3 places, within `NUMERIC(12,3)`) before the database, as `DomainError::Invalid`.
 
 ## Pending (do not implement until defined)
