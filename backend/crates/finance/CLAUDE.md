@@ -564,7 +564,7 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 | `finance.purchases` | purchases; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, producer_id)` |
 | `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
 | `finance.purchase_items` | the items of each purchase |
-| `finance.sales` | sales; unique `movement_id`; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
+| `finance.sales` | sales; unique `movement_id`; `source` (`exit` / `transfer`, the movement it came from) and the movement's `occurred_at`, so a sale to a producer waiting for a lousa is found and priced at its moment; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
 | `finance.sale_items` | the items of each sale |
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
 | `finance.settings` | one row per company |
