@@ -227,6 +227,26 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 
 ## 7. Additions to inventory and notification
 
+**`inventory` (W2-I, Backend Dev A)**, rules in [Tickets](../../backend/crates/inventory/CLAUDE.md#tickets), [Purchases](../../backend/crates/inventory/CLAUDE.md#purchases), [Input purchases](../../backend/crates/inventory/CLAUDE.md#input-purchases):
+
+```rust
+pub fn subscribers(pool: PgPool, partners: Arc<dyn PartnerDirectory>) -> Vec<Arc<dyn EventSubscriber>>;
+    // inventory.TicketStockRequested, inventory.TicketStockReversalRequested,
+    // inventory.PurchaseRegistered, inventory.InputPurchaseRegistered
+```
+
+- Usecases `PostTicketStockUseCase`, `ReverseTicketStockUseCase`, `RegisterPurchaseTransferUseCase`, `RegisterInputPurchaseEntriesUseCase`, all `System` only, with `Actor::system(event.request_id, company_id)`.
+- Publishes `TicketStockPosted`, `TicketStockRejected`, `TicketStockReversed`, `TicketStockReversalRejected`, and `PurchaseRejected`. An answer without a movement writes the inbox entry and the event with `outbox::enqueue_events`, no `ActionPerformed`; one with a movement also publishes `MovementRegistered` (with `source_ticket_id`, `purchase_id`, or `input_purchase_id` from the origin), all in one transaction.
+- Same locks as wave 1: `FOR SHARE` on products and harvests by id, balances `FOR UPDATE` in canonical order, decreases guarded by `quantity >= $q`. An outbound ticket's harvest choice reads the producer's balances under those locks.
+- Rejection codes (text in the event, never shown as an HTTP error): `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `insufficient_stock`, `movement_not_found`.
+- `ReverseMovementUseCase` now meets `Purchase` transfers and `InputPurchase` entries for real (all entries of a purchase together); no code change is expected, but its tests cover both.
+- No new route and no new migration (the `origin` `CHECK` already accepts every value).
+
+**`notification` (W2-N, Backend Dev B)**, rules in [How a message is sent](../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent):
+
+- `SendAlertUseCase`, called by the new `notification.TicketsAwaitingStockDetected` subscriber: the responsible if `RecipientDirectory.members` still lists them, else the company's owners; WhatsApp only; template `TicketsAwaitingStock` (singular for 1 ticket, plural otherwise).
+- `notification::subscribers` keeps its signature; only the returned list grows. No new migration (the `template` `CHECK` already has the eleven values).
+
 ## 8. app wiring
 
 ## 9. Migrations
