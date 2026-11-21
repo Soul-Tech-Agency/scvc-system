@@ -185,6 +185,7 @@ impl RegisterMovementUseCase {
             "movement",
             movement.id(),
         )
+        .personal_fields(["/reason"])
         .subject_ids(subject_ids(&movement));
         let action: MovementAction = Box::new(move |saved: &[Movement]| match saved.first() {
             Some(movement) => base.after(snapshot(movement)),
@@ -476,6 +477,10 @@ pub(crate) mod tests {
         assert_eq!(
             f.inventory.actions()[0].action,
             "inventory.movement.register"
+        );
+        assert_eq!(
+            f.inventory.actions()[0].personal_fields,
+            vec!["/reason".to_string()]
         );
     }
 

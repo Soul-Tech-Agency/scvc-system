@@ -101,6 +101,7 @@ impl ReverseMovementUseCase {
             movement.id(),
         )
         .before(snapshot(&movement))
+        .personal_fields(["/reason"])
         .subject_ids(subjects);
         let primary_id = primary.id();
         let action: MovementAction =
@@ -187,6 +188,10 @@ mod tests {
         assert_eq!(
             f.inventory.actions()[1].action,
             "inventory.movement.reverse"
+        );
+        assert_eq!(
+            f.inventory.actions()[1].personal_fields,
+            vec!["/reason".to_string()]
         );
     }
 
