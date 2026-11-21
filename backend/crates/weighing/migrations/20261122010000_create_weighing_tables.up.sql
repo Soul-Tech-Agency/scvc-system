@@ -44,6 +44,7 @@ CREATE TABLE weighing.participant_aliases (
   CONSTRAINT participant_aliases_partner_type_check CHECK (partner_type IN ('customer', 'producer', 'carrier', 'grain_merchant', 'driver')),
   CONSTRAINT participant_aliases_own_stock_check CHECK (NOT own_stock OR (partner_type = 'producer' AND partner_id IS NULL)),
   CONSTRAINT participant_aliases_company_id_key UNIQUE (company_id, id),
+  CONSTRAINT participant_aliases_company_id_type_key UNIQUE (company_id, id, partner_type),
   CONSTRAINT participant_aliases_scale_external_key UNIQUE (scale_id, partner_type, external_id),
   CONSTRAINT participant_aliases_scale_fkey FOREIGN KEY (company_id, scale_id) REFERENCES weighing.scales (company_id, id)
 );
@@ -118,7 +119,7 @@ CREATE TABLE weighing.ticket_participants (
   PRIMARY KEY (ticket_id, partner_type),
   CONSTRAINT ticket_participants_partner_type_check CHECK (partner_type IN ('customer', 'producer', 'carrier', 'grain_merchant', 'driver')),
   CONSTRAINT ticket_participants_ticket_fkey FOREIGN KEY (company_id, ticket_id) REFERENCES weighing.tickets (company_id, id) ON DELETE CASCADE,
-  CONSTRAINT ticket_participants_alias_fkey FOREIGN KEY (company_id, alias_id) REFERENCES weighing.participant_aliases (company_id, id)
+  CONSTRAINT ticket_participants_alias_fkey FOREIGN KEY (company_id, alias_id, partner_type) REFERENCES weighing.participant_aliases (company_id, id, partner_type)
 );
 
 CREATE INDEX ticket_participants_alias_idx ON weighing.ticket_participants (alias_id);
