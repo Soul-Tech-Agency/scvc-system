@@ -2,9 +2,7 @@ use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 
 use super::{FakeFinance, State, refused};
-use crate::application::repositories::{
-    Changes, OperationWriter, Outcome, Refusal, Write, unaudited_error,
-};
+use crate::application::repositories::{Changes, OperationWriter, Outcome, Refusal, Write};
 use crate::enterprise::value_objects::CommercialStatus;
 
 fn upsert<T: Clone, S: PartialEq>(
@@ -100,8 +98,8 @@ impl State {
 #[async_trait]
 impl OperationWriter for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
-        if changes.unaudited() {
-            return Err(unaudited_error());
+        if let Some(error) = changes.refusal() {
+            return Err(error);
         }
         let mut state = self.state();
         if let Some(inbox) = &changes.inbox

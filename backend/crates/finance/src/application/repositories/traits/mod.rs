@@ -20,7 +20,7 @@ pub(crate) use category_repository::{
 };
 pub(crate) use freight_repository::{FreightFilter, FreightRepository};
 pub(crate) use input_purchase_repository::{InputPurchaseFilter, InputPurchaseRepository};
-pub(crate) use operation_writer::{Changes, OperationWriter, Write, unaudited_error};
+pub(crate) use operation_writer::{Changes, OperationWriter, Write};
 pub(crate) use outcome::{Outcome, Refusal, TitleChange};
 pub(crate) use purchase_repository::{CommercialFilter, PurchaseRepository};
 pub(crate) use sale_repository::SaleRepository;

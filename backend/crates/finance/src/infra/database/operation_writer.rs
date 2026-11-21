@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::writes::{check_transactions, insert_settlement, insert_transaction, write_title};
 use super::{INBOX, record, stale};
 use crate::application::repositories::{
-    Changes, OperationWriter, Outcome, Refusal, TitleChange, Write, unaudited_error,
+    Changes, OperationWriter, Outcome, Refusal, TitleChange, Write,
 };
 use crate::enterprise::entities::{
     BoardPrice, Freight, InputPurchase, Purchase, Sale, Settings, Withdrawal,
@@ -617,8 +617,8 @@ async fn write_freight(
 #[async_trait]
 impl OperationWriter for PgOperationWriter {
     async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
-        if changes.unaudited() {
-            return Err(unaudited_error());
+        if let Some(error) = changes.refusal() {
+            return Err(error);
         }
         let mut tx = self.pool.begin().await?;
         if let Some(entry) = &changes.inbox
