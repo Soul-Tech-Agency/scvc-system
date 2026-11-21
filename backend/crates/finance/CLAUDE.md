@@ -456,15 +456,15 @@ finance_report:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md` |
+| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md`; a harvest of another crop than the product's is `DomainError::Rule` with code `harvest_crop_mismatch` ("A safra não é da cultura do produto.") |
 | purchase get / list | owner or `purchase:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
 | purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, or undoes either; only while `Pending` (`purchase_not_pending`) |
 | sale get / list | owner or `sale:read` | filters: `buyer_id`, `product_id`, `harvest_id`, status, a period |
 | sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract (of the sale's harvest); only while `Pending` (`sale_not_pending`) |
 | sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled` |
 | withdrawal get / list | owner or `withdrawal:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
-| withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) |
-| withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is removed, if it has no settlement |
+| withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) and isn't `Canceled` or `Reverted` (`DomainError::Rule` with code `withdrawal_not_open`: "Esta retirada foi cancelada ou desfeita e não pode mudar.") |
+| withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is removed, if it has no settlement; one already `Canceled` or `Reverted` is `withdrawal_not_open` |
 | apply_movement | `System` only | `ApplyMovementUseCase`, called by the `MovementRegistered` subscriber (see `docs/stock-and-pricing.md`) |
 
 Sales and withdrawals are never created through the API: they follow the stock. Purchases, sales, and withdrawals are never removed or purged: a mistake is undone by reversing their movement in `inventory`.
