@@ -33,7 +33,7 @@ impl ClientAddress {
 fn header_ip(headers: &HeaderMap, header: ClientIpHeader) -> Option<IpAddr> {
     let value = headers.get(header.name())?.to_str().ok()?;
     let candidate = match header {
-        ClientIpHeader::XForwardedFor => value.split(',').next()?,
+        ClientIpHeader::XForwardedFor => value.rsplit(',').next()?,
         ClientIpHeader::CfConnectingIp => value,
     };
     candidate.trim().parse().ok()
@@ -65,9 +65,21 @@ mod tests {
     }
 
     #[test]
-    fn takes_the_first_x_forwarded_for_address() {
+    fn takes_the_last_x_forwarded_for_address() {
         let parts = parts(
-            &[("x-forwarded-for", "203.0.113.7, 10.0.0.1")],
+            &[("x-forwarded-for", "10.0.0.1, 203.0.113.7")],
+            Some("10.0.0.2:5000"),
+        );
+
+        let client = ClientAddress::from_parts(&parts, ClientIpHeader::XForwardedFor);
+
+        assert_eq!(client.ip, ip("203.0.113.7"));
+    }
+
+    #[test]
+    fn ignores_an_address_forged_by_the_client() {
+        let parts = parts(
+            &[("x-forwarded-for", "198.51.100.99, 203.0.113.7")],
             Some("10.0.0.2:5000"),
         );
 

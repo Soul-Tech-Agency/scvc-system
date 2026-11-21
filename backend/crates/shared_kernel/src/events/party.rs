@@ -1,10 +1,12 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::Event;
 use crate::value_objects::Channel;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserRegistered {
     pub user_id: Uuid,
     pub email: String,
@@ -14,6 +16,15 @@ pub struct UserRegistered {
 
 impl Event for UserRegistered {
     const TYPE: &'static str = "UserRegistered";
+}
+
+impl fmt::Debug for UserRegistered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UserRegistered")
+            .field("user_id", &self.user_id)
+            .field("confirmation_channel", &self.confirmation_channel)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +69,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn user_registered_debug_hides_email_and_phone() {
+        let event = UserRegistered {
+            user_id: Uuid::now_v7(),
+            email: "ana@example.com".into(),
+            phone: "+5514999999999".into(),
+            confirmation_channel: Channel::Email,
+        };
+
+        let output = format!("{event:?}");
+
+        assert!(!output.contains("ana@example.com"));
+        assert!(!output.contains("5514999999999"));
+    }
 
     #[test]
     fn user_registered_serializes_its_channel_as_text() {

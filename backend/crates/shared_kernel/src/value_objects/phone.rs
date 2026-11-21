@@ -4,7 +4,7 @@ use crate::error::DomainError;
 
 const BRAZIL: &str = "55";
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Phone(String);
 
 impl Phone {
@@ -44,6 +44,12 @@ impl Phone {
     }
 }
 
+impl fmt::Debug for Phone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Phone([redacted])")
+    }
+}
+
 impl fmt::Display for Phone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -71,6 +77,13 @@ fn is_valid_e164(number: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_hides_the_value() {
+        let output = format!("{:?}", Phone::new("+5514999999999").unwrap());
+
+        assert!(!output.contains("5514999999999"));
+    }
 
     fn normalized(value: &str) -> Option<String> {
         Phone::new(value)

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::error::DomainError;
 
 const STATES: [&str; 27] = [
@@ -16,7 +18,7 @@ pub struct AddressFields {
     pub zip: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Address {
     street: String,
     number: String,
@@ -26,6 +28,12 @@ pub struct Address {
     city_code: String,
     state: String,
     zip: String,
+}
+
+impl fmt::Debug for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Address").finish_non_exhaustive()
+    }
 }
 
 impl Address {
@@ -127,6 +135,23 @@ fn is_digits(value: &str, length: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_hides_every_field() {
+        let output = format!("{:?}", Address::new(fields()).unwrap());
+
+        for value in [
+            "Rua das Flores",
+            "100",
+            "Sala 2",
+            "Centro",
+            "Marília",
+            "3529005",
+            "17500000",
+        ] {
+            assert!(!output.contains(value));
+        }
+    }
 
     fn fields() -> AddressFields {
         AddressFields {

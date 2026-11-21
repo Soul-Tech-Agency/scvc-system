@@ -84,8 +84,8 @@ impl Dispatcher {
 
     async fn dispatch_batch(&self) -> Result<usize, RepositoryError> {
         let mut tx = self.pool.begin().await.map_err(unexpected)?;
-        let events = outbox::claim(&mut tx, &self.event_types, BATCH).await?;
-        for event in &events {
+        let claimed = outbox::claim(&mut tx, &self.event_types, BATCH).await?;
+        for event in &claimed.events {
             match self.deliver(event).await {
                 Ok(()) => outbox::delete(&mut tx, event.id).await?,
                 Err(error) => {
@@ -97,7 +97,7 @@ impl Dispatcher {
             }
         }
         tx.commit().await.map_err(unexpected)?;
-        Ok(events.len())
+        Ok(claimed.rows)
     }
 
     async fn deliver(&self, event: &EventEnvelope) -> Result<(), String> {
@@ -253,6 +253,31 @@ mod tests {
 
         assert_eq!(*first.seen.lock().unwrap(), vec![event.id]);
         assert_eq!(*second.seen.lock().unwrap(), vec![event.id]);
+        assert_eq!(row(&pool, event.id).await, None);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn keeps_draining_after_a_batch_where_nothing_decoded(pool: PgPool) {
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload, created_at) \
+             SELECT gen_random_uuid(), 'UserConfirmed', '{\"bad\": true}', now() - interval '1 minute' \
+             FROM generate_series(1, $1)",
+        )
+        .bind(BATCH as i32)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let subscriber = Recorder::new("a.UserConfirmed", "UserConfirmed", false);
+        let event = confirmed();
+        publish(&pool, std::slice::from_ref(&event)).await;
+
+        Dispatcher::new(pool.clone(), vec![subscriber.clone()])
+            .drain()
+            .await
+            .unwrap();
+
+        assert_eq!(*subscriber.seen.lock().unwrap(), vec![event.id]);
         assert_eq!(row(&pool, event.id).await, None);
     }
 
