@@ -67,6 +67,7 @@ pub(crate) struct Sale {
     contract_id: Option<Uuid>,
     items: Vec<SaleItem>,
     status: CommercialStatus,
+    version: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -87,6 +88,7 @@ impl Sale {
             contract_id: None,
             items,
             status: CommercialStatus::Pending,
+            version: 0,
             created_at: now,
         })
     }
@@ -101,6 +103,7 @@ impl Sale {
         contract_id: Option<Uuid>,
         items: Vec<SaleItem>,
         status: CommercialStatus,
+        version: i64,
         created_at: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
         positive("quantity", draft.quantity)?;
@@ -113,6 +116,7 @@ impl Sale {
             contract_id,
             items,
             status,
+            version,
             created_at,
         })
     }
@@ -260,6 +264,18 @@ impl Sale {
 
     pub(crate) fn status(&self) -> CommercialStatus {
         self.status
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stored(&self) -> Self {
+        Self {
+            version: self.version + 1,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn version(&self) -> i64 {
+        self.version
     }
 
     pub(crate) fn created_at(&self) -> DateTime<Utc> {

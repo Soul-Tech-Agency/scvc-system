@@ -7,7 +7,7 @@ use crate::enterprise::entities::{
     BoardPrice, Freight, InputPurchase, Purchase, Sale, Settings, Settlement, Transaction,
     Withdrawal,
 };
-use crate::enterprise::value_objects::{CommercialStatus, InputPurchaseStatus};
+use crate::enterprise::value_objects::{CommercialStatus, InputPurchaseStatus, SaleSource};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Write<T, S> {
@@ -56,9 +56,31 @@ impl Changes {
     pub(crate) fn unaudited(&self) -> bool {
         self.writes_entities() && self.actions.is_empty()
     }
+
+    pub(crate) fn priced_without_settings(&self) -> bool {
+        self.settings_read.is_none()
+            && (self.settings.is_some()
+                || self.board_price.is_some()
+                || self
+                    .withdrawals
+                    .iter()
+                    .any(|w| matches!(w, Write::Insert(_)))
+                || self.sales.iter().any(
+                    |s| matches!(s, Write::Insert(sale) if sale.source() == SaleSource::Transfer),
+                ))
+    }
+
+    pub(crate) fn refusal(&self) -> Option<RepositoryError> {
+        if self.unaudited() {
+            return Some(unaudited_error());
+        }
+        self.priced_without_settings().then(|| {
+            RepositoryError::Unexpected("a priced write without the settings it read".into())
+        })
+    }
 }
 
-pub(crate) fn unaudited_error() -> RepositoryError {
+fn unaudited_error() -> RepositoryError {
     RepositoryError::Unexpected("entity writes without an ActionPerformed".into())
 }
 

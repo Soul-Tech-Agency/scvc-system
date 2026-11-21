@@ -2,9 +2,7 @@ use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 
 use super::{FakeFinance, State, refused};
-use crate::application::repositories::{
-    Changes, OperationWriter, Outcome, Refusal, Write, unaudited_error,
-};
+use crate::application::repositories::{Changes, OperationWriter, Outcome, Refusal, Write};
 use crate::enterprise::value_objects::CommercialStatus;
 
 fn upsert<T: Clone, S: PartialEq>(
@@ -100,8 +98,8 @@ impl State {
 #[async_trait]
 impl OperationWriter for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
-        if changes.unaudited() {
-            return Err(unaudited_error());
+        if let Some(error) = changes.refusal() {
+            return Err(error);
         }
         let mut state = self.state();
         if let Some(inbox) = &changes.inbox
@@ -140,10 +138,24 @@ impl OperationWriter for FakeFinance {
             ..State::default()
         };
         for write in &changes.purchases {
-            upsert(&mut next.purchases, write, |p| p.id(), |p| p.status())?;
+            upsert_versioned(
+                &mut next.purchases,
+                write,
+                |p| p.id(),
+                |p| p.status(),
+                |p| p.version(),
+                |p| p.stored(),
+            )?;
         }
         for write in &changes.sales {
-            upsert(&mut next.sales, write, |s| s.id(), |s| s.status())?;
+            upsert_versioned(
+                &mut next.sales,
+                write,
+                |s| s.id(),
+                |s| s.status(),
+                |s| s.version(),
+                |s| s.stored(),
+            )?;
         }
         for write in &changes.withdrawals {
             upsert_versioned(
@@ -192,5 +204,47 @@ impl OperationWriter for FakeFinance {
         state.actions.extend(changes.actions);
         state.events.extend(changes.events);
         Ok(Outcome::Done(true))
+    }
+}
+
+pub(crate) struct SettingsChangedBeforeCommit {
+    pub(crate) fake: std::sync::Arc<FakeFinance>,
+    pub(crate) company_id: uuid::Uuid,
+    pub(crate) seen: std::sync::Mutex<Option<bool>>,
+}
+
+impl SettingsChangedBeforeCommit {
+    pub(crate) fn new(fake: std::sync::Arc<FakeFinance>, company_id: uuid::Uuid) -> Self {
+        Self {
+            fake,
+            company_id,
+            seen: std::sync::Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn carried_settings(&self) -> Option<bool> {
+        *self.seen.lock().unwrap()
+    }
+}
+
+#[async_trait]
+impl OperationWriter for SettingsChangedBeforeCommit {
+    async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
+        *self.seen.lock().unwrap() = Some(changes.settings_read.is_some());
+        let current = self
+            .fake
+            .state()
+            .settings
+            .get(&self.company_id)
+            .cloned()
+            .unwrap_or_else(|| crate::enterprise::entities::Settings::default_for(self.company_id));
+        let changed = crate::enterprise::entities::Settings::restore(
+            self.company_id,
+            current.withdrawal_markup_per_sack() + 1,
+            current.drying_cleaning_fee_per_sack(),
+        )
+        .unwrap();
+        self.fake.set_settings(changed);
+        self.fake.commit(changes).await
     }
 }

@@ -319,6 +319,32 @@ async fn categories_are_seeded_once_and_refuse_names_and_removal_in_use(pool: Pg
         refusal(categories.remove(&removing, &action(energy.id())).await),
         Some(Refusal::CategoryInUse)
     );
+
+    let trip = Category::new(
+        company_id,
+        "Viagem",
+        CategoryKind::Expense,
+        None,
+        Utc::now(),
+    )
+    .unwrap();
+    done(categories.register(&trip, &action(trip.id())).await);
+    let mut renamed = trip.clone();
+    renamed.rename("Viagens").unwrap();
+    let mut removed = trip.clone();
+    removed.remove(Utc::now()).unwrap();
+    done(categories.remove(&removed, &action(trip.id())).await);
+    assert_eq!(
+        refusal(categories.update(&renamed, &action(trip.id())).await),
+        Some(Refusal::CategoryNotFound)
+    );
+    assert!(
+        categories
+            .find(company_id, trip.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]

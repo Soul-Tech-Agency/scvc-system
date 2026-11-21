@@ -90,7 +90,18 @@ SELECT id FROM finance.titles WHERE company_id = $1 AND id = $2 AND version = $3
 const DELETE_SETTLEMENT_TRANSACTIONS: &str = "
 DELETE FROM finance.transactions
 WHERE company_id = $1 AND origin = 'settlement'
-  AND origin_id IN (SELECT id FROM finance.settlements WHERE title_id = $2)";
+  AND origin_id IN (SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2)";
+
+const SHARE_SETTLEMENT_ACCOUNTS: &str = "
+SELECT a.id FROM finance.accounts a
+WHERE a.company_id = $1
+  AND a.id IN (
+    SELECT t.account_id FROM finance.transactions t
+    WHERE t.company_id = $1 AND t.origin = 'settlement'
+      AND t.origin_id IN (SELECT s.id FROM finance.settlements s WHERE s.company_id = $1 AND s.title_id = $2)
+  )
+ORDER BY a.id
+FOR SHARE OF a";
 
 const DELETE: &str = "DELETE FROM finance.titles WHERE company_id = $1 AND id = $2";
 
@@ -254,6 +265,11 @@ impl TitleRepository for PgTitleRepository {
         action: &ActionPerformed,
     ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query_scalar::<_, Uuid>(SHARE_SETTLEMENT_ACCOUNTS)
+            .bind(title.company_id())
+            .bind(title.id())
+            .fetch_all(&mut *tx)
+            .await?;
         let locked: Option<Uuid> = sqlx::query_scalar(LOCK_VERSION)
             .bind(title.company_id())
             .bind(title.id())

@@ -3,6 +3,8 @@ mod operations;
 mod reads;
 mod titles;
 
+pub(crate) use operations::SettingsChangedBeforeCommit;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 

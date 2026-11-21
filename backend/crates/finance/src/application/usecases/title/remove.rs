@@ -44,6 +44,7 @@ impl RemoveTitleUseCase {
         let action = ActionPerformed::new(actor, "finance.title.remove", "title", title.id())
             .before(before)
             .after(snapshot::title(&title))
+            .personal_fields(["/description"])
             .subject_ids([title.partner_id()]);
         accepted(
             self.title_repository
@@ -96,5 +97,12 @@ mod tests {
         assert!(removed.unwrap().data.deleted_at().is_some());
         assert!(fake.title(manual.id()).unwrap().deleted_at().is_some());
         assert_eq!(rule_code(&refused), Some("title_generated"));
+        assert_eq!(
+            fake.actions()
+                .into_iter()
+                .find(|a| a.action == "finance.title.remove")
+                .map(|a| a.personal_fields),
+            Some(vec!["/description".to_string()])
+        );
     }
 }

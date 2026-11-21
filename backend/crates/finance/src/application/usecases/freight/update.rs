@@ -5,18 +5,18 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{FreightFields, payable_changes, resolve};
+use super::{FreightChanges, merge, payable_changes};
 use crate::FinancePorts;
 use crate::application::repositories::{
     CategoryRepository, Changes, FreightRepository, OperationWriter, TitleRepository, Write,
 };
-use crate::application::usecases::{accepted, snapshot, system_category};
+use crate::application::usecases::{accepted, snapshot, subjects, system_category};
 use crate::enterprise::entities::Freight;
 use crate::enterprise::value_objects::{SystemCategory, TitleOrigin};
 
 pub(crate) struct UpdateFreightRequest {
     pub(crate) id: Uuid,
-    pub(crate) fields: FreightFields,
+    pub(crate) changes: FreightChanges,
 }
 
 pub(crate) struct UpdateFreightResponse {
@@ -62,7 +62,8 @@ impl UpdateFreightUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("freight"))?;
         let before = snapshot::freight(&freight);
-        let draft = resolve(&self.ports, company_id, freight.ticket_id(), request.fields).await?;
+        let previous_carrier = freight.carrier_id();
+        let draft = merge(&self.ports, company_id, &freight, request.changes).await?;
         freight.update(draft)?;
         let existing = self
             .titles
@@ -75,7 +76,10 @@ impl UpdateFreightUseCase {
         let action = ActionPerformed::new(actor, "finance.freight.update", "freight", freight.id())
             .before(before)
             .after(snapshot::freight(&freight))
-            .subject_ids([freight.carrier_id()]);
+            .subject_ids(subjects([
+                Some(previous_carrier),
+                Some(freight.carrier_id()),
+            ]));
         accepted(
             self.writer
                 .commit(Changes {
@@ -100,7 +104,236 @@ mod tests {
     use crate::application::usecases::freight::register::{
         RegisterFreightRequest, RegisterFreightUseCase,
     };
-    use crate::application::usecases::support::{owner, rule_code};
+    use crate::application::usecases::freight::{FreightFields, PaymentFields};
+    use crate::application::usecases::support::{invalid_field, owner, rule_code};
+    use crate::enterprise::entities::tests::date;
+    use crate::enterprise::value_objects::FreightTerms;
+
+    fn every(
+        carrier_id: Option<Uuid>,
+        terms: &str,
+        company_pays: Option<bool>,
+        payment: Option<(&str, i64, Option<&str>)>,
+    ) -> FreightChanges {
+        let FreightFields {
+            carrier_id,
+            terms,
+            company_pays,
+            payment,
+            informed_value,
+        } = fields(carrier_id, terms, company_pays, payment);
+        FreightChanges {
+            carrier_id,
+            terms: Some(terms),
+            company_pays,
+            payment: Some(payment),
+            informed_value: Some(informed_value),
+        }
+    }
+
+    fn none() -> FreightChanges {
+        FreightChanges {
+            carrier_id: None,
+            terms: None,
+            company_pays: None,
+            payment: None,
+            informed_value: None,
+        }
+    }
+
+    struct Patch {
+        fake: Arc<FakeFinance>,
+        ports: Arc<FakePorts>,
+        company_id: Uuid,
+    }
+
+    impl Patch {
+        fn new() -> Self {
+            Self {
+                fake: FakeFinance::new(),
+                ports: FakePorts::new(),
+                company_id: Uuid::now_v7(),
+            }
+        }
+
+        async fn register(&self, ticket_id: Option<Uuid>, fields: FreightFields) -> Freight {
+            RegisterFreightUseCase::new(self.fake.clone(), self.fake.clone(), self.ports.ports())
+                .handle(
+                    &owner(self.company_id),
+                    RegisterFreightRequest { ticket_id, fields },
+                )
+                .await
+                .unwrap()
+                .data
+        }
+
+        async fn patch(&self, id: Uuid, changes: FreightChanges) -> Result<Freight, UseCaseError> {
+            UpdateFreightUseCase::new(
+                self.fake.clone(),
+                self.fake.clone(),
+                self.fake.clone(),
+                self.fake.clone(),
+                self.ports.ports(),
+            )
+            .handle(
+                &owner(self.company_id),
+                UpdateFreightRequest { id, changes },
+            )
+            .await
+            .map(|r| r.data)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_patch_changes_only_the_fields_it_sends() {
+        let s = Patch::new();
+        let carrier = s.ports.add_partner(s.company_id);
+        let unpaid = s
+            .register(
+                None,
+                FreightFields {
+                    informed_value: Some(50_000),
+                    ..fields(Some(carrier), "fob", Some(false), None)
+                },
+            )
+            .await;
+
+        let valued = s
+            .patch(
+                unpaid.id(),
+                FreightChanges {
+                    informed_value: Some(Some(500)),
+                    ..none()
+                },
+            )
+            .await
+            .unwrap();
+        let cif = s
+            .patch(
+                unpaid.id(),
+                FreightChanges {
+                    terms: Some("cif".into()),
+                    ..none()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (valued.informed_value(), valued.terms()),
+            (Some(500), FreightTerms::Fob)
+        );
+        assert_eq!(
+            (cif.informed_value(), cif.terms(), cif.carrier_id()),
+            (Some(500), FreightTerms::Cif, carrier)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_patch_of_the_terms_keeps_the_payment_the_company_still_owes() {
+        let s = Patch::new();
+        let carrier = s.ports.add_partner(s.company_id);
+        let paid = s
+            .register(
+                None,
+                fields(
+                    Some(carrier),
+                    "fob",
+                    Some(true),
+                    Some(("fixed", 1_000, None)),
+                ),
+            )
+            .await;
+
+        let cif = s
+            .patch(
+                paid.id(),
+                FreightChanges {
+                    terms: Some("cif".into()),
+                    ..none()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (
+                cif.terms(),
+                cif.company_pays(),
+                cif.payment().map(|p| p.value())
+            ),
+            (FreightTerms::Cif, true, Some(1_000))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_patch_keeps_the_chosen_carrier_and_the_payment_it_does_not_send() {
+        let s = Patch::new();
+        let (ticket_carrier, chosen) = (
+            s.ports.add_partner(s.company_id),
+            s.ports.add_partner(s.company_id),
+        );
+        let ticket = s
+            .ports
+            .add_ticket(s.company_id, "outbound", 33_015, Some(ticket_carrier));
+        let freight = s
+            .register(
+                Some(ticket),
+                fields(Some(chosen), "cif", None, Some(("fixed", 1_000, None))),
+            )
+            .await;
+
+        let due = s
+            .patch(
+                freight.id(),
+                FreightChanges {
+                    payment: Some(Some(PaymentFields {
+                        method: "fixed".into(),
+                        rate: 2_000,
+                        measure: None,
+                        due_on: date("2026-04-20"),
+                    })),
+                    ..none()
+                },
+            )
+            .await
+            .unwrap();
+        let fob = s
+            .patch(
+                freight.id(),
+                FreightChanges {
+                    terms: Some("fob".into()),
+                    ..none()
+                },
+            )
+            .await
+            .unwrap();
+        let cif_again = s
+            .patch(
+                freight.id(),
+                FreightChanges {
+                    terms: Some("cif".into()),
+                    ..none()
+                },
+            )
+            .await;
+
+        assert_eq!(
+            (due.carrier_id(), due.payment().map(|p| p.value())),
+            (chosen, Some(2_000))
+        );
+        assert_eq!(
+            s.fake
+                .title_of(TitleOrigin::Freight(freight.id()))
+                .map(|t| t.partner_id()),
+            None
+        );
+        assert_eq!(
+            (fob.carrier_id(), fob.company_pays(), fob.payment()),
+            (chosen, false, None)
+        );
+        assert_eq!(invalid_field(&cif_again), Some("payment"));
+    }
 
     #[tokio::test]
     async fn recalculates_moves_and_drops_the_payable() {
@@ -138,7 +371,7 @@ mod tests {
                 &owner(company_id),
                 UpdateFreightRequest {
                     id: freight.id(),
-                    fields: fields(
+                    changes: every(
                         Some(carrier),
                         "fob",
                         Some(true),
@@ -158,19 +391,27 @@ mod tests {
                 &owner(company_id),
                 UpdateFreightRequest {
                     id: freight.id(),
-                    fields: fields(Some(other), "fob", Some(true), Some(("fixed", 2_000, None))),
+                    changes: every(Some(other), "fob", Some(true), Some(("fixed", 2_000, None))),
                 },
             )
             .await
             .unwrap();
         assert_eq!(payable().map(|t| t.partner_id()), Some(other));
+        assert_eq!(
+            fake.actions()
+                .into_iter()
+                .filter(|a| a.action == "finance.freight.update")
+                .map(|a| a.subject_ids)
+                .nth(1),
+            Some(vec![carrier, other])
+        );
 
         usecase
             .handle(
                 &owner(company_id),
                 UpdateFreightRequest {
                     id: freight.id(),
-                    fields: fields(Some(other), "fob", Some(false), None),
+                    changes: every(Some(other), "fob", Some(false), None),
                 },
             )
             .await
@@ -216,7 +457,7 @@ mod tests {
             &owner(company_id),
             UpdateFreightRequest {
                 id: freight.id(),
-                fields: fields(
+                changes: every(
                     Some(carrier),
                     "fob",
                     Some(true),

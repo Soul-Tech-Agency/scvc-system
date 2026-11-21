@@ -10,13 +10,23 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{PgAccountRepository, PgCategoryRepository, PgTitleRepository};
+use super::{PgAccountRepository, PgCategoryRepository, PgSettingsRepository, PgTitleRepository};
 use crate::application::repositories::{
-    AccountRepository, CategoryRepository, Outcome, Refusal, TitleChange, TitleRepository,
+    AccountRepository, CategoryRepository, Outcome, Refusal, SettingsRepository, TitleChange,
+    TitleRepository,
 };
 use crate::application::usecases::system_category;
-use crate::enterprise::entities::{Account, AccountDraft, Category, Title, TitleDraft};
+use crate::enterprise::entities::{Account, AccountDraft, Category, Settings, Title, TitleDraft};
 use crate::enterprise::value_objects::{AccountKind, SystemCategory, TitleKind, TitleOrigin};
+
+pub(super) async fn settings_read(pool: &PgPool, company_id: Uuid) -> Option<Settings> {
+    Some(
+        PgSettingsRepository::new(pool.clone())
+            .get(company_id, &action(company_id))
+            .await
+            .unwrap(),
+    )
+}
 
 pub(super) fn action(entity_id: Uuid) -> ActionPerformed {
     ActionPerformed::new(&Caller::system(None), "finance.test", "test", entity_id)

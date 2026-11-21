@@ -3,7 +3,7 @@ use shared_kernel::PageRequest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, date, done, refusal};
+use super::{action, date, done, refusal, settings_read};
 use crate::application::repositories::{
     BoardPriceFilter, BoardPriceRepository, Changes, CommercialFilter, InputPurchaseFilter,
     InputPurchaseRepository, OperationWriter, PurchaseRepository, Refusal, SaleRepository,
@@ -59,6 +59,7 @@ async fn the_lousa_in_effect_and_its_history(pool: PgPool) {
         done(
             writer
                 .commit(Changes {
+                    settings_read: settings_read(&pool, company_id).await,
                     board_price: Some(entry.clone()),
                     actions: vec![action(Uuid::nil())],
                     ..Changes::default()
@@ -213,6 +214,7 @@ async fn commercial_lists_filter_and_order_by_date(pool: PgPool) {
     done(
         writer
             .commit(Changes {
+                settings_read: settings_read(&pool, company_id).await,
                 purchases: vec![Write::Insert(march.clone()), Write::Insert(may.clone())],
                 sales: vec![Write::Insert(sale.clone())],
                 withdrawals: vec![Write::Insert(withdrawal.clone())],

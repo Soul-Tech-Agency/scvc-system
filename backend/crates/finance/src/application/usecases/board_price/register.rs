@@ -256,4 +256,66 @@ mod tests {
 
         assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
     }
+
+    #[tokio::test]
+    async fn a_new_entry_carries_the_settings_it_read_and_conflicts_when_they_changed() {
+        let fake = FakeFinance::new();
+        let ports = FakePorts::new();
+        let company_id = Uuid::now_v7();
+        let corn = ports.add_grain(company_id);
+        let waiting = Sale::new(
+            company_id,
+            SaleDraft {
+                movement_id: Uuid::now_v7(),
+                source: SaleSource::Transfer,
+                ticket_id: None,
+                buyer_id: Some(Uuid::now_v7()),
+                product_id: corn,
+                quantity: 6_000_000,
+                occurred_at: at("2026-03-10T10:00:00-03:00"),
+                harvest_id: None,
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        fake.add_sale(waiting.clone());
+        let writer = Arc::new(
+            crate::application::repositories::fakes::SettingsChangedBeforeCommit::new(
+                fake.clone(),
+                company_id,
+            ),
+        );
+        let usecase = RegisterBoardPriceUseCase::new(
+            writer.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            ports.ports(),
+        );
+
+        let result = usecase
+            .handle(
+                &owner(company_id),
+                RegisterBoardPriceRequest {
+                    product_id: corn,
+                    effective_at: Some(at("2026-03-10T08:00:00-03:00")),
+                    price_per_sack: 5_900,
+                },
+            )
+            .await;
+
+        assert_eq!(writer.carried_settings(), Some(true));
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(fake.state().board_prices.is_empty());
+        assert_eq!(
+            fake.sale(waiting.id()).unwrap().status(),
+            CommercialStatus::Pending
+        );
+        assert!(fake.title_of(TitleOrigin::Sale(waiting.id())).is_none());
+    }
 }
