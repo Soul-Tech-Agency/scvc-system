@@ -68,7 +68,7 @@ One change to data. Fed by the `ActionPerformed` event.
 
 - The only changes ever made to a record are anonymization and, when its company is purged, clearing a change record's `before` and `after` (see below). There is no `update`, `remove`, or `purge`, not even when the company is purged.
 - Registering a record does **not** produce an `ActionPerformed`: otherwise every record would create another one, forever. This is the only change to data without an `ActionPerformed`.
-- Registering is idempotent by the event id: the same event delivered twice creates one record.
+- Registering is idempotent by the event id: the same event delivered twice creates one record (`INSERT ... ON CONFLICT (id, occurred_at) DO NOTHING`, with `occurred_at` taken from the event's envelope, so a redelivery hits the same key).
 
 ## Anonymization
 
@@ -81,7 +81,7 @@ Personal data is anonymized, never deleted, when its owner is purged. Anonymized
 | `CompanyPurged` | `party` | In every change record of the company, `before` and `after` are cleared (`NULL`): they hold the company's data, which went to its owner in the company's data export first (see Public queries), and the platform doesn't keep it. Who did what, on which record, and when stay. The actors' ids, IPs, and user agents stay, because those users still exist. |
 
 - Anonymization runs in Rust, not in SQL: for each path in `personal_fields`, it replaces the value with `serde_json::Value::pointer_mut` in `before` and in `after`, skipping paths that don't exist in one of them. Records with an empty `personal_fields` keep `before`/`after` untouched.
-- Anonymization sets `anonymized_at` and runs in a single transaction per event, in batches when there are many records.
+- Anonymization sets `anonymized_at` and runs in several transactions per event: first the subject goes into `purged_subjects`; then batches of at most 500 records, one transaction each, take the records that still carry the purged id (anonymizing replaces it, so the batches resume after a failure without a cursor); a last transaction writes the inbox entry and the `ActionPerformed`.
 - Each anonymization produces one `ActionPerformed` (action `audit.records.anonymize`, actor `System`, no personal data), so the anonymization itself is on record.
 
 ### Records that arrive late
@@ -150,12 +150,12 @@ All tables live in the `audit` schema (see Migrations in `backend/CLAUDE.md`) an
 
 | Table | Description |
 |---|---|
-| `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)` and `(actor_id)` |
-| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
-| `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late) |
-| `audit.inbox` | events already processed (see Events in `backend/CLAUDE.md`); also what makes registering idempotent, since a partitioned table can't have a unique id alone |
+| `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at, id)` and `(actor_id)` |
+| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at, id)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
+| `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late); `CHECK` on `kind` (`user`, `partner`, `company`); `replacement_id` is `NOT NULL` for `user` and `partner` and `NULL` for `company` (`CHECK`) |
+| `audit.inbox` | events already processed by the purge subscribers (see Events in `backend/CLAUDE.md`); registering a record doesn't use it (see Records are never edited or deleted) |
 
-- Partitioning: `PARTITION BY RANGE (occurred_at)`, with the partitions created by `EnsurePartitionsUseCase`.
+- Partitioning: `PARTITION BY RANGE (occurred_at)`, one partition per calendar month in UTC, created by `EnsurePartitionsUseCase` from 2026-11 up to the current month + 2: it reads the existing partitions from the catalog, creates only the missing ones, with `lock_timeout`, and never a `DEFAULT` partition. Indexes are declared on the partitioned parents, so every partition inherits them.
 - Volume: every request becomes a row, so these tables grow fast. Partitions make it cheap to archive old months later.
 
 ## Retention
