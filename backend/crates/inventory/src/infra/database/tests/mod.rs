@@ -3,6 +3,7 @@ mod movements;
 mod products;
 mod qa;
 mod queries;
+mod tickets;
 
 use chrono::Utc;
 use shared_kernel::Caller;
