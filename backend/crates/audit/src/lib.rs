@@ -31,11 +31,9 @@ pub fn router(pool: PgPool) -> Router {
 }
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    let _ = pool;
-    todo!()
+    infra::events::subscribers(pool)
 }
 
 pub fn ensure_partitions_usecase(pool: PgPool) -> EnsurePartitionsUseCase {
-    let _ = pool;
-    todo!()
+    EnsurePartitionsUseCase::new(Arc::new(infra::database::PgPartitionRepository::new(pool)))
 }
