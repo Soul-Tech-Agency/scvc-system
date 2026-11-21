@@ -800,3 +800,89 @@ async fn a_lousa_leaving_a_sale_waiting_or_a_sale_missing_the_lousa_in_effect_wr
             .await,
     );
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_stale_sale_or_purchase_still_pending_is_not_updated(pool: PgPool) {
+    let writer = PgOperationWriter::new(pool.clone());
+    let sales = PgSaleRepository::new(pool.clone());
+    let purchases = PgPurchaseRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let sale = Sale::new(
+        company_id,
+        SaleDraft {
+            movement_id: Uuid::now_v7(),
+            source: SaleSource::Exit,
+            ticket_id: None,
+            buyer_id: None,
+            product_id: Uuid::now_v7(),
+            quantity: 6_000_000,
+            occurred_at: Utc::now(),
+            harvest_id: None,
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let bought = purchase(company_id);
+    done(
+        writer
+            .commit(Changes {
+                sales: vec![Write::Insert(sale.clone())],
+                purchases: vec![Write::Insert(bought.clone())],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+
+    let buyer = Uuid::now_v7();
+    let mut with_buyer = sale.clone();
+    with_buyer.update(Some(Some(buyer)), None).unwrap();
+    let mut unpriced = bought.clone();
+    unpriced.set_spot_price(None).unwrap();
+    done(
+        writer
+            .commit(Changes {
+                sales: vec![Write::Update(with_buyer, CommercialStatus::Pending)],
+                purchases: vec![Write::Update(unpriced.clone(), CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+
+    let mut with_price = sale.clone();
+    with_price.update(None, Some(Some(6_000))).unwrap();
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                sales: vec![Write::Update(with_price, CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                purchases: vec![Write::Update(unpriced, CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+
+    let stored = sales.find(company_id, sale.id()).await.unwrap().unwrap();
+    assert_eq!(
+        (stored.version(), stored.buyer_id(), stored.price_per_sack()),
+        (1, Some(buyer), None)
+    );
+    assert_eq!(
+        purchases
+            .find(company_id, bought.id())
+            .await
+            .unwrap()
+            .map(|p| p.version()),
+        Some(1)
+    );
+}

@@ -47,11 +47,12 @@ const SHARE_BOARD_PRICE: &str =
     "SELECT id FROM finance.board_prices WHERE company_id = $1 AND id = $2 FOR SHARE";
 
 const INSERT_PURCHASE: &str = "
-INSERT INTO finance.purchases (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id, contract_id, status, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)";
+INSERT INTO finance.purchases (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id, contract_id, status, version, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
 
 const UPDATE_PURCHASE: &str = "
-UPDATE finance.purchases SET status = $3 WHERE company_id = $1 AND id = $2 AND status = $4";
+UPDATE finance.purchases SET status = $3, version = version + 1
+WHERE company_id = $1 AND id = $2 AND status = $4 AND version = $5";
 
 const DELETE_SPOT: &str = "DELETE FROM finance.purchase_spot_prices WHERE purchase_id = $1";
 
@@ -67,12 +68,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)";
 
 const INSERT_SALE: &str = "
 INSERT INTO finance.sales (id, company_id, movement_id, source, ticket_id, buyer_id, product_id, quantity, sold_on,
-                           occurred_at, harvest_id, price_per_sack, contract_id, status, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)";
+                           occurred_at, harvest_id, price_per_sack, contract_id, status, version, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)";
 
 const UPDATE_SALE: &str = "
-UPDATE finance.sales SET buyer_id = $3, price_per_sack = $4, status = $5
-WHERE company_id = $1 AND id = $2 AND status = $6";
+UPDATE finance.sales SET buyer_id = $3, price_per_sack = $4, status = $5, version = version + 1
+WHERE company_id = $1 AND id = $2 AND status = $6 AND version = $7";
 
 const DELETE_SALE_ITEMS: &str = "DELETE FROM finance.sale_items WHERE sale_id = $1";
 
@@ -303,6 +304,7 @@ async fn write_purchase(
                 .bind(purchase.harvest_id())
                 .bind(purchase.contract_id())
                 .bind(purchase.status().as_str())
+                .bind(purchase.version())
                 .bind(purchase.created_at())
                 .execute(&mut *conn)
                 .await?;
@@ -314,8 +316,9 @@ async fn write_purchase(
                     .bind(purchase.company_id())
                     .bind(purchase.id())
                     .bind(purchase.status().as_str())
-                    .bind(expected.as_str()),
-                "purchases_status",
+                    .bind(expected.as_str())
+                    .bind(purchase.version()),
+                "purchases_version",
             )
             .await?;
             if !fresh {
@@ -392,6 +395,7 @@ async fn write_sale(
                 .bind(sale.price_per_sack())
                 .bind(sale.contract_id())
                 .bind(sale.status().as_str())
+                .bind(sale.version())
                 .bind(sale.created_at())
                 .execute(&mut *conn)
                 .await?;
@@ -405,8 +409,9 @@ async fn write_sale(
                     .bind(sale.buyer_id())
                     .bind(sale.price_per_sack())
                     .bind(sale.status().as_str())
-                    .bind(expected.as_str()),
-                "sales_status",
+                    .bind(expected.as_str())
+                    .bind(sale.version()),
+                "sales_version",
             )
             .await?;
             if !fresh {

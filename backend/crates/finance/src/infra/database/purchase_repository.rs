@@ -22,6 +22,7 @@ struct PurchaseRow {
     harvest_id: Option<Uuid>,
     contract_id: Option<Uuid>,
     status: String,
+    version: i64,
     created_at: DateTime<Utc>,
     board_price_id: Option<Uuid>,
     board_price: Option<i64>,
@@ -40,7 +41,7 @@ struct ItemRow {
 macro_rules! columns {
     () => {
         "SELECT p.id, p.company_id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.harvest_id,
-       p.contract_id, p.status, p.created_at, s.board_price_id, s.board_price, s.premium
+       p.contract_id, p.status, p.version, p.created_at, s.board_price_id, s.board_price, s.premium
 FROM finance.purchases p
 LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id"
     };
@@ -122,6 +123,7 @@ impl PgPurchaseRepository {
                     row.contract_id,
                     items.remove(&row.id).unwrap_or_default(),
                     CommercialStatus::parse(&row.status).map_err(corrupt)?,
+                    row.version,
                     row.created_at,
                 )
                 .map_err(corrupt)

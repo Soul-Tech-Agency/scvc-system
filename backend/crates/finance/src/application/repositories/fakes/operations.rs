@@ -140,10 +140,24 @@ impl OperationWriter for FakeFinance {
             ..State::default()
         };
         for write in &changes.purchases {
-            upsert(&mut next.purchases, write, |p| p.id(), |p| p.status())?;
+            upsert_versioned(
+                &mut next.purchases,
+                write,
+                |p| p.id(),
+                |p| p.status(),
+                |p| p.version(),
+                |p| p.stored(),
+            )?;
         }
         for write in &changes.sales {
-            upsert(&mut next.sales, write, |s| s.id(), |s| s.status())?;
+            upsert_versioned(
+                &mut next.sales,
+                write,
+                |s| s.id(),
+                |s| s.status(),
+                |s| s.version(),
+                |s| s.stored(),
+            )?;
         }
         for write in &changes.withdrawals {
             upsert_versioned(
