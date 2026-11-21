@@ -1,4 +1,7 @@
 pub(crate) mod alert;
+pub(crate) mod discount_alias;
+pub(crate) mod participant_alias;
+pub(crate) mod product_alias;
 pub(crate) mod scale;
 pub(crate) mod stock;
 pub(crate) mod ticket;
