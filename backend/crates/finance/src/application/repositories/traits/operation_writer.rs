@@ -39,6 +39,28 @@ pub(crate) struct Changes {
     pub(crate) events: Vec<EventEnvelope>,
 }
 
+impl Changes {
+    pub(crate) fn writes_entities(&self) -> bool {
+        self.settings.is_some()
+            || self.board_price.is_some()
+            || !self.purchases.is_empty()
+            || !self.sales.is_empty()
+            || !self.withdrawals.is_empty()
+            || !self.input_purchases.is_empty()
+            || !self.freights.is_empty()
+            || !self.titles.is_empty()
+            || !self.settlements.is_empty()
+    }
+
+    pub(crate) fn unaudited(&self) -> bool {
+        self.writes_entities() && self.actions.is_empty()
+    }
+}
+
+pub(crate) fn unaudited_error() -> RepositoryError {
+    RepositoryError::Unexpected("entity writes without an ActionPerformed".into())
+}
+
 #[async_trait]
 pub(crate) trait OperationWriter: Send + Sync {
     async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError>;

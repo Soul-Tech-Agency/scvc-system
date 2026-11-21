@@ -133,6 +133,7 @@ async fn a_priced_purchase_is_saved_with_its_payable_its_event_and_its_lousa(poo
                     )
                     .unwrap()
                 ),
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await
@@ -153,6 +154,7 @@ async fn a_missing_lousa_or_a_changed_status_writes_nothing(pool: PgPool) {
             writer
                 .commit(Changes {
                     purchases: vec![Write::Insert(bought.clone())],
+                    actions: vec![action(Uuid::nil())],
                     ..Changes::default()
                 })
                 .await
@@ -165,6 +167,7 @@ async fn a_missing_lousa_or_a_changed_status_writes_nothing(pool: PgPool) {
         writer
             .commit(Changes {
                 purchases: vec![Write::Insert(pending.clone())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -175,6 +178,7 @@ async fn a_missing_lousa_or_a_changed_status_writes_nothing(pool: PgPool) {
         writer
             .commit(Changes {
                 purchases: vec![Write::Update(canceled.clone(), CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -183,6 +187,7 @@ async fn a_missing_lousa_or_a_changed_status_writes_nothing(pool: PgPool) {
         writer
             .commit(Changes {
                 purchases: vec![Write::Update(canceled, CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await
@@ -228,6 +233,7 @@ async fn an_event_is_applied_once_and_a_movement_makes_one_sale(pool: PgPool) {
             .commit(Changes {
                 inbox: Some(inbox.clone()),
                 sales: vec![Write::Insert(first.clone())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await
@@ -237,6 +243,7 @@ async fn an_event_is_applied_once_and_a_movement_makes_one_sale(pool: PgPool) {
             .commit(Changes {
                 inbox: Some(inbox),
                 sales: vec![Write::Insert(sale(movement_id))],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await
@@ -245,6 +252,7 @@ async fn an_event_is_applied_once_and_a_movement_makes_one_sale(pool: PgPool) {
         writer
             .commit(Changes {
                 sales: vec![Write::Insert(sale(movement_id))],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await
@@ -267,6 +275,7 @@ async fn an_event_is_applied_once_and_a_movement_makes_one_sale(pool: PgPool) {
         writer
             .commit(Changes {
                 sales: vec![Write::Update(priced.clone(), CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -307,6 +316,7 @@ async fn settings_and_withdrawals_are_written_together(pool: PgPool) {
         writer
             .commit(Changes {
                 withdrawals: vec![Write::Insert(taken.clone())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -323,6 +333,7 @@ async fn settings_and_withdrawals_are_written_together(pool: PgPool) {
                 settings: Some(Settings::restore(company_id, 900, Some(250)).unwrap()),
                 withdrawals: vec![Write::Update(charged.clone(), CommercialStatus::Pending)],
                 titles: titles.into_iter().collect(),
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -448,6 +459,7 @@ async fn a_paid_input_purchase_settles_its_payable_in_the_same_transaction(pool:
         writer
             .commit(Changes {
                 input_purchases: vec![Write::Update(canceled, InputPurchaseStatus::Registered)],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -492,6 +504,7 @@ async fn a_freight_keeps_its_decimal_measure_and_a_removed_one_is_not_updated(po
         writer
             .commit(Changes {
                 freights: vec![Write::Insert(freight.clone())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -520,6 +533,7 @@ async fn a_freight_keeps_its_decimal_measure_and_a_removed_one_is_not_updated(po
         writer
             .commit(Changes {
                 freights: vec![Write::Update(unpaid.clone(), ())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -535,6 +549,7 @@ async fn a_freight_keeps_its_decimal_measure_and_a_removed_one_is_not_updated(po
         writer
             .commit(Changes {
                 freights: vec![Write::Update(removed.clone(), ())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -550,8 +565,30 @@ async fn a_freight_keeps_its_decimal_measure_and_a_removed_one_is_not_updated(po
         writer
             .commit(Changes {
                 freights: vec![Write::Update(removed, ())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await
     ));
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_write_without_an_action_is_refused(pool: PgPool) {
+    let writer = PgOperationWriter::new(pool.clone());
+    let result = writer
+        .commit(Changes {
+            purchases: vec![Write::Insert(purchase(Uuid::now_v7()))],
+            ..Changes::default()
+        })
+        .await;
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Unexpected(_))
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.purchases")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
 }

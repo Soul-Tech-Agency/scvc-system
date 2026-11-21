@@ -60,6 +60,7 @@ async fn the_lousa_in_effect_and_its_history(pool: PgPool) {
             writer
                 .commit(Changes {
                     board_price: Some(entry.clone()),
+                    actions: vec![action(Uuid::nil())],
                     ..Changes::default()
                 })
                 .await,
@@ -129,6 +130,7 @@ async fn the_lousa_in_effect_and_its_history(pool: PgPool) {
         writer
             .commit(Changes {
                 purchases: vec![Write::Insert(bought)],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
@@ -215,6 +217,7 @@ async fn commercial_lists_filter_and_order_by_date(pool: PgPool) {
                 sales: vec![Write::Insert(sale.clone())],
                 withdrawals: vec![Write::Insert(withdrawal.clone())],
                 input_purchases: vec![Write::Insert(input.clone())],
+                actions: vec![action(Uuid::nil())],
                 ..Changes::default()
             })
             .await,
