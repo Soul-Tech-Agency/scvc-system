@@ -15,6 +15,7 @@ pub(crate) struct FakeIntegrationKeyRepository {
     pub(crate) keys: Mutex<Vec<IntegrationKey>>,
     pub(crate) actions: Mutex<Vec<ActionPerformed>>,
     pub(crate) inbox: Mutex<HashSet<(Uuid, &'static str)>>,
+    pub(crate) conflict_on_write: Mutex<Option<String>>,
 }
 
 impl FakeIntegrationKeyRepository {
@@ -101,6 +102,9 @@ impl IntegrationKeyRepository for FakeIntegrationKeyRepository {
         key: &IntegrationKey,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        if let Some(constraint) = self.conflict_on_write.lock().unwrap().clone() {
+            return Err(RepositoryError::Conflict(constraint));
+        }
         self.keys.lock().unwrap().push(key.clone());
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
@@ -111,6 +115,9 @@ impl IntegrationKeyRepository for FakeIntegrationKeyRepository {
         key: &IntegrationKey,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError> {
+        if let Some(constraint) = self.conflict_on_write.lock().unwrap().clone() {
+            return Err(RepositoryError::Conflict(constraint));
+        }
         if !self.replace_active(key) {
             return Ok(false);
         }

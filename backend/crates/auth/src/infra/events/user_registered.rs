@@ -75,7 +75,7 @@ mod tests {
         let codes = Arc::new(PgLoginCodeRepository::new(pool.clone()));
         let subscriber = UserRegisteredSubscriber::new(SendSignUpCodeUseCase::new(
             codes.clone(),
-            AuthConfig::new(vec![7; 32], false),
+            AuthConfig::new(vec![7; 32], false).unwrap(),
         ));
         let user_id = Uuid::now_v7();
         let event = EventEnvelope::new(
@@ -116,7 +116,7 @@ mod tests {
         let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
         let subscriber = UserRegisteredSubscriber::new(SendSignUpCodeUseCase::new(
             Arc::new(PgLoginCodeRepository::new(pool)),
-            AuthConfig::new(vec![7; 32], false),
+            AuthConfig::new(vec![7; 32], false).unwrap(),
         ));
         let mut event = EventEnvelope::new(
             &Caller::system(None),

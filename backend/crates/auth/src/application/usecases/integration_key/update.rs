@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{key_json, name_in_use, parse_permissions, require_grantable};
+use super::{key_json, name_conflict, name_in_use, parse_permissions, require_grantable};
 use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
 use crate::enterprise::entities::integration_key::IntegrationKey;
 
@@ -75,7 +75,8 @@ impl UpdateIntegrationKeyUseCase {
         if !self
             .integration_key_repository
             .update(&key, &action)
-            .await?
+            .await
+            .map_err(name_conflict)?
         {
             return Err(UseCaseError::NotFound("integration_key"));
         }
@@ -268,6 +269,28 @@ mod tests {
                 )
                 .await,
             Err(UseCaseError::Forbidden("integration_key:update"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_name_taken_by_a_concurrent_update_is_a_name_in_use() {
+        let (keys, usecase) = setup();
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        keys.insert(stored.clone());
+        *keys.conflict_on_write.lock().unwrap() = Some("integration_keys_name_key".into());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &owner(company_id),
+                    request(stored.id(), Some("Outra"), None)
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "name_in_use",
+                ..
+            }))
         ));
     }
 }

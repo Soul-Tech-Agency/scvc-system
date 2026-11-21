@@ -4,7 +4,7 @@ use chrono::Utc;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{key_json, name_in_use, parse_permissions, require_grantable};
+use super::{key_json, name_conflict, name_in_use, parse_permissions, require_grantable};
 use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
 use crate::application::secrets::{generate_secret, hash_secret};
 use crate::enterprise::entities::integration_key::IntegrationKey;
@@ -73,7 +73,8 @@ impl RegisterIntegrationKeyUseCase {
         .after(key_json(&key));
         self.integration_key_repository
             .register(&key, &action)
-            .await?;
+            .await
+            .map_err(name_conflict)?;
 
         Ok(RegisterIntegrationKeyResponse {
             key: format!("{}.{}", key.id(), secret),
@@ -84,7 +85,7 @@ impl RegisterIntegrationKeyUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
+    use shared_kernel::{DomainError, RepositoryError};
     use uuid::Uuid;
 
     use super::*;
@@ -282,6 +283,43 @@ mod tests {
                 .handle(&actor, request("Balança", &["ticket:create"]))
                 .await,
             Err(UseCaseError::Forbidden(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_name_taken_by_a_concurrent_create_is_a_name_in_use() {
+        let (keys, usecase) = setup();
+        let company_id = Uuid::now_v7();
+        *keys.conflict_on_write.lock().unwrap() = Some("integration_keys_name_key".into());
+
+        let result = usecase
+            .handle(&owner(company_id), request("Balança", &["ticket:create"]))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "name_in_use",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn another_conflict_stays_a_conflict() {
+        let (keys, usecase) = setup();
+        *keys.conflict_on_write.lock().unwrap() = Some("integration_keys_pkey".into());
+
+        let result = usecase
+            .handle(
+                &owner(Uuid::now_v7()),
+                request("Balança", &["ticket:create"]),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
         ));
     }
 }

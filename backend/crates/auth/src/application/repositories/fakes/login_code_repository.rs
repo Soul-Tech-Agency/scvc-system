@@ -8,7 +8,9 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::LoginCodePurpose;
 use uuid::Uuid;
 
-use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::application::repositories::traits::login_code_repository::{
+    LoginCodeRepository, SendLimit,
+};
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeFields};
 
 #[derive(Default)]
@@ -140,11 +142,17 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
         inbox: Option<&InboxEntry>,
+        limits: &[SendLimit],
     ) -> Result<bool, RepositoryError> {
         if let Some(inbox) = inbox
             && !self.record(inbox)
         {
             return Ok(false);
+        }
+        for limit in limits {
+            if self.count_since(code.destination(), limit.since).await? >= limit.max {
+                return Ok(false);
+            }
         }
         self.codes.lock().unwrap().push(code.clone());
         self.actions.lock().unwrap().push(action.clone());

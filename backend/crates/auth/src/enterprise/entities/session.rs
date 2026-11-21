@@ -1,3 +1,5 @@
+use std::fmt;
+
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
@@ -5,7 +7,7 @@ use uuid::Uuid;
 pub(crate) const SESSION_LIFETIME_DAYS: i64 = 30;
 pub(crate) const MAX_USER_AGENT_LENGTH: usize = 512;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Session {
     id: Uuid,
     user_id: Uuid,
@@ -15,6 +17,18 @@ pub struct Session {
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
     ended_at: Option<DateTime<Utc>>,
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session")
+            .field("id", &self.id)
+            .field("user_id", &self.user_id)
+            .field("created_at", &self.created_at)
+            .field("expires_at", &self.expires_at)
+            .field("ended_at", &self.ended_at)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct SessionFields {
@@ -201,5 +215,17 @@ mod tests {
         session.end(now + Duration::minutes(1));
 
         assert_eq!(session.ended_at(), Some(now));
+    }
+
+    #[test]
+    fn debug_hides_the_hash_the_ip_and_the_user_agent() {
+        let session = session(Some("Firefox".into()), Utc::now());
+
+        let output = format!("{session:?}");
+
+        assert!(output.contains(&session.id().to_string()));
+        assert!(!output.contains("10.0.0.1"));
+        assert!(!output.contains("Firefox"));
+        assert!(!output.contains("hash"));
     }
 }

@@ -77,7 +77,7 @@ mod tests {
         )
         .unwrap();
         PgLoginCodeRepository::new(pool.clone())
-            .register(&code, &action, &[], None)
+            .register(&code, &action, &[], None, &[])
             .await
             .unwrap();
         let token = generate_secret().unwrap();
