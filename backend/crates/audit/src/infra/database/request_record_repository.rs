@@ -154,6 +154,7 @@ impl RequestRecordRepository for PgRequestRecordRepository {
             "SELECT {COLUMNS} FROM audit.request_records {FILTER} \
              ORDER BY occurred_at DESC, id DESC LIMIT $8 OFFSET $9"
         )))
+        .persistent(false)
         .bind(company_id)
         .bind(filter.from)
         .bind(filter.to)
@@ -171,6 +172,7 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM audit.request_records {FILTER}"
         )))
+        .persistent(false)
         .bind(company_id)
         .bind(filter.from)
         .bind(filter.to)

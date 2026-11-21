@@ -163,6 +163,7 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
             "SELECT {COLUMNS} FROM audit.change_records {FILTER} \
              ORDER BY occurred_at DESC, id DESC LIMIT $9 OFFSET $10"
         )))
+        .persistent(false)
         .bind(company_id)
         .bind(filter.from)
         .bind(filter.to)
@@ -181,6 +182,7 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM audit.change_records {FILTER}"
         )))
+        .persistent(false)
         .bind(company_id)
         .bind(filter.from)
         .bind(filter.to)
