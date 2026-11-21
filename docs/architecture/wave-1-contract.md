@@ -125,9 +125,46 @@ impl ChannelRouter { pub fn new(email: Arc<dyn MessageGateway>, whatsapp: Arc<dy
 - `LogGateway` is the development fake: it logs channel, destination, subject, and body at `info` and returns `Ok(None)`. It is the only place a code may reach a log, and only when `APP_ENV=development` (section 7).
 - Libraries: `lettre` (`smtp-transport`, `builder`, `tokio1-rustls-tls`, no default features) and `reqwest` (`json`, `rustls-tls`, no default features), so no OpenSSL. Both clients time out at 10 seconds.
 - Each delivery saved goes with its `ActionPerformed` (`notification.delivery.register`); `PurgeUserDeliveriesUseCase` records one `notification.user_purged` with the count.
-- `SendCodeUseCase` stops without writing when `expires_at` has passed; the kernel's `retry` then clears the payload (see `crates/shared_kernel/CLAUDE.md`).
+- `SendCodeUseCase` returns `Ok` without writing when `expires_at` has passed, so the dispatcher deletes the event.
 
 ## 5. audit
+
+Rules: [audit](../../backend/crates/audit/CLAUDE.md).
+
+```rust
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()>;
+pub const PERMISSIONS: &[&str] = &["request_record:read", "change_record:read"];
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+pub use infra::http::ApiDoc;
+pub fn router(pool: PgPool) -> Router;
+pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>>;
+    // audit.RequestHandled, audit.ActionPerformed, audit.UserPurged, audit.PartnerPurged
+pub fn ensure_partitions_usecase(pool: PgPool) -> EnsurePartitionsUseCase;
+pub struct EnsurePartitionsRequest;
+pub struct EnsurePartitionsResponse { pub created: u64 }
+impl EnsurePartitionsUseCase {
+    pub async fn handle(&self, caller: &Caller, request: EnsurePartitionsRequest) -> Result<EnsurePartitionsResponse, UseCaseError>;
+}
+```
+
+**Routes** (all with an `Actor`; only the active company's records):
+
+| Route | Permission | Filters |
+|---|---|---|
+| `GET /request-records`, `GET /request-records/{id}` | owner or `request_record:read` | `from`, `to`, `actor_id`, `route`, `method`, `status` |
+| `GET /change-records`, `GET /change-records/{id}` | owner or `change_record:read` | `from`, `to`, `actor_id`, `action`, `entity`, `entity_id`, `request_id` |
+
+- `from` and `to` are date-times with offset, the period `[from, to)` on `occurred_at`; both optional. The same names and meaning serve every period filter in this wave.
+- `RequestRecordData`: every field of `RequestRecord`; `ChangeRecordData`: every field of `ChangeRecord`. `actor_kind` is `user` / `integration` / `system` / `anonymous`.
+- A record of another company, or without a company, is 404 (Pending 1).
+
+**Decisions**
+
+- Partitions are by calendar month in UTC (`[YYYY-MM-01 00:00Z, next month)`), named `audit.request_records_YYYY_MM` and `audit.change_records_YYYY_MM`. There is no `DEFAULT` partition: a record whose month has no partition fails and is retried by the outbox.
+- `EnsurePartitionsUseCase` is `System` only, creates with `CREATE TABLE IF NOT EXISTS ... PARTITION OF`, and is idempotent.
+- `ActorKind` comes from the envelope's `CallerKind`; `actor_id` is the user's or key's id.
+- Registering a record writes no `ActionPerformed`; the inbox entry and the record go in one transaction. Each anonymization writes one `ActionPerformed` (`audit.records.anonymize`, actor `System`) with counts only.
+- `purged_subjects.subject_hash` is the SHA-256 of the id's 16 bytes, hex lowercase.
 
 ## 6. inventory
 
