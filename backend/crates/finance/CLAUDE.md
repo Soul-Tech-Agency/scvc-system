@@ -504,7 +504,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 |---|---|---|
 | register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction |
 | get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
-| update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value and updates the payable, only while it has no settlement (`title_has_settlements`) |
+| update | owner or `freight:update` | any field but `ticket_id`, only the ones sent: an absent field keeps the saved value (the carrier stays the one chosen; `payment` and `informed_value` are cleared with `null`, and each is dropped when the new `company_pays` doesn't allow it); `payment` is required only when the result has `company_pays` and no payment; when `company_pays`, recalculates the value and updates the payable, only while it has no settlement (`title_has_settlements`) |
 | remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
 
 ## Ports
