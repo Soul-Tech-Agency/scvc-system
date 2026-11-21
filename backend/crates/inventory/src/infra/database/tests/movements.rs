@@ -538,3 +538,90 @@ async fn a_line_never_points_at_a_product_of_another_company(pool: PgPool) {
 
     assert!(line.is_err());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn concurrent_transfers_into_a_new_balance_all_land(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    let (first, second, target) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            Some(first),
+            None,
+            50,
+            500,
+        ),
+    )
+    .await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            Some(second),
+            None,
+            50,
+            500,
+        ),
+    )
+    .await;
+    let tasks: Vec<_> = (0..10)
+        .map(|n| {
+            let pool = pool.clone();
+            let from = if n % 2 == 0 { first } else { second };
+            let movement = transfer(
+                Some(TransferPurpose::Correction),
+                MovementLine::new(1, company_id, fuel.id(), Some(from), None, -1, 0),
+                MovementLine::new(2, company_id, fuel.id(), Some(target), None, 1, 0),
+            );
+            tokio::spawn(async move {
+                PgMovementRepository::new(pool)
+                    .register(vec![movement.clone()], &action(movement.id()), &[])
+                    .await
+            })
+        })
+        .collect();
+
+    for task in tasks {
+        assert!(task.await.unwrap().is_ok());
+    }
+
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), Some(target), None).await,
+        Some((10, 100))
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_line_cost_never_has_the_opposite_sign_of_its_quantity(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    let entry = registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            5,
+            50,
+        ),
+    )
+    .await;
+
+    let flipped =
+        sqlx::query("UPDATE inventory.movement_lines SET cost = -50 WHERE movement_id = $1")
+            .bind(entry.id())
+            .execute(&pool)
+            .await;
+
+    assert!(flipped.is_err());
+}

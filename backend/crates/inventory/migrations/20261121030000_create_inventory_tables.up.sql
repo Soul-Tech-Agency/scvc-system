@@ -103,7 +103,7 @@ CREATE UNIQUE INDEX movements_purchase_key ON inventory.movements (origin_id) WH
 CREATE UNIQUE INDEX movements_reversal_key ON inventory.movements (origin_id) WHERE origin = 'reversal';
 CREATE INDEX movements_company_occurred_idx ON inventory.movements (company_id, occurred_at);
 CREATE INDEX movements_origin_idx ON inventory.movements (origin, origin_id);
-CREATE INDEX movements_used_in_harvest_idx ON inventory.movements (used_in_harvest_id);
+CREATE INDEX movements_used_in_harvest_idx ON inventory.movements (used_in_harvest_id) WHERE used_in_harvest_id IS NOT NULL;
 
 CREATE TABLE inventory.movement_lines (
   movement_id UUID NOT NULL REFERENCES inventory.movements (id),
@@ -119,6 +119,7 @@ CREATE TABLE inventory.movement_lines (
   PRIMARY KEY (movement_id, line),
   CONSTRAINT movement_lines_line_check CHECK (line IN (1, 2)),
   CONSTRAINT movement_lines_quantity_check CHECK (quantity <> 0),
+  CONSTRAINT movement_lines_cost_sign_check CHECK (cost = 0 OR sign(cost) = sign(quantity)),
   CONSTRAINT movement_lines_product_fkey FOREIGN KEY (company_id, product_id) REFERENCES inventory.products (company_id, id),
   CONSTRAINT movement_lines_harvest_fkey FOREIGN KEY (company_id, harvest_id) REFERENCES inventory.harvests (company_id, id)
 );

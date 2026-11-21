@@ -132,6 +132,13 @@ WHERE id = ANY($1)
 ORDER BY id
 FOR SHARE";
 
+const CREATE_BALANCES: &str = "
+INSERT INTO inventory.stock_balances (company_id, product_id, owner_id, harvest_id, quantity, value)
+SELECT company_id, product_id, owner_id, harvest_id, 0, 0
+FROM UNNEST($1::UUID[], $2::UUID[], $3::UUID[], $4::UUID[]) AS k(company_id, product_id, owner_id, harvest_id)
+ORDER BY company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST
+ON CONFLICT ON CONSTRAINT stock_balances_key DO NOTHING";
+
 const LOCK_BALANCES: &str = "
 SELECT b.company_id, b.product_id, b.owner_id, b.harvest_id, b.quantity, b.value
 FROM inventory.stock_balances b
@@ -299,11 +306,23 @@ async fn lock_balances(
         .collect();
     addresses.sort();
     addresses.dedup();
+    let companies: Vec<Uuid> = addresses.iter().map(|a| a.company_id).collect();
+    let products: Vec<Uuid> = addresses.iter().map(|a| a.product_id).collect();
+    let owners: Vec<Option<Uuid>> = addresses.iter().map(|a| a.owner_id).collect();
+    let harvests: Vec<Option<Uuid>> = addresses.iter().map(|a| a.harvest_id).collect();
+    sqlx::query(CREATE_BALANCES)
+        .bind(&companies)
+        .bind(&products)
+        .bind(&owners)
+        .bind(&harvests)
+        .execute(&mut *conn)
+        .await
+        .map_err(repository)?;
     let rows = sqlx::query_as::<_, BalanceRow>(LOCK_BALANCES)
-        .bind(addresses.iter().map(|a| a.company_id).collect::<Vec<_>>())
-        .bind(addresses.iter().map(|a| a.product_id).collect::<Vec<_>>())
-        .bind(addresses.iter().map(|a| a.owner_id).collect::<Vec<_>>())
-        .bind(addresses.iter().map(|a| a.harvest_id).collect::<Vec<_>>())
+        .bind(&companies)
+        .bind(&products)
+        .bind(&owners)
+        .bind(&harvests)
         .fetch_all(&mut *conn)
         .await
         .map_err(repository)?;
