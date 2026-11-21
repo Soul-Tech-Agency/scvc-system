@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use super::{non_negative, positive};
+use crate::enterprise::value_objects::CashDirection;
 use crate::enterprise::value_objects::rules::settlement_total_not_positive;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +11,7 @@ pub(crate) struct Settlement {
     id: Uuid,
     company_id: Uuid,
     title_id: Uuid,
+    direction: CashDirection,
     installment_number: i16,
     account_id: Uuid,
     amount: i64,
@@ -25,6 +27,7 @@ impl Settlement {
     pub(crate) fn new(
         company_id: Uuid,
         title_id: Uuid,
+        direction: CashDirection,
         installment_number: i16,
         account_id: Uuid,
         amount: i64,
@@ -37,6 +40,7 @@ impl Settlement {
             Uuid::now_v7(),
             company_id,
             title_id,
+            direction,
             installment_number,
             account_id,
             [amount, interest, discount],
@@ -51,6 +55,7 @@ impl Settlement {
         id: Uuid,
         company_id: Uuid,
         title_id: Uuid,
+        direction: CashDirection,
         installment_number: i16,
         account_id: Uuid,
         [amount, interest, discount]: [i64; 3],
@@ -62,6 +67,7 @@ impl Settlement {
             id,
             company_id,
             title_id,
+            direction,
             installment_number,
             account_id,
             amount: positive("amount", amount)?,
@@ -95,6 +101,10 @@ impl Settlement {
 
     pub(crate) fn title_id(&self) -> Uuid {
         self.title_id
+    }
+
+    pub(crate) fn direction(&self) -> CashDirection {
+        self.direction
     }
 
     pub(crate) fn installment_number(&self) -> i16 {
@@ -139,6 +149,7 @@ mod tests {
         Settlement::new(
             Uuid::now_v7(),
             Uuid::now_v7(),
+            CashDirection::Out,
             1,
             Uuid::now_v7(),
             amount,

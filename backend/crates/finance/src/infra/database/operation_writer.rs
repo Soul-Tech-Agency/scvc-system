@@ -51,7 +51,7 @@ INSERT INTO finance.purchases (id, company_id, producer_id, product_id, quantity
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
 
 const UPDATE_PURCHASE: &str = "
-UPDATE finance.purchases SET status = $3, version = version + 1
+UPDATE finance.purchases SET status = $3, rejection_code = $6, version = version + 1
 WHERE company_id = $1 AND id = $2 AND status = $4 AND version = $5";
 
 const DELETE_SPOT: &str =
@@ -331,7 +331,8 @@ async fn write_purchase(
                     .bind(purchase.id())
                     .bind(purchase.status().as_str())
                     .bind(expected.as_str())
-                    .bind(purchase.version()),
+                    .bind(purchase.version())
+                    .bind(purchase.rejection_code()),
                 "purchases_version",
             )
             .await?;

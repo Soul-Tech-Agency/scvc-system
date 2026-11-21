@@ -16,6 +16,7 @@ pub(crate) struct ListTitlesRequest {
     pub(crate) due_from: Option<NaiveDate>,
     pub(crate) due_to: Option<NaiveDate>,
     pub(crate) origin: Option<String>,
+    pub(crate) origin_id: Option<Uuid>,
     pub(crate) page: PageRequest,
 }
 
@@ -56,6 +57,7 @@ impl ListTitlesUseCase {
                 .as_deref()
                 .map(TitleOrigin::parse_kind)
                 .transpose()?,
+            origin_id: request.origin_id,
         };
         let page = self
             .title_repository
@@ -90,6 +92,7 @@ mod tests {
             due_from: None,
             due_to: None,
             origin: origin.map(str::to_string),
+            origin_id: None,
             page: PageRequest::new(None, None).unwrap(),
         }
     }
@@ -105,10 +108,11 @@ mod tests {
             &[("2020-05-01", 10)],
         )
         .await;
+        let freight_id = Uuid::now_v7();
         let early = stored_title(
             &fake,
             company_id,
-            TitleOrigin::Freight(Uuid::now_v7()),
+            TitleOrigin::Freight(freight_id),
             &[("2020-01-01", 10)],
         )
         .await;
@@ -129,6 +133,26 @@ mod tests {
         let bad = usecase
             .handle(&owner(company_id), request(Some("late"), None))
             .await;
+        let of_freight = usecase
+            .handle(
+                &owner(company_id),
+                ListTitlesRequest {
+                    origin_id: Some(freight_id),
+                    ..request(None, Some("freight"))
+                },
+            )
+            .await
+            .unwrap();
+        let of_other_origin = usecase
+            .handle(
+                &owner(company_id),
+                ListTitlesRequest {
+                    origin_id: Some(freight_id),
+                    ..request(None, Some("purchase"))
+                },
+            )
+            .await
+            .unwrap();
 
         assert_eq!(
             all.data.iter().map(Title::id).collect::<Vec<_>>(),
@@ -140,5 +164,10 @@ mod tests {
         );
         assert_eq!(settled.meta.total, 0);
         assert_eq!(invalid_field(&bad), Some("status"));
+        assert_eq!(
+            of_freight.data.iter().map(Title::id).collect::<Vec<_>>(),
+            vec![early.id()]
+        );
+        assert_eq!(of_other_origin.meta.total, 0);
     }
 }

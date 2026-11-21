@@ -17,6 +17,7 @@ pub(crate) struct TitleFilter {
     pub(crate) due_from: Option<NaiveDate>,
     pub(crate) due_to: Option<NaiveDate>,
     pub(crate) origin: Option<&'static str>,
+    pub(crate) origin_id: Option<Uuid>,
 }
 
 #[async_trait]

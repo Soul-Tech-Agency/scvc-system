@@ -1,3 +1,4 @@
+mod enums;
 mod harvests;
 mod movements;
 mod products;

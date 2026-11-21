@@ -23,6 +23,7 @@ pub(crate) struct ListRequestRecordsQuery {
     pub(crate) route: Option<String>,
     pub(crate) method: Option<String>,
     pub(crate) status: Option<i16>,
+    pub(crate) request_id: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -108,6 +109,7 @@ pub(crate) async fn list(
                     route: query.route,
                     method: query.method,
                     status: query.status,
+                    request_id: query.request_id,
                 },
                 page: PageRequest::new(query.page, query.per_page)?,
             },

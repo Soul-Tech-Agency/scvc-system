@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as FinanceState;
+use super::schemas;
 use crate::application::usecases::category::get::GetCategoryRequest;
 use crate::application::usecases::category::list::ListCategoriesRequest;
 use crate::application::usecases::category::register::RegisterCategoryRequest;
@@ -19,7 +20,7 @@ use crate::enterprise::entities::Category;
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterCategoryBody {
     name: String,
-    #[schema(example = "expense")]
+    #[schema(value_type = schemas::CategoryKind, example = "expense")]
     kind: String,
 }
 
@@ -33,6 +34,7 @@ pub(crate) struct UpdateCategoryBody {
 pub(crate) struct ListCategoriesQuery {
     page: Option<u32>,
     per_page: Option<u32>,
+    #[param(value_type = Option<schemas::CategoryKind>)]
     kind: Option<String>,
 }
 
@@ -47,6 +49,7 @@ pub(crate) struct ReportQuery {
 pub(crate) struct CategoryData {
     id: Uuid,
     name: String,
+    #[schema(value_type = schemas::CategoryKind)]
     kind: String,
     system_key: Option<String>,
     created_at: DateTime<Utc>,

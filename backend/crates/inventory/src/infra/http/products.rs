@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as InventoryState;
+use super::enums;
 use crate::application::usecases::product::get::GetProductRequest;
 use crate::application::usecases::product::list::ListProductsRequest;
 use crate::application::usecases::product::purge::PurgeProductRequest;
@@ -19,8 +20,10 @@ use crate::enterprise::entities::Product;
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterProductBody {
     name: String,
+    #[schema(value_type = enums::ProductCategory)]
     category: String,
     subcategory: Option<String>,
+    #[schema(value_type = enums::MeasurementUnit)]
     unit: String,
 }
 
@@ -34,6 +37,7 @@ pub(crate) struct UpdateProductBody {
 pub(crate) struct ListProductsQuery {
     page: Option<u32>,
     per_page: Option<u32>,
+    #[param(value_type = Option<enums::ProductCategory>)]
     category: Option<String>,
     subcategory: Option<String>,
     search: Option<String>,
@@ -43,9 +47,9 @@ pub(crate) struct ListProductsQuery {
 pub(crate) struct ProductData {
     id: Uuid,
     name: String,
-    category: String,
+    category: enums::ProductCategory,
     subcategory: Option<String>,
-    unit: String,
+    unit: enums::MeasurementUnit,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -55,9 +59,9 @@ impl From<&Product> for ProductData {
         Self {
             id: product.id(),
             name: product.name().to_string(),
-            category: product.category().as_str().to_string(),
+            category: (&product.category()).into(),
             subcategory: product.category().subcategory().map(str::to_string),
-            unit: product.unit().as_str().to_string(),
+            unit: product.unit().into(),
             created_at: product.created_at(),
             deleted_at: product.deleted_at(),
         }

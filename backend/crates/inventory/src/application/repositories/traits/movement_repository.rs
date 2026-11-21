@@ -20,6 +20,7 @@ pub(crate) struct MovementFilter {
     pub(crate) origin_id: Option<Uuid>,
     pub(crate) from: Option<DateTime<Utc>>,
     pub(crate) to: Option<DateTime<Utc>>,
+    pub(crate) own_stock: bool,
 }
 
 #[async_trait]

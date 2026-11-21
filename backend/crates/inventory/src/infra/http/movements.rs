@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as InventoryState;
+use super::enums;
 use crate::application::usecases::movement::get::GetMovementRequest;
 use crate::application::usecases::movement::list::ListMovementsRequest;
 use crate::application::usecases::movement::register::{
@@ -69,10 +70,12 @@ pub(crate) struct ListMovementsQuery {
     harvest_id: Option<Uuid>,
     kind: Option<MovementKind>,
     used_in_harvest_id: Option<Uuid>,
+    #[param(value_type = Option<enums::MovementOrigin>)]
     origin: Option<String>,
     origin_id: Option<Uuid>,
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
+    own_stock: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -91,7 +94,7 @@ pub(crate) struct MovementData {
     id: Uuid,
     company_id: Uuid,
     kind: MovementKind,
-    origin: String,
+    origin: enums::MovementOrigin,
     origin_id: Option<Uuid>,
     transfer_purpose: Option<TransferPurpose>,
     reason: Option<String>,
@@ -100,6 +103,7 @@ pub(crate) struct MovementData {
     occurred_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     lines: Vec<MovementLineData>,
+    reversed_by: Option<Uuid>,
 }
 
 impl From<&Movement> for MovementData {
@@ -108,7 +112,7 @@ impl From<&Movement> for MovementData {
             id: movement.id(),
             company_id: movement.company_id(),
             kind: movement.kind(),
-            origin: movement.origin().as_str().to_string(),
+            origin: movement.origin().into(),
             origin_id: movement.origin().id(),
             transfer_purpose: movement.transfer_purpose(),
             reason: movement.reason().map(str::to_string),
@@ -129,6 +133,7 @@ impl From<&Movement> for MovementData {
                     cost: l.cost,
                 })
                 .collect(),
+            reversed_by: movement.reversed_by(),
         }
     }
 }
@@ -213,7 +218,7 @@ pub(crate) async fn register(
         (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
-        (status = 422, description = "Paginação ou origem inválida", body = ErrorBody),
+        (status = 422, description = "Paginação ou origem inválida, ou `own_stock` com `owner_id`", body = ErrorBody),
         (status = 500, description = "Erro interno", body = ErrorBody),
     ),
     security(("session" = []), ("integration_key" = []))
@@ -237,6 +242,7 @@ pub(crate) async fn list(
                 origin_id: query.origin_id,
                 from: query.from,
                 to: query.to,
+                own_stock: query.own_stock.unwrap_or(false),
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )
@@ -301,4 +307,57 @@ pub(crate) async fn reverse(
         .handle(&actor, ReverseMovementRequest { id })
         .await?;
     Ok(MovementResponse::of(&response.data))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use serde_json::json;
+    use shared_kernel::value_objects::MovementKind;
+    use utoipa::IntoParams;
+
+    use super::*;
+    use crate::enterprise::entities::movement::tests::{draft, line};
+
+    #[test]
+    fn origin_and_reversed_by_are_on_the_wire() {
+        let company_id = Uuid::now_v7();
+        let entry = Movement::new(
+            draft(
+                MovementKind::Entry,
+                vec![line(company_id, Uuid::now_v7(), 5)],
+            ),
+            Utc::now(),
+        )
+        .unwrap();
+        let reversal = entry.reversal(Utc::now());
+        let reversed = entry.clone().with_reversed_by(Some(reversal.id()));
+
+        let plain = serde_json::to_value(MovementData::from(&entry)).unwrap();
+        let marked = serde_json::to_value(MovementData::from(&reversed)).unwrap();
+        let undo = serde_json::to_value(MovementData::from(&reversal)).unwrap();
+
+        assert_eq!(plain["origin"], json!("manual"));
+        assert_eq!(plain["reversed_by"], json!(null));
+        assert_eq!(marked["reversed_by"], json!(reversal.id()));
+        assert_eq!(undo["origin"], json!("reversal"));
+        assert_eq!(undo["origin_id"], json!(entry.id()));
+    }
+
+    #[test]
+    fn the_list_documents_own_stock_and_the_origin_enum() {
+        let params = serde_json::to_value(ListMovementsQuery::into_params(|| None)).unwrap();
+        let schema_of = |name: &str| {
+            params
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"] == json!(name))
+                .unwrap()["schema"]
+                .to_string()
+        };
+
+        assert!(schema_of("own_stock").contains("boolean"));
+        assert!(schema_of("origin").contains("MovementOrigin"));
+    }
 }

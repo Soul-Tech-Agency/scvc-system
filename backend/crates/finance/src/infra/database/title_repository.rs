@@ -68,14 +68,15 @@ macro_rules! filter {
        WHERE i.title_id = t.id
          AND ($7::DATE IS NULL OR i.due_on >= $7)
          AND ($8::DATE IS NULL OR i.due_on <= $8)))
-  AND ($9::TEXT IS NULL OR t.origin = $9)"
+  AND ($9::TEXT IS NULL OR t.origin = $9)
+  AND ($10::UUID IS NULL OR t.origin_id = $10)"
     };
 }
 
 const LIST: &str = concat!(
     columns!(),
     filter!(),
-    " ORDER BY t.next_due_on ASC NULLS LAST, t.id LIMIT $10 OFFSET $11"
+    " ORDER BY t.next_due_on ASC NULLS LAST, t.id LIMIT $11 OFFSET $12"
 );
 
 const COUNT: &str = concat!("SELECT count(*) FROM finance.titles t", filter!());
@@ -224,6 +225,7 @@ impl TitleRepository for PgTitleRepository {
             .bind(filter.due_from)
             .bind(filter.due_to)
             .bind(filter.origin)
+            .bind(filter.origin_id)
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&mut *conn)
@@ -239,6 +241,7 @@ impl TitleRepository for PgTitleRepository {
             .bind(filter.due_from)
             .bind(filter.due_to)
             .bind(filter.origin)
+            .bind(filter.origin_id)
             .fetch_one(&mut *conn)
             .await?;
         let items = load_titles(&mut conn, rows).await?;

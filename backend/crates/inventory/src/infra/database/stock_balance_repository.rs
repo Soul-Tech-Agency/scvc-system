@@ -30,14 +30,15 @@ WHERE b.company_id = $1
   AND ($3::UUID IS NULL OR b.owner_id = $3)
   AND ($4::UUID IS NULL OR b.harvest_id = $4)
   AND ($5::TEXT IS NULL OR p.category = $5)
-  AND ($6::TEXT IS NULL OR p.subcategory = $6)"
+  AND ($6::TEXT IS NULL OR p.subcategory = $6)
+  AND (NOT $7::BOOLEAN OR b.owner_id IS NULL)"
     };
 }
 
 const LIST: &str = concat!(
     "SELECT b.company_id, b.product_id, b.owner_id, b.harvest_id, b.quantity, b.value, p.unit, p.category",
     stock_balance_filter!(),
-    " ORDER BY b.product_id, b.owner_id NULLS FIRST, b.harvest_id NULLS FIRST LIMIT $7 OFFSET $8"
+    " ORDER BY b.product_id, b.owner_id NULLS FIRST, b.harvest_id NULLS FIRST LIMIT $8 OFFSET $9"
 );
 
 const COUNT: &str = concat!("SELECT count(*)", stock_balance_filter!());
@@ -67,6 +68,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
             .bind(filter.harvest_id)
             .bind(filter.category.as_deref())
             .bind(filter.subcategory.as_deref())
+            .bind(filter.own_stock)
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&self.pool)
@@ -78,6 +80,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
             .bind(filter.harvest_id)
             .bind(filter.category.as_deref())
             .bind(filter.subcategory.as_deref())
+            .bind(filter.own_stock)
             .fetch_one(&self.pool)
             .await?;
         Ok(Page {

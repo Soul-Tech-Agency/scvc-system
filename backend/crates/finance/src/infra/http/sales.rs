@@ -6,7 +6,7 @@ use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{State as FinanceState, nullable};
+use super::{State as FinanceState, nullable, schemas};
 use crate::application::usecases::sale::cancel::CancelSaleRequest;
 use crate::application::usecases::sale::get::GetSaleRequest;
 use crate::application::usecases::sale::list::ListSalesRequest;
@@ -31,6 +31,7 @@ pub(crate) struct ListSalesQuery {
     buyer_id: Option<Uuid>,
     product_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
+    #[param(value_type = Option<schemas::CommercialStatus>)]
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
@@ -54,11 +55,15 @@ pub(crate) struct SaleData {
     product_id: Uuid,
     quantity: i64,
     sold_on: NaiveDate,
+    #[schema(value_type = schemas::SaleSource)]
+    source: String,
+    occurred_at: DateTime<Utc>,
     harvest_id: Option<Uuid>,
     price_per_sack: Option<i64>,
     contract_id: Option<Uuid>,
     items: Vec<SaleItemData>,
     value: Option<i64>,
+    #[schema(value_type = schemas::CommercialStatus)]
     status: String,
     created_at: DateTime<Utc>,
 }
@@ -73,6 +78,8 @@ impl From<&Sale> for SaleData {
             product_id: sale.product_id(),
             quantity: sale.quantity(),
             sold_on: sale.sold_on(),
+            source: sale.source().as_str().to_string(),
+            occurred_at: sale.occurred_at(),
             harvest_id: sale.harvest_id(),
             price_per_sack: sale.price_per_sack(),
             contract_id: sale.contract_id(),
@@ -236,4 +243,30 @@ pub(crate) async fn cancel(
         .handle(&actor, CancelSaleRequest { id })
         .await?;
     Ok(SaleResponse::of(&response.data))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::entities::sale::tests::sale;
+    use crate::enterprise::value_objects::SaleSource;
+
+    #[test]
+    fn the_source_and_the_moment_are_on_the_wire() {
+        let to_producer = sale(Uuid::now_v7(), SaleSource::Transfer, None);
+        let exit = sale(Uuid::now_v7(), SaleSource::Exit, None);
+
+        let transfer_body = serde_json::to_value(SaleData::from(&to_producer)).unwrap();
+        let exit_body = serde_json::to_value(SaleData::from(&exit)).unwrap();
+
+        assert_eq!(transfer_body["source"], json!("transfer"));
+        assert_eq!(exit_body["source"], json!("exit"));
+        assert_eq!(
+            transfer_body["occurred_at"],
+            json!(to_producer.occurred_at())
+        );
+        assert_eq!(transfer_body["status"], json!("pending"));
+    }
 }

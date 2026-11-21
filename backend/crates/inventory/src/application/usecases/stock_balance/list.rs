@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::{StockBalanceFilter, StockBalanceRepository};
@@ -12,6 +12,7 @@ pub(crate) struct ListStockBalancesRequest {
     pub(crate) harvest_id: Option<Uuid>,
     pub(crate) category: Option<String>,
     pub(crate) subcategory: Option<String>,
+    pub(crate) own_stock: bool,
     pub(crate) page: PageRequest,
 }
 
@@ -38,12 +39,20 @@ impl ListStockBalancesUseCase {
     ) -> Result<ListStockBalancesResponse, UseCaseError> {
         actor.require("stock_balance:read")?;
 
+        if request.own_stock && request.owner_id.is_some() {
+            return Err(DomainError::invalid(
+                "own_stock",
+                "Escolha um parceiro ou o estoque próprio, não os dois.",
+            )
+            .into());
+        }
         let filter = StockBalanceFilter {
             product_id: request.product_id,
             owner_id: request.owner_id,
             harvest_id: request.harvest_id,
             category: request.category,
             subcategory: request.subcategory,
+            own_stock: request.own_stock,
         };
         let page = self
             .stock_balance_repository
@@ -61,7 +70,7 @@ impl ListStockBalancesUseCase {
 mod tests {
     use super::*;
     use crate::application::repositories::fakes::FakeInventory;
-    use crate::application::usecases::support::{is_forbidden, owner, restricted};
+    use crate::application::usecases::support::{invalid_field, is_forbidden, owner, restricted};
     use crate::enterprise::entities::product::tests::{diesel, soybean};
     use crate::enterprise::entities::stock_balance::BalanceAddress;
 
@@ -72,6 +81,7 @@ mod tests {
             harvest_id: None,
             category: category.map(str::to_string),
             subcategory: None,
+            own_stock: false,
             page: PageRequest::new(None, None).unwrap(),
         }
     }
@@ -115,6 +125,82 @@ mod tests {
         assert_eq!(fuel.data[0].average_cost(), Some(610));
         assert_eq!(all.meta.total, 2);
         assert!(other.data.is_empty());
+    }
+
+    #[tokio::test]
+    async fn own_stock_keeps_only_the_company_own_balances_and_refuses_an_owner() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let producer_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        fake.add_product(soybean.clone());
+        let at = |owner_id| BalanceAddress {
+            company_id,
+            product_id: soybean.id(),
+            owner_id,
+            harvest_id: None,
+        };
+        fake.set_balance(at(None), 1_000, 0);
+        fake.set_balance(at(Some(producer_id)), 2_000, 0);
+        let usecase = ListStockBalancesUseCase::new(fake.clone());
+
+        let own = usecase
+            .handle(
+                &owner(company_id),
+                ListStockBalancesRequest {
+                    own_stock: true,
+                    ..request(None)
+                },
+            )
+            .await
+            .unwrap();
+        let both = usecase
+            .handle(
+                &owner(company_id),
+                ListStockBalancesRequest {
+                    own_stock: true,
+                    owner_id: Some(producer_id),
+                    ..request(None)
+                },
+            )
+            .await;
+
+        assert_eq!(own.meta.total, 1);
+        assert_eq!(own.data[0].owner_id, None);
+        assert_eq!(own.data[0].quantity, 1_000);
+        assert_eq!(invalid_field(&both), Some("own_stock"));
+    }
+
+    #[tokio::test]
+    async fn own_stock_false_with_an_owner_filters_only_by_the_owner() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let producer_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        fake.add_product(soybean.clone());
+        let at = |owner_id| BalanceAddress {
+            company_id,
+            product_id: soybean.id(),
+            owner_id,
+            harvest_id: None,
+        };
+        fake.set_balance(at(None), 1_000, 0);
+        fake.set_balance(at(Some(producer_id)), 2_000, 0);
+
+        let response = ListStockBalancesUseCase::new(fake.clone())
+            .handle(
+                &owner(company_id),
+                ListStockBalancesRequest {
+                    own_stock: false,
+                    owner_id: Some(producer_id),
+                    ..request(None)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.meta.total, 1);
+        assert_eq!(response.data[0].owner_id, Some(producer_id));
     }
 
     #[tokio::test]

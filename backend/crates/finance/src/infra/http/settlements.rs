@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as FinanceState;
+use super::schemas;
 use crate::application::usecases::settlement::get::GetSettlementRequest;
 use crate::application::usecases::settlement::list::ListSettlementsRequest;
 use crate::application::usecases::settlement::register::RegisterSettlementRequest;
@@ -42,6 +43,8 @@ pub(crate) struct ListSettlementsQuery {
 pub(crate) struct SettlementData {
     id: Uuid,
     title_id: Uuid,
+    #[schema(value_type = schemas::CashDirection)]
+    direction: String,
     installment_number: i16,
     account_id: Uuid,
     amount: i64,
@@ -58,6 +61,7 @@ impl From<&Settlement> for SettlementData {
         Self {
             id: settlement.id(),
             title_id: settlement.title_id(),
+            direction: settlement.direction().as_str().to_string(),
             installment_number: settlement.installment_number(),
             account_id: settlement.account_id(),
             amount: settlement.amount(),
@@ -214,4 +218,38 @@ pub(crate) async fn remove(
         .handle(&actor, RemoveSettlementRequest { id })
         .await?;
     Ok(SettlementResponse::of(&response.data))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::value_objects::CashDirection;
+
+    #[test]
+    fn the_direction_is_on_the_wire() {
+        let settlement = |direction| {
+            Settlement::new(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                direction,
+                1,
+                Uuid::now_v7(),
+                100,
+                0,
+                0,
+                Utc::now().date_naive(),
+                Utc::now(),
+            )
+            .unwrap()
+        };
+
+        let received = serde_json::to_value(SettlementData::from(&settlement(CashDirection::In)));
+        let paid = serde_json::to_value(SettlementData::from(&settlement(CashDirection::Out)));
+
+        assert_eq!(received.unwrap()["direction"], json!("in"));
+        assert_eq!(paid.unwrap()["direction"], json!("out"));
+    }
 }

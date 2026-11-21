@@ -13,12 +13,14 @@ use crate::application::repositories::{
     Outcome, Refusal, SettlementFilter, SettlementRepository, TitleChange,
 };
 use crate::enterprise::entities::{Settlement, Title, Transaction};
+use crate::enterprise::value_objects::TitleKind;
 
 #[derive(FromRow)]
 struct SettlementRow {
     id: Uuid,
     company_id: Uuid,
     title_id: Uuid,
+    title_kind: String,
     installment_number: i16,
     account_id: Uuid,
     amount: i64,
@@ -35,6 +37,9 @@ impl SettlementRow {
             self.id,
             self.company_id,
             self.title_id,
+            TitleKind::parse(&self.title_kind)
+                .map_err(corrupt)?
+                .cash_direction(),
             self.installment_number,
             self.account_id,
             [self.amount, self.interest, self.discount],
@@ -48,7 +53,7 @@ impl SettlementRow {
 
 macro_rules! columns {
     () => {
-        "SELECT id, company_id, title_id, installment_number, account_id, amount, interest, discount, settled_on, created_at, deleted_at FROM finance.settlements"
+        "SELECT id, company_id, title_id, (SELECT t.kind FROM finance.titles t WHERE t.id = s.title_id) AS title_kind, installment_number, account_id, amount, interest, discount, settled_on, created_at, deleted_at FROM finance.settlements s"
     };
 }
 

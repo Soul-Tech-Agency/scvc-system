@@ -1,4 +1,5 @@
 mod aliases;
+mod enums;
 mod scales;
 mod tickets;
 

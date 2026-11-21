@@ -33,6 +33,8 @@ struct MovementRow {
     used_in_harvest_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
+    #[sqlx(default)]
+    reversed_by: Option<Uuid>,
 }
 
 #[derive(FromRow)]
@@ -71,16 +73,23 @@ struct LockedHarvest {
 
 const FIND_VISIBLE: &str = "
 SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
-       m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at
+       m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at, r.id AS reversed_by
 FROM inventory.movements m
+LEFT JOIN inventory.movements r ON r.origin = 'reversal' AND r.origin_id = m.id
 WHERE m.id = $1
   AND EXISTS (SELECT 1 FROM inventory.movement_lines l WHERE l.movement_id = m.id AND l.company_id = $2)";
+
+macro_rules! movement_from {
+    () => {
+        "
+FROM inventory.movement_lines d
+JOIN inventory.movements m ON m.id = d.movement_id"
+    };
+}
 
 macro_rules! movement_filter {
     () => {
         "
-FROM inventory.movement_lines d
-JOIN inventory.movements m ON m.id = d.movement_id
 WHERE d.company_id = $1 AND (d.line = 1 OR m.company_id <> $1)
   AND EXISTS (
     SELECT 1 FROM inventory.movement_lines l
@@ -88,6 +97,7 @@ WHERE d.company_id = $1 AND (d.line = 1 OR m.company_id <> $1)
       AND ($2::UUID IS NULL OR l.product_id = $2)
       AND ($3::UUID IS NULL OR l.owner_id = $3)
       AND ($4::UUID IS NULL OR l.harvest_id = $4)
+      AND (NOT $11::BOOLEAN OR l.owner_id IS NULL)
   )
   AND ($5::TEXT IS NULL OR m.kind = $5)
   AND ($6::UUID IS NULL OR m.used_in_harvest_id = $6)
@@ -99,12 +109,15 @@ WHERE d.company_id = $1 AND (d.line = 1 OR m.company_id <> $1)
 }
 
 const LIST: &str = concat!(
-    "SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason, m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at",
+    "SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason, m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at, r.id AS reversed_by",
+    movement_from!(),
+    "
+LEFT JOIN inventory.movements r ON r.origin = 'reversal' AND r.origin_id = m.id",
     movement_filter!(),
-    " ORDER BY d.created_at DESC, d.movement_id DESC LIMIT $11 OFFSET $12"
+    " ORDER BY d.created_at DESC, d.movement_id DESC LIMIT $12 OFFSET $13"
 );
 
-const COUNT: &str = concat!("SELECT count(*)", movement_filter!());
+const COUNT: &str = concat!("SELECT count(*)", movement_from!(), movement_filter!());
 
 const FIND_BY_ORIGIN: &str = "
 SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
@@ -222,6 +235,7 @@ fn into_movement(row: MovementRow, lines: Vec<MovementLine>) -> Result<Movement,
         row.created_at,
         lines,
     )
+    .map(|movement| movement.with_reversed_by(row.reversed_by))
     .map_err(corrupt)
 }
 
@@ -517,6 +531,7 @@ impl MovementRepository for PgMovementRepository {
             .bind(filter.origin_id)
             .bind(filter.from)
             .bind(filter.to)
+            .bind(filter.own_stock)
             .bind(page.limit())
             .bind(page.offset())
             .persistent(false)
@@ -533,6 +548,7 @@ impl MovementRepository for PgMovementRepository {
             .bind(filter.origin_id)
             .bind(filter.from)
             .bind(filter.to)
+            .bind(filter.own_stock)
             .persistent(false)
             .fetch_one(&mut *conn)
             .await?;

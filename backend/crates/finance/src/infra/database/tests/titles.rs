@@ -6,10 +6,12 @@ use uuid::Uuid;
 use super::{account, action, conflict, date, done, title};
 use crate::application::repositories::{
     CategoryRepository, SettlementFilter, SettlementRepository, TitleChange, TitleFilter,
-    TitleRepository, TransactionRepository,
+    TitleRepository, TransactionFilter, TransactionRepository,
 };
 use crate::enterprise::entities::{Settlement, Transaction, TransactionDraft};
-use crate::enterprise::value_objects::{TitleOrigin, TitleStatusFilter, TransactionOrigin};
+use crate::enterprise::value_objects::{
+    CashDirection, TitleOrigin, TitleStatusFilter, TransactionOrigin,
+};
 use crate::infra::database::{
     PgCategoryRepository, PgSettlementRepository, PgTitleRepository, PgTransactionRepository,
 };
@@ -194,6 +196,23 @@ async fn the_list_orders_by_next_due_date_and_filters(pool: PgPool) {
     );
     assert_eq!(
         page(TitleFilter {
+            origin: Some("freight"),
+            origin_id: early.origin().origin_id(),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![early.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            origin_id: Some(Uuid::now_v7()),
+            ..TitleFilter::default()
+        })
+        .await,
+        Vec::<Uuid>::new()
+    );
+    assert_eq!(
+        page(TitleFilter {
             due_from: Some(date("2026-04-01")),
             ..TitleFilter::default()
         })
@@ -221,6 +240,7 @@ async fn a_settlement_and_its_estorno_keep_the_title_and_the_money_together(pool
     let settlement = Settlement::new(
         company_id,
         stored.id(),
+        stored.kind().cash_direction(),
         1,
         cash.id(),
         1_000,
@@ -282,6 +302,53 @@ async fn a_settlement_and_its_estorno_keep_the_title_and_the_money_together(pool
             .unwrap()
             .len(),
         1
+    );
+    assert_eq!(
+        settlements
+            .find(company_id, settlement.id())
+            .await
+            .unwrap()
+            .map(|s| s.direction()),
+        Some(CashDirection::Out)
+    );
+    let of_category = transactions
+        .list(
+            company_id,
+            &TransactionFilter {
+                category_id: Some(stored.category_id()),
+                ..TransactionFilter::default()
+            },
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(of_category.total, 1);
+    assert_eq!(
+        of_category.items[0].category_id(),
+        Some(stored.category_id())
+    );
+    assert_eq!(
+        transactions
+            .find(company_id, transaction.id())
+            .await
+            .unwrap()
+            .and_then(|t| t.category_id()),
+        Some(stored.category_id())
+    );
+    assert_eq!(
+        transactions
+            .list(
+                company_id,
+                &TransactionFilter {
+                    category_id: Some(Uuid::now_v7()),
+                    ..TransactionFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .total,
+        0
     );
     assert_eq!(
         settlements
@@ -355,6 +422,7 @@ async fn the_report_sums_due_and_done_per_category(pool: PgPool) {
     let settlement = Settlement::new(
         company_id,
         stored.id(),
+        stored.kind().cash_direction(),
         1,
         cash.id(),
         400,
@@ -439,6 +507,7 @@ async fn a_settled_title_is_updated_and_a_settlement_needs_its_installment(pool:
     let settlement = Settlement::new(
         company_id,
         stored.id(),
+        stored.kind().cash_direction(),
         1,
         cash.id(),
         1_000,
@@ -512,4 +581,143 @@ async fn a_settled_title_is_updated_and_a_settlement_needs_its_installment(pool:
     .execute(&pool)
     .await;
     assert!(dangling.is_err());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_receivable_baixa_is_in_and_follows_its_title_category(pool: PgPool) {
+    use crate::enterprise::entities::{Title, TitleDraft};
+    use crate::enterprise::value_objects::{SystemCategory, TitleKind};
+
+    let titles = PgTitleRepository::new(pool.clone());
+    let settlements = PgSettlementRepository::new(pool.clone());
+    let transactions = PgTransactionRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let cash = account(&pool, company_id, "Caixa", 0).await;
+    let sale_category = super::category(&pool, company_id, SystemCategory::GrainSale).await;
+    let fee_category = super::category(&pool, company_id, SystemCategory::DryingCleaningFee).await;
+    let receivable = Title::new(
+        company_id,
+        TitleDraft {
+            kind: TitleKind::Receivable,
+            partner_id: Uuid::now_v7(),
+            description: "Venda".into(),
+            category_id: sale_category,
+            origin: TitleOrigin::Manual,
+            installments: vec![(date("2026-02-01"), 1_000)],
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    done(
+        titles
+            .save(
+                &TitleChange::Insert(receivable.clone()),
+                &action(receivable.id()),
+            )
+            .await,
+    );
+    let stored = titles
+        .find(company_id, receivable.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let settlement = Settlement::new(
+        company_id,
+        stored.id(),
+        stored.kind().cash_direction(),
+        1,
+        cash.id(),
+        1_000,
+        0,
+        0,
+        date("2026-02-05"),
+        Utc::now(),
+    )
+    .unwrap();
+    let transaction = Transaction::new(
+        company_id,
+        TransactionDraft {
+            account_id: cash.id(),
+            direction: stored.kind().cash_direction(),
+            amount: settlement.total(),
+            occurred_on: date("2026-02-05"),
+            description: "Baixa".into(),
+            origin: TransactionOrigin::Settlement(settlement.id()),
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let mut settled = stored.clone();
+    settled.settle(1, 1_000).unwrap();
+    done(
+        settlements
+            .register(
+                &settlement,
+                &transaction,
+                &settled,
+                &action(settlement.id()),
+            )
+            .await,
+    );
+    let mut recategorized = titles.find(company_id, stored.id()).await.unwrap().unwrap();
+    recategorized
+        .update_details(None, Some(fee_category))
+        .unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(recategorized), &action(stored.id()))
+            .await,
+    );
+    let page = PageRequest::new(None, None).unwrap();
+    let by_category = |category_id: Uuid| {
+        let transactions = &transactions;
+        let page = &page;
+        async move {
+            transactions
+                .list(
+                    company_id,
+                    &TransactionFilter {
+                        category_id: Some(category_id),
+                        ..TransactionFilter::default()
+                    },
+                    page,
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let listed = settlements
+        .list(
+            company_id,
+            &SettlementFilter {
+                title_id: Some(stored.id()),
+                ..SettlementFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+    let found = transactions
+        .find(company_id, transaction.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let under_fee = by_category(fee_category).await;
+    let under_sale = by_category(sale_category).await;
+
+    assert_eq!(listed.items[0].direction(), CashDirection::In);
+    assert_eq!(found.direction(), CashDirection::In);
+    assert_eq!(found.category_id(), Some(fee_category));
+    assert_eq!(under_fee.total, 1);
+    assert_eq!(under_fee.items[0].id(), transaction.id());
+    assert_eq!(under_sale.total, 0);
+    let stored_column: Option<Uuid> =
+        sqlx::query_scalar("SELECT category_id FROM finance.transactions WHERE id = $1")
+            .bind(transaction.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_column, None);
 }

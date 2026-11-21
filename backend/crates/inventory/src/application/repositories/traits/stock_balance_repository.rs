@@ -11,6 +11,7 @@ pub(crate) struct StockBalanceFilter {
     pub(crate) harvest_id: Option<Uuid>,
     pub(crate) category: Option<String>,
     pub(crate) subcategory: Option<String>,
+    pub(crate) own_stock: bool,
 }
 
 #[async_trait]
