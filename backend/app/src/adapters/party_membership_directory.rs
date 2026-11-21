@@ -32,6 +32,21 @@ impl inventory::MembershipDirectory for PartyMembershipDirectory {
     }
 }
 
+#[async_trait]
+impl weighing::MembershipDirectory for PartyMembershipDirectory {
+    async fn allows(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        permission: &str,
+    ) -> Result<bool, UseCaseError> {
+        Ok(allows(
+            party::find_membership(&self.pool, company_id, user_id).await?,
+            permission,
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

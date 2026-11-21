@@ -37,6 +37,7 @@ dependencies = [
  "axum-extra",
  "chrono",
  "dotenvy",
+ "finance",
  "inventory",
  "notification",
  "party",
@@ -53,6 +54,7 @@ dependencies = [
  "utoipa",
  "utoipa-scalar",
  "uuid",
+ "weighing",
 ]
 
 [[package]]
