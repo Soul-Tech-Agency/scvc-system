@@ -1,1 +1,351 @@
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, MutexGuard};
 
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::traits::change_record_repository::{ChangeRecordFilter, ChangeRecordRepository};
+use super::traits::partition_repository::{PartitionRepository, PartitionedTable};
+use super::traits::purged_subject_repository::PurgedSubjectRepository;
+use super::traits::request_record_repository::{RequestRecordFilter, RequestRecordRepository};
+use super::traits::{LateCheck, RegisterOutcome};
+use crate::enterprise::entities::{ChangeRecord, PurgedSubject, RequestRecord};
+
+#[derive(Default)]
+pub(crate) struct FakeState {
+    pub(crate) requests: Vec<RequestRecord>,
+    pub(crate) changes: Vec<ChangeRecord>,
+    pub(crate) purged: Vec<PurgedSubject>,
+    pub(crate) inbox: HashSet<(Uuid, &'static str)>,
+    pub(crate) actions: Vec<ActionPerformed>,
+    pub(crate) partitions: Vec<String>,
+    pub(crate) stale: u32,
+    pub(crate) purge_between_check_and_insert: Option<PurgedSubject>,
+}
+
+#[derive(Default)]
+pub(crate) struct FakeAudit {
+    state: Mutex<FakeState>,
+}
+
+impl FakeAudit {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub(crate) fn state(&self) -> MutexGuard<'_, FakeState> {
+        self.state.lock().unwrap()
+    }
+
+    fn check(state: &mut FakeState, check: LateCheck<'_>) -> bool {
+        if let Some(subject) = state.purge_between_check_and_insert.take() {
+            state.purged.push(subject);
+        }
+        if state.stale > 0 {
+            state.stale -= 1;
+            return false;
+        }
+        let purged = state
+            .purged
+            .iter()
+            .filter(|subject| check.ids.contains(&subject.subject_id()))
+            .count();
+        purged == check.purged
+    }
+}
+
+fn page<T: Clone>(mut items: Vec<T>, page: &PageRequest) -> Page<T> {
+    let total = items.len() as i64;
+    let offset = usize::try_from(page.offset()).unwrap();
+    let limit = usize::try_from(page.limit()).unwrap();
+    items = items.into_iter().skip(offset).take(limit).collect();
+    Page { items, total }
+}
+
+#[async_trait]
+impl RequestRecordRepository for FakeAudit {
+    async fn register(
+        &self,
+        record: &RequestRecord,
+        check: LateCheck<'_>,
+    ) -> Result<RegisterOutcome, RepositoryError> {
+        let mut state = self.state();
+        if !Self::check(&mut state, check) {
+            return Ok(RegisterOutcome::Stale);
+        }
+        if state.requests.iter().any(|stored| {
+            stored.id() == record.id() && stored.occurred_at() == record.occurred_at()
+        }) {
+            return Ok(RegisterOutcome::Duplicate);
+        }
+        state.requests.push(record.clone());
+        Ok(RegisterOutcome::Inserted)
+    }
+
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<RequestRecord>, RepositoryError> {
+        Ok(self
+            .state()
+            .requests
+            .iter()
+            .find(|record| record.id() == id && record.company_id() == Some(company_id))
+            .cloned())
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &RequestRecordFilter,
+        page_request: &PageRequest,
+    ) -> Result<Page<RequestRecord>, RepositoryError> {
+        let mut items: Vec<RequestRecord> = self
+            .state()
+            .requests
+            .iter()
+            .filter(|record| record.company_id() == Some(company_id))
+            .filter(|record| filter.from.is_none_or(|from| record.occurred_at() >= from))
+            .filter(|record| filter.to.is_none_or(|to| record.occurred_at() < to))
+            .filter(|record| {
+                filter
+                    .actor_id
+                    .is_none_or(|id| record.actor_id() == Some(id))
+            })
+            .filter(|record| {
+                filter
+                    .route
+                    .as_deref()
+                    .is_none_or(|route| record.route() == route)
+            })
+            .filter(|record| {
+                filter
+                    .method
+                    .as_deref()
+                    .is_none_or(|method| record.method() == method)
+            })
+            .filter(|record| filter.status.is_none_or(|status| record.status() == status))
+            .cloned()
+            .collect();
+        items.sort_by_key(|record| std::cmp::Reverse((record.occurred_at(), record.id())));
+        Ok(page(items, page_request))
+    }
+
+    async fn anonymizable(
+        &self,
+        subject_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<RequestRecord>, RepositoryError> {
+        Ok(self
+            .state()
+            .requests
+            .iter()
+            .filter(|record| record.actor_id() == Some(subject_id))
+            .take(usize::try_from(limit).unwrap())
+            .cloned()
+            .collect())
+    }
+
+    async fn save_anonymized(
+        &self,
+        _subject: &PurgedSubject,
+        records: &[RequestRecord],
+    ) -> Result<u64, RepositoryError> {
+        let mut state = self.state();
+        let mut saved = 0;
+        for record in records {
+            if let Some(stored) = state
+                .requests
+                .iter_mut()
+                .find(|stored| stored.id() == record.id())
+            {
+                *stored = record.clone();
+                saved += 1;
+            }
+        }
+        Ok(saved)
+    }
+}
+
+#[async_trait]
+impl ChangeRecordRepository for FakeAudit {
+    async fn register(
+        &self,
+        record: &ChangeRecord,
+        check: LateCheck<'_>,
+    ) -> Result<RegisterOutcome, RepositoryError> {
+        let mut state = self.state();
+        if !Self::check(&mut state, check) {
+            return Ok(RegisterOutcome::Stale);
+        }
+        if state.changes.iter().any(|stored| {
+            stored.id() == record.id() && stored.occurred_at() == record.occurred_at()
+        }) {
+            return Ok(RegisterOutcome::Duplicate);
+        }
+        state.changes.push(record.clone());
+        Ok(RegisterOutcome::Inserted)
+    }
+
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ChangeRecord>, RepositoryError> {
+        Ok(self
+            .state()
+            .changes
+            .iter()
+            .find(|record| record.id() == id && record.company_id() == Some(company_id))
+            .cloned())
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &ChangeRecordFilter,
+        page_request: &PageRequest,
+    ) -> Result<Page<ChangeRecord>, RepositoryError> {
+        let mut items: Vec<ChangeRecord> = self
+            .state()
+            .changes
+            .iter()
+            .filter(|record| record.company_id() == Some(company_id))
+            .filter(|record| filter.from.is_none_or(|from| record.occurred_at() >= from))
+            .filter(|record| filter.to.is_none_or(|to| record.occurred_at() < to))
+            .filter(|record| {
+                filter
+                    .actor_id
+                    .is_none_or(|id| record.actor_id() == Some(id))
+            })
+            .filter(|record| {
+                filter
+                    .action
+                    .as_deref()
+                    .is_none_or(|action| record.action() == action)
+            })
+            .filter(|record| {
+                filter
+                    .entity
+                    .as_deref()
+                    .is_none_or(|entity| record.entity() == entity)
+            })
+            .filter(|record| filter.entity_id.is_none_or(|id| record.entity_id() == id))
+            .filter(|record| {
+                filter
+                    .request_id
+                    .is_none_or(|id| record.request_id() == Some(id))
+            })
+            .cloned()
+            .collect();
+        items.sort_by_key(|record| std::cmp::Reverse((record.occurred_at(), record.id())));
+        Ok(page(items, page_request))
+    }
+
+    async fn anonymizable(
+        &self,
+        subject_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<ChangeRecord>, RepositoryError> {
+        Ok(self
+            .state()
+            .changes
+            .iter()
+            .filter(|record| {
+                record.actor_id() == Some(subject_id) || record.subject_ids().contains(&subject_id)
+            })
+            .take(usize::try_from(limit).unwrap())
+            .cloned()
+            .collect())
+    }
+
+    async fn save_anonymized(
+        &self,
+        _subject: &PurgedSubject,
+        records: &[ChangeRecord],
+    ) -> Result<u64, RepositoryError> {
+        let mut state = self.state();
+        let mut saved = 0;
+        for record in records {
+            if let Some(stored) = state
+                .changes
+                .iter_mut()
+                .find(|stored| stored.id() == record.id())
+            {
+                *stored = record.clone();
+                saved += 1;
+            }
+        }
+        Ok(saved)
+    }
+}
+
+#[async_trait]
+impl PurgedSubjectRepository for FakeAudit {
+    async fn find(&self, ids: &[Uuid]) -> Result<Vec<PurgedSubject>, RepositoryError> {
+        Ok(self
+            .state()
+            .purged
+            .iter()
+            .filter(|subject| ids.contains(&subject.subject_id()))
+            .cloned()
+            .collect())
+    }
+
+    async fn record(&self, subject: &PurgedSubject) -> Result<PurgedSubject, RepositoryError> {
+        let mut state = self.state();
+        if let Some(stored) = state
+            .purged
+            .iter()
+            .find(|stored| stored.subject_id() == subject.subject_id())
+        {
+            return Ok(stored.clone());
+        }
+        state.purged.push(subject.clone());
+        Ok(subject.clone())
+    }
+
+    async fn processed(&self, inbox: &InboxEntry) -> Result<bool, RepositoryError> {
+        Ok(self
+            .state()
+            .inbox
+            .contains(&(inbox.event_id, inbox.subscriber)))
+    }
+
+    async fn finish(
+        &self,
+        inbox: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut state = self.state();
+        if !state.inbox.insert((inbox.event_id, inbox.subscriber)) {
+            return Ok(false);
+        }
+        state.actions.push(action.clone());
+        Ok(true)
+    }
+}
+
+#[async_trait]
+impl PartitionRepository for FakeAudit {
+    async fn existing(&self) -> Result<Vec<String>, RepositoryError> {
+        Ok(self.state().partitions.clone())
+    }
+
+    async fn create(
+        &self,
+        table: PartitionedTable,
+        month: NaiveDate,
+    ) -> Result<(), RepositoryError> {
+        let name = table.partition_name(month);
+        let mut state = self.state();
+        if !state.partitions.contains(&name) {
+            state.partitions.push(name);
+        }
+        Ok(())
+    }
+}
