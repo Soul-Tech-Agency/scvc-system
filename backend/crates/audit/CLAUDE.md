@@ -107,7 +107,7 @@ change_record:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | `System` only | called by the `RequestHandled` subscriber; idempotent by event id; see Records that arrive late |
-| get / list | owner or `request_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `route`, `method`, `status` |
+| get / list | owner or `request_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `route`, `method`, `status`, `request_id` |
 | update / remove / purge | — | not exposed |
 
 ### ChangeRecord
@@ -150,7 +150,7 @@ All tables live in the `audit` schema (see Migrations in `backend/CLAUDE.md`) an
 
 | Table | Description |
 |---|---|
-| `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at, id)` and `(actor_id)` |
+| `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at, id)`, `(actor_id)`, and `(request_id)` |
 | `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at, id)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
 | `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late); `CHECK` on `kind` (`user`, `partner`, `company`); `replacement_id` is `NOT NULL` for `user` and `partner` and `NULL` for `company` (`CHECK`) |
 | `audit.inbox` | events already processed by the purge subscribers (see Events in `backend/CLAUDE.md`); registering a record doesn't use it (see Records are never edited or deleted) |
