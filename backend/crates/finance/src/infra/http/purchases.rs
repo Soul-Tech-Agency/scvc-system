@@ -8,7 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::titles::{InstallmentBody, installments};
-use super::{State as FinanceState, nullable};
+use super::{State as FinanceState, nullable, schemas};
 use crate::application::usecases::purchase::SpotFields;
 use crate::application::usecases::purchase::get::GetPurchaseRequest;
 use crate::application::usecases::purchase::list::ListPurchasesRequest;
@@ -58,6 +58,7 @@ pub(crate) struct ListPurchasesQuery {
     producer_id: Option<Uuid>,
     product_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
+    #[param(value_type = Option<schemas::CommercialStatus>)]
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
@@ -90,7 +91,9 @@ pub(crate) struct PurchaseData {
     contract_id: Option<Uuid>,
     items: Vec<PurchaseItemData>,
     value: Option<i64>,
+    #[schema(value_type = schemas::CommercialStatus)]
     status: String,
+    rejection_code: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -121,6 +124,7 @@ impl From<&Purchase> for PurchaseData {
                 .collect(),
             value: purchase.value(),
             status: purchase.status().as_str().to_string(),
+            rejection_code: purchase.rejection_code().map(str::to_string),
             created_at: purchase.created_at(),
         }
     }

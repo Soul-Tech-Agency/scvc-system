@@ -64,7 +64,7 @@ impl RejectPurchaseUseCase {
             inbox: Some(request.inbox),
             ..Changes::default()
         };
-        if purchase.undo(keeps) {
+        if purchase.reject(keeps, &request.code) {
             changes.titles.extend(title);
             changes.actions.push(
                 ActionPerformed::new(actor, "finance.purchase.reject", "purchase", purchase.id())
@@ -143,6 +143,10 @@ mod tests {
         assert_eq!(
             fake.purchase(bought.id()).unwrap().status(),
             CommercialStatus::Canceled
+        );
+        assert_eq!(
+            fake.purchase(bought.id()).unwrap().rejection_code(),
+            Some("insufficient_stock")
         );
         assert!(fake.title_of(TitleOrigin::Purchase(bought.id())).is_none());
         assert_eq!(fake.operation_actions().len(), 1);

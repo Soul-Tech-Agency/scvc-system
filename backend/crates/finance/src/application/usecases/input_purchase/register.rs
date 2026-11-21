@@ -168,6 +168,7 @@ impl RegisterInputPurchaseUseCase {
             let settlement = Settlement::new(
                 company_id,
                 title.id(),
+                TitleKind::Payable.cash_direction(),
                 1,
                 paid.account_id,
                 purchase.total(),

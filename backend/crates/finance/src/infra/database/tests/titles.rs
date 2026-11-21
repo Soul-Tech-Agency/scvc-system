@@ -6,10 +6,12 @@ use uuid::Uuid;
 use super::{account, action, conflict, date, done, title};
 use crate::application::repositories::{
     CategoryRepository, SettlementFilter, SettlementRepository, TitleChange, TitleFilter,
-    TitleRepository, TransactionRepository,
+    TitleRepository, TransactionFilter, TransactionRepository,
 };
 use crate::enterprise::entities::{Settlement, Transaction, TransactionDraft};
-use crate::enterprise::value_objects::{TitleOrigin, TitleStatusFilter, TransactionOrigin};
+use crate::enterprise::value_objects::{
+    CashDirection, TitleOrigin, TitleStatusFilter, TransactionOrigin,
+};
 use crate::infra::database::{
     PgCategoryRepository, PgSettlementRepository, PgTitleRepository, PgTransactionRepository,
 };
@@ -194,6 +196,23 @@ async fn the_list_orders_by_next_due_date_and_filters(pool: PgPool) {
     );
     assert_eq!(
         page(TitleFilter {
+            origin: Some("freight"),
+            origin_id: early.origin().origin_id(),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![early.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            origin_id: Some(Uuid::now_v7()),
+            ..TitleFilter::default()
+        })
+        .await,
+        Vec::<Uuid>::new()
+    );
+    assert_eq!(
+        page(TitleFilter {
             due_from: Some(date("2026-04-01")),
             ..TitleFilter::default()
         })
@@ -221,6 +240,7 @@ async fn a_settlement_and_its_estorno_keep_the_title_and_the_money_together(pool
     let settlement = Settlement::new(
         company_id,
         stored.id(),
+        stored.kind().cash_direction(),
         1,
         cash.id(),
         1_000,
@@ -282,6 +302,53 @@ async fn a_settlement_and_its_estorno_keep_the_title_and_the_money_together(pool
             .unwrap()
             .len(),
         1
+    );
+    assert_eq!(
+        settlements
+            .find(company_id, settlement.id())
+            .await
+            .unwrap()
+            .map(|s| s.direction()),
+        Some(CashDirection::Out)
+    );
+    let of_category = transactions
+        .list(
+            company_id,
+            &TransactionFilter {
+                category_id: Some(stored.category_id()),
+                ..TransactionFilter::default()
+            },
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(of_category.total, 1);
+    assert_eq!(
+        of_category.items[0].category_id(),
+        Some(stored.category_id())
+    );
+    assert_eq!(
+        transactions
+            .find(company_id, transaction.id())
+            .await
+            .unwrap()
+            .and_then(|t| t.category_id()),
+        Some(stored.category_id())
+    );
+    assert_eq!(
+        transactions
+            .list(
+                company_id,
+                &TransactionFilter {
+                    category_id: Some(Uuid::now_v7()),
+                    ..TransactionFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .total,
+        0
     );
     assert_eq!(
         settlements
@@ -355,6 +422,7 @@ async fn the_report_sums_due_and_done_per_category(pool: PgPool) {
     let settlement = Settlement::new(
         company_id,
         stored.id(),
+        stored.kind().cash_direction(),
         1,
         cash.id(),
         400,
@@ -439,6 +507,7 @@ async fn a_settled_title_is_updated_and_a_settlement_needs_its_installment(pool:
     let settlement = Settlement::new(
         company_id,
         stored.id(),
+        stored.kind().cash_direction(),
         1,
         cash.id(),
         1_000,

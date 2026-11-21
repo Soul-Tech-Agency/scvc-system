@@ -8,7 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::transactions::TransactionData;
-use super::{State as FinanceState, nullable};
+use super::{State as FinanceState, nullable, schemas};
 use crate::application::repositories::AccountView;
 use crate::application::usecases::account::BankFields;
 use crate::application::usecases::account::get::GetAccountRequest;
@@ -39,7 +39,7 @@ impl From<BankData> for BankFields {
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterAccountBody {
     name: String,
-    #[schema(example = "bank")]
+    #[schema(value_type = schemas::AccountKind, example = "bank")]
     kind: String,
     bank: Option<BankData>,
     opening_balance: i64,
@@ -49,6 +49,7 @@ pub(crate) struct RegisterAccountBody {
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct UpdateAccountBody {
     name: Option<String>,
+    #[schema(value_type = Option<schemas::AccountKind>)]
     kind: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     #[schema(nullable)]
@@ -76,6 +77,7 @@ pub(crate) struct ListAccountsQuery {
 pub(crate) struct AccountData {
     id: Uuid,
     name: String,
+    #[schema(value_type = schemas::AccountKind)]
     kind: String,
     bank: Option<BankData>,
     opening_balance: i64,

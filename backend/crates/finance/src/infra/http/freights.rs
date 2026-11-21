@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{State as FinanceState, nullable};
+use super::{State as FinanceState, nullable, schemas};
 use crate::application::usecases::freight::get::GetFreightRequest;
 use crate::application::usecases::freight::list::ListFreightsRequest;
 use crate::application::usecases::freight::register::RegisterFreightRequest;
@@ -19,7 +19,7 @@ use crate::enterprise::entities::Freight;
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct FreightPaymentBody {
-    #[schema(example = "per_ton")]
+    #[schema(value_type = schemas::FreightMethod, example = "per_ton")]
     method: String,
     rate: i64,
     #[schema(value_type = Option<String>, example = "33.015")]
@@ -30,7 +30,7 @@ pub(crate) struct FreightPaymentBody {
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct FreightBody {
     carrier_id: Option<Uuid>,
-    #[schema(example = "cif")]
+    #[schema(value_type = schemas::FreightTerms, example = "cif")]
     terms: String,
     company_pays: Option<bool>,
     payment: Option<FreightPaymentBody>,
@@ -52,7 +52,7 @@ impl From<FreightPaymentBody> for PaymentFields {
 pub(crate) struct UpdateFreightBody {
     #[schema(nullable = false)]
     carrier_id: Option<Uuid>,
-    #[schema(example = "cif", nullable = false)]
+    #[schema(value_type = Option<schemas::FreightTerms>, example = "cif", nullable = false)]
     terms: Option<String>,
     #[schema(nullable = false)]
     company_pays: Option<bool>,
@@ -116,6 +116,7 @@ pub(crate) struct ListFreightsQuery {
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct FreightPaymentData {
+    #[schema(value_type = schemas::FreightMethod)]
     method: String,
     rate: i64,
     #[schema(value_type = Option<String>, example = "33.015")]
@@ -129,6 +130,7 @@ pub(crate) struct FreightData {
     id: Uuid,
     ticket_id: Option<Uuid>,
     carrier_id: Uuid,
+    #[schema(value_type = schemas::FreightTerms)]
     terms: String,
     company_pays: bool,
     payment: Option<FreightPaymentData>,

@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as FinanceState;
+use super::schemas;
 use crate::application::usecases::title::InstallmentFields;
 use crate::application::usecases::title::get::GetTitleRequest;
 use crate::application::usecases::title::list::ListTitlesRequest;
@@ -35,7 +36,7 @@ pub(crate) fn installments(body: Vec<InstallmentBody>) -> Vec<InstallmentFields>
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterTitleBody {
-    #[schema(example = "payable")]
+    #[schema(value_type = schemas::TitleKind, example = "payable")]
     kind: String,
     partner_id: Uuid,
     description: String,
@@ -55,13 +56,17 @@ pub(crate) struct UpdateTitleBody {
 pub(crate) struct ListTitlesQuery {
     page: Option<u32>,
     per_page: Option<u32>,
+    #[param(value_type = Option<schemas::TitleKind>)]
     kind: Option<String>,
     partner_id: Option<Uuid>,
     category_id: Option<Uuid>,
+    #[param(value_type = Option<schemas::TitleStatusFilter>)]
     status: Option<String>,
     due_from: Option<NaiveDate>,
     due_to: Option<NaiveDate>,
+    #[param(value_type = Option<schemas::TitleOrigin>)]
     origin: Option<String>,
+    origin_id: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -70,6 +75,7 @@ pub(crate) struct InstallmentData {
     due_on: NaiveDate,
     amount: i64,
     settled: i64,
+    #[schema(value_type = schemas::InstallmentStatus)]
     status: String,
     overdue: bool,
 }
@@ -77,10 +83,12 @@ pub(crate) struct InstallmentData {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct TitleData {
     id: Uuid,
+    #[schema(value_type = schemas::TitleKind)]
     kind: String,
     partner_id: Uuid,
     description: String,
     category_id: Uuid,
+    #[schema(value_type = schemas::TitleOrigin)]
     origin: String,
     origin_id: Option<Uuid>,
     amount: i64,
@@ -201,6 +209,7 @@ pub(crate) async fn list(
                 due_from: query.due_from,
                 due_to: query.due_to,
                 origin: query.origin,
+                origin_id: query.origin_id,
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )

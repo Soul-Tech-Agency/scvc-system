@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::State as FinanceState;
+use super::schemas;
 use crate::application::usecases::settlement::get::GetSettlementRequest;
 use crate::application::usecases::settlement::list::ListSettlementsRequest;
 use crate::application::usecases::settlement::register::RegisterSettlementRequest;
@@ -42,6 +43,8 @@ pub(crate) struct ListSettlementsQuery {
 pub(crate) struct SettlementData {
     id: Uuid,
     title_id: Uuid,
+    #[schema(value_type = schemas::CashDirection)]
+    direction: String,
     installment_number: i16,
     account_id: Uuid,
     amount: i64,
@@ -58,6 +61,7 @@ impl From<&Settlement> for SettlementData {
         Self {
             id: settlement.id(),
             title_id: settlement.title_id(),
+            direction: settlement.direction().as_str().to_string(),
             installment_number: settlement.installment_number(),
             account_id: settlement.account_id(),
             amount: settlement.amount(),

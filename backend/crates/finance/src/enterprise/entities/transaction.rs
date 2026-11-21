@@ -25,6 +25,7 @@ pub(crate) struct Transaction {
     occurred_on: NaiveDate,
     description: String,
     origin: TransactionOrigin,
+    title_category_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -54,9 +55,21 @@ impl Transaction {
             occurred_on: draft.occurred_on,
             description: required_text("description", &draft.description)?,
             origin: draft.origin,
+            title_category_id: None,
             created_at,
             deleted_at,
         })
+    }
+
+    pub(crate) fn with_title_category(mut self, category_id: Option<Uuid>) -> Self {
+        if matches!(self.origin, TransactionOrigin::Settlement(_)) {
+            self.title_category_id = category_id;
+        }
+        self
+    }
+
+    pub(crate) fn category_id(&self) -> Option<Uuid> {
+        self.origin.category_id().or(self.title_category_id)
     }
 
     pub(crate) fn remove(&mut self, now: DateTime<Utc>) {
