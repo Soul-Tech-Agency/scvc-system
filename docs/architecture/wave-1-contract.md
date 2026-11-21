@@ -161,9 +161,16 @@ impl EnsurePartitionsUseCase {
 **Decisions**
 
 - Partitions are by calendar month in UTC (`[YYYY-MM-01 00:00Z, next month)`), named `audit.request_records_YYYY_MM` and `audit.change_records_YYYY_MM`. There is no `DEFAULT` partition: a record whose month has no partition fails and is retried by the outbox.
-- `EnsurePartitionsUseCase` is `System` only, creates with `CREATE TABLE IF NOT EXISTS ... PARTITION OF`, and is idempotent.
+- `EnsurePartitionsUseCase` (`System` only) covers every month from **2026-11** (the outbox may hold events since slice #0) up to the current month + 2. It first reads which partitions exist (`pg_inherits` joined with `pg_class`), creates only the missing ones, each in its own transaction with `SET LOCAL lock_timeout = '5s'`, and is idempotent.
+- Indexes are declared on the partitioned parents only, so every partition inherits them. The per-company index is `(company_id, occurred_at, id)` on both tables (it serves the lists' `occurred_at DESC, id DESC` order).
+- **Registering** a `RequestRecord` or `ChangeRecord` is `INSERT ... ON CONFLICT (id, occurred_at) DO NOTHING`, with no inbox row: `id` is the event's id and `occurred_at` the envelope's, so a redelivery hits the same key. `audit.inbox` is used only by the purge subscribers. Registering writes no `ActionPerformed`.
+- **Anonymization batching** (`UserPurged`, `PartnerPurged`), several transactions, resumable:
+  1. One transaction records the subject in `purged_subjects` (`ON CONFLICT DO NOTHING`, then reads the stored `replacement_id`, so a redelivery reuses it). From then on, late records are anonymized at registration.
+  2. Then batches of at most 500 records, one transaction each, selecting the records that still carry the purged id (`actor_id = $id`, or `subject_ids @> ARRAY[$id]`). Anonymizing replaces that id, so a done record no longer matches: the batches need no cursor, and a crash resumes where it stopped.
+  3. When a batch comes back empty, a last transaction writes the inbox entry and one `ActionPerformed` (`audit.records.anonymize`, actor `System`, counts only).
 - `ActorKind` comes from the envelope's `CallerKind`; `actor_id` is the user's or key's id.
-- Registering a record writes no `ActionPerformed`; the inbox entry and the record go in one transaction. Each anonymization writes one `ActionPerformed` (`audit.records.anonymize`, actor `System`) with counts only.
+- `CHECK`s on `purged_subjects`: `kind IN ('user', 'partner', 'company')`, and `replacement_id` is `NOT NULL` for `user` and `partner` and `NULL` for `company`.
+- **Kept as the doc says, pending the user:** `purged_subjects` gives late records the same random `replacement_id` (not a pseudonym derived from the id).
 - `purged_subjects.subject_hash` is the SHA-256 of the id's 16 bytes, hex lowercase.
 
 ## 6. inventory
