@@ -157,6 +157,50 @@ The automation (outside this repository) is a program with an `auth` integration
 
 ## 6. finance
 
+```rust
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()>;
+pub const PERMISSIONS: &[&str];   // the doc's list without contract:*, fixation:*, contract_link:* (they come with #10)
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+pub use infra::http::ApiDoc;
+pub fn router(pool: PgPool, ports: FinancePorts) -> Router;
+pub fn subscribers(pool: PgPool, ports: FinancePorts) -> Vec<Arc<dyn EventSubscriber>>;
+    // finance.MovementRegistered, finance.PurchaseRejected
+
+#[derive(Clone)]
+pub struct FinancePorts {
+    pub partners: Arc<dyn PartnerDirectory>,
+    pub products: Arc<dyn ProductCatalog>,
+    pub tickets: Arc<dyn TicketDirectory>,
+    pub harvests: Arc<dyn HarvestCatalog>,
+    pub stock: Arc<dyn StockDirectory>,
+}
+
+// ports
+#[async_trait] pub trait PartnerDirectory: Send + Sync {
+    async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError>;
+}
+pub struct CatalogProduct { pub id: Uuid, pub name: String, pub category: String, pub subcategory: Option<String> }
+#[async_trait] pub trait ProductCatalog: Send + Sync {
+    async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<CatalogProduct>, UseCaseError>;
+}
+pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: i32, pub carrier_id: Option<Uuid>, pub second_weighing_at: DateTime<Utc> }
+#[async_trait] pub trait TicketDirectory: Send + Sync {
+    async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<TicketInfo>, UseCaseError>;
+}
+#[async_trait] pub trait HarvestCatalog: Send + Sync {
+    async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError>;   // harvest id → crop as stored
+}
+#[async_trait] pub trait StockDirectory: Send + Sync {
+    async fn quantity(&self, company_id: Uuid, product_id: Uuid, owner_id: Option<Uuid>, harvest_id: Option<Uuid>) -> Result<i64, UseCaseError>;
+}
+```
+
+- `FinancePorts` keeps the router and subscribers signatures stable when #10 and #11 add ports.
+- `ProductCatalog::find` returns removed products too? No: the doc says "that exist"; `inventory::find_products` skips removed ones, and a purchase or input purchase of a removed product is `NotFound`. `ApplyMovementUseCase` never needs the catalog: the category comes in `MovementRegistered`.
+- `StockDirectory::quantity` is a convenience check before `PurchaseRegistered`; the real guard is `inventory`'s `PurchaseRejected`.
+- Money rules: `quantity_grams × price_per_sack / 60_000` in `i128`, half up; freight `rate × measure` with `rust_decimal`, half up to the cent. Dates the business sees (`purchased_on`, `sold_on`, `withdrawn_on`, "today" for overdue) are in Brasília time.
+- Concurrency: `Title` is saved with its `version`. `ApplyMovementUseCase` writes everything one movement causes in one transaction; `sales.movement_id` and `withdrawals.movement_id` are unique, so a redelivered movement can't create two.
+
 ## 7. Additions to inventory and notification
 
 ## 8. app wiring
