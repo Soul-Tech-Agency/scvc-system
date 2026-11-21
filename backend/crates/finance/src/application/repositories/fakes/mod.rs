@@ -194,11 +194,20 @@ impl State {
         &self,
         change: &TitleChange,
     ) -> Result<Option<Refusal>, RepositoryError> {
+        self.check_title_after(change, &[])
+    }
+
+    pub(crate) fn check_title_after(
+        &self,
+        change: &TitleChange,
+        removed: &[Uuid],
+    ) -> Result<Option<Refusal>, RepositoryError> {
         let title = change.title();
         match change {
             TitleChange::Insert(_) => {
                 if self.titles.iter().any(|t| {
-                    title.origin().origin_id().is_some()
+                    !removed.contains(&t.id())
+                        && title.origin().origin_id().is_some()
                         && t.origin() == title.origin()
                         && t.deleted_at().is_none()
                 }) {

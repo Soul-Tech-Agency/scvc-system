@@ -54,8 +54,14 @@ impl State {
                 return Ok(Some(refusal));
             }
         }
+        let removed: Vec<uuid::Uuid> = changes
+            .titles
+            .iter()
+            .filter(|c| matches!(c, crate::application::repositories::TitleChange::Remove(_)))
+            .map(|c| c.title().id())
+            .collect();
         for change in &changes.titles {
-            if let Some(refusal) = self.check_title(change)? {
+            if let Some(refusal) = self.check_title_after(change, &removed)? {
                 return Ok(Some(refusal));
             }
         }
