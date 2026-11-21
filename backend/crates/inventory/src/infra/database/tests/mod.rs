@@ -1,6 +1,7 @@
 mod harvests;
 mod movements;
 mod products;
+mod qa;
 mod queries;
 
 use chrono::Utc;
