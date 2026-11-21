@@ -9,7 +9,9 @@ use shared_kernel::{Caller, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::config::AuthConfig;
-use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::application::repositories::traits::login_code_repository::{
+    LoginCodeRepository, SendLimit,
+};
 use crate::application::secrets::{generate_code, hash_code};
 use crate::enterprise::entities::login_code::LoginCode;
 
@@ -37,17 +39,23 @@ pub(crate) async fn issue_code(
     order: CodeOrder<'_>,
 ) -> Result<bool, UseCaseError> {
     let now = Utc::now();
-    let last_minute = codes
-        .count_since(order.destination, now - Duration::minutes(1))
-        .await?;
-    let last_hour = codes
-        .count_since(order.destination, now - Duration::hours(1))
-        .await?;
-    if last_minute >= MAX_PER_MINUTE || last_hour >= MAX_PER_HOUR {
-        if let Some(inbox) = order.inbox {
-            codes.record_inbox(inbox).await?;
+    let limits = [
+        SendLimit {
+            since: now - Duration::minutes(1),
+            max: MAX_PER_MINUTE,
+        },
+        SendLimit {
+            since: now - Duration::hours(1),
+            max: MAX_PER_HOUR,
+        },
+    ];
+    for limit in &limits {
+        if codes.count_since(order.destination, limit.since).await? >= limit.max {
+            if let Some(inbox) = order.inbox {
+                codes.record_inbox(inbox).await?;
+            }
+            return Ok(false);
         }
-        return Ok(false);
     }
 
     let code = generate_code()?;
@@ -90,7 +98,7 @@ pub(crate) async fn issue_code(
     .subject_ids([login_code.user_id()]);
 
     let saved = codes
-        .register(&login_code, &action, &[event], order.inbox)
+        .register(&login_code, &action, &[event], order.inbox, &limits)
         .await?;
     if saved && config.log_codes() {
         tracing::info!(
@@ -110,7 +118,7 @@ pub(crate) mod test_support {
     use crate::application::config::AuthConfig;
 
     pub(crate) fn config() -> AuthConfig {
-        AuthConfig::new(b"0123456789abcdef0123456789abcdef".to_vec(), false)
+        AuthConfig::new(b"0123456789abcdef0123456789abcdef".to_vec(), false).unwrap()
     }
 
     pub(crate) fn sent_codes(events: &[EventEnvelope]) -> Vec<LoginCodeRequested> {

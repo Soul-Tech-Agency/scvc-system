@@ -1,3 +1,5 @@
+use std::fmt;
+
 use async_trait::async_trait;
 use shared_kernel::DomainError;
 use shared_kernel::UseCaseError;
@@ -34,12 +36,21 @@ impl Contact {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DirectoryUser {
     pub id: Uuid,
     pub email: Email,
     pub phone: Phone,
     pub confirmed: bool,
+}
+
+impl fmt::Debug for DirectoryUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DirectoryUser")
+            .field("id", &self.id)
+            .field("confirmed", &self.confirmed)
+            .finish_non_exhaustive()
+    }
 }
 
 #[async_trait]
@@ -74,5 +85,21 @@ mod tests {
     fn rejects_invalid_contacts() {
         assert!(Contact::parse("ana@").is_err());
         assert!(Contact::parse("abc").is_err());
+    }
+
+    #[test]
+    fn debug_hides_the_email_and_the_phone() {
+        let user = DirectoryUser {
+            id: Uuid::now_v7(),
+            email: Email::new("ana@example.com").unwrap(),
+            phone: Phone::new("(14) 99999-9999").unwrap(),
+            confirmed: true,
+        };
+
+        let output = format!("{user:?}");
+
+        assert!(output.contains(&user.id.to_string()));
+        assert!(!output.contains("ana@example.com"));
+        assert!(!output.contains("99999"));
     }
 }

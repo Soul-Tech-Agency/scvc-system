@@ -10,7 +10,9 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt};
-use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::application::repositories::traits::login_code_repository::{
+    LoginCodeRepository, SendLimit,
+};
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeFields};
 
 pub(crate) struct PgLoginCodeRepository {
@@ -102,12 +104,30 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
         inbox: Option<&InboxEntry>,
+        limits: &[SendLimit],
     ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(code.destination())
+            .execute(&mut *tx)
+            .await?;
         if let Some(entry) = inbox
             && !inbox::record(&mut tx, INBOX, entry).await?
         {
             return Ok(false);
+        }
+        for limit in limits {
+            let sent: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM auth.login_codes WHERE destination = $1 AND created_at > $2",
+            )
+            .bind(code.destination())
+            .bind(limit.since)
+            .fetch_one(&mut *tx)
+            .await?;
+            if sent >= limit.max {
+                tx.commit().await?;
+                return Ok(false);
+            }
         }
         sqlx::query(
             "INSERT INTO auth.login_codes \
@@ -152,8 +172,11 @@ impl LoginCodeRepository for PgLoginCodeRepository {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use chrono::Duration;
     use shared_kernel::Caller;
+    use tokio::sync::Barrier;
 
     use super::*;
     use crate::infra::database::test_support::{create_outbox, outbox_types};
@@ -195,13 +218,13 @@ mod tests {
 
         assert!(
             repository
-                .register(&older, &action(&older), &[], None)
+                .register(&older, &action(&older), &[], None, &[])
                 .await
                 .unwrap()
         );
         assert!(
             repository
-                .register(&newer, &action(&newer), &[], None)
+                .register(&newer, &action(&newer), &[], None, &[])
                 .await
                 .unwrap()
         );
@@ -240,7 +263,7 @@ mod tests {
 
         assert!(
             !repository
-                .register(&code, &action(&code), &[], Some(&entry))
+                .register(&code, &action(&code), &[], Some(&entry), &[])
                 .await
                 .unwrap()
         );
@@ -271,7 +294,7 @@ mod tests {
                 now - Duration::minutes(minutes),
             );
             repository
-                .register(&code, &action(&code), &[], None)
+                .register(&code, &action(&code), &[], None, &[])
                 .await
                 .unwrap();
         }
@@ -294,12 +317,105 @@ mod tests {
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
     #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn concurrent_requests_respect_the_limits_per_destination(pool: PgPool) {
+        create_outbox(&pool).await;
+        let now = Utc::now();
+        let limits = [
+            SendLimit {
+                since: now - Duration::minutes(1),
+                max: 1,
+            },
+            SendLimit {
+                since: now - Duration::hours(1),
+                max: 5,
+            },
+        ];
+        let mut warm = Vec::new();
+        for _ in 0..5 {
+            warm.push(pool.acquire().await.unwrap());
+        }
+        drop(warm);
+        let start = Arc::new(Barrier::new(20));
+        let tasks: Vec<_> = (0..20)
+            .map(|_| {
+                let repository = PgLoginCodeRepository::new(pool.clone());
+                let start = start.clone();
+                tokio::spawn(async move {
+                    let code = code(Uuid::now_v7(), "ana@example.com", Utc::now());
+                    start.wait().await;
+                    repository
+                        .register(&code, &action(&code), &[], None, &limits)
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+
+        let mut saved = 0;
+        for task in tasks {
+            if task.await.unwrap() {
+                saved += 1;
+            }
+        }
+
+        assert_eq!(saved, 1);
+        assert_eq!(
+            PgLoginCodeRepository::new(pool)
+                .count_since("ana@example.com", now - Duration::hours(1))
+                .await
+                .unwrap(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn a_request_over_the_limit_records_only_the_inbox_entry(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let now = Utc::now();
+        let limits = [SendLimit {
+            since: now - Duration::minutes(1),
+            max: 1,
+        }];
+        let first = code(Uuid::now_v7(), "ana@example.com", now);
+        assert!(
+            repository
+                .register(&first, &action(&first), &[], None, &limits)
+                .await
+                .unwrap()
+        );
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.UserRegistered",
+        };
+        let second = code(Uuid::now_v7(), "ana@example.com", now);
+
+        assert!(
+            !repository
+                .register(&second, &action(&second), &[], Some(&entry), &limits)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repository
+                .find_latest(second.user_id(), LoginCodePurpose::Login)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(!repository.record_inbox(&entry).await.unwrap());
+        assert_eq!(outbox_types(&pool).await, vec!["ActionPerformed"]);
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn add_attempt_stops_at_five(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgLoginCodeRepository::new(pool);
         let code = code(Uuid::now_v7(), "ana@example.com", Utc::now());
         repository
-            .register(&code, &action(&code), &[], None)
+            .register(&code, &action(&code), &[], None, &[])
             .await
             .unwrap();
 
