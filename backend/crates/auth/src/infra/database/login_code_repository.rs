@@ -431,4 +431,73 @@ mod tests {
             .unwrap();
         assert_eq!(found.attempts(), 5);
     }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn the_hourly_limit_is_rechecked_inside_the_transaction(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let now = Utc::now();
+        for minutes in [50, 40, 30, 20, 10] {
+            let old = code(
+                Uuid::now_v7(),
+                "ana@example.com",
+                now - Duration::minutes(minutes),
+            );
+            repository
+                .register(&old, &action(&old), &[], None, &[])
+                .await
+                .unwrap();
+        }
+        let limits = [
+            SendLimit {
+                since: now - Duration::minutes(1),
+                max: 1,
+            },
+            SendLimit {
+                since: now - Duration::hours(1),
+                max: 5,
+            },
+        ];
+        let sixth = code(Uuid::now_v7(), "ana@example.com", now);
+
+        assert!(
+            !repository
+                .register(&sixth, &action(&sixth), &[], None, &limits)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            repository
+                .count_since("ana@example.com", now - Duration::hours(1))
+                .await
+                .unwrap(),
+            5
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn the_limits_count_only_the_same_destination(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let now = Utc::now();
+        let limits = [SendLimit {
+            since: now - Duration::minutes(1),
+            max: 1,
+        }];
+        let first = code(Uuid::now_v7(), "ana@example.com", now);
+        repository
+            .register(&first, &action(&first), &[], None, &limits)
+            .await
+            .unwrap();
+        let other = code(Uuid::now_v7(), "bia@example.com", now);
+
+        assert!(
+            repository
+                .register(&other, &action(&other), &[], None, &limits)
+                .await
+                .unwrap()
+        );
+    }
 }
