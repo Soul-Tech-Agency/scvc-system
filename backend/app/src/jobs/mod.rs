@@ -287,10 +287,14 @@ mod qa_tests {
             AuthCleanupJob::new(lazy_pool(), auth_cleanup_usecase()).lock_key(),
             UnconfirmedUsersJob::new(unconfirmed_usecase()).lock_key(),
             AuditPartitionsJob::new(audit::ensure_partitions_usecase(lazy_pool())).lock_key(),
+            TicketStockJob::new(weighing::request_ticket_stock_usecase(lazy_pool())).lock_key(),
+            TicketAlertsJob::new(weighing::alert_awaiting_tickets_usecase(lazy_pool())).lock_key(),
         ];
         let unique: std::collections::BTreeSet<i64> = keys.into_iter().collect();
         assert_eq!(unique.len(), keys.len());
         assert!(keys.contains(&0x5343_5643_0004));
+        assert!(keys.contains(&0x5343_5643_0005));
+        assert!(keys.contains(&0x5343_5643_0006));
     }
 
     #[tokio::test]

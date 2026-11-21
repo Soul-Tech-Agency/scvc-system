@@ -205,6 +205,10 @@ async fn run(
         },
     ));
     subscribers.extend(audit::subscribers(pool.clone()));
+    subscribers.extend(inventory::subscribers(
+        pool.clone(),
+        Arc::new(PartyPartnerDirectory::new(pool.clone())),
+    ));
     subscribers.extend(weighing::subscribers(pool.clone()));
     subscribers.extend(finance::subscribers(pool.clone(), finance_ports(&pool)));
     let jobs: Vec<Arc<dyn Job>> = vec![
