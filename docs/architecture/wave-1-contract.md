@@ -277,7 +277,7 @@ All of it is W1-W's, in `backend/app/`.
 - **Jobs:** `AuditPartitionsJob`, lock key `0x5343_5643_0004`, daily, calling `audit::ensure_partitions_usecase` with `Caller::system(None)`. It also runs once at startup **before** the dispatcher starts, and a failure there stops the startup, so no audit record arrives without its month's partition.
 - Next free job lock key: `0x5343_5643_0005`.
 - **Pool size:** `DATABASE_MAX_CONNECTIONS` (optional, default 20; a value that isn't a positive integer is a configuration error) sets the `PgPool`'s `max_connections`. The dispatcher's `PgListener` holds one connection for its whole life, and the audit layer writes a `GET`'s `RequestHandled` on a second connection while the request's own may still be checked out, so the pool must leave room for both. `.env.example` lists it.
-- **Panics:** the outermost layers include tower-http's `CatchPanicLayer`, whose response is the kernel's standard 500 `ErrorBody` (`internal`, "Erro interno. Tente novamente."). The panic goes to the log at `error`, without its payload in the response.
+- **Panics:** tower-http's `CatchPanicLayer` (feature `catch-panic`, added to the workspace by W1-K) sits right inside the request id and audit layers, so a panicking request is still recorded with status 500. Its response is the kernel's standard 500 `ErrorBody` (`internal`, "Erro interno. Tente novamente."). The panic goes to the log at `error`, without its payload in the response.
 
 ## 8. Migrations
 
