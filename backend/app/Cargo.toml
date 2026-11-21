@@ -8,6 +8,9 @@ publish.workspace = true
 shared_kernel = { workspace = true, features = ["postgres", "http"] }
 party.workspace = true
 auth.workspace = true
+notification.workspace = true
+audit.workspace = true
+inventory.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 axum-extra.workspace = true
