@@ -109,6 +109,7 @@ CREATE TABLE finance.installments (
   amount     BIGINT NOT NULL,
   settled    BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (title_id, number),
+  CONSTRAINT installments_company_title_number_key UNIQUE (company_id, title_id, number),
   CONSTRAINT installments_number_check CHECK (number >= 1),
   CONSTRAINT installments_amount_check CHECK (amount > 0),
   CONSTRAINT installments_settled_check CHECK (settled BETWEEN 0 AND amount),
@@ -135,7 +136,9 @@ CREATE TABLE finance.settlements (
   CONSTRAINT settlements_total_check CHECK (amount + interest - discount > 0),
   CONSTRAINT settlements_company_id_key UNIQUE (company_id, id),
   CONSTRAINT settlements_title_fkey FOREIGN KEY (company_id, title_id) REFERENCES finance.titles (company_id, id) ON DELETE CASCADE,
-  CONSTRAINT settlements_account_fkey FOREIGN KEY (company_id, account_id) REFERENCES finance.accounts (company_id, id)
+  CONSTRAINT settlements_account_fkey FOREIGN KEY (company_id, account_id) REFERENCES finance.accounts (company_id, id),
+  CONSTRAINT settlements_installment_fkey FOREIGN KEY (company_id, title_id, installment_number)
+    REFERENCES finance.installments (company_id, title_id, number) DEFERRABLE INITIALLY DEFERRED
 );
 
 CREATE INDEX settlements_company_settled_idx ON finance.settlements (company_id, settled_on DESC, id DESC);
