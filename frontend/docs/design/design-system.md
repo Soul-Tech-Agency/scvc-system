@@ -635,7 +635,7 @@ Scale and stock screens: designed and tested at 768x1024 and 1024x768 (tablet in
 
 ## 11. Auth and public screens (shell-less)
 
-Pattern only; specs per screen later: centered `Card` (max 28rem) on `background`, logo, title, one form. Login: contact field (e-mail or phone, one input, detects the type) then `InputOTP` for the 6-digit code ("Enviamos um código para {destino mascarado}. Vale por 10 minutos."), "Reenviar código" (disabled with a countdown; the API limits 1 per minute and 5 per hour but always answers 202 with the same body, so the UI never says whether the contact exists). Sign-up asks name, e-mail, phone, CPF/CNPJ, and where to receive the code (E-mail or WhatsApp, `RadioGroup`). Rate limit state: 7.2.
+Specs: `screens/auth/login.md`, `screens/auth/sign-up.md`. Pattern: centered `Card` (max 28rem) on `background`, logo, title, one form. Login: contact field (e-mail or phone, one input, detects the type) then `InputOTP` for the 6-digit code ("Enviamos um código para {destino mascarado}. Vale por 10 minutos."), "Reenviar código" (disabled with a countdown; the API limits 1 per minute and 5 per hour but always answers 202 with the same body, so the UI never says whether the contact exists). Sign-up asks name, e-mail, phone, CPF/CNPJ, and where to receive the code (E-mail or WhatsApp, `RadioGroup`). Rate limit state: 7.2.
 
 ## 12. Open questions
 
@@ -649,3 +649,60 @@ See the report; each is tracked here for frontend-dev:
 - Q6. Dark mode in v1.
 
 Until answered, the menu uses the owner/permissions logic in 3.2 with permissions read from whatever the API provides; kg is primary on tickets and stock, sacas secondary for grain.
+
+Slice 0 screen specs (`screens/auth/`, `screens/party/`) add the questions below. Each has options and a recommendation; the user's answer updates the spec named in brackets.
+
+- Q7. Terms of use and privacy policy acceptance at sign-up [sign-up]. Options: (a) none now; (b) a required checkbox with links. Recommend (b) before launch (LGPD), but it needs the texts and a stored consent field in the API; left out of the spec until decided.
+- Q8. "Excluir minha conta": `DELETE /me` (soft) or `POST /me/purge` (hard) [my-account]. Options: (a) soft only; (b) hard only; (c) both. Recommend (b) behind a typed confirmation, because a user asking to leave expects their personal data gone (LGPD); the spec is written for (b) and says where it changes.
+- Q9. `POST /members` (add member, feature add-member) is not in `openapi.json` yet [members]. The body is assumed from the party doc: `contact`, `role`, `permissions`. The add screen is specified but ships when the endpoint exists.
+- Q10. Own permissions and the permission catalog [members, integration-keys; same as Q1]. Options: (a) `GET /companies` items gain `permissions`; (b) a `GET /me/membership` for the active company; (c) the permissions inside `GET /company`. And a `GET /permissions` with the catalog, so the checklist never drifts from the backend. Recommend (a) plus the catalog endpoint. Until then, buttons are shown and a 403 becomes a toast, and the checklist uses the static label table in `members.md`.
+- Q11. Nobody owns a "Empresa" settings screen yet (`/configuracoes/empresa`: rename, remove the company, request its purge) [company-choose-create, removed-companies]. Recommend one more spec, since "removed companies" is only reachable after the company is removed.
+- Q12. Removed companies and their purge: `GET /companies?removed=true`, `POST /companies/{id}/purge`, `/purge/cancel`, `POST /auth/company-purge-confirmations` are not in `openapi.json` (slice #14/#22) [removed-companies]. Also needed: each list item carrying its purge request (`id`, `status`, `purge_at`), and where the owner downloads the .zip. The screen is specified on these assumptions.
+- Q13. The partner's address needs the IBGE city code (`city_code`, 7 digits) [partners]. Options: (a) the user types it; (b) the browser looks up the CEP in a public service (ViaCEP) and fills the address and the code; (c) the API offers a CEP lookup. Recommend (c); the spec uses (a) with a help link until then.
+- Q14. Purge of a partner or a member from the screen [partners, members]. The API lists only records not removed, so a removed record can't be found to be purged. Options: (a) offer "Apagar definitivamente" (owner only, typed confirmation) on active records; (b) omit until a "removidos" view exists. Recommend (b) for members (no personal data of their own) and (a) for partners (LGPD erasure); the specs follow this.
+- Q15. A member without `member:read` can't find their own membership id, so they can't leave the company [members]. Recommend an endpoint to leave the active company (for example `DELETE /me/membership`); until then "Sair da empresa" exists only on the members screen.
+- Q16. Contact change bodies [my-account]: the docs say "the new contact and the code" without field names. Assumed `POST /me/contact-changes {email}` or `{phone}` and `POST /auth/contact-changes {contact, code}`. The endpoints are not in `openapi.json` yet (slice #2).
+- Q17. Text of `invalid_code` is not given in the docs [login, sign-up, my-account, removed-companies]; shown as the API sends it (extends Q2).
+- Q18. `PATCH /partners/{id}` can't clear the address or the state registration (a `null` is "unchanged" in a partial update) [partners]. The form offers no way to remove them until the API says how. Also: the list order is newest first; clerks usually look for a name, so alphabetical may be better (backend).
+
+## 13. Patterns added by the slice 0 screens
+
+### 13.1 Routes (assumed, awaiting the user's approval: see A2 below)
+
+| Route | Screen | Group |
+|---|---|---|
+| `/entrar`, `/cadastro`, `/confirmar` | login, sign-up, sign-up code | `(public)` |
+| `/empresas/nova` | create company (also the first screen of a user with no company) | `(app)` without sidebar |
+| `/parceiros` | partners | `(app)` |
+| `/configuracoes/membros`, `/configuracoes/membros/novo`, `/configuracoes/membros/[id]` | members | `(app)` |
+| `/configuracoes/chaves`, `/configuracoes/chaves/nova`, `/configuracoes/chaves/[id]` | integration keys | `(app)` |
+| `/conta`, `/conta/sessoes`, `/conta/empresas-apagadas` | my account, sessions, removed companies | `(app)`, no active company needed |
+
+- **A1 (assumption, = Q1/Q10):** the frontend receives the user's `owner` flag and `permissions` for the active company from the API. Screens say "if the user can X" for that; without it they show the action and turn a 403 into a toast.
+- **A2 (assumption):** the pt-BR paths above.
+- `/empresas/nova` and `/conta/*` use the **account layout**: header with logo, company switcher when the user has companies, and user menu, but no sidebar. They work without an active company.
+
+### 13.2 `CodeStep` (shared component)
+
+One component for every "type the 6-digit code" step: login, sign-up, contact change, company purge. Rules:
+
+- `InputOTP` with 6 slots, `inputmode="numeric"`, `autocomplete="one-time-code"`, paste allowed, visible `<label>` "Código de 6 dígitos", slots at least 44 px wide.
+- Help under it: "Enviamos um código para {destino mascarado}. Vale por 10 minutos."
+- Auto-submits on the 6th digit; while the request runs the slots are read-only and a line "Confirmando..." (`aria-live="polite"`) shows. No submit button is needed; a "Confirmar" button still exists for keyboard users who prefer it (disabled until 6 digits).
+- `invalid_code` (422): the API's message under the slots with the alert icon (`role="alert"`), slots cleared, focus on the first slot.
+- "Reenviar código": `Button variant="link"` just under the slots, disabled for 60 s after each send with the text "Reenviar em 0:45" (the countdown is not announced every second; announce only when it becomes available: "Você já pode reenviar o código."). After a resend: toast "Código reenviado." The UI never says whether a destination exists or whether the limit of 5 per hour was hit (the API answers 202 either way): the help text "Não chegou? Confira o contato digitado e espere alguns minutos." appears after the first resend.
+- A "Voltar" link goes to the previous step.
+- Masked destination (`maskContact`): e-mail shows the first character and the domain (`a•••@gmail.com`); phone shows the DDD and the last four digits (`(14) •••••-9999`).
+
+### 13.3 Secrets and sensitive data in the browser
+
+- Codes, integration keys, and session data are never put in the URL, `localStorage`, `sessionStorage`, or the TanStack Query cache. State handed from one auth step to the next (contact, channel) lives in memory (a small store); a reload returns to the first step.
+- An integration key shown once is kept in component state only (`gcTime: 0` for its mutation) and cleared when the user leaves the page.
+
+### 13.4 Partner type labels
+
+`customer` Cliente, `producer` Produtor, `carrier` Transportadora, `grain_merchant` Cerealista, `driver` Motorista (from the kernel glossary). Shown as `Badge variant="secondary"`, text only (no status color).
+
+### 13.5 Permission checklist (extends 5.8)
+
+`PermissionMatrix` component, shared by members and integration keys; its label table is in `screens/party/members.md` section "Permission labels". Rows by resource, columns Ver, Criar, Editar, Excluir; cards by module, hidden for modules the active company's kind doesn't serve. A card header has "Marcar tudo" (only the boxes the editor may grant). Disabled boxes for permissions the editor doesn't hold carry the help "Você não tem esta permissão." through `aria-describedby`. On `base`, each resource is a row with its four boxes as a labelled group (`fieldset` with `legend`), never a wide table.
