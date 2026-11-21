@@ -187,3 +187,89 @@ The Simples calculator **does not compute the effective rate**: the rate that co
 - **The month's rates:** a new `SimplesRates` record in `fiscal` per company and month (period of apuração), with the line above. A note for a month without it is refused (`DomainError::Rule`, e.g., `simples_rates_missing`, text to approve).
 - **Later:** the Receita plans (Release 16) to let the local calculator fetch each company's rates from the Receita Integra, with authentication. When it ships, the typed line can give way to that, as another decision.
 - The calculator also ships preloaded rates "for the first bracket" per annex and year; they are right only for a company in the first bracket, so they are not used unless the user decides (question 7).
+
+## 13. Draft contract of `TaxCalculatorGateway`
+
+A trait in `fiscal` (`domain/gateways/`), implemented in `app` by an HTTP client to the two containers; no type of the calculators leaves the implementation. Money in cents (`i64`), rates as `Decimal` in percentage points, as the module's other types.
+
+```rust
+#[async_trait]
+pub trait TaxCalculatorGateway: Send + Sync {
+    async fn calculate(&self, request: TaxCalculationRequest) -> Result<TaxCalculation, TaxCalculatorError>;
+}
+
+pub struct TaxCalculationRequest {
+    pub regime: CalculationRegime,
+    pub occurred_at: DateTime<Utc>,        // dhFatoGerador / data
+    pub state: String,                     // UF of the place of the operation
+    pub city_code: String,                 // IBGE
+    pub items: Vec<TaxItemInput>,          // the note's items, in order
+}
+
+pub enum CalculationRegime {
+    Regular { nominal_rates: Option<NominalRates> },           // None up to 2026; required from 2027
+    Simples { crt: TaxRegime, ibs_cbs_regular: bool, rates: SimplesRates },
+}
+
+pub struct NominalRates { pub cbs: Decimal, pub ibs_state: Decimal, pub ibs_city: Decimal }
+
+pub struct TaxItemInput {
+    pub number: u16,
+    pub ncm: String,
+    pub cst: Option<String>,               // regime regular
+    pub class_code: String,                // cClassTrib
+    pub activity_code: Option<String>,     // cAtivSN, Simples
+    pub base: i64,                         // cents
+    pub quantity_grams: i64,
+}
+
+pub struct TaxCalculation {
+    pub calculator: CalculatorVersion,
+    pub items: Vec<ItemTaxResult>,         // one per input item, same order
+    pub totals: TaxTotals,                 // the calculator's totals, never recomputed
+    pub simulated: bool,                   // CALCULO_SIMULADO or the x-warning-dados-simulados header
+    pub raw: serde_json::Value,            // the calculator's answer as received
+}
+
+pub struct CalculatorVersion {
+    pub kind: CalculatorKind,              // Regular | Simples
+    pub app_version: String,               // e.g. "1.7.2"
+    pub database_version: String,          // e.g. "V0073"
+}
+
+pub enum ItemTaxResult {
+    Calculated(ItemTaxes),
+    Refused { number: u16, state: ItemRefusal, code: String, message: String, pointer: Option<String> },
+}
+
+pub enum ItemRefusal { InvalidInput, NotImplemented, NotCalculated, TechnicalFailure }
+
+pub struct ItemTaxes {
+    pub number: u16,
+    pub cst: Option<String>,
+    pub class_code: String,
+    pub base: i64,
+    pub cbs: TaxPart,
+    pub ibs_state: TaxPart,
+    pub ibs_city: Option<TaxPart>,         // None in the Simples (one IBS rate)
+    pub ibs: i64,
+    pub deferred: Option<i64>,             // vDif, when there is deferral
+    pub memory: String,                    // memoriaCalculo, for the user and the audit
+}
+
+pub struct TaxPart { pub rate: Decimal, pub reduction: Option<Decimal>, pub effective_rate: Decimal, pub amount: i64 }
+
+pub enum TaxCalculatorError {
+    Unavailable,                           // connection refused, timeout, 5xx: retried once, then the usecase fails
+    Rejected { code: String, message: String },  // the whole request refused (4xx): a bug in what we sent
+    Contract(String),                      // an answer we can't read: wrong version deployed
+}
+```
+
+- **Endpoints:** `Regular` calls the regime regular's observability endpoint; `Simples` calls the Simples' `nao-assistido` endpoint, with `ibs_cbs_regular: true` going to the regime regular (section 11). Both answer 200 with one state per item, so a bad item is a `Refused`, not an error.
+- **Values:** amounts come from the calculator's decimal strings, parsed exactly into cents (2 decimals); a value with more decimals is `Contract`. `fiscal` puts them on the note as they come and never sums or rounds them again (its totals are the calculator's).
+- **Version:** read from the answer's version headers (`X-CALC-*`) on each call, or from `GET /api/versao` at start, and returned in `calculator`.
+- **The usecase (`IssueInvoiceUseCase`, step 2):** calls the gateway after the checks and before taking the number, outside any database transaction (as the SEFAZ calls). Any `Refused` item stops the note with `DomainError::Rule` code `tax_calculation_refused` and the calculator's message for that item; `Unavailable` is `DomainError::Rule` code `tax_calculator_unavailable` ("O cálculo dos tributos está indisponível. Tente de novo em instantes.", text to approve); `Rejected` and `Contract` are `Unexpected` (logged, 500).
+- **On the note:** `fiscal.invoices` gains `tax_calculation JSONB`: the `calculator` (kind, app and database versions), the request sent, and the `raw` answer. A retried note (`RetryInvoiceUseCase`) calculates again and replaces it; an authorized note's is never changed. It goes to the company's export with the note and contains no personal data (codes, values, the place).
+- **Timeouts:** 5 s per call, one retry on `Unavailable`; the gateway is the only place that knows the URLs (`TAX_CALCULATOR_REGULAR_URL`, `TAX_CALCULATOR_SIMPLES_URL` in `app`).
+- **Tests:** the gateway's tests run against recorded answers of the pinned release; a smoke test against the real containers in CI with our grain cases (corn and soy, one company per regime); a version bump re-records them.
