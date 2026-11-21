@@ -30,6 +30,22 @@ The calculator **does not classify the operation**: the caller sends the CST and
 
 ## 3. Input data
 
+One operation (`OperacaoInput`) per call, with its items (`ItemOperacaoInput`):
+
+| Field | Meaning | Where it would come from here |
+|---|---|---|
+| `dhFatoGerador` | moment of the taxable event; selects the tables and the year's rules | the note's issue time |
+| `uf`, `municipio` | UF and IBGE code of the place of the operation; select the IBS rates of the state and the municipality | which place (the issuer's or the recipient's) is a tax question for the accountant; the partner's and the company's addresses must carry the IBGE code |
+| `tpDoc` | optional; `55` NF-e: checks the classification is allowed on that document | always 55 |
+| item `ncm` (or `nbs` for a service) | 8 digits; must be linked to the `cClassTrib` | `ProductTax.ncm` in `fiscal` |
+| item `cst`, `cClassTrib` | the IBS/CBS situation and classification (e.g., CST `200`, `cClassTrib` `200003` for a basic-basket item, 100% reduction) | the accountant's `TaxRule.taxes` for the scope (operation, customer profile, destination, NCM) |
+| item `baseCalculo` (or `gComponentesBC`) | the base in reais, 2 decimals | the item's value (cents / 100) |
+| item `quantidade`, `unidade` | needed for ad rem rates (none for grain today) | kg |
+| item `aliquotasNominais` (`cbs`, `ibsEstadual`, `ibsMunicipal`) | **forbidden up to 2026** (the calculator knows the test rates); **required from 2027** for every CST with the IBS/CBS group, and the result is then `CALCULO_SIMULADO` | rates per entity from 2027 must come from somewhere else (see section 4) |
+| item `tributacaoRegular`, operation `gCompraGov` | regular-taxation fallback group; sales to the government | not used by a grain company today |
+
+There is **no field for the producer's regime or the buyer's profile**: they decide which CST and `cClassTrib` are sent, and that choice is the caller's.
+
 ## 4. Table data and how it changes
 
 ## 5. Coverage for grain
