@@ -290,3 +290,35 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 - `weighing.tickets.net_weight_kg` and `final_weight_kg` are `GENERATED ALWAYS AS (...) STORED`; decimals are `NUMERIC(9,3)`, `NUMERIC(6,3)`, and `NUMERIC(12,3)` as the docs say.
 
 ## 10. Questions for the user
+
+1. **A ticket sent with `third_party: true` before #8 ships.** #6 accepts the field (it is in the body and the fingerprint), but marking a ticket avulsa is #8. Either (a) #6 also does #8's import part (AC-1 and AC-2: a `third_party` ticket is `Skipped`, never in the stock; marking by hand stays in #8), or (b) #6 answers 422 `invalid` on `third_party` for `true` until #8, so an avulsa ticket never reaches the stock by mistake but the automation can't send it yet. **Provisional: (b)**, cheap to change. Recommendation: (a), a few lines in `register`, so the automation never has to hold tickets back.
+2. **Texts of the rule errors** (pt-BR, users read them). The developers use these placeholders until the user approves or rewrites them:
+
+| Code | Placeholder |
+|---|---|
+| `ticket_not_repostable` | Só é possível relançar um ticket rejeitado ou desfeito. |
+| `ticket_not_posted` | Só é possível desfazer um ticket lançado no estoque. |
+| `ticket_in_stock` (remove, purge) | Desfaça o lançamento do ticket no estoque antes de excluí-lo. |
+| `invalid_responsible` | O responsável precisa ser membro da empresa com acesso aos tickets. |
+| `scale_has_tickets` | A balança tem tickets e não pode ser apagada. |
+| `product_not_in_kilograms` | O produto precisa ser medido em quilos. |
+| `ticket_conflict` | Este ticket já foi enviado com outros dados. |
+| `name_in_use` | Já existe uma balança / conta / categoria com este nome. |
+| `category_kind_mismatch` | A categoria não é do tipo certo (despesa ou receita). |
+| `account_has_balance` | A conta ainda tem saldo. |
+| `account_has_transactions` | A conta tem lançamentos e não pode ser apagada. |
+| `transaction_before_opening` | A data é anterior à abertura da conta. |
+| `transaction_from_settlement` | Este lançamento veio de uma baixa: estorne a baixa. |
+| `title_total_fixed` | O total deste título vem da operação e não pode mudar. |
+| `title_generated` | Este título foi gerado por uma operação e não pode ser excluído. |
+| `title_has_settlements` | O título já tem baixas. Estorne-as antes. |
+| `settlement_exceeds_installment` | O valor passa do que a parcela ainda deve. |
+| `settlement_total_not_positive` | O valor da baixa, com juros e desconto, precisa ser maior que zero. |
+| `purchase_not_pending` / `sale_not_pending` | Só é possível alterar uma compra / venda pendente. |
+| `installments_total_mismatch` | A soma das parcelas é diferente do valor total. |
+| `product_is_grain` | Compras de insumo não aceitam produtos da categoria Grãos. |
+| `product_not_grain` | Este produto não é da categoria Grãos. |
+| `board_price_not_in_effect` | Esta lousa não estava em vigor nessa data. |
+| `board_price_in_use` | Esta lousa já foi usada em compras ou vendas. |
+| `system_category` | Categorias do sistema não podem ser excluídas. |
+| `category_in_use` | A categoria está em uso. |
