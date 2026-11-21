@@ -20,7 +20,9 @@ struct StockBalanceRow {
     category: String,
 }
 
-const FILTER: &str = "
+macro_rules! stock_balance_filter {
+    () => {
+        "
 FROM inventory.stock_balances b
 JOIN inventory.products p ON p.id = b.product_id
 WHERE b.company_id = $1
@@ -28,7 +30,17 @@ WHERE b.company_id = $1
   AND ($3::UUID IS NULL OR b.owner_id = $3)
   AND ($4::UUID IS NULL OR b.harvest_id = $4)
   AND ($5::TEXT IS NULL OR p.category = $5)
-  AND ($6::TEXT IS NULL OR p.subcategory = $6)";
+  AND ($6::TEXT IS NULL OR p.subcategory = $6)"
+    };
+}
+
+const LIST: &str = concat!(
+    "SELECT b.company_id, b.product_id, b.owner_id, b.harvest_id, b.quantity, b.value, p.unit, p.category",
+    stock_balance_filter!(),
+    " ORDER BY b.product_id, b.owner_id NULLS FIRST, b.harvest_id NULLS FIRST LIMIT $7 OFFSET $8"
+);
+
+const COUNT: &str = concat!("SELECT count(*)", stock_balance_filter!());
 
 pub(crate) struct PgStockBalanceRepository {
     pool: PgPool,
@@ -48,13 +60,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
         filter: &StockBalanceFilter,
         page: &PageRequest,
     ) -> Result<Page<StockBalance>, RepositoryError> {
-        let select = format!(
-            "SELECT b.company_id, b.product_id, b.owner_id, b.harvest_id, b.quantity, b.value, p.unit, p.category \
-             {FILTER} \
-             ORDER BY b.product_id, b.owner_id NULLS FIRST, b.harvest_id NULLS FIRST \
-             LIMIT $7 OFFSET $8"
-        );
-        let rows = sqlx::query_as::<_, StockBalanceRow>(sqlx::AssertSqlSafe(select))
+        let rows = sqlx::query_as::<_, StockBalanceRow>(LIST)
             .bind(company_id)
             .bind(filter.product_id)
             .bind(filter.owner_id)
@@ -65,16 +71,15 @@ impl StockBalanceRepository for PgStockBalanceRepository {
             .bind(page.offset())
             .fetch_all(&self.pool)
             .await?;
-        let total: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {FILTER}")))
-                .bind(company_id)
-                .bind(filter.product_id)
-                .bind(filter.owner_id)
-                .bind(filter.harvest_id)
-                .bind(filter.category.as_deref())
-                .bind(filter.subcategory.as_deref())
-                .fetch_one(&self.pool)
-                .await?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .bind(company_id)
+            .bind(filter.product_id)
+            .bind(filter.owner_id)
+            .bind(filter.harvest_id)
+            .bind(filter.category.as_deref())
+            .bind(filter.subcategory.as_deref())
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page {
             items: rows
                 .into_iter()

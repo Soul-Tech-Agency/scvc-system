@@ -38,8 +38,6 @@ impl ProductRow {
     }
 }
 
-const COLUMNS: &str = "id, company_id, name, category, subcategory, unit, created_at, deleted_at";
-
 const FIND: &str = "
 SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at
 FROM inventory.products
@@ -51,12 +49,24 @@ SELECT EXISTS (
   WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)
 )";
 
-const FILTER: &str = "
+macro_rules! product_filter {
+    () => {
+        "
 FROM inventory.products
 WHERE company_id = $1 AND deleted_at IS NULL
   AND ($2::TEXT IS NULL OR category = $2)
   AND ($3::TEXT IS NULL OR subcategory = $3)
-  AND ($4::TEXT IS NULL OR strpos(normalized_name, $4) > 0)";
+  AND ($4::TEXT IS NULL OR strpos(normalized_name, $4) > 0)"
+    };
+}
+
+const LIST: &str = concat!(
+    "SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at",
+    product_filter!(),
+    " ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
+);
+
+const COUNT: &str = concat!("SELECT count(*)", product_filter!());
 
 const INSERT: &str = "
 INSERT INTO inventory.products (id, company_id, name, normalized_name, category, subcategory, unit, created_at, deleted_at)
@@ -140,10 +150,7 @@ impl ProductRepository for PgProductRepository {
         filter: &ProductFilter,
         page: &PageRequest,
     ) -> Result<Page<Product>, RepositoryError> {
-        let select = format!(
-            "SELECT {COLUMNS} {FILTER} ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
-        );
-        let rows = sqlx::query_as::<_, ProductRow>(sqlx::AssertSqlSafe(select))
+        let rows = sqlx::query_as::<_, ProductRow>(LIST)
             .bind(company_id)
             .bind(filter.category.as_deref())
             .bind(filter.subcategory.as_deref())
@@ -152,14 +159,13 @@ impl ProductRepository for PgProductRepository {
             .bind(page.offset())
             .fetch_all(&self.pool)
             .await?;
-        let total: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {FILTER}")))
-                .bind(company_id)
-                .bind(filter.category.as_deref())
-                .bind(filter.subcategory.as_deref())
-                .bind(filter.search.as_deref())
-                .fetch_one(&self.pool)
-                .await?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .bind(company_id)
+            .bind(filter.category.as_deref())
+            .bind(filter.subcategory.as_deref())
+            .bind(filter.search.as_deref())
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page {
             items: rows
                 .into_iter()

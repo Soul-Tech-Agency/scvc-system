@@ -52,8 +52,6 @@ struct CostRow {
     cost: i64,
 }
 
-const COLUMNS: &str = "id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at";
-
 const FIND: &str = "
 SELECT id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at
 FROM inventory.harvests
@@ -65,11 +63,23 @@ SELECT EXISTS (
   WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)
 )";
 
-const FILTER: &str = "
+macro_rules! harvest_filter {
+    () => {
+        "
 FROM inventory.harvests
 WHERE company_id = $1 AND deleted_at IS NULL
   AND ($2::TEXT IS NULL OR crop = $2)
-  AND ($3::DATE IS NULL OR (starts_on <= $3 AND ends_on >= $3))";
+  AND ($3::DATE IS NULL OR (starts_on <= $3 AND ends_on >= $3))"
+    };
+}
+
+const LIST: &str = concat!(
+    "SELECT id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at",
+    harvest_filter!(),
+    " ORDER BY starts_on DESC, id DESC LIMIT $4 OFFSET $5"
+);
+
+const COUNT: &str = concat!("SELECT count(*)", harvest_filter!());
 
 const OVERLAP_LOCK: &str = "SELECT pg_advisory_xact_lock(hashtextextended('inventory.harvest:' || $1::TEXT || ':' || $2, 0))";
 
@@ -228,10 +238,7 @@ impl HarvestRepository for PgHarvestRepository {
         page: &PageRequest,
     ) -> Result<Page<Harvest>, RepositoryError> {
         let crop = filter.crop.map(|c| c.as_str());
-        let select = format!(
-            "SELECT {COLUMNS} {FILTER} ORDER BY starts_on DESC, id DESC LIMIT $4 OFFSET $5"
-        );
-        let rows = sqlx::query_as::<_, HarvestRow>(sqlx::AssertSqlSafe(select))
+        let rows = sqlx::query_as::<_, HarvestRow>(LIST)
             .bind(company_id)
             .bind(crop)
             .bind(filter.date)
@@ -239,13 +246,12 @@ impl HarvestRepository for PgHarvestRepository {
             .bind(page.offset())
             .fetch_all(&self.pool)
             .await?;
-        let total: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {FILTER}")))
-                .bind(company_id)
-                .bind(crop)
-                .bind(filter.date)
-                .fetch_one(&self.pool)
-                .await?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .bind(company_id)
+            .bind(crop)
+            .bind(filter.date)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page {
             items: rows
                 .into_iter()

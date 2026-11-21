@@ -65,9 +65,6 @@ struct LockedHarvest {
     removed: bool,
 }
 
-const COLUMNS: &str = "m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason, \
-                       m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at";
-
 const FIND_VISIBLE: &str = "
 SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
        m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at
@@ -75,7 +72,9 @@ FROM inventory.movements m
 WHERE m.id = $1
   AND EXISTS (SELECT 1 FROM inventory.movement_lines l WHERE l.movement_id = m.id AND l.company_id = $2)";
 
-const FILTER: &str = "
+macro_rules! movement_filter {
+    () => {
+        "
 FROM inventory.movements m
 WHERE EXISTS (
     SELECT 1 FROM inventory.movement_lines l
@@ -89,7 +88,17 @@ WHERE EXISTS (
   AND ($7::TEXT IS NULL OR m.origin = $7)
   AND ($8::UUID IS NULL OR m.origin_id = $8)
   AND ($9::TIMESTAMPTZ IS NULL OR m.occurred_at >= $9)
-  AND ($10::TIMESTAMPTZ IS NULL OR m.occurred_at < $10)";
+  AND ($10::TIMESTAMPTZ IS NULL OR m.occurred_at < $10)"
+    };
+}
+
+const LIST: &str = concat!(
+    "SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason, m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at",
+    movement_filter!(),
+    " ORDER BY m.created_at DESC, m.id DESC LIMIT $11 OFFSET $12"
+);
+
+const COUNT: &str = concat!("SELECT count(*)", movement_filter!());
 
 const FIND_BY_ORIGIN: &str = "
 SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
@@ -427,10 +436,7 @@ impl MovementRepository for PgMovementRepository {
     ) -> Result<Page<Movement>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         let kind = filter.kind.map(|k| k.as_str());
-        let select = format!(
-            "SELECT {COLUMNS} {FILTER} ORDER BY m.created_at DESC, m.id DESC LIMIT $11 OFFSET $12"
-        );
-        let rows = sqlx::query_as::<_, MovementRow>(sqlx::AssertSqlSafe(select))
+        let rows = sqlx::query_as::<_, MovementRow>(LIST)
             .bind(company_id)
             .bind(filter.product_id)
             .bind(filter.owner_id)
@@ -445,20 +451,19 @@ impl MovementRepository for PgMovementRepository {
             .bind(page.offset())
             .fetch_all(&mut *conn)
             .await?;
-        let total: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {FILTER}")))
-                .bind(company_id)
-                .bind(filter.product_id)
-                .bind(filter.owner_id)
-                .bind(filter.harvest_id)
-                .bind(kind)
-                .bind(filter.used_in_harvest_id)
-                .bind(filter.origin.as_deref())
-                .bind(filter.origin_id)
-                .bind(filter.from)
-                .bind(filter.to)
-                .fetch_one(&mut *conn)
-                .await?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .bind(company_id)
+            .bind(filter.product_id)
+            .bind(filter.owner_id)
+            .bind(filter.harvest_id)
+            .bind(kind)
+            .bind(filter.used_in_harvest_id)
+            .bind(filter.origin.as_deref())
+            .bind(filter.origin_id)
+            .bind(filter.from)
+            .bind(filter.to)
+            .fetch_one(&mut *conn)
+            .await?;
         Ok(Page {
             items: with_lines(&mut conn, rows).await?,
             total,
