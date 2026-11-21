@@ -3,6 +3,7 @@ use shared_kernel::RepositoryError;
 
 use super::{FakeFinance, State, refused};
 use crate::application::repositories::{Changes, OperationWriter, Outcome, Refusal, Write};
+use crate::enterprise::value_objects::CommercialStatus;
 
 fn upsert<T: Clone, S: PartialEq>(
     items: &mut Vec<T>,
@@ -31,8 +32,11 @@ fn upsert<T: Clone, S: PartialEq>(
 impl State {
     fn check(&self, changes: &Changes) -> Result<Option<Refusal>, RepositoryError> {
         for write in &changes.purchases {
-            let purchase = write.entity();
-            if let Some(spot) = purchase.spot_price() {
+            let fresh = match write {
+                Write::Insert(_) => true,
+                Write::Update(_, status) => *status == CommercialStatus::Pending,
+            };
+            if let Some(spot) = write.entity().spot_price().filter(|_| fresh) {
                 if !self
                     .board_prices
                     .iter()
