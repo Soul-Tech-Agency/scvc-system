@@ -6,7 +6,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{INBOX, corrupt, count, db_error};
+use super::{INBOX, corrupt, count};
 use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
 use crate::enterprise::entities::integration_key::{IntegrationKey, IntegrationKeyFields};
 
@@ -73,7 +73,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         name: &str,
         except_id: Option<Uuid>,
     ) -> Result<bool, RepositoryError> {
-        sqlx::query_scalar(
+        Ok(sqlx::query_scalar(
             "SELECT EXISTS ( \
                SELECT 1 FROM auth.integration_keys \
                WHERE company_id = $1 AND name = $2 AND revoked_at IS NULL \
@@ -83,8 +83,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         .bind(name)
         .bind(except_id)
         .fetch_one(&self.pool)
-        .await
-        .map_err(db_error)
+        .await?)
     }
 
     async fn find(
@@ -101,8 +100,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         .bind(id)
         .bind(company_id)
         .fetch_optional(&self.pool)
-        .await
-        .map_err(db_error)?
+        .await?
         .map(IntegrationKey::try_from)
         .transpose()
     }
@@ -118,8 +116,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         )
         .bind(company_id)
         .fetch_one(&self.pool)
-        .await
-        .map_err(db_error)?;
+        .await?;
         let rows = sqlx::query_as::<_, IntegrationKeyRow>(
             "SELECT id, company_id, name, secret_hash, last_four, permissions, created_by, \
                     created_at, revoked_at \
@@ -132,8 +129,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
-        .await
-        .map_err(db_error)?;
+        .await?;
         let items = rows
             .into_iter()
             .map(IntegrationKey::try_from)
@@ -146,7 +142,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         key: &IntegrationKey,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO auth.integration_keys \
                (id, company_id, name, secret_hash, last_four, permissions, created_by, \
@@ -163,10 +159,10 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         .bind(key.created_at())
         .bind(key.revoked_at())
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn update(
@@ -174,7 +170,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         key: &IntegrationKey,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         let result = sqlx::query(
             "UPDATE auth.integration_keys SET name = $3, permissions = $4 \
              WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL",
@@ -184,13 +180,12 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         .bind(key.name())
         .bind(permission_texts(key))
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         if result.rows_affected() != 1 {
             return Ok(false);
         }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 
@@ -199,7 +194,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         key: &IntegrationKey,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         let result = sqlx::query(
             "UPDATE auth.integration_keys SET revoked_at = $3 \
              WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL",
@@ -208,13 +203,12 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         .bind(key.company_id())
         .bind(key.revoked_at())
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         if result.rows_affected() != 1 {
             return Ok(false);
         }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 
@@ -225,8 +219,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         )
         .bind(company_id)
         .fetch_one(&self.pool)
-        .await
-        .map_err(db_error)?;
+        .await?;
         Ok(count(total))
     }
 
@@ -237,7 +230,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         action: &ActionPerformed,
         entry: &InboxEntry,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
@@ -248,10 +241,9 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         .bind(company_id)
         .bind(now)
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 }
@@ -291,6 +283,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn registers_finds_and_lists_keys_of_the_company(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool.clone());
@@ -322,6 +315,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn names_are_unique_among_active_keys_of_a_company(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool);
@@ -367,6 +361,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn updates_and_revokes_only_active_keys(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool);
@@ -395,6 +390,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn revokes_every_key_of_a_company_once_per_event(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgIntegrationKeyRepository::new(pool);

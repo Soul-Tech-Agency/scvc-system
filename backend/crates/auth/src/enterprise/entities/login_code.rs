@@ -1,3 +1,5 @@
+use std::fmt;
+
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
@@ -6,7 +8,7 @@ use uuid::Uuid;
 pub(crate) const CODE_LIFETIME_MINUTES: i64 = 10;
 pub(crate) const MAX_ATTEMPTS: i16 = 5;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LoginCode {
     id: Uuid,
     user_id: Uuid,
@@ -19,6 +21,22 @@ pub struct LoginCode {
     expires_at: DateTime<Utc>,
     used_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for LoginCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoginCode")
+            .field("id", &self.id)
+            .field("user_id", &self.user_id)
+            .field("purpose", &self.purpose)
+            .field("purge_request_id", &self.purge_request_id)
+            .field("channel", &self.channel)
+            .field("attempts", &self.attempts)
+            .field("expires_at", &self.expires_at)
+            .field("used_at", &self.used_at)
+            .field("created_at", &self.created_at)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct LoginCodeFields {
@@ -299,5 +317,16 @@ mod tests {
         let code = LoginCode::restore(fields(4, None, now + Duration::minutes(5))).unwrap();
 
         assert!(code.can_be_tried(now));
+    }
+
+    #[test]
+    fn debug_hides_the_destination_and_the_hash() {
+        let code = code(LoginCodePurpose::Login, None).unwrap();
+
+        let output = format!("{code:?}");
+
+        assert!(output.contains(&code.id().to_string()));
+        assert!(!output.contains("ana@example.com"));
+        assert!(!output.contains("hash"));
     }
 }

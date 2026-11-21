@@ -5,7 +5,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{INBOX, corrupt, count, db_error};
+use super::{INBOX, corrupt, count};
 use crate::application::repositories::traits::session_repository::{DataCounts, SessionRepository};
 use crate::enterprise::entities::session::{Session, SessionFields};
 
@@ -73,15 +73,14 @@ impl SessionRepository for PgSessionRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         let used = sqlx::query(
             "UPDATE auth.login_codes SET used_at = $2 WHERE id = $1 AND used_at IS NULL",
         )
         .bind(code_id)
         .bind(session.created_at())
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         if used.rows_affected() != 1 {
             return Ok(false);
         }
@@ -99,10 +98,9 @@ impl SessionRepository for PgSessionRepository {
         .bind(session.expires_at())
         .bind(session.ended_at())
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 
@@ -121,8 +119,7 @@ impl SessionRepository for PgSessionRepository {
         .bind(user_id)
         .bind(now)
         .fetch_optional(&self.pool)
-        .await
-        .map_err(db_error)?
+        .await?
         .map(Session::try_from)
         .transpose()
     }
@@ -140,8 +137,7 @@ impl SessionRepository for PgSessionRepository {
         .bind(user_id)
         .bind(now)
         .fetch_one(&self.pool)
-        .await
-        .map_err(db_error)?;
+        .await?;
         let rows = sqlx::query_as::<_, SessionRow>(
             "SELECT id, user_id, token_hash, ip, user_agent, created_at, expires_at, ended_at \
              FROM auth.sessions \
@@ -154,8 +150,7 @@ impl SessionRepository for PgSessionRepository {
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
-        .await
-        .map_err(db_error)?;
+        .await?;
         let items = rows
             .into_iter()
             .map(Session::try_from)
@@ -175,8 +170,7 @@ impl SessionRepository for PgSessionRepository {
         .bind(user_id)
         .bind(now)
         .fetch_one(&self.pool)
-        .await
-        .map_err(db_error)?;
+        .await?;
         Ok(count(total))
     }
 
@@ -185,15 +179,15 @@ impl SessionRepository for PgSessionRepository {
         session: &Session,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query("UPDATE auth.sessions SET ended_at = $2 WHERE id = $1 AND ended_at IS NULL")
             .bind(session.id())
             .bind(session.ended_at())
             .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
+            .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn end_all(
@@ -203,7 +197,7 @@ impl SessionRepository for PgSessionRepository {
         action: &ActionPerformed,
         inbox: Option<&InboxEntry>,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         if let Some(entry) = inbox
             && !inbox::record(&mut tx, INBOX, entry).await?
         {
@@ -216,23 +210,21 @@ impl SessionRepository for PgSessionRepository {
         .bind(user_id)
         .bind(now)
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 
     async fn count_user_data(&self, user_id: Uuid) -> Result<DataCounts, RepositoryError> {
-        sqlx::query_as::<_, CountsRow>(
+        Ok(sqlx::query_as::<_, CountsRow>(
             "SELECT (SELECT count(*) FROM auth.login_codes WHERE user_id = $1) AS codes, \
                     (SELECT count(*) FROM auth.sessions WHERE user_id = $1) AS sessions",
         )
         .bind(user_id)
         .fetch_one(&self.pool)
         .await
-        .map(DataCounts::from)
-        .map_err(db_error)
+        .map(DataCounts::from)?)
     }
 
     async fn purge_user(
@@ -241,22 +233,20 @@ impl SessionRepository for PgSessionRepository {
         action: &ActionPerformed,
         entry: &InboxEntry,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
         sqlx::query("DELETE FROM auth.login_codes WHERE user_id = $1")
             .bind(user_id)
             .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
+            .await?;
         sqlx::query("DELETE FROM auth.sessions WHERE user_id = $1")
             .bind(user_id)
             .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
+            .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 
@@ -265,7 +255,7 @@ impl SessionRepository for PgSessionRepository {
         codes_before: DateTime<Utc>,
         sessions_before: DateTime<Utc>,
     ) -> Result<DataCounts, RepositoryError> {
-        sqlx::query_as::<_, CountsRow>(
+        Ok(sqlx::query_as::<_, CountsRow>(
             "SELECT (SELECT count(*) FROM auth.login_codes WHERE created_at < $1) AS codes, \
                     (SELECT count(*) FROM auth.sessions \
                      WHERE ended_at < $2 OR expires_at < $2) AS sessions",
@@ -274,8 +264,7 @@ impl SessionRepository for PgSessionRepository {
         .bind(sessions_before)
         .fetch_one(&self.pool)
         .await
-        .map(DataCounts::from)
-        .map_err(db_error)
+        .map(DataCounts::from)?)
     }
 
     async fn clean_up(
@@ -284,20 +273,18 @@ impl SessionRepository for PgSessionRepository {
         sessions_before: DateTime<Utc>,
         action: &ActionPerformed,
     ) -> Result<DataCounts, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         let codes = sqlx::query("DELETE FROM auth.login_codes WHERE created_at < $1")
             .bind(codes_before)
             .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
+            .await?;
         let sessions =
             sqlx::query("DELETE FROM auth.sessions WHERE ended_at < $1 OR expires_at < $1")
                 .bind(sessions_before)
                 .execute(&mut *tx)
-                .await
-                .map_err(db_error)?;
+                .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(DataCounts {
             codes: codes.rows_affected(),
             sessions: sessions.rows_affected(),
@@ -350,7 +337,7 @@ mod tests {
         )
         .unwrap();
         PgLoginCodeRepository::new(pool.clone())
-            .register(&code, &action(), &[], None)
+            .register(&code, &action(), &[], None, &[])
             .await
             .unwrap();
         code
@@ -367,6 +354,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn register_uses_the_code_once_and_publishes_events(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -407,6 +395,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn a_duplicate_token_is_a_conflict(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -424,6 +413,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn lists_active_sessions_newest_first(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -452,6 +442,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn ends_one_session(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -471,6 +462,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn ends_all_sessions_once_per_event(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -514,6 +506,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn purges_a_users_codes_and_sessions(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());
@@ -560,6 +553,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn cleans_up_old_codes_and_long_finished_sessions(pool: PgPool) {
         create_outbox(&pool).await;
         let repository = PgSessionRepository::new(pool.clone());

@@ -97,4 +97,12 @@ mod tests {
 
         assert!(subscriber.handle(&event).await.is_err());
     }
+
+    #[test]
+    fn subscribes_to_user_confirmed_with_a_stable_name() {
+        let subscriber = UserConfirmedSubscriber::new(ConfirmUserUseCase::new(FakeParty::new()));
+
+        assert_eq!(subscriber.name(), "party.UserConfirmed");
+        assert_eq!(subscriber.event_type(), "UserConfirmed");
+    }
 }

@@ -301,4 +301,90 @@ mod tests {
 
         assert!(is_not_found(&result));
     }
+
+    #[tokio::test]
+    async fn records_the_permissions_before_and_after() {
+        let setup = setup(Role::Restricted);
+
+        usecase(&setup)
+            .handle(&owner_actor(&setup), grant(&setup, &["partner:read"]))
+            .await
+            .unwrap();
+
+        let action = &setup.fake.actions()[0];
+        assert_eq!(action.entity, "member");
+        assert_eq!(action.entity_id, setup.member_id);
+        assert_eq!(
+            action.before.as_ref().unwrap()["permissions"],
+            serde_json::json!([])
+        );
+        assert_eq!(
+            action.after.as_ref().unwrap()["permissions"],
+            serde_json::json!(["partner:read"])
+        );
+    }
+
+    #[tokio::test]
+    async fn the_same_access_writes_nothing() {
+        let setup = setup(Role::Restricted);
+
+        let result = usecase(&setup)
+            .handle(&owner_actor(&setup), grant(&setup, &[]))
+            .await;
+
+        assert!(result.is_ok());
+        assert!(setup.fake.actions().is_empty());
+        assert_eq!(setup.stored().version(), setup.company.version());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_cannot_make_an_owner() {
+        let setup = setup(Role::Restricted);
+        let key = shared_kernel::Actor::integration(
+            None,
+            Uuid::now_v7(),
+            setup.company.id(),
+            CATALOG.iter().map(|p| p.to_string()).collect(),
+        );
+
+        let result = usecase(&setup).handle(&key, promote(setup.member_id)).await;
+
+        assert!(is_forbidden(&result));
+        assert!(setup.fake.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_restricted_member_grants_a_permission_they_hold() {
+        let setup = setup(Role::Restricted);
+        let actor = restricted(
+            setup.company.id(),
+            Uuid::now_v7(),
+            &["member:update", "partner:read"],
+        );
+
+        let result = usecase(&setup)
+            .handle(&actor, grant(&setup, &["partner:read"]))
+            .await;
+
+        assert!(result.is_ok());
+        let stored = setup.stored();
+        let member = stored.member(setup.member_id).unwrap();
+        assert_eq!(member.permissions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_removed_member_is_not_found() {
+        let setup = setup(Role::Restricted);
+        let mut company = setup.stored();
+        company
+            .remove_member(setup.member_id, chrono::Utc::now())
+            .unwrap();
+        setup.fake.state().companies = vec![company];
+
+        let result = usecase(&setup)
+            .handle(&owner_actor(&setup), grant(&setup, &["partner:read"]))
+            .await;
+
+        assert!(is_not_found(&result));
+    }
 }

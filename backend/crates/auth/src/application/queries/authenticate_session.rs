@@ -3,7 +3,6 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::application::secrets::{hash_secret, is_secret_format, same};
-use crate::infra::database::db_error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthenticatedSession {
@@ -32,8 +31,7 @@ pub async fn authenticate_session(
     )
     .bind(&token_hash)
     .fetch_optional(pool)
-    .await
-    .map_err(db_error)?;
+    .await?;
 
     Ok(row
         .filter(|row| same(&row.token_hash, &token_hash))
@@ -79,7 +77,7 @@ mod tests {
         )
         .unwrap();
         PgLoginCodeRepository::new(pool.clone())
-            .register(&code, &action, &[], None)
+            .register(&code, &action, &[], None, &[])
             .await
             .unwrap();
         let token = generate_secret().unwrap();
@@ -92,6 +90,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn authenticates_an_active_session(pool: PgPool) {
         create_outbox(&pool).await;
         let (token, session) = open(&pool, Utc::now()).await;
@@ -106,6 +105,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn rejects_an_ended_or_expired_session(pool: PgPool) {
         create_outbox(&pool).await;
         let (expired, _) = open(&pool, Utc::now() - Duration::days(31)).await;
@@ -124,6 +124,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn a_malformed_or_unknown_token_is_none(pool: PgPool) {
         assert_eq!(authenticate_session(&pool, "").await.unwrap(), None);
         assert_eq!(

@@ -19,15 +19,6 @@ pub(crate) fn clean_up_usecase(pool: PgPool) -> CleanUpUseCase {
     CleanUpUseCase::new(Arc::new(PgSessionRepository::new(pool)))
 }
 
-pub(crate) fn db_error(error: sqlx::Error) -> RepositoryError {
-    match &error {
-        sqlx::Error::Database(database) if database.is_unique_violation() => {
-            RepositoryError::Conflict(database.constraint().unwrap_or_default().to_string())
-        }
-        _ => RepositoryError::Unexpected(Box::new(error)),
-    }
-}
-
 pub(crate) fn corrupt<E: std::error::Error + Send + Sync + 'static>(error: E) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(error))
 }

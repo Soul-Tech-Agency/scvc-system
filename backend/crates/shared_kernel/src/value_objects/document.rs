@@ -270,4 +270,36 @@ mod tests {
             Document::new("52998224725").ok()
         );
     }
+
+    #[test]
+    fn matriz_and_filial_share_the_root() {
+        let matriz = Document::new("11.222.333/0001-81").ok();
+        let filial = Document::new("11.222.333/0002-62").ok();
+
+        assert_eq!(
+            matriz.as_ref().map(Document::root),
+            filial.as_ref().map(Document::root)
+        );
+    }
+
+    #[test]
+    fn alphanumeric_matriz_and_filial_share_the_root() {
+        let matriz = Document::new("12ABC34501DE35").ok();
+        let filial = Document::new("12ABC345000269").ok();
+
+        assert_eq!(matriz.as_ref().map(Document::root), Some("12ABC345"));
+        assert_eq!(filial.as_ref().map(Document::root), Some("12ABC345"));
+    }
+
+    #[test]
+    fn rejects_repeated_letters() {
+        assert!(is_invalid("AAAAAAAAAAAAAA"));
+    }
+
+    #[test]
+    fn display_gives_the_normalized_value() {
+        let document = Document::new("529.982.247-25").ok();
+
+        assert_eq!(document.map(|d| d.to_string()), Some("52998224725".into()));
+    }
 }
