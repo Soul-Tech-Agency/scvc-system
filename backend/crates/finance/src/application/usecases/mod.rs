@@ -135,6 +135,16 @@ pub(crate) async fn product(
         .ok_or(UseCaseError::NotFound("product"))
 }
 
+pub(crate) fn subjects<const N: usize>(ids: [Option<Uuid>; N]) -> Vec<Uuid> {
+    let mut subjects: Vec<Uuid> = Vec::new();
+    for id in ids.into_iter().flatten() {
+        if !subjects.contains(&id) {
+            subjects.push(id);
+        }
+    }
+    subjects
+}
+
 pub(crate) async fn product_name(
     products: &dyn ProductCatalog,
     company_id: Uuid,

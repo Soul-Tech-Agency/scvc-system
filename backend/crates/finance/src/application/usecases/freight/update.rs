@@ -10,7 +10,7 @@ use crate::FinancePorts;
 use crate::application::repositories::{
     CategoryRepository, Changes, FreightRepository, OperationWriter, TitleRepository, Write,
 };
-use crate::application::usecases::{accepted, snapshot, system_category};
+use crate::application::usecases::{accepted, snapshot, subjects, system_category};
 use crate::enterprise::entities::Freight;
 use crate::enterprise::value_objects::{SystemCategory, TitleOrigin};
 
@@ -62,6 +62,7 @@ impl UpdateFreightUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("freight"))?;
         let before = snapshot::freight(&freight);
+        let previous_carrier = freight.carrier_id();
         let draft = merge(&self.ports, company_id, &freight, request.changes).await?;
         freight.update(draft)?;
         let existing = self
@@ -75,7 +76,10 @@ impl UpdateFreightUseCase {
         let action = ActionPerformed::new(actor, "finance.freight.update", "freight", freight.id())
             .before(before)
             .after(snapshot::freight(&freight))
-            .subject_ids([freight.carrier_id()]);
+            .subject_ids(subjects([
+                Some(previous_carrier),
+                Some(freight.carrier_id()),
+            ]));
         accepted(
             self.writer
                 .commit(Changes {
@@ -393,6 +397,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(payable().map(|t| t.partner_id()), Some(other));
+        assert_eq!(
+            fake.actions()
+                .into_iter()
+                .filter(|a| a.action == "finance.freight.update")
+                .map(|a| a.subject_ids)
+                .nth(1),
+            Some(vec![carrier, other])
+        );
 
         usecase
             .handle(
