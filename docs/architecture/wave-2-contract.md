@@ -77,6 +77,56 @@ pub struct InputPurchaseItem { pub product_id: Uuid, pub quantity: i64, pub cost
 
 ## 4. weighing
 
+```rust
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()>;
+pub const PERMISSIONS: &[&str];   // scale:*, ticket:*, participant_alias:read/update, product_alias:read/update, discount_alias:read
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
+pub use infra::http::ApiDoc;
+pub fn router(pool: PgPool, partners: Arc<dyn PartnerDirectory>, products: Arc<dyn ProductCatalog>,
+              memberships: Arc<dyn MembershipDirectory>, harvests: Arc<dyn HarvestCatalog>) -> Router;
+pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>>;
+    // weighing.PartnerPurged, weighing.ProductPurged, weighing.TicketStockPosted, weighing.TicketStockRejected,
+    // weighing.TicketStockReversed, weighing.TicketStockReversalRejected
+pub fn request_ticket_stock_usecase(pool: PgPool) -> RequestTicketStockUseCase;   // handle(&Caller, RequestTicketStockRequest) -> { requested: u64 }
+pub fn alert_awaiting_tickets_usecase(pool: PgPool) -> AlertAwaitingTicketsUseCase; // handle(&Caller, AlertAwaitingTicketsRequest) -> { scales: u64, tickets: u64 }
+
+// ports
+#[async_trait] pub trait PartnerDirectory: Send + Sync {
+    async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError>;
+    async fn names(&self, company_id: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError>;
+}
+pub struct CatalogProduct { pub id: Uuid, pub name: String, pub measured_in_kilograms: bool }
+#[async_trait] pub trait ProductCatalog: Send + Sync {
+    async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<CatalogProduct>, UseCaseError>;
+}
+#[async_trait] pub trait MembershipDirectory: Send + Sync {
+    async fn allows(&self, company_id: Uuid, user_id: Uuid, permission: &str) -> Result<bool, UseCaseError>;
+}
+#[async_trait] pub trait HarvestCatalog: Send + Sync {
+    async fn exists(&self, company_id: Uuid, harvest_id: Uuid) -> Result<bool, UseCaseError>;
+}
+
+// public query
+pub struct TicketSummary { pub id: Uuid, pub direction: String, pub net_weight_kg: i32, pub carrier_id: Option<Uuid>,
+    pub tractor_plate: Option<String>, pub trailer_plates: Vec<String>, pub second_weighing_at: DateTime<Utc> }
+pub async fn find_tickets(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<TicketSummary>, RepositoryError>;
+```
+
+**Routes** (standard routes; weights in whole kg)
+
+| Resource | Routes | Filters |
+|---|---|---|
+| scales | `POST/GET /scales`, `GET/PATCH/DELETE /scales/{id}`, `POST /scales/{id}/purge` | — (`name, id` order) |
+| tickets | `POST/GET /tickets`, `GET/DELETE /tickets/{id}`, `POST /tickets/{id}/purge`, `POST /tickets/{id}/repost` (body `{ "harvest_id": uuid \| null }`), `POST /tickets/{id}/revert` | `scale_id`, `from`/`to` (on `second_weighing_at`), `scale_code`, `direction`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id`, `partner_id` with optional `partner_type` |
+| participant aliases | `GET /participant-aliases`, `GET/PATCH /participant-aliases/{id}` (body `{ "partner_id": uuid \| null, "own_stock": bool }`) | `scale_id`, `partner_type`, `linked`, `partner_id`, `search` |
+| product aliases | `GET /product-aliases`, `GET/PATCH /product-aliases/{id}` (body `{ "product_id": uuid \| null }`) | `scale_id`, `linked`, `product_id`, `search` |
+| discount aliases | `GET /discount-aliases`, `GET /discount-aliases/{id}` | `scale_id`, `search` |
+
+- `TicketData`: every field of `Ticket` with `net_weight_kg` and `final_weight_kg`, `product`, `participants` (`partner_type`, `name`, `alias_id`), `discounts` (`name`, `alias_id`, `measured_value`, `discount_percentage`, `weight_kg`), the stock fields, `third_party`, `corrected` (always `false` until #7), `created_at`, `deleted_at`. Not `sent_fingerprint`.
+- Decimals (`measured_value`, `discount_percentage`) are JSON strings (`"18.000"`) in requests and responses, read with `rust_decimal`'s `serde-str`: no floating point anywhere.
+- The two jobs and the subscribers act with `Actor::system(None, ticket_company_id)`. A ticket's stock transitions are its own transaction with its event and `ActionPerformed`.
+- Rule codes: from the doc, `ticket_conflict` (409, `UseCaseError::Conflict`), `invalid_responsible`, `scale_has_tickets`, `ticket_not_repostable`, `ticket_not_posted`, `ticket_in_stock`, `product_not_in_kilograms`; named here, `name_in_use` (scale name). Texts: question 2.
+
 ## 5. Scale automation integration
 
 ## 6. finance
