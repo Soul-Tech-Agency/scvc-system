@@ -128,6 +128,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn filters_by_request_id() {
+        let fake = FakeAudit::new();
+        let company_id = Uuid::now_v7();
+        let wanted = record(Some(company_id), 200, 1);
+        fake.state()
+            .requests
+            .extend([wanted.clone(), record(Some(company_id), 200, 2)]);
+
+        let response = ListRequestRecordsUseCase::new(fake)
+            .handle(
+                &owner(company_id),
+                request(RequestRecordFilter {
+                    request_id: Some(wanted.request_id()),
+                    ..RequestRecordFilter::default()
+                }),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.len(), 1);
+        assert_eq!(response.data[0].id(), wanted.id());
+        assert_eq!(response.meta.total, 1);
+    }
+
+    #[tokio::test]
     async fn requires_the_read_permission() {
         let result = ListRequestRecordsUseCase::new(FakeAudit::new())
             .handle(

@@ -238,6 +238,7 @@ async fn request_records_are_filtered_ordered_and_paged(pool: PgPool) {
                 route: Some("/partners/{id}".into()),
                 method: Some("POST".into()),
                 status: Some(500),
+                request_id: Some(records[1].request_id()),
             },
             &page(),
         )
@@ -245,6 +246,20 @@ async fn request_records_are_filtered_ordered_and_paged(pool: PgPool) {
         .unwrap();
     assert_eq!(filtered.total, 1);
     assert_eq!(filtered.items[0].id(), records[1].id());
+
+    let by_request = repository
+        .list(
+            company_id,
+            &RequestRecordFilter {
+                request_id: Some(records[0].request_id()),
+                ..RequestRecordFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(by_request.total, 1);
+    assert_eq!(by_request.items[0].id(), records[0].id());
 
     let second_page = repository
         .list(
