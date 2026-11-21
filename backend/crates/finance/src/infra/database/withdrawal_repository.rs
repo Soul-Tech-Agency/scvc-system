@@ -21,6 +21,7 @@ struct WithdrawalRow {
     withdrawn_on: NaiveDate,
     harvest_id: Option<Uuid>,
     status: String,
+    version: i64,
     created_at: DateTime<Utc>,
     fee_per_sack: Option<i64>,
     value: Option<i64>,
@@ -48,6 +49,7 @@ impl WithdrawalRow {
             },
             charge,
             CommercialStatus::parse(&self.status).map_err(corrupt)?,
+            self.version,
             self.created_at,
         )
         .map_err(corrupt)
@@ -57,7 +59,7 @@ impl WithdrawalRow {
 macro_rules! columns {
     () => {
         "SELECT w.id, w.company_id, w.movement_id, w.ticket_id, w.producer_id, w.product_id, w.quantity,
-       w.withdrawn_on, w.harvest_id, w.status, w.created_at, c.fee_per_sack, c.value
+       w.withdrawn_on, w.harvest_id, w.status, w.version, w.created_at, c.fee_per_sack, c.value
 FROM finance.withdrawals w
 LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id"
     };

@@ -131,6 +131,7 @@ pub(crate) struct Freight {
     id: Uuid,
     company_id: Uuid,
     draft: FreightDraft,
+    version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -160,13 +161,14 @@ impl Freight {
         draft: FreightDraft,
         now: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
-        Self::restore(Uuid::now_v7(), company_id, draft, now, None)
+        Self::restore(Uuid::now_v7(), company_id, draft, 0, now, None)
     }
 
     pub(crate) fn restore(
         id: Uuid,
         company_id: Uuid,
         draft: FreightDraft,
+        version: i64,
         created_at: DateTime<Utc>,
         deleted_at: Option<DateTime<Utc>>,
     ) -> Result<Self, DomainError> {
@@ -174,6 +176,7 @@ impl Freight {
             id,
             company_id,
             draft: validated(draft)?,
+            version,
             created_at,
             deleted_at,
         })
@@ -227,6 +230,18 @@ impl Freight {
 
     pub(crate) fn informed_value(&self) -> Option<i64> {
         self.draft.informed_value
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stored(&self) -> Self {
+        Self {
+            version: self.version + 1,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn version(&self) -> i64 {
+        self.version
     }
 
     pub(crate) fn created_at(&self) -> DateTime<Utc> {

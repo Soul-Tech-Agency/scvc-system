@@ -19,6 +19,7 @@ struct FreightRow {
     terms: String,
     company_pays: bool,
     informed_value: Option<i64>,
+    version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     method: Option<String>,
@@ -54,6 +55,7 @@ impl FreightRow {
                 payment,
                 informed_value: self.informed_value,
             },
+            self.version,
             self.created_at,
             self.deleted_at,
         )
@@ -64,7 +66,7 @@ impl FreightRow {
 macro_rules! columns {
     () => {
         "SELECT f.id, f.company_id, f.ticket_id, f.carrier_id, f.terms, f.company_pays, f.informed_value,
-       f.created_at, f.deleted_at, p.method, p.rate, p.measure, p.value, p.due_on
+       f.version, f.created_at, f.deleted_at, p.method, p.rate, p.measure, p.value, p.due_on
 FROM finance.freights f
 LEFT JOIN finance.freight_payments p ON p.freight_id = f.id"
     };

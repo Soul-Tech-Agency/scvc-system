@@ -31,6 +31,29 @@ fn upsert<T: Clone, S: PartialEq>(
     Ok(())
 }
 
+fn upsert_versioned<T: Clone, S: PartialEq>(
+    items: &mut Vec<T>,
+    write: &Write<T, S>,
+    id: impl Fn(&T) -> uuid::Uuid,
+    status: impl Fn(&T) -> S,
+    version: impl Fn(&T) -> i64,
+    stored: impl Fn(&T) -> T,
+) -> Result<(), RepositoryError> {
+    match write {
+        Write::Insert(_) => upsert(items, write, id, status),
+        Write::Update(entity, expected) => {
+            let slot = items
+                .iter_mut()
+                .find(|i| {
+                    id(i) == id(entity) && status(i) == *expected && version(i) == version(entity)
+                })
+                .ok_or_else(|| RepositoryError::Conflict("version".into()))?;
+            *slot = stored(entity);
+            Ok(())
+        }
+    }
+}
+
 impl State {
     fn check(&self, changes: &Changes) -> Result<Option<Refusal>, RepositoryError> {
         for write in &changes.purchases {
@@ -115,13 +138,27 @@ impl OperationWriter for FakeFinance {
             upsert(&mut next.sales, write, |s| s.id(), |s| s.status())?;
         }
         for write in &changes.withdrawals {
-            upsert(&mut next.withdrawals, write, |w| w.id(), |w| w.status())?;
+            upsert_versioned(
+                &mut next.withdrawals,
+                write,
+                |w| w.id(),
+                |w| w.status(),
+                |w| w.version(),
+                |w| w.stored(),
+            )?;
         }
         for write in &changes.input_purchases {
             upsert(&mut next.input_purchases, write, |p| p.id(), |p| p.status())?;
         }
         for write in &changes.freights {
-            upsert(&mut next.freights, write, |f| f.id(), |_| ())?;
+            upsert_versioned(
+                &mut next.freights,
+                write,
+                |f| f.id(),
+                |_| (),
+                |f| f.version(),
+                |f| f.stored(),
+            )?;
         }
         state.purchases = next.purchases;
         state.sales = next.sales;

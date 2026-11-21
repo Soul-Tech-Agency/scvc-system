@@ -297,7 +297,7 @@ async fn an_event_is_applied_once_and_a_movement_makes_one_sale(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
-async fn settings_and_withdrawals_are_written_together(pool: PgPool) {
+async fn settings_and_withdrawals_are_written_together_with_the_withdrawal_version(pool: PgPool) {
     let writer = PgOperationWriter::new(pool.clone());
     let settings = PgSettingsRepository::new(pool.clone());
     let withdrawals = PgWithdrawalRepository::new(pool.clone());
@@ -368,6 +368,26 @@ async fn settings_and_withdrawals_are_written_together(pool: PgPool) {
             .unwrap()
             .map(|t| t.amount()),
         Some(75_000)
+    );
+
+    let mut repriced = charged.clone();
+    repriced.charge_fee(300).unwrap();
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                withdrawals: vec![Write::Update(repriced, CommercialStatus::Priced)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+    assert_eq!(
+        withdrawals
+            .find(company_id, taken.id())
+            .await
+            .unwrap()
+            .map(|w| (w.version(), w.charge().map(|c| c.fee_per_sack()))),
+        Some((1, Some(250)))
     );
 }
 
@@ -481,7 +501,9 @@ async fn a_paid_input_purchase_settles_its_payable_in_the_same_transaction(pool:
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
-async fn a_freight_keeps_its_decimal_measure_and_a_removed_one_is_not_updated(pool: PgPool) {
+async fn a_freight_keeps_its_decimal_measure_and_a_stale_or_removed_one_is_not_updated(
+    pool: PgPool,
+) {
     let writer = PgOperationWriter::new(pool.clone());
     let freights = PgFreightRepository::new(pool.clone());
     let company_id = Uuid::now_v7();
@@ -545,10 +567,19 @@ async fn a_freight_keeps_its_decimal_measure_and_a_removed_one_is_not_updated(po
     );
     assert_eq!(
         freights.find(company_id, freight.id()).await.unwrap(),
-        Some(unpaid.clone())
+        Some(unpaid.stored())
     );
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                freights: vec![Write::Update(stored.clone(), ())],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
 
-    let mut removed = unpaid.clone();
+    let mut removed = unpaid.stored();
     removed.remove(Utc::now());
     done(
         writer

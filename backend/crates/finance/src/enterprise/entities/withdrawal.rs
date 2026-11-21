@@ -59,6 +59,7 @@ pub(crate) struct Withdrawal {
     draft: WithdrawalDraft,
     charge: Option<WithdrawalCharge>,
     status: CommercialStatus,
+    version: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -89,16 +90,19 @@ impl Withdrawal {
             draft,
             None,
             CommercialStatus::Pending,
+            0,
             Utc::now(),
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn restore(
         id: Uuid,
         company_id: Uuid,
         draft: WithdrawalDraft,
         charge: Option<WithdrawalCharge>,
         status: CommercialStatus,
+        version: i64,
         created_at: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
         positive("quantity", draft.quantity)?;
@@ -108,6 +112,7 @@ impl Withdrawal {
             draft,
             charge,
             status,
+            version,
             created_at,
         })
     }
@@ -194,6 +199,18 @@ impl Withdrawal {
 
     pub(crate) fn status(&self) -> CommercialStatus {
         self.status
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stored(&self) -> Self {
+        Self {
+            version: self.version + 1,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn version(&self) -> i64 {
+        self.version
     }
 
     pub(crate) fn created_at(&self) -> DateTime<Utc> {

@@ -62,11 +62,12 @@ INSERT INTO finance.sale_items (sale_id, line, company_id, quantity, price_per_s
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
 
 const INSERT_WITHDRAWAL: &str = "
-INSERT INTO finance.withdrawals (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity, withdrawn_on, harvest_id, status, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
+INSERT INTO finance.withdrawals (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity, withdrawn_on, harvest_id, status, version, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)";
 
 const UPDATE_WITHDRAWAL: &str = "
-UPDATE finance.withdrawals SET status = $3 WHERE company_id = $1 AND id = $2 AND status = $4";
+UPDATE finance.withdrawals SET status = $3, version = version + 1
+WHERE company_id = $1 AND id = $2 AND status = $4 AND version = $5";
 
 const DELETE_CHARGE: &str = "DELETE FROM finance.withdrawal_charges WHERE withdrawal_id = $1";
 
@@ -86,13 +87,14 @@ INSERT INTO finance.input_purchase_items (input_purchase_id, line, company_id, p
 VALUES ($1, $2, $3, $4, $5, $6)";
 
 const INSERT_FREIGHT: &str = "
-INSERT INTO finance.freights (id, company_id, ticket_id, carrier_id, terms, company_pays, informed_value, created_at, deleted_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)";
+INSERT INTO finance.freights (id, company_id, ticket_id, carrier_id, terms, company_pays, informed_value, version, created_at, deleted_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)";
 
 const UPDATE_FREIGHT: &str = "
 UPDATE finance.freights
-SET carrier_id = $3, terms = $4, company_pays = $5, informed_value = $6, deleted_at = $7
-WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL";
+SET carrier_id = $3, terms = $4, company_pays = $5, informed_value = $6, deleted_at = $7,
+    version = version + 1
+WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL AND version = $8";
 
 const DELETE_FREIGHT_PAYMENT: &str = "DELETE FROM finance.freight_payments WHERE freight_id = $1";
 
@@ -363,6 +365,7 @@ async fn write_withdrawal(
                 .bind(withdrawal.withdrawn_on())
                 .bind(withdrawal.harvest_id())
                 .bind(withdrawal.status().as_str())
+                .bind(withdrawal.version())
                 .bind(withdrawal.created_at())
                 .execute(&mut *conn)
                 .await?;
@@ -374,8 +377,9 @@ async fn write_withdrawal(
                     .bind(withdrawal.company_id())
                     .bind(withdrawal.id())
                     .bind(withdrawal.status().as_str())
-                    .bind(expected.as_str()),
-                "withdrawals_status",
+                    .bind(expected.as_str())
+                    .bind(withdrawal.version()),
+                "withdrawals_version",
             )
             .await?;
             sqlx::query(DELETE_CHARGE)
@@ -467,6 +471,7 @@ async fn write_freight(
                 .bind(freight.terms().as_str())
                 .bind(freight.company_pays())
                 .bind(freight.informed_value())
+                .bind(freight.version())
                 .bind(freight.created_at())
                 .bind(freight.deleted_at())
                 .execute(&mut *conn)
@@ -482,8 +487,9 @@ async fn write_freight(
                     .bind(freight.terms().as_str())
                     .bind(freight.company_pays())
                     .bind(freight.informed_value())
-                    .bind(freight.deleted_at()),
-                "freights_removed",
+                    .bind(freight.deleted_at())
+                    .bind(freight.version()),
+                "freights_version",
             )
             .await?;
             sqlx::query(DELETE_FREIGHT_PAYMENT)
