@@ -1,3 +1,4 @@
+mod audit_partitions;
 mod auth_cleanup;
 mod unconfirmed_users;
 
@@ -12,6 +13,7 @@ use sqlx::pool::PoolConnection;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+pub use audit_partitions::AuditPartitionsJob;
 pub use auth_cleanup::AuthCleanupJob;
 pub use unconfirmed_users::UnconfirmedUsersJob;
 
@@ -79,6 +81,33 @@ pub async fn run_once(pool: &PgPool, job: &dyn Job) {
     }
 }
 
+pub async fn run_required(pool: &PgPool, job: &dyn Job) -> Result<String, JobError> {
+    let mut conn = pool.acquire().await?;
+    lock(&mut conn, job.lock_key()).await?;
+    let outcome = job.run().await;
+    if let Err(error) = unlock(&mut conn, job.lock_key()).await {
+        tracing::error!(job = job.name(), error = %error, "job could not release its lock");
+        drop(conn.detach());
+    }
+    Ok(outcome?)
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum JobError {
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+    #[error(transparent)]
+    UseCase(#[from] UseCaseError),
+}
+
+async fn lock(conn: &mut PoolConnection<Postgres>, key: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(key)
+        .execute(&mut **conn)
+        .await?;
+    Ok(())
+}
+
 async fn try_lock(conn: &mut PoolConnection<Postgres>, key: i64) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
         .bind(key)
@@ -138,6 +167,42 @@ mod tests {
 
     #[sqlx::test(migrations = false)]
     #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn run_required_runs_and_releases_the_lock(pool: PgPool) {
+        let job = Counter {
+            runs: AtomicUsize::new(0),
+        };
+
+        assert_eq!(run_required(&pool, &job).await.unwrap(), "done");
+
+        assert_eq!(job.runs.load(Ordering::SeqCst), 1);
+        let mut other = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut other, 42).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn run_required_waits_for_the_lock(pool: PgPool) {
+        let job = Arc::new(Counter {
+            runs: AtomicUsize::new(0),
+        });
+        let mut holder = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut holder, 42).await.unwrap());
+        let waiting = {
+            let pool = pool.clone();
+            let job = job.clone();
+            tokio::spawn(async move { run_required(&pool, job.as_ref()).await.is_ok() })
+        };
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(job.runs.load(Ordering::SeqCst), 0);
+
+        unlock(&mut holder, 42).await.unwrap();
+
+        assert!(waiting.await.unwrap());
+        assert_eq!(job.runs.load(Ordering::SeqCst), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn skips_when_another_instance_holds_the_lock(pool: PgPool) {
         let job = Counter {
             runs: AtomicUsize::new(0),
@@ -174,6 +239,19 @@ mod qa_tests {
         async fn run(&self) -> Result<String, UseCaseError> {
             Err(UseCaseError::NotFound("thing"))
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn run_required_returns_the_failure_and_releases_the_lock(pool: PgPool) {
+        let result = run_required(&pool, &Failing).await;
+
+        assert!(matches!(
+            result,
+            Err(JobError::UseCase(UseCaseError::NotFound("thing")))
+        ));
+        let mut other = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut other, 43).await.unwrap());
     }
 
     #[sqlx::test(migrations = false)]

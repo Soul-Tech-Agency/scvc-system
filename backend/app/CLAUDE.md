@@ -36,6 +36,7 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | Variable | Use |
 |---|---|
 | `DATABASE_URL` | Postgres |
+| `DATABASE_MAX_CONNECTIONS` | the pool's maximum connections; optional, 20 by default. The dispatcher, the jobs, and the audit layer each take their own connections, so keep it above the expected concurrent requests plus about 5 |
 | `BIND_ADDRESS` | where the API listens (e.g., `0.0.0.0:8080`) |
 | `APP_ENV` | `development` or `production`. In development, messages go to the log instead of being sent (`notification`), and `auth` also logs codes |
 | `APP_NAME` | the system's name in messages to users |

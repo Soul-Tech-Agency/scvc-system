@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use axum::http::HeaderValue;
 
 const MIN_SECRET_BYTES: usize = 32;
+const DEFAULT_MAX_CONNECTIONS: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -29,20 +30,49 @@ impl ClientIpHeader {
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,
+    pub database_max_connections: u32,
     pub bind_address: SocketAddr,
     pub app_env: AppEnv,
+    pub app_name: String,
     pub allowed_origins: Vec<HeaderValue>,
     pub client_ip_header: ClientIpHeader,
     pub auth_code_secret: Vec<u8>,
+    pub messaging: Option<Messaging>,
+}
+
+#[derive(Clone)]
+pub struct Messaging {
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    pub smtp_username: String,
+    pub smtp_password: String,
+    pub smtp_from: String,
+    pub evolution_api_url: String,
+    pub evolution_instance: String,
+    pub evolution_instance_token: String,
+}
+
+impl fmt::Debug for Messaging {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Messaging")
+            .field("smtp_host", &self.smtp_host)
+            .field("smtp_port", &self.smtp_port)
+            .field("evolution_api_url", &self.evolution_api_url)
+            .field("evolution_instance", &self.evolution_instance)
+            .finish_non_exhaustive()
+    }
 }
 
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
+            .field("database_max_connections", &self.database_max_connections)
             .field("bind_address", &self.bind_address)
             .field("app_env", &self.app_env)
+            .field("app_name", &self.app_name)
             .field("allowed_origins", &self.allowed_origins)
             .field("client_ip_header", &self.client_ip_header)
+            .field("messaging", &self.messaging)
             .finish_non_exhaustive()
     }
 }
@@ -69,6 +99,23 @@ impl Config {
 
         let database_url = required("DATABASE_URL")?;
 
+        let database_max_connections = match lookup("DATABASE_MAX_CONNECTIONS")
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            None => DEFAULT_MAX_CONNECTIONS,
+            Some(value) => value
+                .parse::<u32>()
+                .ok()
+                .filter(|count| *count > 0)
+                .ok_or_else(|| {
+                    invalid(
+                        "DATABASE_MAX_CONNECTIONS",
+                        "expected a whole number greater than 0",
+                    )
+                })?,
+        };
+
         let bind_address = required("BIND_ADDRESS")?
             .trim()
             .parse()
@@ -79,6 +126,8 @@ impl Config {
             "production" => AppEnv::Production,
             _ => return Err(invalid("APP_ENV", "expected development or production")),
         };
+
+        let app_name = required("APP_NAME")?.trim().to_string();
 
         let allowed_origins = required("ALLOWED_ORIGINS")?
             .split(',')
@@ -122,13 +171,35 @@ impl Config {
             return Err(invalid("AUTH_CODE_SECRET", "expected at least 32 bytes"));
         }
 
+        let messaging = match app_env {
+            AppEnv::Development => None,
+            AppEnv::Production => Some(Messaging {
+                smtp_host: required("SMTP_HOST")?.trim().to_string(),
+                smtp_port: required("SMTP_PORT")?
+                    .trim()
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|port| *port > 0)
+                    .ok_or_else(|| invalid("SMTP_PORT", "expected a port such as 465 or 587"))?,
+                smtp_username: required("SMTP_USERNAME")?,
+                smtp_password: required("SMTP_PASSWORD")?,
+                smtp_from: required("SMTP_FROM")?.trim().to_string(),
+                evolution_api_url: required("EVOLUTION_API_URL")?.trim().to_string(),
+                evolution_instance: required("EVOLUTION_INSTANCE")?.trim().to_string(),
+                evolution_instance_token: required("EVOLUTION_INSTANCE_TOKEN")?,
+            }),
+        };
+
         Ok(Self {
             database_url,
+            database_max_connections,
             bind_address,
             app_env,
+            app_name,
             allowed_origins,
             client_ip_header,
             auth_code_secret,
+            messaging,
         })
     }
 }
@@ -151,6 +222,15 @@ mod tests {
                 Some("https://app.example.com, https://admin.example.com/"),
             ),
             ("AUTH_CODE_SECRET", Some(SECRET)),
+            ("APP_NAME", Some("Armazém")),
+            ("SMTP_HOST", Some("smtp.example.com")),
+            ("SMTP_PORT", Some("587")),
+            ("SMTP_USERNAME", Some("mailer")),
+            ("SMTP_PASSWORD", Some("smtp-password-value")),
+            ("SMTP_FROM", Some("Armazém <no-reply@example.com>")),
+            ("EVOLUTION_API_URL", Some("https://evolution.example.com")),
+            ("EVOLUTION_INSTANCE", Some("armazem")),
+            ("EVOLUTION_INSTANCE_TOKEN", Some("evolution-token-value")),
         ]);
         for (name, value) in overrides {
             values.insert(name, *value);
@@ -173,6 +253,82 @@ mod tests {
         );
         assert_eq!(config.client_ip_header, ClientIpHeader::XForwardedFor);
         assert_eq!(config.auth_code_secret, SECRET.as_bytes());
+        assert_eq!(config.app_name, "Armazém");
+        assert_eq!(config.database_max_connections, 20);
+        let messaging = config.messaging.unwrap();
+        assert_eq!(messaging.smtp_host, "smtp.example.com");
+        assert_eq!(messaging.smtp_port, 587);
+        assert_eq!(messaging.smtp_from, "Armazém <no-reply@example.com>");
+        assert_eq!(messaging.evolution_api_url, "https://evolution.example.com");
+        assert_eq!(messaging.evolution_instance, "armazem");
+        assert_eq!(messaging.evolution_instance_token, "evolution-token-value");
+    }
+
+    #[test]
+    fn production_needs_every_messaging_variable() {
+        for name in [
+            "SMTP_HOST",
+            "SMTP_PORT",
+            "SMTP_USERNAME",
+            "SMTP_PASSWORD",
+            "SMTP_FROM",
+            "EVOLUTION_API_URL",
+            "EVOLUTION_INSTANCE",
+            "EVOLUTION_INSTANCE_TOKEN",
+        ] {
+            assert_eq!(env(&[(name, None)]).err(), Some(ConfigError::Missing(name)));
+        }
+    }
+
+    #[test]
+    fn development_ignores_the_messaging_variables() {
+        let config = env(&[
+            ("APP_ENV", Some("development")),
+            ("SMTP_HOST", None),
+            ("SMTP_PORT", Some("not a port")),
+            ("EVOLUTION_INSTANCE_TOKEN", None),
+        ])
+        .unwrap();
+
+        assert!(config.messaging.is_none());
+    }
+
+    #[test]
+    fn rejects_an_invalid_smtp_port() {
+        for port in ["0", "70000", "smtp"] {
+            assert!(matches!(
+                env(&[("SMTP_PORT", Some(port))]),
+                Err(ConfigError::Invalid {
+                    name: "SMTP_PORT",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn reads_the_pool_size() {
+        assert_eq!(
+            env(&[("DATABASE_MAX_CONNECTIONS", Some(" 50 "))])
+                .unwrap()
+                .database_max_connections,
+            50
+        );
+        assert_eq!(
+            env(&[("DATABASE_MAX_CONNECTIONS", Some(""))])
+                .unwrap()
+                .database_max_connections,
+            20
+        );
+        for value in ["0", "-1", "many"] {
+            assert!(matches!(
+                env(&[("DATABASE_MAX_CONNECTIONS", Some(value))]),
+                Err(ConfigError::Invalid {
+                    name: "DATABASE_MAX_CONNECTIONS",
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]
@@ -183,6 +339,7 @@ mod tests {
             "APP_ENV",
             "ALLOWED_ORIGINS",
             "AUTH_CODE_SECRET",
+            "APP_NAME",
         ] {
             assert_eq!(env(&[(name, None)]).err(), Some(ConfigError::Missing(name)));
         }
@@ -297,5 +454,8 @@ mod tests {
 
         assert!(!output.contains(SECRET));
         assert!(!output.contains("postgres://"));
+        assert!(!output.contains("smtp-password-value"));
+        assert!(!output.contains("evolution-token-value"));
+        assert!(!output.contains("mailer"));
     }
 }

@@ -15,14 +15,18 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
+use sqlx::postgres::PgPoolOptions;
 use tokio::sync::watch;
 use utoipa::OpenApi;
 use uuid::Uuid;
 
-use crate::adapters::PartyUserDirectory;
+use crate::adapters::{
+    PartyCompanyDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
+    PartyRecipientDirectory, PartyUserDirectory,
+};
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
-use crate::jobs::{AuthCleanupJob, Job, UnconfirmedUsersJob};
+use crate::jobs::{AuditPartitionsJob, AuthCleanupJob, Job, UnconfirmedUsersJob};
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
 };
@@ -51,29 +55,40 @@ async fn main() -> ExitCode {
 }
 
 fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
-    vec![party::ApiDoc::openapi(), auth::ApiDoc::openapi()]
+    vec![
+        party::ApiDoc::openapi(),
+        auth::ApiDoc::openapi(),
+        audit::ApiDoc::openapi(),
+        inventory::ApiDoc::openapi(),
+    ]
 }
 
 fn permission_catalog() -> Arc<[&'static str]> {
     party::PERMISSIONS
         .iter()
         .chain(auth::PERMISSIONS)
+        .chain(notification::PERMISSIONS)
+        .chain(audit::PERMISSIONS)
+        .chain(inventory::PERMISSIONS)
         .copied()
         .collect()
 }
 
 async fn serve() -> ExitCode {
     let _ = dotenvy::dotenv();
-    let configured = Config::from_env(|name| std::env::var(name).ok())
-        .and_then(|config| auth_config(&config).map(|auth_config| (config, auth_config)));
-    let (config, auth_config) = match configured {
+    let configured = Config::from_env(|name| std::env::var(name).ok()).and_then(|config| {
+        let auth_config = auth_config(&config)?;
+        let gateway = message_gateway(&config)?;
+        Ok((config, auth_config, gateway))
+    });
+    let (config, auth_config, gateway) = match configured {
         Ok(configured) => configured,
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::FAILURE;
         }
     };
-    match run(config, auth_config).await {
+    match run(config, auth_config, gateway).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %error, "the server stopped with an error");
@@ -85,11 +100,24 @@ async fn serve() -> ExitCode {
 async fn run(
     config: Config,
     auth_config: auth::AuthConfig,
+    gateway: Arc<dyn notification::MessageGateway>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = PgPool::connect(&config.database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(config.database_max_connections)
+        .connect(&config.database_url)
+        .await?;
     MIGRATOR.run(&pool).await?;
     party::migrate(&pool).await?;
     auth::migrate(&pool).await?;
+    notification::migrate(&pool).await?;
+    audit::migrate(&pool).await?;
+    inventory::migrate(&pool).await?;
+
+    let audit_partitions: Arc<dyn Job> = Arc::new(AuditPartitionsJob::new(
+        audit::ensure_partitions_usecase(pool.clone()),
+    ));
+    let outcome = jobs::run_required(&pool, audit_partitions.as_ref()).await?;
+    tracing::info!(job = audit_partitions.name(), outcome, "job finished");
 
     let catalog = permission_catalog();
     let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
@@ -102,6 +130,19 @@ async fn run(
         .merge(restrict_to_kinds(
             auth::router(pool.clone(), users, catalog, auth_config.clone()),
             auth::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            audit::router(pool.clone()),
+            audit::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            inventory::router(
+                pool.clone(),
+                Arc::new(PartyPartnerDirectory::new(pool.clone())),
+                Arc::new(PartyMembershipDirectory::new(pool.clone())),
+                Arc::new(PartyCompanyDirectory::new(pool.clone())),
+            ),
+            inventory::COMPANY_KINDS,
         ))
         .method_not_allowed_fallback(|| async { middleware::method_not_allowed() })
         .fallback(|| async { middleware::not_found() });
@@ -124,7 +165,17 @@ async fn run(
 
     let mut subscribers = party::subscribers(pool.clone());
     subscribers.extend(auth::subscribers(pool.clone(), auth_config));
+    subscribers.extend(notification::subscribers(
+        pool.clone(),
+        gateway,
+        Arc::new(PartyRecipientDirectory::new(pool.clone())),
+        notification::NotificationConfig {
+            app_name: config.app_name.clone(),
+        },
+    ));
+    subscribers.extend(audit::subscribers(pool.clone()));
     let jobs: Vec<Arc<dyn Job>> = vec![
+        audit_partitions,
         Arc::new(UnconfirmedUsersJob::new(
             party::purge_unconfirmed_users_usecase(pool.clone()),
         )),
@@ -259,6 +310,39 @@ async fn requeue_failed(args: &[String]) -> ExitCode {
     }
 }
 
+fn message_gateway(config: &Config) -> Result<Arc<dyn notification::MessageGateway>, ConfigError> {
+    let Some(messaging) = &config.messaging else {
+        return Ok(Arc::new(notification::ChannelRouter::new(
+            Arc::new(notification::LogGateway::new()),
+            Arc::new(notification::LogGateway::new()),
+        )));
+    };
+    let smtp = notification::SmtpGateway::new(notification::SmtpConfig {
+        host: messaging.smtp_host.clone(),
+        port: messaging.smtp_port,
+        username: messaging.smtp_username.clone(),
+        password: messaging.smtp_password.clone(),
+        from: messaging.smtp_from.clone(),
+    })
+    .map_err(|error| ConfigError::Invalid {
+        name: "SMTP_*",
+        reason: error.to_string(),
+    })?;
+    let evolution = notification::EvolutionGateway::new(notification::EvolutionConfig {
+        api_url: messaging.evolution_api_url.clone(),
+        instance: messaging.evolution_instance.clone(),
+        instance_token: messaging.evolution_instance_token.clone(),
+    })
+    .map_err(|error| ConfigError::Invalid {
+        name: "EVOLUTION_*",
+        reason: error.to_string(),
+    })?;
+    Ok(Arc::new(notification::ChannelRouter::new(
+        Arc::new(smtp),
+        Arc::new(evolution),
+    )))
+}
+
 fn auth_config(config: &Config) -> Result<auth::AuthConfig, ConfigError> {
     auth::AuthConfig::new(
         config.auth_code_secret.clone(),
@@ -330,13 +414,25 @@ mod tests {
     fn config(app_env: AppEnv) -> Config {
         Config {
             database_url: "postgres://localhost/unused".into(),
+            database_max_connections: 20,
             bind_address: "127.0.0.1:8080".parse().unwrap(),
             app_env,
+            app_name: "Armazém".into(),
             allowed_origins: vec![axum::http::HeaderValue::from_static(
                 "https://app.example.com",
             )],
             client_ip_header: crate::config::ClientIpHeader::XForwardedFor,
             auth_code_secret: vec![7; 32],
+            messaging: (app_env == AppEnv::Production).then(|| crate::config::Messaging {
+                smtp_host: "smtp.example.com".into(),
+                smtp_port: 587,
+                smtp_username: "mailer".into(),
+                smtp_password: "smtp-password".into(),
+                smtp_from: "Armazém <no-reply@example.com>".into(),
+                evolution_api_url: "https://evolution.example.com".into(),
+                evolution_instance: "armazem".into(),
+                evolution_instance_token: "token".into(),
+            }),
         }
     }
 
@@ -363,6 +459,55 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn builds_the_message_gateway_for_each_environment() {
+        assert!(message_gateway(&config(AppEnv::Development)).is_ok());
+        assert!(message_gateway(&config(AppEnv::Production)).is_ok());
+    }
+
+    #[test]
+    fn an_invalid_smtp_sender_is_a_configuration_error() {
+        let mut config = config(AppEnv::Production);
+        if let Some(messaging) = config.messaging.as_mut() {
+            messaging.smtp_from = "not an address".into();
+        }
+
+        assert!(matches!(
+            message_gateway(&config),
+            Err(ConfigError::Invalid { name: "SMTP_*", .. })
+        ));
+    }
+
+    #[test]
+    fn an_invalid_evolution_url_is_a_configuration_error() {
+        let mut config = config(AppEnv::Production);
+        if let Some(messaging) = config.messaging.as_mut() {
+            messaging.evolution_api_url = "not a url".into();
+        }
+
+        assert!(matches!(
+            message_gateway(&config),
+            Err(ConfigError::Invalid {
+                name: "EVOLUTION_*",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_catalog_has_every_modules_permissions() {
+        let catalog = permission_catalog();
+
+        for permission in party::PERMISSIONS
+            .iter()
+            .chain(auth::PERMISSIONS)
+            .chain(audit::PERMISSIONS)
+            .chain(inventory::PERMISSIONS)
+        {
+            assert!(catalog.contains(permission));
+        }
     }
 
     #[sqlx::test(migrations = false)]
