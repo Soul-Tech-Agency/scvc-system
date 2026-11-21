@@ -800,3 +800,119 @@ async fn a_lousa_leaving_a_sale_waiting_or_a_sale_missing_the_lousa_in_effect_wr
             .await,
     );
 }
+
+fn taken(company_id: Uuid) -> Withdrawal {
+    Withdrawal::new(
+        company_id,
+        Uuid::now_v7(),
+        None,
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        6_000_000,
+        Utc::now(),
+        None,
+    )
+    .unwrap()
+}
+
+async fn withdrawals_of(pool: &PgPool, company_id: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM finance.withdrawals WHERE company_id = $1")
+        .bind(company_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_pricing_change_waits_for_its_companys_settings_lock_and_conflicts_once_they_change(
+    pool: PgPool,
+) {
+    let writer = std::sync::Arc::new(PgOperationWriter::new(pool.clone()));
+    let settings = PgSettingsRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let other_company = Uuid::now_v7();
+    let read = settings.get(company_id, &action(company_id)).await.unwrap();
+    let other_read = settings
+        .get(other_company, &action(other_company))
+        .await
+        .unwrap();
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM finance.settings WHERE company_id = $1 FOR UPDATE")
+        .bind(company_id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE finance.settings SET drying_cleaning_fee_per_sack = 300 WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .execute(&mut *holder)
+    .await
+    .unwrap();
+
+    let waiting = tokio::spawn({
+        let writer = writer.clone();
+        let changes = Changes {
+            settings_read: Some(read),
+            withdrawals: vec![Write::Insert(taken(company_id))],
+            actions: vec![action(Uuid::nil())],
+            ..Changes::default()
+        };
+        async move { writer.commit(changes).await }
+    });
+    let other = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        writer.commit(Changes {
+            settings_read: Some(other_read),
+            withdrawals: vec![Write::Insert(taken(other_company))],
+            actions: vec![action(Uuid::nil())],
+            ..Changes::default()
+        }),
+    )
+    .await
+    .expect("another company's change must not wait for this company's lock");
+    done(other);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished());
+    holder.commit().await.unwrap();
+
+    assert!(conflict(waiting.await.unwrap()));
+    assert_eq!(withdrawals_of(&pool, company_id).await, 0);
+    assert_eq!(withdrawals_of(&pool, other_company).await, 1);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn two_settings_updates_decided_on_the_same_read_let_only_one_through(pool: PgPool) {
+    let writer = PgOperationWriter::new(pool.clone());
+    let settings = PgSettingsRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let read = settings.get(company_id, &action(company_id)).await.unwrap();
+    let update = |markup| Changes {
+        settings_read: Some(read.clone()),
+        settings: Some(Settings::restore(company_id, markup, None).unwrap()),
+        actions: vec![action(Uuid::nil())],
+        ..Changes::default()
+    };
+
+    let (first, second) = tokio::join!(writer.commit(update(1_100)), writer.commit(update(1_200)));
+
+    let results = [first, second];
+    assert_eq!(
+        results
+            .iter()
+            .filter(|r| matches!(r, Ok(crate::application::repositories::Outcome::Done(true))))
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|r| matches!(r, Err(shared_kernel::RepositoryError::Conflict(_))))
+            .count(),
+        1
+    );
+    let stored = settings.get(company_id, &action(company_id)).await.unwrap();
+    assert!([1_100, 1_200].contains(&stored.withdrawal_markup_per_sack()));
+}
