@@ -57,7 +57,17 @@ impl fmt::Debug for Messaging {
         f.debug_struct("Messaging")
             .field("smtp_host", &self.smtp_host)
             .field("smtp_port", &self.smtp_port)
-            .field("evolution_api_url", &self.evolution_api_url)
+            .field(
+                "evolution_api_host",
+                &self
+                    .evolution_api_url
+                    .split_once("://")
+                    .map(|(_, rest)| rest)
+                    .unwrap_or_default()
+                    .split(['/', '?', '#'])
+                    .next()
+                    .and_then(|authority| authority.rsplit('@').next()),
+            )
             .field("evolution_instance", &self.evolution_instance)
             .finish_non_exhaustive()
     }
@@ -457,5 +467,23 @@ mod tests {
         assert!(!output.contains("smtp-password-value"));
         assert!(!output.contains("evolution-token-value"));
         assert!(!output.contains("mailer"));
+        assert!(output.contains("evolution.example.com"));
+    }
+
+    #[test]
+    fn debug_shows_only_the_evolution_host() {
+        let output = format!(
+            "{:?}",
+            env(&[(
+                "EVOLUTION_API_URL",
+                Some("https://evouser:url-secret@evolution.example.com/api?key=abc")
+            )])
+            .unwrap()
+        );
+
+        assert!(output.contains("evolution.example.com"));
+        assert!(!output.contains("url-secret"));
+        assert!(!output.contains("evouser"));
+        assert!(!output.contains("key=abc"));
     }
 }

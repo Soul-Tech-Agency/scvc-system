@@ -311,12 +311,16 @@ async fn requeue_failed(args: &[String]) -> ExitCode {
 }
 
 fn message_gateway(config: &Config) -> Result<Arc<dyn notification::MessageGateway>, ConfigError> {
-    let Some(messaging) = &config.messaging else {
+    if config.app_env == AppEnv::Development {
         return Ok(Arc::new(notification::ChannelRouter::new(
             Arc::new(notification::LogGateway::new()),
             Arc::new(notification::LogGateway::new()),
         )));
-    };
+    }
+    let messaging = config
+        .messaging
+        .as_ref()
+        .ok_or(ConfigError::Missing("SMTP_HOST"))?;
     let smtp = notification::SmtpGateway::new(notification::SmtpConfig {
         host: messaging.smtp_host.clone(),
         port: messaging.smtp_port,
@@ -465,6 +469,19 @@ mod tests {
     fn builds_the_message_gateway_for_each_environment() {
         assert!(message_gateway(&config(AppEnv::Development)).is_ok());
         assert!(message_gateway(&config(AppEnv::Production)).is_ok());
+    }
+
+    #[test]
+    fn production_never_falls_back_to_the_log_gateway() {
+        let config = Config {
+            messaging: None,
+            ..config(AppEnv::Production)
+        };
+
+        assert!(matches!(
+            message_gateway(&config),
+            Err(ConfigError::Missing("SMTP_HOST"))
+        ));
     }
 
     #[test]
