@@ -141,81 +141,6 @@ CREATE INDEX settlements_company_settled_idx ON finance.settlements (company_id,
 CREATE INDEX settlements_title_idx ON finance.settlements (title_id);
 CREATE INDEX settlements_account_idx ON finance.settlements (account_id);
 
-CREATE TABLE finance.contracts (
-  id                UUID PRIMARY KEY,
-  company_id        UUID NOT NULL,
-  kind              TEXT NOT NULL,
-  partner_id        UUID NOT NULL,
-  product_id        UUID NOT NULL,
-  harvest_id        UUID NOT NULL,
-  quantity          BIGINT NOT NULL,
-  pricing           TEXT NOT NULL,
-  price_per_sack    BIGINT,
-  premium           BIGINT,
-  payment_modality  TEXT NOT NULL,
-  payment_term_days INT,
-  payment_due_on    DATE,
-  delivery_from     DATE NOT NULL,
-  delivery_until    DATE NOT NULL,
-  notes             TEXT,
-  closed_at         TIMESTAMPTZ,
-  created_at        TIMESTAMPTZ NOT NULL,
-  deleted_at        TIMESTAMPTZ,
-  CONSTRAINT contracts_kind_check CHECK (kind IN ('purchase', 'sale')),
-  CONSTRAINT contracts_quantity_check CHECK (quantity > 0),
-  CONSTRAINT contracts_pricing_check CHECK (
-    (pricing = 'fixed' AND price_per_sack IS NOT NULL AND price_per_sack > 0 AND premium IS NULL)
-    OR (pricing = 'to_be_fixed' AND price_per_sack IS NULL
-        AND ((kind = 'purchase' AND premium IS NOT NULL AND premium >= 0) OR (kind = 'sale' AND premium IS NULL)))
-  ),
-  CONSTRAINT contracts_payment_modality_check CHECK (
-    payment_modality IN ('term', 'on_fixation', 'on_delivery')
-    AND (payment_modality <> 'on_fixation' OR pricing = 'to_be_fixed')
-  ),
-  CONSTRAINT contracts_payment_term_check CHECK (
-    (payment_modality = 'term' AND ((payment_term_days IS NULL) <> (payment_due_on IS NULL)))
-    OR (payment_modality = 'on_fixation' AND payment_term_days IS NOT NULL AND payment_due_on IS NULL)
-    OR (payment_modality = 'on_delivery' AND payment_term_days IS NULL AND payment_due_on IS NULL)
-  ),
-  CONSTRAINT contracts_payment_term_days_check CHECK (payment_term_days IS NULL OR payment_term_days >= 0),
-  CONSTRAINT contracts_delivery_check CHECK (delivery_until >= delivery_from),
-  CONSTRAINT contracts_company_id_key UNIQUE (company_id, id)
-);
-
-CREATE INDEX contracts_company_created_idx ON finance.contracts (company_id, created_at DESC, id DESC);
-CREATE INDEX contracts_company_partner_idx ON finance.contracts (company_id, partner_id);
-
-CREATE TABLE finance.fixations (
-  id             UUID PRIMARY KEY,
-  company_id     UUID NOT NULL,
-  contract_id    UUID NOT NULL,
-  quantity       BIGINT NOT NULL,
-  price_per_sack BIGINT NOT NULL,
-  fixed_on       DATE NOT NULL,
-  created_at     TIMESTAMPTZ NOT NULL,
-  CONSTRAINT fixations_quantity_check CHECK (quantity > 0),
-  CONSTRAINT fixations_price_check CHECK (price_per_sack > 0),
-  CONSTRAINT fixations_company_id_key UNIQUE (company_id, id),
-  CONSTRAINT fixations_contract_fkey FOREIGN KEY (company_id, contract_id) REFERENCES finance.contracts (company_id, id)
-);
-
-CREATE INDEX fixations_contract_idx ON finance.fixations (contract_id, fixed_on, id);
-
-CREATE TABLE finance.contract_links (
-  id                   UUID PRIMARY KEY,
-  company_id           UUID NOT NULL,
-  sale_contract_id     UUID NOT NULL,
-  purchase_contract_id UUID NOT NULL,
-  quantity             BIGINT NOT NULL,
-  created_at           TIMESTAMPTZ NOT NULL,
-  CONSTRAINT contract_links_quantity_check CHECK (quantity > 0),
-  CONSTRAINT contract_links_pair_key UNIQUE (sale_contract_id, purchase_contract_id),
-  CONSTRAINT contract_links_sale_contract_fkey FOREIGN KEY (company_id, sale_contract_id) REFERENCES finance.contracts (company_id, id),
-  CONSTRAINT contract_links_purchase_contract_fkey FOREIGN KEY (company_id, purchase_contract_id) REFERENCES finance.contracts (company_id, id)
-);
-
-CREATE INDEX contract_links_purchase_contract_idx ON finance.contract_links (purchase_contract_id);
-
 CREATE TABLE finance.board_prices (
   id             UUID PRIMARY KEY,
   company_id     UUID NOT NULL,
@@ -251,8 +176,7 @@ CREATE TABLE finance.purchases (
   created_at   TIMESTAMPTZ NOT NULL,
   CONSTRAINT purchases_quantity_check CHECK (quantity > 0),
   CONSTRAINT purchases_status_check CHECK (status IN ('pending', 'priced', 'canceled', 'reverted')),
-  CONSTRAINT purchases_company_id_key UNIQUE (company_id, id),
-  CONSTRAINT purchases_contract_fkey FOREIGN KEY (company_id, contract_id) REFERENCES finance.contracts (company_id, id)
+  CONSTRAINT purchases_company_id_key UNIQUE (company_id, id)
 );
 
 CREATE INDEX purchases_company_purchased_idx ON finance.purchases (company_id, purchased_on DESC, id DESC);
@@ -314,8 +238,7 @@ CREATE TABLE finance.sales (
   CONSTRAINT sales_price_check CHECK (price_per_sack IS NULL OR (price_per_sack > 0 AND contract_id IS NULL)),
   CONSTRAINT sales_status_check CHECK (status IN ('pending', 'priced', 'canceled', 'reverted')),
   CONSTRAINT sales_movement_key UNIQUE (movement_id),
-  CONSTRAINT sales_company_id_key UNIQUE (company_id, id),
-  CONSTRAINT sales_contract_fkey FOREIGN KEY (company_id, contract_id) REFERENCES finance.contracts (company_id, id)
+  CONSTRAINT sales_company_id_key UNIQUE (company_id, id)
 );
 
 CREATE INDEX sales_company_sold_idx ON finance.sales (company_id, sold_on DESC, id DESC);
@@ -339,7 +262,6 @@ CREATE TABLE finance.sale_items (
     OR (price_per_sack IS NOT NULL AND price_per_sack > 0 AND value IS NOT NULL AND value >= 0)
   ),
   CONSTRAINT sale_items_sale_fkey FOREIGN KEY (company_id, sale_id) REFERENCES finance.sales (company_id, id) ON DELETE CASCADE,
-  CONSTRAINT sale_items_fixation_fkey FOREIGN KEY (company_id, fixation_id) REFERENCES finance.fixations (company_id, id),
   CONSTRAINT sale_items_board_price_fkey FOREIGN KEY (company_id, board_price_id) REFERENCES finance.board_prices (company_id, id)
 );
 
