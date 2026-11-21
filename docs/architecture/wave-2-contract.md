@@ -239,7 +239,7 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 |---|---|---|
 | accounts | `POST/GET /accounts`, `GET/PATCH/DELETE /accounts/{id}`, `POST /accounts/{id}/purge`, `POST /accounts/{id}/transfer` (body `to_account_id`, `amount`, `occurred_on`, `description`) | — (`name, id` order) |
 | transactions | `POST/GET /transactions`, `GET/DELETE /transactions/{id}` | `account_id`, `from`/`to`, `direction`, `category_id` |
-| titles | `POST/GET /titles`, `GET/PATCH/DELETE /titles/{id}`, `POST /titles/{id}/purge` | `kind`, `partner_id`, `category_id`, `status` (`open`, `overdue`, `settled`), `due_from`/`due_to`, `origin` |
+| titles | `POST/GET /titles`, `GET/PATCH/DELETE /titles/{id}`, `POST /titles/{id}/purge` | `kind`, `partner_id`, `category_id`, `status` (`open`, `overdue`, `settled`; about the title, see below), `due_from`/`due_to`, `origin` |
 | settlements | `POST/GET /settlements` (body `title_id`, `installment_number`, `account_id`, `amount`, `interest`, `discount`, `settled_on`), `GET/DELETE /settlements/{id}` | `title_id`, `account_id`, `from`/`to` |
 | categories | `POST/GET /categories`, `GET/PATCH/DELETE /categories/{id}` | `kind` |
 | report | `GET /finance/reports/categories?from=&to=` | — |
@@ -249,12 +249,13 @@ pub struct TicketInfo { pub id: Uuid, pub direction: String, pub net_weight_kg: 
 | sales | `GET /sales`, `GET/PATCH /sales/{id}`, `POST /sales/{id}/cancel` | `buyer_id`, `product_id`, `harvest_id`, `status`, `from`/`to` |
 | withdrawals | `GET /withdrawals`, `GET/PATCH /withdrawals/{id}` (body `fee_per_sack`), `POST /withdrawals/{id}/cancel` | `producer_id`, `product_id`, `harvest_id`, `status`, `from`/`to` |
 | input purchases | `POST/GET /input-purchases`, `GET /input-purchases/{id}` | `supplier_id`, `product_id`, `status`, `from`/`to` |
-| freights | `POST/GET /freights`, `GET/PATCH/DELETE /freights/{id}` | `ticket_id`, `carrier_id`, `company_pays`, `from`/`to` |
+| freights | `POST/GET /freights`, `GET/PATCH/DELETE /freights/{id}` | `ticket_id`, `carrier_id`, `company_pays`, `from`/`to` (on `created_at`) |
 
-- Periods on a date column (`occurred_on`, `due_on`, `settled_on`, `purchased_on`, `sold_on`, `withdrawn_on`, the report) take `from`/`to` as `YYYY-MM-DD`, both inclusive; on a time column (`effective_at`, `in_effect_at`), date-times with offset, `[from, to)` as in wave 1.
+- Periods on a date column (`occurred_on`, `due_on`, `settled_on`, `purchased_on`, `sold_on`, `withdrawn_on`, the report) take `from`/`to` as `YYYY-MM-DD`, both inclusive; on a time column (`effective_at`, `in_effect_at`, a freight's `created_at`), date-times with offset, `[from, to)` as in wave 1.
 - `POST /purchases` body: `producer_id`, `product_id`, `harvest_id` (or `null`), `quantity`, `purchased_on`, optional `spot_price` (`board_price_id` optional, `premium`), optional `installments` (`due_on`, `amount`). `PATCH /purchases/{id}` sets or clears `spot_price` while `Pending`.
 - `POST /input-purchases` body: `supplier_id`, `invoice_number`, `purchased_on`, `category_id`, `items` (`product_id`, `quantity`, `cost`), and exactly one of `installments` or `paid_from` (`account_id`, `settled_on`).
-- DTOs carry every field of their entity plus the computed ones of the doc: the account's `balance`; the title's `amount` and each installment's `settled`, `status`, and `overdue`; the purchase's, sale's, and withdrawal's items and `value`.
+- DTOs carry every field of their entity plus the computed ones of the doc: the account's `balance`; the title's `amount` and each installment's `settled`, `status` (`open`: nothing settled; `partial`; `settled`), and `overdue` (a flag: not settled and `due_on` before today, Brasília); the purchase's, sale's, and withdrawal's items and `value`.
+- The title list's `status` filter is about the title, not an installment's status: `open` = an installment not fully settled (`next_due_on IS NOT NULL`), so it includes partially settled and overdue titles; `overdue` = an installment not fully settled is past due (`next_due_on` before today); `settled` = all settled.
 - Rule codes from the doc: `category_kind_mismatch`, `account_has_balance`, `transaction_from_settlement`, `title_total_fixed`, `title_generated`, `title_has_settlements`, `purchase_not_pending`, `sale_not_pending`, `installments_total_mismatch`, `product_is_grain`, `board_price_not_in_effect`, `board_price_missing`, `board_price_in_use`, `system_category`, `category_in_use`, `insufficient_stock`; named here: `product_not_grain` (purchase or board price of a product outside `Grain`), `name_in_use` (account, category), `account_has_transactions` (account `purge`), `settlement_exceeds_installment`, `settlement_total_not_positive`, `transaction_before_opening`. Texts: question 2.
 
 ## 7. Additions to inventory and notification
@@ -377,6 +378,7 @@ Same rules as wave 1 (own schema and `_sqlx_migrations` table per module, `SET L
 | `product_is_grain` | Compras de insumo não aceitam produtos da categoria Grãos. |
 | `product_not_grain` | Este produto não é da categoria Grãos. |
 | `board_price_not_in_effect` | Esta lousa não estava em vigor nessa data. |
+| `board_price_missing` | Não há lousa de {produto} em vigor nesse momento. (from the finance doc) |
 | `board_price_in_use` | Esta lousa já foi usada em compras ou vendas. |
 | `system_category` | Categorias do sistema não podem ser excluídas. |
 | `category_in_use` | A categoria está em uso. |
