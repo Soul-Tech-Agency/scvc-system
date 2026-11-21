@@ -72,7 +72,7 @@ impl RegisterTitleUseCase {
         }
         checked_category(
             self.category_repository.as_ref(),
-            actor.company_id(),
+            actor,
             request.category_id,
             kind.category_kind(),
         )
@@ -128,12 +128,20 @@ mod tests {
         let ports = FakePorts::new();
         let company_id = Uuid::now_v7();
         let partner = ports.add_partner(company_id);
-        let freight = system_category(fake.as_ref(), company_id, SystemCategory::Freight)
-            .await
-            .unwrap();
-        let income = system_category(fake.as_ref(), company_id, SystemCategory::GrainSale)
-            .await
-            .unwrap();
+        let freight = system_category(
+            fake.as_ref(),
+            &shared_kernel::Actor::system(None, company_id),
+            SystemCategory::Freight,
+        )
+        .await
+        .unwrap();
+        let income = system_category(
+            fake.as_ref(),
+            &shared_kernel::Actor::system(None, company_id),
+            SystemCategory::GrainSale,
+        )
+        .await
+        .unwrap();
         let usecase = RegisterTitleUseCase::new(fake.clone(), fake.clone(), ports.clone());
 
         let title = usecase

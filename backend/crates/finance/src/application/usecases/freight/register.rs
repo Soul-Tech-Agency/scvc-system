@@ -55,12 +55,9 @@ impl RegisterFreightUseCase {
         let freight = Freight::new(company_id, draft, now)?;
         let title = match freight.payment() {
             Some(_) => {
-                let category_id = system_category(
-                    self.categories.as_ref(),
-                    company_id,
-                    SystemCategory::Freight,
-                )
-                .await?;
+                let category_id =
+                    system_category(self.categories.as_ref(), actor, SystemCategory::Freight)
+                        .await?;
                 payable(&freight, category_id, now)?
             }
             None => None,

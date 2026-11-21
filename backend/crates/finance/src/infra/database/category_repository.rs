@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{corrupt, refuse_conflict};
 use crate::application::repositories::{
-    CategoryFilter, CategoryRepository, CategoryTotals, Outcome, Refusal,
+    CategoryFilter, CategoryRepository, CategoryTotals, Outcome, Refusal, SeedAction,
 };
 use crate::enterprise::entities::Category;
 use crate::enterprise::value_objects::{CategoryKind, SystemCategory};
@@ -209,6 +209,7 @@ impl CategoryRepository for PgCategoryRepository {
         &self,
         company_id: Uuid,
         defaults: &[Category],
+        action: SeedAction,
     ) -> Result<(), RepositoryError> {
         let existing = system_keys(&self.pool, company_id).await?;
         if existing.len() == SystemCategory::ALL.len() {
@@ -233,8 +234,10 @@ impl CategoryRepository for PgCategoryRepository {
                 inserted.push(category.clone());
             }
         }
+        if !inserted.is_empty() {
+            outbox::enqueue(&mut tx, &action(&inserted), &[]).await?;
+        }
         tx.commit().await?;
-        let _ = inserted;
         Ok(())
     }
 

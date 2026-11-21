@@ -9,7 +9,9 @@ use crate::application::repositories::{
     CategoryRepository, Changes, OperationWriter, SettingsRepository, WithdrawalRepository, Write,
 };
 use crate::application::usecases::operations::withdrawal_title_change;
-use crate::application::usecases::{accepted, product_name, snapshot, system_category};
+use crate::application::usecases::{
+    accepted, product_name, settings_seed, snapshot, system_category,
+};
 use crate::enterprise::entities::Settings;
 use crate::enterprise::value_objects::{CommercialStatus, SystemCategory};
 
@@ -55,7 +57,10 @@ impl UpdateSettingsUseCase {
         actor.require_owner()?;
 
         let company_id = actor.company_id();
-        let mut settings = self.settings_repository.get(company_id).await?;
+        let mut settings = self
+            .settings_repository
+            .get(company_id, &settings_seed(actor))
+            .await?;
         let before = snapshot::settings(&settings);
         settings.update(
             request
@@ -80,7 +85,7 @@ impl UpdateSettingsUseCase {
             if !pending.is_empty() {
                 let category_id = system_category(
                     self.categories.as_ref(),
-                    company_id,
+                    actor,
                     SystemCategory::DryingCleaningFee,
                 )
                 .await?;
@@ -192,6 +197,6 @@ mod tests {
                 .map(|t| t.amount()),
             Some(25_000)
         );
-        assert_eq!(fake.actions().len(), 2);
+        assert_eq!(fake.operation_actions().len(), 2);
     }
 }

@@ -12,7 +12,9 @@ use crate::application::repositories::{
     WithdrawalRepository, Write,
 };
 use crate::application::usecases::operations::{sale_title, undo_title, withdrawal_title_change};
-use crate::application::usecases::{GRAIN, accepted, product_name, snapshot, system_category};
+use crate::application::usecases::{
+    GRAIN, accepted, product_name, settings_seed, snapshot, system_category,
+};
 use crate::enterprise::entities::{Sale, SaleDraft, Withdrawal};
 use crate::enterprise::value_objects::{SaleSource, SystemCategory, TitleOrigin};
 
@@ -129,7 +131,11 @@ impl ApplyMovementUseCase {
                     movement.occurred_at,
                     change.harvest_id,
                 )?;
-                let settings = self.repositories.settings.get(company_id).await?;
+                let settings = self
+                    .repositories
+                    .settings
+                    .get(company_id, &settings_seed(actor))
+                    .await?;
                 if let Some(fee) = settings.drying_cleaning_fee_per_sack() {
                     withdrawal.charge_fee(fee)?;
                     let name =
@@ -137,7 +143,7 @@ impl ApplyMovementUseCase {
                             .await?;
                     let category_id = system_category(
                         self.repositories.categories.as_ref(),
-                        company_id,
+                        actor,
                         SystemCategory::DryingCleaningFee,
                     )
                     .await?;
@@ -206,7 +212,7 @@ impl ApplyMovementUseCase {
             let markup = self
                 .repositories
                 .settings
-                .get(company_id)
+                .get(company_id, &settings_seed(actor))
                 .await?
                 .withdrawal_markup_per_sack();
             sale.price_at_board(board.id(), board.price_per_sack(), markup)?;
@@ -214,7 +220,7 @@ impl ApplyMovementUseCase {
                 product_name(self.ports.products.as_ref(), company_id, own.product_id).await?;
             let category_id = system_category(
                 self.repositories.categories.as_ref(),
-                company_id,
+                actor,
                 SystemCategory::GrainSale,
             )
             .await?;
@@ -689,7 +695,7 @@ mod tests {
                 .title_of(TitleOrigin::InputPurchase(bought.id()))
                 .is_none()
         );
-        assert_eq!(s.fake.actions().len(), 1);
+        assert_eq!(s.fake.operation_actions().len(), 1);
     }
 
     #[tokio::test]

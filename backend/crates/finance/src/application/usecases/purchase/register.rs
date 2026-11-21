@@ -145,7 +145,7 @@ impl RegisterPurchaseUseCase {
             Some(_) => {
                 let category_id = system_category(
                     self.categories.as_ref(),
-                    company_id,
+                    actor,
                     SystemCategory::GrainPurchase,
                 )
                 .await?;

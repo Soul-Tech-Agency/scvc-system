@@ -11,7 +11,9 @@ use crate::application::repositories::{
     Write,
 };
 use crate::application::usecases::operations::sale_title;
-use crate::application::usecases::{accepted, grain, product, snapshot, system_category};
+use crate::application::usecases::{
+    accepted, grain, product, settings_seed, snapshot, system_category,
+};
 use crate::enterprise::entities::BoardPrice;
 use crate::enterprise::value_objects::{CommercialStatus, SystemCategory};
 
@@ -89,15 +91,11 @@ impl RegisterBoardPriceUseCase {
         if !waiting.is_empty() {
             let markup = self
                 .settings
-                .get(company_id)
+                .get(company_id, &settings_seed(actor))
                 .await?
                 .withdrawal_markup_per_sack();
-            let category_id = system_category(
-                self.categories.as_ref(),
-                company_id,
-                SystemCategory::GrainSale,
-            )
-            .await?;
+            let category_id =
+                system_category(self.categories.as_ref(), actor, SystemCategory::GrainSale).await?;
             for mut sale in waiting {
                 let before = snapshot::sale(&sale);
                 sale.price_at_board(board_price.id(), board_price.price_per_sack(), markup)?;

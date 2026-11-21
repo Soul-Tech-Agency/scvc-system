@@ -36,9 +36,13 @@ pub(crate) mod tests {
         origin: TitleOrigin,
         installments: &[(&str, i64)],
     ) -> Title {
-        let category_id = system_category(fake, company_id, SystemCategory::Freight)
-            .await
-            .unwrap();
+        let category_id = system_category(
+            fake,
+            &shared_kernel::Actor::system(None, company_id),
+            SystemCategory::Freight,
+        )
+        .await
+        .unwrap();
         let title = Title::new(
             company_id,
             TitleDraft {

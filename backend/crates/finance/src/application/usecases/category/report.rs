@@ -38,7 +38,7 @@ impl CategoryReportUseCase {
                 DomainError::invalid("to", "O fim do período é anterior ao início.").into(),
             );
         }
-        ensure_categories(self.category_repository.as_ref(), actor.company_id()).await?;
+        ensure_categories(self.category_repository.as_ref(), actor).await?;
         let data = self
             .category_repository
             .report(actor.company_id(), request.from, request.to)
@@ -69,9 +69,13 @@ mod tests {
     async fn sums_what_is_due_and_what_was_done_in_the_period() {
         let fake = FakeFinance::new();
         let company_id = Uuid::now_v7();
-        let freight = system_category(fake.as_ref(), company_id, SystemCategory::Freight)
-            .await
-            .unwrap();
+        let freight = system_category(
+            fake.as_ref(),
+            &shared_kernel::Actor::system(None, company_id),
+            SystemCategory::Freight,
+        )
+        .await
+        .unwrap();
         let mut title = Title::new(
             company_id,
             TitleDraft {

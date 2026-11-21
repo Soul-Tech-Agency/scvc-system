@@ -378,3 +378,26 @@ async fn a_missing_system_category_is_added_without_the_suggestions(pool: PgPool
         ]
     );
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn seeds_are_audited_only_when_rows_are_inserted(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    category(&pool, company_id, SystemCategory::Freight).await;
+    category(&pool, company_id, SystemCategory::GrainSale).await;
+    let settings = crate::infra::database::PgSettingsRepository::new(pool.clone());
+    use crate::application::repositories::SettingsRepository;
+    settings.get(company_id, &action(company_id)).await.unwrap();
+    settings.get(company_id, &action(company_id)).await.unwrap();
+
+    let actions: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox.events WHERE event_type = 'ActionPerformed' ORDER BY created_at, id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(actions.len(), 2);
+    assert_eq!(actions[0]["payload"]["action"], "finance.category.seed");
+    assert_eq!(actions[0]["payload"]["after"]["count"], 11);
+    assert_eq!(actions[1]["payload"]["action"], "finance.test");
+}

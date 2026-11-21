@@ -120,7 +120,7 @@ impl RegisterInputPurchaseUseCase {
         }
         checked_category(
             self.categories.as_ref(),
-            company_id,
+            actor,
             request.category_id,
             CategoryKind::Expense,
         )
@@ -262,7 +262,12 @@ mod tests {
         let company_id = Uuid::now_v7();
         let supplier = ports.add_partner(company_id);
         let diesel = ports.add_product(company_id, "Diesel S10", "fuel", Some("diesel_s10"));
-        ensure_categories(fake.as_ref(), company_id).await.unwrap();
+        ensure_categories(
+            fake.as_ref(),
+            &shared_kernel::Actor::system(None, company_id),
+        )
+        .await
+        .unwrap();
         let fuel = fake
             .state()
             .categories

@@ -15,7 +15,9 @@ mod withdrawal_repository;
 
 pub(crate) use account_repository::{AccountRepository, AccountView};
 pub(crate) use board_price_repository::{BoardPriceFilter, BoardPriceRepository};
-pub(crate) use category_repository::{CategoryFilter, CategoryRepository, CategoryTotals};
+pub(crate) use category_repository::{
+    CategoryFilter, CategoryRepository, CategoryTotals, SeedAction,
+};
 pub(crate) use freight_repository::{FreightFilter, FreightRepository};
 pub(crate) use input_purchase_repository::{InputPurchaseFilter, InputPurchaseRepository};
 pub(crate) use operation_writer::{Changes, OperationWriter, Write, unaudited_error};

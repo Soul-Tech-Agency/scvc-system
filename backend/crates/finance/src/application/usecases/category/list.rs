@@ -42,7 +42,7 @@ impl ListCategoriesUseCase {
                 .map(CategoryKind::parse)
                 .transpose()?,
         };
-        ensure_categories(self.category_repository.as_ref(), actor.company_id()).await?;
+        ensure_categories(self.category_repository.as_ref(), actor).await?;
         let page = self
             .category_repository
             .list(actor.company_id(), &filter, &request.page)
@@ -83,6 +83,16 @@ mod tests {
             .unwrap();
 
         assert_eq!(all.meta.total, 11);
+        let seeds: Vec<_> = fake
+            .actions()
+            .into_iter()
+            .filter(|a| a.action == "finance.category.seed")
+            .collect();
+        assert_eq!(seeds.len(), 1);
+        assert_eq!(
+            seeds[0].after.as_ref().map(|a| a["count"].clone()),
+            Some(serde_json::json!(11))
+        );
         assert_eq!(income.meta.total, 3);
         assert_eq!(all.data[0].kind(), CategoryKind::Expense);
     }

@@ -73,12 +73,8 @@ impl UpdateSaleUseCase {
         let title = if sale.status() == CommercialStatus::Priced {
             let name =
                 product_name(self.ports.products.as_ref(), company_id, sale.product_id()).await?;
-            let category_id = system_category(
-                self.categories.as_ref(),
-                company_id,
-                SystemCategory::GrainSale,
-            )
-            .await?;
+            let category_id =
+                system_category(self.categories.as_ref(), actor, SystemCategory::GrainSale).await?;
             sale_title(&sale, &name, category_id, Utc::now())?
         } else {
             None

@@ -144,7 +144,7 @@ mod tests {
             CommercialStatus::Canceled
         );
         assert!(fake.title_of(TitleOrigin::Purchase(bought.id())).is_none());
-        assert_eq!(fake.actions().len(), 1);
+        assert_eq!(fake.operation_actions().len(), 1);
     }
 
     #[tokio::test]

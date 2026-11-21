@@ -80,7 +80,13 @@ pub(super) async fn account(
 
 pub(super) async fn category(pool: &PgPool, company_id: Uuid, key: SystemCategory) -> Uuid {
     let repository = PgCategoryRepository::new(pool.clone());
-    match system_category(&repository, company_id, key).await {
+    match system_category(
+        &repository,
+        &shared_kernel::Actor::system(None, company_id),
+        key,
+    )
+    .await
+    {
         Ok(id) => id,
         Err(UseCaseError::Repository(error)) => panic!("failed: {error}"),
         Err(_) => panic!("no category"),

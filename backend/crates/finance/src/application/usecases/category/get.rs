@@ -33,7 +33,7 @@ impl GetCategoryUseCase {
     ) -> Result<GetCategoryResponse, UseCaseError> {
         actor.require("category:read")?;
 
-        ensure_categories(self.category_repository.as_ref(), actor.company_id()).await?;
+        ensure_categories(self.category_repository.as_ref(), actor).await?;
         let data = self
             .category_repository
             .find(actor.company_id(), request.id)

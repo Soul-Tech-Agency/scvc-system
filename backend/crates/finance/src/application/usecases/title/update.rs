@@ -52,7 +52,7 @@ impl UpdateTitleUseCase {
         if let Some(category_id) = request.category_id {
             checked_category(
                 self.category_repository.as_ref(),
-                actor.company_id(),
+                actor,
                 category_id,
                 title.kind().category_kind(),
             )

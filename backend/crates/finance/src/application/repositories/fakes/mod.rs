@@ -53,6 +53,13 @@ impl FakeFinance {
         self.state().actions.clone()
     }
 
+    pub(crate) fn operation_actions(&self) -> Vec<ActionPerformed> {
+        self.actions()
+            .into_iter()
+            .filter(|a| !a.action.ends_with(".seed"))
+            .collect()
+    }
+
     pub(crate) fn events(&self) -> Vec<EventEnvelope> {
         self.state().events.clone()
     }

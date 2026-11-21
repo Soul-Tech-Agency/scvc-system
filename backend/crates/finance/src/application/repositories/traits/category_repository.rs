@@ -8,6 +8,8 @@ use super::Outcome;
 use crate::enterprise::entities::Category;
 use crate::enterprise::value_objects::{CategoryKind, SystemCategory};
 
+pub(crate) type SeedAction = Box<dyn FnOnce(&[Category]) -> ActionPerformed + Send>;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CategoryFilter {
     pub(crate) kind: Option<CategoryKind>,
@@ -26,6 +28,7 @@ pub(crate) trait CategoryRepository: Send + Sync {
         &self,
         company_id: Uuid,
         defaults: &[Category],
+        action: SeedAction,
     ) -> Result<(), RepositoryError>;
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Category>, RepositoryError>;
     async fn find_system(

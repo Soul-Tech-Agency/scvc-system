@@ -3,6 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 
 use crate::application::repositories::SettingsRepository;
+use crate::application::usecases::settings_seed;
 use crate::enterprise::entities::Settings;
 
 pub(crate) struct GetSettingsRequest;
@@ -27,7 +28,10 @@ impl GetSettingsUseCase {
         actor: &Actor,
         _request: GetSettingsRequest,
     ) -> Result<GetSettingsResponse, UseCaseError> {
-        let data = self.settings_repository.get(actor.company_id()).await?;
+        let data = self
+            .settings_repository
+            .get(actor.company_id(), &settings_seed(actor))
+            .await?;
         Ok(GetSettingsResponse { data })
     }
 }

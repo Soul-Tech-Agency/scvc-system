@@ -35,7 +35,7 @@ impl UpdateCategoryUseCase {
     ) -> Result<UpdateCategoryResponse, UseCaseError> {
         actor.require("category:update")?;
 
-        ensure_categories(self.category_repository.as_ref(), actor.company_id()).await?;
+        ensure_categories(self.category_repository.as_ref(), actor).await?;
         let mut category = self
             .category_repository
             .find(actor.company_id(), request.id)
@@ -66,9 +66,13 @@ mod tests {
     async fn renames_a_system_category_but_not_to_a_name_in_use() {
         let fake = FakeFinance::new();
         let company_id = Uuid::now_v7();
-        let freight = system_category(fake.as_ref(), company_id, SystemCategory::Freight)
-            .await
-            .unwrap();
+        let freight = system_category(
+            fake.as_ref(),
+            &shared_kernel::Actor::system(None, company_id),
+            SystemCategory::Freight,
+        )
+        .await
+        .unwrap();
         let usecase = UpdateCategoryUseCase::new(fake.clone());
 
         let renamed = usecase

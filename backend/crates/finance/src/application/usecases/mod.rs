@@ -15,12 +15,14 @@ pub(crate) mod transaction;
 pub(crate) mod withdrawal;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::{DomainError, RepositoryError, UseCaseError};
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::product_catalog::{CatalogProduct, ProductCatalog};
-use crate::application::repositories::{CategoryRepository, Outcome, Refusal};
-use crate::enterprise::entities::{Category, Title, TitleDraft};
+use crate::application::repositories::{CategoryRepository, Outcome, Refusal, SeedAction};
+use crate::enterprise::entities::{Category, Settings, Title, TitleDraft};
 use crate::enterprise::value_objects::rules;
 use crate::enterprise::value_objects::{SystemCategory, TitleKind, TitleOrigin};
 
@@ -48,19 +50,42 @@ pub(crate) fn accepted<T>(outcome: Outcome<T>) -> Result<T, UseCaseError> {
 
 pub(crate) async fn ensure_categories(
     categories: &dyn CategoryRepository,
-    company_id: Uuid,
+    actor: &Actor,
 ) -> Result<(), RepositoryError> {
+    let company_id = actor.company_id();
+    let base = ActionPerformed::new(actor, "finance.category.seed", "category", company_id);
+    let action: SeedAction = Box::new(move |inserted: &[Category]| {
+        base.after(json!({
+            "count": inserted.len(),
+            "categories": inserted.iter().map(|c| json!({
+                "name": c.name(),
+                "kind": c.kind().as_str(),
+                "system_key": c.system_key().map(|k| k.as_str()),
+            })).collect::<Vec<_>>(),
+        }))
+    });
     categories
-        .ensure_defaults(company_id, &Category::defaults(company_id, Utc::now()))
+        .ensure_defaults(
+            company_id,
+            &Category::defaults(company_id, Utc::now()),
+            action,
+        )
         .await
+}
+
+pub(crate) fn settings_seed(actor: &Actor) -> ActionPerformed {
+    let company_id = actor.company_id();
+    ActionPerformed::new(actor, "finance.settings.seed", "settings", company_id)
+        .after(snapshot::settings(&Settings::default_for(company_id)))
 }
 
 pub(crate) async fn system_category(
     categories: &dyn CategoryRepository,
-    company_id: Uuid,
+    actor: &Actor,
     key: SystemCategory,
 ) -> Result<Uuid, UseCaseError> {
-    ensure_categories(categories, company_id).await?;
+    let company_id = actor.company_id();
+    ensure_categories(categories, actor).await?;
     categories
         .find_system(company_id, key)
         .await?
@@ -70,13 +95,13 @@ pub(crate) async fn system_category(
 
 pub(crate) async fn checked_category(
     categories: &dyn CategoryRepository,
-    company_id: Uuid,
+    actor: &Actor,
     id: Uuid,
     kind: crate::enterprise::value_objects::CategoryKind,
 ) -> Result<Category, UseCaseError> {
-    ensure_categories(categories, company_id).await?;
+    ensure_categories(categories, actor).await?;
     let category = categories
-        .find(company_id, id)
+        .find(actor.company_id(), id)
         .await?
         .ok_or(UseCaseError::NotFound("category"))?;
     if category.kind() != kind {

@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{FakeFinance, State, paginate, refused};
 use crate::application::repositories::{
     AccountRepository, AccountView, CategoryFilter, CategoryRepository, CategoryTotals, Outcome,
-    Refusal, SettingsRepository, TransactionFilter, TransactionRepository,
+    Refusal, SeedAction, SettingsRepository, TransactionFilter, TransactionRepository,
 };
 use crate::enterprise::entities::{Account, Category, Settings, Transaction};
 use crate::enterprise::value_objects::{SystemCategory, TransactionOrigin};
@@ -271,6 +271,7 @@ impl CategoryRepository for FakeFinance {
         &self,
         company_id: Uuid,
         defaults: &[Category],
+        action: SeedAction,
     ) -> Result<(), RepositoryError> {
         let mut state = self.state();
         let existing: Vec<SystemCategory> = state
@@ -280,6 +281,7 @@ impl CategoryRepository for FakeFinance {
             .filter_map(Category::system_key)
             .collect();
         let first = existing.is_empty();
+        let mut inserted = Vec::new();
         for category in defaults {
             let wanted = match category.system_key() {
                 Some(key) => !existing.contains(&key),
@@ -287,7 +289,12 @@ impl CategoryRepository for FakeFinance {
             };
             if wanted {
                 state.categories.push(category.clone());
+                inserted.push(category.clone());
             }
+        }
+        if !inserted.is_empty() {
+            let action = action(&inserted);
+            state.record(&action, &[]);
         }
         Ok(())
     }
@@ -452,12 +459,18 @@ impl CategoryRepository for FakeFinance {
 
 #[async_trait]
 impl SettingsRepository for FakeFinance {
-    async fn get(&self, company_id: Uuid) -> Result<Settings, RepositoryError> {
-        Ok(self
-            .state()
-            .settings
-            .entry(company_id)
-            .or_insert_with(|| Settings::default_for(company_id))
-            .clone())
+    async fn get(
+        &self,
+        company_id: Uuid,
+        seed: &ActionPerformed,
+    ) -> Result<Settings, RepositoryError> {
+        let mut state = self.state();
+        if let Some(settings) = state.settings.get(&company_id) {
+            return Ok(settings.clone());
+        }
+        let settings = Settings::default_for(company_id);
+        state.settings.insert(company_id, settings.clone());
+        state.record(seed, &[]);
+        Ok(settings)
     }
 }

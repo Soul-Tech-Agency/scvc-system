@@ -68,12 +68,8 @@ impl UpdateFreightUseCase {
             .titles
             .find_by_origin(company_id, TitleOrigin::Freight(freight.id()))
             .await?;
-        let category_id = system_category(
-            self.categories.as_ref(),
-            company_id,
-            SystemCategory::Freight,
-        )
-        .await?;
+        let category_id =
+            system_category(self.categories.as_ref(), actor, SystemCategory::Freight).await?;
         let titles = payable_changes(&freight, existing, category_id, Utc::now())?;
 
         let action = ActionPerformed::new(actor, "finance.freight.update", "freight", freight.id())

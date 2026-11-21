@@ -117,7 +117,12 @@ async fn a_priced_purchase_is_saved_with_its_payable_its_event_and_its_lousa(poo
     types.sort();
     assert_eq!(
         types,
-        vec!["ActionPerformed", "ActionPerformed", "ProductPurged"]
+        vec![
+            "ActionPerformed",
+            "ActionPerformed",
+            "ActionPerformed",
+            "ProductPurged"
+        ]
     );
     assert!(conflict(
         writer
@@ -298,7 +303,7 @@ async fn settings_and_withdrawals_are_written_together(pool: PgPool) {
     let withdrawals = PgWithdrawalRepository::new(pool.clone());
     let company_id = Uuid::now_v7();
     assert_eq!(
-        settings.get(company_id).await.unwrap(),
+        settings.get(company_id, &action(company_id)).await.unwrap(),
         Settings::default_for(company_id)
     );
     let taken = Withdrawal::new(
@@ -341,7 +346,7 @@ async fn settings_and_withdrawals_are_written_together(pool: PgPool) {
 
     assert_eq!(
         settings
-            .get(company_id)
+            .get(company_id, &action(company_id))
             .await
             .unwrap()
             .drying_cleaning_fee_per_sack(),

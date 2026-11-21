@@ -75,7 +75,7 @@ impl RegisterTransactionUseCase {
         }
         checked_category(
             self.category_repository.as_ref(),
-            actor.company_id(),
+            actor,
             request.category_id,
             direction.category_kind(),
         )
@@ -109,7 +109,9 @@ mod tests {
     use crate::enterprise::value_objects::SystemCategory;
 
     async fn category(fake: &FakeFinance, company_id: Uuid, key: SystemCategory) -> Uuid {
-        ensure_categories(fake, company_id).await.unwrap();
+        ensure_categories(fake, &shared_kernel::Actor::system(None, company_id))
+            .await
+            .unwrap();
         fake.state()
             .categories
             .iter()
