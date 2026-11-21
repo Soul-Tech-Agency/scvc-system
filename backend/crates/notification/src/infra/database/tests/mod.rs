@@ -142,6 +142,12 @@ async fn the_table_rejects_an_unknown_channel_or_template(pool: PgPool) {
             .await
             .is_ok()
     );
+    assert!(
+        insert("whatsapp", "tickets_awaiting_stock")
+            .execute(&pool)
+            .await
+            .is_ok()
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
