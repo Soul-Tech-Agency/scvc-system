@@ -1,0 +1,511 @@
+use chrono::Utc;
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::{DomainError, PageRequest, RepositoryError, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{action, balance, outbox_types, registered, saved_harvest, saved_product, single};
+use crate::application::repositories::{MovementFilter, MovementRepository};
+use crate::enterprise::entities::harvest::tests::soybean_2025;
+use crate::enterprise::entities::product::tests::{diesel, soybean};
+use crate::enterprise::entities::{Movement, MovementDraft, MovementLine};
+use crate::enterprise::value_objects::MovementOrigin;
+use crate::infra::database::PgMovementRepository;
+
+fn rule<T>(result: &Result<T, UseCaseError>) -> Option<&'static str> {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => Some(code),
+        _ => None,
+    }
+}
+
+fn transfer(
+    purpose: Option<TransferPurpose>,
+    origin: MovementLine,
+    destination: MovementLine,
+) -> Movement {
+    Movement::new(
+        MovementDraft {
+            company_id: origin.company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: purpose,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now() - chrono::Duration::minutes(1),
+            grain: false,
+            lines: vec![origin, destination],
+        },
+        Utc::now(),
+    )
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn entries_and_an_exit_follow_the_average_cost_of_the_doc(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            2_000_000,
+            1_200_000,
+        ),
+    )
+    .await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            1_000_000,
+            630_000,
+        ),
+    )
+    .await;
+
+    let exit = registered(
+        &pool,
+        single(
+            MovementKind::Exit,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            -1_200_000,
+            0,
+        ),
+    )
+    .await;
+
+    assert_eq!(exit.lines()[0].cost, -732_000);
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), None, None).await,
+        Some((1_800_000, 1_098_000))
+    );
+    let stored: i64 =
+        sqlx::query_scalar("SELECT cost FROM inventory.movement_lines WHERE movement_id = $1")
+            .bind(exit.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, -732_000);
+    assert_eq!(outbox_types(&pool).await.len(), 4);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_last_unit_out_zeroes_the_value(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            3,
+            10,
+        ),
+    )
+    .await;
+
+    let exit = registered(
+        &pool,
+        single(MovementKind::Exit, company_id, fuel.id(), None, None, -3, 0),
+    )
+    .await;
+
+    assert_eq!(exit.lines()[0].cost, -10);
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), None, None).await,
+        Some((0, 0))
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn an_exit_without_stock_writes_nothing(pool: PgPool) {
+    let repository = PgMovementRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            5,
+            50,
+        ),
+    )
+    .await;
+    let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -6, 0);
+
+    let result = repository
+        .register(vec![exit.clone()], &action(exit.id()), &[])
+        .await;
+
+    assert_eq!(rule(&result), Some("insufficient_stock"));
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), None, None).await,
+        Some((5, 50))
+    );
+    assert!(
+        repository
+            .find_visible(company_id, exit.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(outbox_types(&pool).await.len(), 2);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn concurrent_exits_never_take_more_than_the_balance(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            10,
+            100,
+        ),
+    )
+    .await;
+    let tasks: Vec<_> = (0..4)
+        .map(|_| {
+            let pool = pool.clone();
+            let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -4, 0);
+            tokio::spawn(async move {
+                PgMovementRepository::new(pool)
+                    .register(vec![exit.clone()], &action(exit.id()), &[])
+                    .await
+            })
+        })
+        .collect();
+
+    let mut ok = 0;
+    for task in tasks {
+        let result = task.await.unwrap();
+        if result.is_ok() {
+            ok += 1;
+        } else {
+            assert_eq!(rule(&result), Some("insufficient_stock"));
+        }
+    }
+
+    assert_eq!(ok, 2);
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), None, None).await,
+        Some((2, 20))
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn opposite_transfers_at_the_same_time_do_not_deadlock(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    let partner = Uuid::now_v7();
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            100,
+            1_000,
+        ),
+    )
+    .await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            Some(partner),
+            None,
+            100,
+            1_000,
+        ),
+    )
+    .await;
+    let tasks: Vec<_> = (0..10)
+        .map(|n| {
+            let pool = pool.clone();
+            let (from, to) = if n % 2 == 0 {
+                (None, Some(partner))
+            } else {
+                (Some(partner), None)
+            };
+            let movement = transfer(
+                Some(TransferPurpose::Correction),
+                MovementLine::new(1, company_id, fuel.id(), from, None, -1, 0),
+                MovementLine::new(2, company_id, fuel.id(), to, None, 1, 0),
+            );
+            tokio::spawn(async move {
+                PgMovementRepository::new(pool)
+                    .register(vec![movement.clone()], &action(movement.id()), &[])
+                    .await
+            })
+        })
+        .collect();
+
+    for task in tasks {
+        assert!(task.await.unwrap().is_ok());
+    }
+
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), None, None)
+            .await
+            .map(|b| b.0),
+        Some(100)
+    );
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), Some(partner), None)
+            .await
+            .map(|b| b.0),
+        Some(100)
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn grain_balances_match_null_owner_and_harvest(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let grain = saved_product(&pool, soybean(company_id)).await;
+    let harvest = saved_harvest(&pool, soybean_2025(company_id)).await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            grain.id(),
+            None,
+            None,
+            10,
+            0,
+        ),
+    )
+    .await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            grain.id(),
+            None,
+            None,
+            5,
+            0,
+        ),
+    )
+    .await;
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            grain.id(),
+            None,
+            Some(harvest.id()),
+            7,
+            0,
+        ),
+    )
+    .await;
+
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.stock_balances WHERE product_id = $1")
+            .bind(grain.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    assert_eq!(count, 2);
+    assert_eq!(
+        balance(&pool, company_id, grain.id(), None, None).await,
+        Some((15, 0))
+    );
+    assert_eq!(
+        balance(&pool, company_id, grain.id(), None, Some(harvest.id())).await,
+        Some((7, 0))
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_transfer_between_companies_is_visible_in_both_and_listed_with_filters(pool: PgPool) {
+    let repository = PgMovementRepository::new(pool.clone());
+    let origin = Uuid::now_v7();
+    let destination = Uuid::now_v7();
+    let here = saved_product(&pool, diesel(origin)).await;
+    let there = saved_product(&pool, diesel(destination)).await;
+    registered(
+        &pool,
+        single(MovementKind::Entry, origin, here.id(), None, None, 10, 100),
+    )
+    .await;
+    let moved = registered(
+        &pool,
+        transfer(
+            None,
+            MovementLine::new(1, origin, here.id(), None, None, -4, 0),
+            MovementLine::new(2, destination, there.id(), None, None, 4, 0),
+        ),
+    )
+    .await;
+    let page = PageRequest::new(None, None).unwrap();
+
+    let seen_there = repository
+        .find_visible(destination, moved.id())
+        .await
+        .unwrap();
+    let listed_there = repository
+        .list(destination, &MovementFilter::default(), &page)
+        .await
+        .unwrap();
+    let transfers_here = repository
+        .list(
+            origin,
+            &MovementFilter {
+                kind: Some(MovementKind::Transfer),
+                product_id: Some(here.id()),
+                ..MovementFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+    let stranger = repository
+        .find_visible(Uuid::now_v7(), moved.id())
+        .await
+        .unwrap();
+
+    assert_eq!(seen_there, Some(moved.clone()));
+    assert_eq!(listed_there.items, vec![moved.clone()]);
+    assert_eq!(transfers_here.items, vec![moved]);
+    assert_eq!(transfers_here.total, 1);
+    assert!(stranger.is_none());
+    assert_eq!(
+        balance(&pool, destination, there.id(), None, None).await,
+        Some((4, 40))
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_movement_is_reversed_only_once(pool: PgPool) {
+    let repository = PgMovementRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    let partner = Uuid::now_v7();
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            3,
+            10,
+        ),
+    )
+    .await;
+    let sale = registered(
+        &pool,
+        transfer(
+            Some(TransferPurpose::Sale),
+            MovementLine::new(1, company_id, fuel.id(), None, None, -1, 0),
+            MovementLine::new(2, company_id, fuel.id(), Some(partner), None, 1, 0),
+        ),
+    )
+    .await;
+
+    let first = sale.reversal(Utc::now());
+    repository
+        .register(vec![first.clone()], &action(first.id()), &[])
+        .await
+        .unwrap();
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            Some(partner),
+            None,
+            1,
+            0,
+        ),
+    )
+    .await;
+    let second = sale.reversal(Utc::now());
+    let again = repository
+        .register(vec![second.clone()], &action(second.id()), &[])
+        .await;
+
+    assert!(repository.is_reversed(sale.id()).await.unwrap());
+    assert!(matches!(
+        again,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(name))) if name == "movements_reversal_key"
+    ));
+    assert_eq!(
+        balance(&pool, company_id, fuel.id(), None, None).await,
+        Some((3, 10))
+    );
+    assert_eq!(
+        repository
+            .find_by_origin(company_id, MovementOrigin::Reversal(sale.id()))
+            .await
+            .unwrap(),
+        vec![first]
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_movement_on_a_removed_product_is_a_conflict(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    sqlx::query("UPDATE inventory.products SET deleted_at = now() WHERE id = $1")
+        .bind(fuel.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let entry = single(MovementKind::Entry, company_id, fuel.id(), None, None, 1, 0);
+
+    let result = PgMovementRepository::new(pool.clone())
+        .register(vec![entry.clone()], &action(entry.id()), &[])
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+}
