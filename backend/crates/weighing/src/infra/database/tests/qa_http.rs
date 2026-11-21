@@ -215,3 +215,55 @@ async fn the_created_ticket_shows_its_decimals_as_every_read_does(pool: PgPool) 
     assert_eq!(read["data"]["discounts"][0]["discount_percentage"], "4.500");
     assert_eq!(created["data"]["discounts"], read["data"]["discounts"]);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_import_size_limits_answer_422_with_the_field(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let scale = saved_scale(&pool, company_id).await;
+    let app = api(&pool, key(company_id, &["ticket:create"]));
+    let long = |n: usize| "x".repeat(n);
+
+    let mut at_limit = ticket(scale.id());
+    at_limit["external_id"] = json!(format!("  {}  ", long(64)));
+    at_limit["participants"][0]["name"] = json!(long(200));
+    at_limit["trailer_plates"] = json!(["A1", "A2", "A3", "A4", "A5"]);
+    let (status, body) = send(&app, "POST", "/tickets", Some(at_limit)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let cases = [
+        ("external_id", json!(long(65)), "external_id"),
+        ("scale_code", json!(long(65)), "scale_code"),
+        (
+            "trailer_plates",
+            json!(["A1", "A2", "A3", "A4", "A5", "A6"]),
+            "trailer_plates",
+        ),
+    ];
+    for (key_name, value, field) in cases {
+        let mut over = ticket(scale.id());
+        over["external_id"] = json!(format!("over-{key_name}"));
+        over[key_name] = value;
+        let (status, body) = send(&app, "POST", "/tickets", Some(over)).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{key_name}: {body}"
+        );
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], field, "{body}");
+    }
+
+    let mut long_name = ticket(scale.id());
+    long_name["external_id"] = json!("over-name");
+    long_name["participants"][0]["name"] = json!(long(201));
+    let (status, body) = send(&app, "POST", "/tickets", Some(long_name)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "participants.0.name");
+
+    let tickets: i64 = sqlx::query_scalar("SELECT count(*) FROM weighing.tickets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(tickets, 1);
+}
