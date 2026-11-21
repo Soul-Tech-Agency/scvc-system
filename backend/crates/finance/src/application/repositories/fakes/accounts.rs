@@ -273,12 +273,21 @@ impl CategoryRepository for FakeFinance {
         defaults: &[Category],
     ) -> Result<(), RepositoryError> {
         let mut state = self.state();
-        if !state
+        let existing: Vec<SystemCategory> = state
             .categories
             .iter()
-            .any(|c| c.company_id() == company_id && c.system_key().is_some())
-        {
-            state.categories.extend(defaults.iter().cloned());
+            .filter(|c| c.company_id() == company_id)
+            .filter_map(Category::system_key)
+            .collect();
+        let first = existing.is_empty();
+        for category in defaults {
+            let wanted = match category.system_key() {
+                Some(key) => !existing.contains(&key),
+                None => first && !state.category_name_taken(category),
+            };
+            if wanted {
+                state.categories.push(category.clone());
+            }
         }
         Ok(())
     }

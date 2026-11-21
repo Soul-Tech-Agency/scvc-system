@@ -340,3 +340,41 @@ async fn concurrent_seeds_create_the_defaults_once(pool: PgPool) {
             .unwrap();
     assert_eq!(count, 11);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_missing_system_category_is_added_without_the_suggestions(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let only = Category::new(
+        company_id,
+        "Venda de grão",
+        CategoryKind::Income,
+        Some(SystemCategory::GrainSale),
+        Utc::now(),
+    )
+    .unwrap();
+    done(
+        PgCategoryRepository::new(pool.clone())
+            .register(&only, &action(only.id()))
+            .await,
+    );
+
+    category(&pool, company_id, SystemCategory::Freight).await;
+
+    let keys: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT system_key FROM finance.categories WHERE company_id = $1 ORDER BY system_key",
+    )
+    .bind(company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        keys,
+        vec![
+            Some("drying_cleaning_fee".to_string()),
+            Some("freight".to_string()),
+            Some("grain_purchase".to_string()),
+            Some("grain_sale".to_string()),
+        ]
+    );
+}

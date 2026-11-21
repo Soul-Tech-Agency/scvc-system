@@ -59,16 +59,24 @@ macro_rules! columns {
 const SEED_LOCK: &str =
     "SELECT pg_advisory_xact_lock(hashtextextended('finance.categories:' || $1::TEXT, 0))";
 
-const HAS_SYSTEM: &str = "SELECT EXISTS (SELECT 1 FROM finance.categories WHERE company_id = $1 AND system_key IS NOT NULL)";
+const SYSTEM_KEYS: &str =
+    "SELECT system_key FROM finance.categories WHERE company_id = $1 AND system_key IS NOT NULL";
 
 const INSERT: &str = "
 INSERT INTO finance.categories (id, company_id, name, kind, system_key, created_at, deleted_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)";
 
-const SEED: &str = "
+const SEED_SYSTEM: &str = "
 INSERT INTO finance.categories (id, company_id, name, kind, system_key, created_at, deleted_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT DO NOTHING";
+ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL DO NOTHING
+RETURNING id";
+
+const SEED_SUGGESTION: &str = "
+INSERT INTO finance.categories (id, company_id, name, kind, system_key, created_at, deleted_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT DO NOTHING
+RETURNING id";
 
 const FIND: &str = concat!(
     columns!(),
@@ -159,6 +167,34 @@ async fn write_update(conn: &mut PgConnection, category: &Category) -> Result<()
     Ok(())
 }
 
+async fn system_keys<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    company_id: Uuid,
+) -> Result<Vec<String>, RepositoryError> {
+    Ok(sqlx::query_scalar(SYSTEM_KEYS)
+        .bind(company_id)
+        .fetch_all(executor)
+        .await?)
+}
+
+async fn seed(
+    conn: &mut PgConnection,
+    sql: &'static str,
+    category: &Category,
+) -> Result<bool, RepositoryError> {
+    let id: Option<Uuid> = sqlx::query_scalar(sql)
+        .bind(category.id())
+        .bind(category.company_id())
+        .bind(category.name())
+        .bind(category.kind().as_str())
+        .bind(category.system_key().map(|k| k.as_str()))
+        .bind(category.created_at())
+        .bind(category.deleted_at())
+        .fetch_optional(&mut *conn)
+        .await?;
+    Ok(id.is_some())
+}
+
 fn name_in_use(error: RepositoryError) -> Result<Outcome<()>, RepositoryError> {
     refuse_conflict(
         error,
@@ -174,11 +210,8 @@ impl CategoryRepository for PgCategoryRepository {
         company_id: Uuid,
         defaults: &[Category],
     ) -> Result<(), RepositoryError> {
-        let seeded: bool = sqlx::query_scalar(HAS_SYSTEM)
-            .bind(company_id)
-            .fetch_one(&self.pool)
-            .await?;
-        if seeded {
+        let existing = system_keys(&self.pool, company_id).await?;
+        if existing.len() == SystemCategory::ALL.len() {
             return Ok(());
         }
         let mut tx = self.pool.begin().await?;
@@ -186,16 +219,22 @@ impl CategoryRepository for PgCategoryRepository {
             .bind(company_id)
             .execute(&mut *tx)
             .await?;
-        let seeded: bool = sqlx::query_scalar(HAS_SYSTEM)
-            .bind(company_id)
-            .fetch_one(&mut *tx)
-            .await?;
-        if !seeded {
-            for category in defaults {
-                insert(&mut tx, SEED, category).await?;
+        let existing = system_keys(&mut *tx, company_id).await?;
+        let first = existing.is_empty();
+        let mut inserted = Vec::new();
+        for category in defaults {
+            let sql = match category.system_key() {
+                Some(key) if existing.contains(&key.as_str().to_string()) => continue,
+                Some(_) => SEED_SYSTEM,
+                None if first => SEED_SUGGESTION,
+                None => continue,
+            };
+            if seed(&mut tx, sql, category).await? {
+                inserted.push(category.clone());
             }
         }
         tx.commit().await?;
+        let _ = inserted;
         Ok(())
     }
 
