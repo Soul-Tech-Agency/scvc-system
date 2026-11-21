@@ -1,11 +1,16 @@
+use chrono::Utc;
 use shared_kernel::value_objects::MovementKind;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{registered, saved_harvest, saved_product, single};
-use crate::application::queries::{BalanceKey, find_balances, find_harvests, find_products};
+use super::{action, registered, saved_harvest, saved_product, single};
+use crate::application::queries::{
+    BalanceKey, find_balances, find_harvests, find_products, find_products_including_removed,
+};
+use crate::application::repositories::ProductRepository;
 use crate::enterprise::entities::harvest::tests::soybean_2025;
 use crate::enterprise::entities::product::tests::{diesel, soybean};
+use crate::infra::database::PgProductRepository;
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
@@ -36,6 +41,50 @@ async fn find_products_and_harvests_return_only_the_company_records(pool: PgPool
     );
     assert!(
         find_harvests(&pool, company_id, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn find_products_including_removed_returns_removed_products_flagged(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let grain = saved_product(&pool, soybean(company_id)).await;
+    let mut fuel = saved_product(&pool, diesel(company_id)).await;
+    let elsewhere = saved_product(&pool, diesel(Uuid::now_v7())).await;
+    fuel.remove(Utc::now());
+    PgProductRepository::new(pool.clone())
+        .remove(&fuel, &action(fuel.id()))
+        .await
+        .unwrap();
+    let ids = [grain.id(), fuel.id(), elsewhere.id(), Uuid::now_v7()];
+
+    let mut found = find_products_including_removed(&pool, company_id, &ids)
+        .await
+        .unwrap();
+    found.sort_by_key(|(summary, _)| summary.id);
+    let active = find_products(&pool, company_id, &ids).await.unwrap();
+
+    let mut expected = vec![(grain.id(), false), (fuel.id(), true)];
+    expected.sort();
+    assert_eq!(
+        found
+            .iter()
+            .map(|(summary, removed)| (summary.id, *removed))
+            .collect::<Vec<_>>(),
+        expected
+    );
+    let (removed, _) = found.iter().find(|(s, _)| s.id == fuel.id()).unwrap();
+    assert_eq!(removed.name, fuel.name());
+    assert_eq!(removed.category, fuel.category().as_str());
+    assert_eq!(
+        active.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![grain.id()]
+    );
+    assert!(
+        find_products_including_removed(&pool, company_id, &[])
             .await
             .unwrap()
             .is_empty()
