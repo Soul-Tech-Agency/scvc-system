@@ -890,7 +890,14 @@ pub(crate) mod tests {
         assert_eq!(draft.tractor_plate().unwrap().as_str(), "ABC1D23");
         assert_eq!(
             draft.discounts()[0].measured_value.unwrap().to_string(),
-            "18"
+            "18.000"
+        );
+        assert_eq!(
+            draft.discounts()[0]
+                .discount_percentage
+                .unwrap()
+                .to_string(),
+            "4.500"
         );
         assert_eq!(ticket.net_weight_kg(), 33000);
         assert_eq!(ticket.discount_weight_kg(), 1485);
