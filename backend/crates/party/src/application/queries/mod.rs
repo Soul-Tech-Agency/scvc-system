@@ -11,15 +11,6 @@ pub use user::{Contact, UserContact, UserSummary, find_user_by_contact, find_use
 
 use shared_kernel::{DomainError, RepositoryError};
 
-pub(crate) fn repository_error(error: sqlx::Error) -> RepositoryError {
-    match &error {
-        sqlx::Error::Database(database) if database.is_unique_violation() => {
-            RepositoryError::Conflict(database.constraint().unwrap_or_default().to_string())
-        }
-        _ => RepositoryError::Unexpected(Box::new(error)),
-    }
-}
-
 pub(crate) fn corrupt(error: DomainError) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(error))
 }

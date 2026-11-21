@@ -3,7 +3,7 @@ use shared_kernel::value_objects::{Address, AddressFields, Document, PartnerType
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{corrupt, repository_error};
+use super::corrupt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartnerSummary {
@@ -43,8 +43,7 @@ pub async fn find_partners(
         .bind(company_id)
         .bind(ids)
         .fetch_all(pool)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     rows.into_iter()
         .map(|row| {
             Ok(PartnerSummary {
@@ -143,8 +142,7 @@ pub async fn find_partner_details(
         .bind(company_id)
         .bind(ids)
         .fetch_all(pool)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     rows.into_iter()
         .map(|row| {
             Ok(PartnerDetails {

@@ -10,6 +10,7 @@ use crate::enterprise::value_objects::Role;
 use crate::infra::database::{PgCompanyRepository, PgMemberRepository};
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn finds_a_member_with_its_users_contacts(pool: PgPool) {
     let repository = PgMemberRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -37,6 +38,7 @@ async fn finds_a_member_with_its_users_contacts(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_leaves_out_removed_members(pool: PgPool) {
     let repository = PgMemberRepository::new(pool.clone(), catalog());
     let companies = PgCompanyRepository::new(pool.clone(), catalog());

@@ -8,7 +8,7 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::company_repository::MemberRow;
-use crate::application::queries::{corrupt, repository_error};
+use crate::application::queries::corrupt;
 use crate::application::repositories::{MemberDetails, MemberRepository};
 
 #[derive(FromRow)]
@@ -101,8 +101,7 @@ impl MemberRepository for PgMemberRepository {
             .bind(company_id)
             .bind(id)
             .fetch_optional(&self.pool)
-            .await
-            .map_err(repository_error)?
+            .await?
             .map(|row| row.into_details(&self.catalog))
             .transpose()
     }
@@ -117,13 +116,11 @@ impl MemberRepository for PgMemberRepository {
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         let total: i64 = sqlx::query_scalar(COUNT)
             .bind(company_id)
             .fetch_one(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         Ok(Page {
             items: rows
                 .into_iter()

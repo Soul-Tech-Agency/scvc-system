@@ -9,7 +9,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::application::queries::{corrupt, repository_error};
+use crate::application::queries::corrupt;
 use crate::application::repositories::CompanyRepository;
 use crate::enterprise::entities::{Company, Member};
 
@@ -40,8 +40,14 @@ impl MemberRow {
         let permissions = self
             .permissions
             .iter()
-            .map(|value| Permission::new(value, catalog).map_err(corrupt))
-            .collect::<Result<Vec<_>, _>>()?;
+            .filter_map(|value| match Permission::new(value, catalog) {
+                Ok(permission) => Some(permission),
+                Err(_) => {
+                    tracing::warn!(member_id = %self.id, permission = %value, "stored permission is not in the catalog");
+                    None
+                }
+            })
+            .collect();
         Ok(Member::restore(
             self.id,
             self.company_id,
@@ -107,11 +113,13 @@ INSERT INTO party.members (id, company_id, user_id, role, created_at, deleted_at
 SELECT * FROM UNNEST($1::UUID[], $2::UUID[], $3::UUID[], $4::TEXT[], $5::TIMESTAMPTZ[], $6::TIMESTAMPTZ[])
 ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, deleted_at = EXCLUDED.deleted_at";
 
-const DELETE_PERMISSIONS: &str = "DELETE FROM party.member_permissions WHERE member_id = ANY($1)";
+const DELETE_PERMISSIONS: &str =
+    "DELETE FROM party.member_permissions WHERE member_id = ANY($1) AND permission = ANY($2)";
 
 const INSERT_PERMISSIONS: &str = "
 INSERT INTO party.member_permissions (member_id, permission)
-SELECT * FROM UNNEST($1::UUID[], $2::TEXT[])";
+SELECT * FROM UNNEST($1::UUID[], $2::TEXT[])
+ON CONFLICT DO NOTHING";
 
 pub(crate) struct PgCompanyRepository {
     pool: PgPool,
@@ -131,8 +139,7 @@ impl PgCompanyRepository {
         let member_rows = sqlx::query_as::<_, MemberRow>(MEMBERS_OF)
             .bind(&ids)
             .fetch_all(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         let mut members: HashMap<Uuid, Vec<Member>> = HashMap::new();
         for row in member_rows {
             let company_id = row.company_id;
@@ -166,15 +173,14 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(document.as_str())
             .fetch_one(&self.pool)
             .await
-            .map_err(repository_error)
+            .map_err(RepositoryError::from)
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Company>, RepositoryError> {
         let rows = sqlx::query_as::<_, CompanyRow>(FIND_BY_ID)
             .bind(id)
             .fetch_all(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         Ok(self.assemble(rows).await?.into_iter().next())
     }
 
@@ -182,8 +188,7 @@ impl CompanyRepository for PgCompanyRepository {
         let rows = sqlx::query_as::<_, CompanyRow>(FIND_BY_USER)
             .bind(user_id)
             .fetch_all(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         self.assemble(rows).await
     }
 
@@ -197,13 +202,11 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         let total: i64 = sqlx::query_scalar(COUNT_BY_MEMBER)
             .bind(user_id)
             .fetch_one(&self.pool)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         Ok(Page {
             items: self.assemble(rows).await?,
             total,
@@ -216,7 +219,7 @@ impl CompanyRepository for PgCompanyRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query(INSERT_COMPANY)
             .bind(company.id())
             .bind(company.name())
@@ -226,11 +229,10 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(company.created_at())
             .bind(company.deleted_at())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?;
-        save_members(&mut tx, company).await?;
+            .await?;
+        save_members(&mut tx, company, &self.catalog).await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 
     async fn save(
@@ -239,16 +241,17 @@ impl CompanyRepository for PgCompanyRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
-        save_company(&mut tx, company).await?;
+        let mut tx = self.pool.begin().await?;
+        save_company(&mut tx, company, &self.catalog).await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 }
 
 pub(super) async fn save_company(
     conn: &mut PgConnection,
     company: &Company,
+    catalog: &[&str],
 ) -> Result<(), RepositoryError> {
     let updated = sqlx::query(UPDATE_COMPANY)
         .bind(company.id())
@@ -256,24 +259,26 @@ pub(super) async fn save_company(
         .bind(company.deleted_at())
         .bind(company.version())
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?
+        .await?
         .rows_affected();
     if updated == 0 {
         return Err(RepositoryError::Conflict("companies_version".into()));
     }
-    save_members(conn, company).await
+    save_members(conn, company, catalog).await
 }
 
-async fn save_members(conn: &mut PgConnection, company: &Company) -> Result<(), RepositoryError> {
+async fn save_members(
+    conn: &mut PgConnection,
+    company: &Company,
+    catalog: &[&str],
+) -> Result<(), RepositoryError> {
     let members = company.members();
     let ids: Vec<Uuid> = members.iter().map(Member::id).collect();
     sqlx::query(DELETE_MISSING_MEMBERS)
         .bind(company.id())
         .bind(&ids)
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     sqlx::query(UPSERT_MEMBERS)
         .bind(&ids)
         .bind(members.iter().map(Member::company_id).collect::<Vec<_>>())
@@ -287,13 +292,12 @@ async fn save_members(conn: &mut PgConnection, company: &Company) -> Result<(), 
         .bind(members.iter().map(Member::created_at).collect::<Vec<_>>())
         .bind(members.iter().map(Member::deleted_at).collect::<Vec<_>>())
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     sqlx::query(DELETE_PERMISSIONS)
         .bind(&ids)
+        .bind(catalog)
         .execute(&mut *conn)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     let (member_ids, permissions): (Vec<Uuid>, Vec<&str>) = members
         .iter()
         .flat_map(|member| {
@@ -308,8 +312,7 @@ async fn save_members(conn: &mut PgConnection, company: &Company) -> Result<(), 
             .bind(&member_ids)
             .bind(&permissions)
             .execute(&mut *conn)
-            .await
-            .map_err(repository_error)?;
+            .await?;
     }
     Ok(())
 }

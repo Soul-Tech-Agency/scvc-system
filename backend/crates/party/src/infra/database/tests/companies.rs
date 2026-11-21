@@ -21,6 +21,7 @@ fn member_of(company: &Company, user_id: Uuid) -> Uuid {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn register_saves_the_company_with_its_owner(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -44,6 +45,7 @@ async fn register_saves_the_company_with_its_owner(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_keeps_members_and_permissions(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -81,6 +83,94 @@ async fn save_keeps_members_and_permissions(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_stored_permission_left_out_of_the_catalog_is_skipped(pool: PgPool) {
+    let repository = PgCompanyRepository::new(pool.clone(), catalog());
+    let owner = ana(&pool).await;
+    let member = bia(&pool).await;
+    let company = with_member(company(owner.id()), member.id(), Role::Restricted);
+    registered_company(&pool, &company).await;
+    let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+    let member_id = member_of(&loaded, member.id());
+    loaded
+        .change_member_access(
+            member_id,
+            Role::Restricted,
+            vec![
+                Permission::new("partner:read", crate::PERMISSIONS).unwrap(),
+                Permission::new("member:read", crate::PERMISSIONS).unwrap(),
+            ],
+        )
+        .unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
+    let narrowed: Vec<&'static str> = crate::PERMISSIONS
+        .iter()
+        .copied()
+        .filter(|p| *p != "member:read")
+        .collect();
+    let narrowed_repository = PgCompanyRepository::new(pool.clone(), narrowed.into());
+
+    let stored = narrowed_repository
+        .find_by_id(company.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let permissions: Vec<&str> = stored
+        .member(member_id)
+        .unwrap()
+        .permissions()
+        .iter()
+        .map(|p| p.as_str())
+        .collect();
+    assert_eq!(permissions, vec!["partner:read"]);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn save_keeps_a_stored_permission_left_out_of_the_catalog(pool: PgPool) {
+    let repository = PgCompanyRepository::new(pool.clone(), catalog());
+    let owner = ana(&pool).await;
+    let member = bia(&pool).await;
+    let company = with_member(company(owner.id()), member.id(), Role::Restricted);
+    registered_company(&pool, &company).await;
+    let member_id = member_of(&company, member.id());
+    sqlx::query(
+        "INSERT INTO party.member_permissions (member_id, permission) VALUES ($1, 'retired:read')",
+    )
+    .bind(member_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+    loaded
+        .change_member_access(
+            member_id,
+            Role::Restricted,
+            vec![Permission::new("partner:read", crate::PERMISSIONS).unwrap()],
+        )
+        .unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
+
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT permission FROM party.member_permissions WHERE member_id = $1 ORDER BY permission",
+    )
+    .bind(member_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, vec!["partner:read", "retired:read"]);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_deletes_a_purged_member(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -102,6 +192,7 @@ async fn save_deletes_a_purged_member(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_with_a_stale_version_is_a_conflict(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -131,6 +222,7 @@ async fn save_with_a_stale_version_is_a_conflict(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_company_is_kept_for_its_users_but_not_found(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -156,6 +248,7 @@ async fn a_removed_company_is_kept_for_its_users_but_not_found(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_by_member_pages_the_active_memberships(pool: PgPool) {
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
