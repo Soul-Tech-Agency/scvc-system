@@ -33,7 +33,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/AccountKind"
           },
           "name": {
             "type": "string"
@@ -57,6 +57,13 @@
           "created_at"
         ],
         "type": "object"
+      },
+      "AccountKind": {
+        "enum": [
+          "bank",
+          "cash"
+        ],
+        "type": "string"
       },
       "AccountListResponse": {
         "properties": {
@@ -217,6 +224,13 @@
         ],
         "type": "object"
       },
+      "CashDirection": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
       "CategoryData": {
         "properties": {
           "created_at": {
@@ -235,7 +249,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/CategoryKind"
           },
           "name": {
             "type": "string"
@@ -254,6 +268,13 @@
           "created_at"
         ],
         "type": "object"
+      },
+      "CategoryKind": {
+        "enum": [
+          "expense",
+          "income"
+        ],
+        "type": "string"
       },
       "CategoryListResponse": {
         "properties": {
@@ -444,6 +465,15 @@
         ],
         "type": "string"
       },
+      "CommercialStatus": {
+        "enum": [
+          "pending",
+          "priced",
+          "canceled",
+          "reverted"
+        ],
+        "type": "string"
+      },
       "CompanyData": {
         "properties": {
           "created_at": {
@@ -519,6 +549,53 @@
           "data"
         ],
         "type": "object"
+      },
+      "Crop": {
+        "enum": [
+          "corn",
+          "popcorn",
+          "wheat",
+          "rice",
+          "sorghum",
+          "white_oat",
+          "black_oat",
+          "barley",
+          "rye",
+          "triticale",
+          "pearl_millet",
+          "buckwheat",
+          "canary_seed",
+          "quinoa",
+          "soybean",
+          "sunflower",
+          "canola",
+          "peanut",
+          "sesame",
+          "flaxseed",
+          "cottonseed",
+          "castor_bean",
+          "crambe",
+          "chia",
+          "bean",
+          "cowpea",
+          "mung_bean",
+          "pea",
+          "lentil",
+          "chickpea",
+          "coffee",
+          "cocoa",
+          "brachiaria",
+          "panicum",
+          "forage_radish",
+          "crotalaria",
+          "ryegrass",
+          "vetch",
+          "lupin",
+          "pigeon_pea",
+          "jack_bean",
+          "velvet_bean"
+        ],
+        "type": "string"
       },
       "DestinationBody": {
         "properties": {
@@ -743,8 +820,7 @@
             ]
           },
           "terms": {
-            "example": "cif",
-            "type": "string"
+            "$ref": "#/components/schemas/FreightTerms"
           }
         },
         "required": [
@@ -794,7 +870,7 @@
             ]
           },
           "terms": {
-            "type": "string"
+            "$ref": "#/components/schemas/FreightTerms"
           },
           "ticket_id": {
             "format": "uuid",
@@ -831,6 +907,15 @@
         ],
         "type": "object"
       },
+      "FreightMethod": {
+        "enum": [
+          "per_km",
+          "per_ton",
+          "per_hour",
+          "fixed"
+        ],
+        "type": "string"
+      },
       "FreightPaymentBody": {
         "properties": {
           "due_on": {
@@ -845,8 +930,7 @@
             ]
           },
           "method": {
-            "example": "per_ton",
-            "type": "string"
+            "$ref": "#/components/schemas/FreightMethod"
           },
           "rate": {
             "format": "int64",
@@ -874,7 +958,7 @@
             ]
           },
           "method": {
-            "type": "string"
+            "$ref": "#/components/schemas/FreightMethod"
           },
           "rate": {
             "format": "int64",
@@ -903,6 +987,13 @@
           "data"
         ],
         "type": "object"
+      },
+      "FreightTerms": {
+        "enum": [
+          "cif",
+          "fob"
+        ],
+        "type": "string"
       },
       "HarvestCostItemData": {
         "properties": {
@@ -963,7 +1054,7 @@
             "type": "string"
           },
           "crop": {
-            "type": "string"
+            "$ref": "#/components/schemas/Crop"
           },
           "deleted_at": {
             "format": "date-time",
@@ -1058,7 +1149,7 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/InputPurchaseStatus"
           },
           "supplier_id": {
             "format": "uuid",
@@ -1132,6 +1223,14 @@
         ],
         "type": "object"
       },
+      "InputPurchaseStatus": {
+        "enum": [
+          "registered",
+          "canceled",
+          "reverted"
+        ],
+        "type": "string"
+      },
       "InstallmentBody": {
         "properties": {
           "amount": {
@@ -1171,7 +1270,7 @@
             "type": "integer"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/InstallmentStatus"
           }
         },
         "required": [
@@ -1183,6 +1282,14 @@
           "overdue"
         ],
         "type": "object"
+      },
+      "InstallmentStatus": {
+        "enum": [
+          "open",
+          "partial",
+          "settled"
+        ],
+        "type": "string"
       },
       "IntegrationKeyData": {
         "properties": {
@@ -1256,6 +1363,14 @@
           "data"
         ],
         "type": "object"
+      },
+      "MeasurementUnit": {
+        "enum": [
+          "kilogram",
+          "liter",
+          "unit"
+        ],
+        "type": "string"
       },
       "MemberData": {
         "properties": {
@@ -1382,7 +1497,7 @@
             "type": "string"
           },
           "origin": {
-            "type": "string"
+            "$ref": "#/components/schemas/MovementOrigin"
           },
           "origin_id": {
             "format": "uuid",
@@ -1392,6 +1507,13 @@
             ]
           },
           "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversed_by": {
+            "format": "uuid",
             "type": [
               "string",
               "null"
@@ -1501,6 +1623,16 @@
         ],
         "type": "object"
       },
+      "MovementOrigin": {
+        "enum": [
+          "manual",
+          "ticket",
+          "purchase",
+          "input_purchase",
+          "reversal"
+        ],
+        "type": "string"
+      },
       "MovementResponse": {
         "properties": {
           "data": {
@@ -1595,7 +1727,7 @@
             ]
           },
           "partner_type": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartnerType"
           },
           "scale_id": {
             "format": "uuid",
@@ -1652,7 +1784,7 @@
             "type": "string"
           },
           "partner_type": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartnerType"
           }
         },
         "required": [
@@ -1842,10 +1974,29 @@
         ],
         "type": "object"
       },
+      "ProductCategory": {
+        "enum": [
+          "grain",
+          "seed",
+          "fertilizer",
+          "soil_amendment",
+          "agrochemical",
+          "biological",
+          "animal_feed",
+          "veterinary",
+          "fuel",
+          "lubricant",
+          "packaging",
+          "parts",
+          "ppe",
+          "other"
+        ],
+        "type": "string"
+      },
       "ProductData": {
         "properties": {
           "category": {
-            "type": "string"
+            "$ref": "#/components/schemas/ProductCategory"
           },
           "created_at": {
             "format": "date-time",
@@ -1872,7 +2023,7 @@
             ]
           },
           "unit": {
-            "type": "string"
+            "$ref": "#/components/schemas/MeasurementUnit"
           }
         },
         "required": [
@@ -1959,6 +2110,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "rejection_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "spot_price": {
             "oneOf": [
               {
@@ -1970,7 +2127,7 @@
             ]
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/CommercialStatus"
           },
           "value": {
             "format": "int64",
@@ -2067,8 +2224,7 @@
             ]
           },
           "kind": {
-            "example": "bank",
-            "type": "string"
+            "$ref": "#/components/schemas/AccountKind"
           },
           "name": {
             "type": "string"
@@ -2117,8 +2273,7 @@
       "RegisterCategoryBody": {
         "properties": {
           "kind": {
-            "example": "expense",
-            "type": "string"
+            "$ref": "#/components/schemas/CategoryKind"
           },
           "name": {
             "type": "string"
@@ -2171,7 +2326,7 @@
       "RegisterHarvestBody": {
         "properties": {
           "crop": {
-            "type": "string"
+            "$ref": "#/components/schemas/Crop"
           },
           "ends_on": {
             "format": "date",
@@ -2420,7 +2575,7 @@
       "RegisterProductBody": {
         "properties": {
           "category": {
-            "type": "string"
+            "$ref": "#/components/schemas/ProductCategory"
           },
           "name": {
             "type": "string"
@@ -2432,7 +2587,7 @@
             ]
           },
           "unit": {
-            "type": "string"
+            "$ref": "#/components/schemas/MeasurementUnit"
           }
         },
         "required": [
@@ -2570,7 +2725,7 @@
         "additionalProperties": false,
         "properties": {
           "direction": {
-            "type": "string"
+            "$ref": "#/components/schemas/TicketDirection"
           },
           "discounts": {
             "items": {
@@ -2676,8 +2831,7 @@
             "type": "array"
           },
           "kind": {
-            "example": "payable",
-            "type": "string"
+            "$ref": "#/components/schemas/TitleKind"
           },
           "partner_id": {
             "format": "uuid",
@@ -2711,8 +2865,7 @@
             "type": "string"
           },
           "direction": {
-            "example": "out",
-            "type": "string"
+            "$ref": "#/components/schemas/CashDirection"
           },
           "occurred_on": {
             "format": "date",
@@ -2919,6 +3072,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "price_per_sack": {
             "format": "int64",
             "type": [
@@ -2938,8 +3095,11 @@
             "format": "date",
             "type": "string"
           },
+          "source": {
+            "$ref": "#/components/schemas/SaleSource"
+          },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/CommercialStatus"
           },
           "ticket_id": {
             "format": "uuid",
@@ -2962,6 +3122,8 @@
           "product_id",
           "quantity",
           "sold_on",
+          "source",
+          "occurred_at",
           "items",
           "status",
           "created_at"
@@ -3036,6 +3198,13 @@
           "data"
         ],
         "type": "object"
+      },
+      "SaleSource": {
+        "enum": [
+          "exit",
+          "transfer"
+        ],
+        "type": "string"
       },
       "ScaleData": {
         "properties": {
@@ -3224,6 +3393,9 @@
               "null"
             ]
           },
+          "direction": {
+            "$ref": "#/components/schemas/CashDirection"
+          },
           "discount": {
             "format": "int64",
             "type": "integer"
@@ -3256,6 +3428,7 @@
         "required": [
           "id",
           "title_id",
+          "direction",
           "installment_number",
           "account_id",
           "amount",
@@ -3419,7 +3592,7 @@
             ]
           },
           "direction": {
-            "type": "string"
+            "$ref": "#/components/schemas/TicketDirection"
           },
           "discounts": {
             "items": {
@@ -3498,7 +3671,7 @@
             ]
           },
           "stock_status": {
-            "type": "string"
+            "$ref": "#/components/schemas/TicketStockStatus"
           },
           "tare_weight_kg": {
             "format": "int32",
@@ -3541,6 +3714,13 @@
           "created_at"
         ],
         "type": "object"
+      },
+      "TicketDirection": {
+        "enum": [
+          "inbound",
+          "outbound"
+        ],
+        "type": "string"
       },
       "TicketDiscountData": {
         "properties": {
@@ -3605,7 +3785,7 @@
             "type": "string"
           },
           "partner_type": {
-            "type": "string"
+            "$ref": "#/components/schemas/PartnerType"
           }
         },
         "required": [
@@ -3642,6 +3822,18 @@
         ],
         "type": "object"
       },
+      "TicketStockStatus": {
+        "enum": [
+          "skipped",
+          "awaiting_links",
+          "requested",
+          "posted",
+          "rejected",
+          "reversal_requested",
+          "reverted"
+        ],
+        "type": "string"
+      },
       "TitleData": {
         "properties": {
           "amount": {
@@ -3677,10 +3869,10 @@
             "type": "array"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/TitleKind"
           },
           "origin": {
-            "type": "string"
+            "$ref": "#/components/schemas/TitleOrigin"
           },
           "origin_id": {
             "format": "uuid",
@@ -3707,6 +3899,13 @@
         ],
         "type": "object"
       },
+      "TitleKind": {
+        "enum": [
+          "payable",
+          "receivable"
+        ],
+        "type": "string"
+      },
       "TitleListResponse": {
         "properties": {
           "data": {
@@ -3725,6 +3924,18 @@
         ],
         "type": "object"
       },
+      "TitleOrigin": {
+        "enum": [
+          "manual",
+          "purchase",
+          "sale",
+          "fixation",
+          "withdrawal",
+          "freight",
+          "input_purchase"
+        ],
+        "type": "string"
+      },
       "TitleResponse": {
         "properties": {
           "data": {
@@ -3735,6 +3946,14 @@
           "data"
         ],
         "type": "object"
+      },
+      "TitleStatusFilter": {
+        "enum": [
+          "open",
+          "overdue",
+          "settled"
+        ],
+        "type": "string"
       },
       "TransactionData": {
         "properties": {
@@ -3768,7 +3987,7 @@
             "type": "string"
           },
           "direction": {
-            "type": "string"
+            "$ref": "#/components/schemas/CashDirection"
           },
           "id": {
             "format": "uuid",
@@ -3779,7 +3998,7 @@
             "type": "string"
           },
           "origin": {
-            "type": "string"
+            "$ref": "#/components/schemas/TransactionOrigin"
           },
           "origin_id": {
             "format": "uuid",
@@ -3818,6 +4037,14 @@
           "meta"
         ],
         "type": "object"
+      },
+      "TransactionOrigin": {
+        "enum": [
+          "manual",
+          "settlement",
+          "transfer"
+        ],
+        "type": "string"
       },
       "TransactionResponse": {
         "properties": {
@@ -3891,9 +4118,13 @@
             ]
           },
           "kind": {
-            "type": [
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountKind"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "name": {
@@ -3968,8 +4199,7 @@
             ]
           },
           "terms": {
-            "example": "cif",
-            "type": "string"
+            "$ref": "#/components/schemas/FreightTerms"
           }
         },
         "type": "object"
@@ -4352,7 +4582,7 @@
             "type": "integer"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/CommercialStatus"
           },
           "ticket_id": {
             "format": "uuid",
@@ -6128,7 +6358,7 @@
             "name": "kind",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/CategoryKind"
             }
           },
           {
@@ -8543,7 +8773,7 @@
             "name": "crop",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/Crop"
             }
           },
           {
@@ -9329,7 +9559,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/InputPurchaseStatus"
             }
           },
           {
@@ -11123,7 +11353,7 @@
             "name": "origin",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/MovementOrigin"
             }
           },
           {
@@ -11151,6 +11381,14 @@
             "schema": {
               "format": "date-time",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "own_stock",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -11213,7 +11451,7 @@
                 }
               }
             },
-            "description": "Paginação ou origem inválida"
+            "description": "Paginação ou origem inválida, ou `own_stock` com `owner_id`"
           },
           "500": {
             "content": {
@@ -11615,7 +11853,7 @@
             "name": "partner_type",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/PartnerType"
             }
           },
           {
@@ -13038,7 +13276,7 @@
             "name": "category",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/ProductCategory"
             }
           },
           {
@@ -13740,7 +13978,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/CommercialStatus"
             }
           },
           {
@@ -14260,6 +14498,15 @@
             }
           },
           {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
             "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
             "in": "header",
             "name": "X-Company-Id",
@@ -14501,7 +14748,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/CommercialStatus"
             }
           },
           {
@@ -16125,7 +16372,7 @@
             "name": "category",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/ProductCategory"
             }
           },
           {
@@ -16134,6 +16381,14 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "own_stock",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -16196,7 +16451,7 @@
                 }
               }
             },
-            "description": "Paginação inválida"
+            "description": "Paginação inválida ou `own_stock` com `owner_id`"
           },
           "500": {
             "content": {
@@ -16286,7 +16541,7 @@
             "name": "direction",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/TicketDirection"
             }
           },
           {
@@ -16294,7 +16549,7 @@
             "name": "stock_status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/TicketStockStatus"
             }
           },
           {
@@ -16338,7 +16593,7 @@
             "name": "partner_type",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/PartnerType"
             }
           },
           {
@@ -17129,7 +17384,7 @@
             "name": "kind",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/TitleKind"
             }
           },
           {
@@ -17155,7 +17410,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/TitleStatusFilter"
             }
           },
           {
@@ -17181,6 +17436,15 @@
             "name": "origin",
             "required": false,
             "schema": {
+              "$ref": "#/components/schemas/TitleOrigin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
               "type": "string"
             }
           },
@@ -17887,7 +18151,7 @@
             "name": "direction",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/CashDirection"
             }
           },
           {
@@ -18450,7 +18714,7 @@
             "name": "status",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/CommercialStatus"
             }
           },
           {
