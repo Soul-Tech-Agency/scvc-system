@@ -10,7 +10,10 @@ use super::{registered, snapshot, subject_ids};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::repositories::{HarvestRepository, MovementRepository, ProductRepository};
+use crate::application::repositories::{
+    HarvestRepository, MovementAction, MovementRepository, ProductRepository,
+};
+use crate::application::usecases::{MAX_AMOUNT, accepted, too_large};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine, Product};
 use crate::enterprise::value_objects::rules::companies_not_same_owner;
 use crate::enterprise::value_objects::{AdjustmentDirection, MovementOrigin};
@@ -91,6 +94,9 @@ impl RegisterMovementUseCase {
                 "quantity",
                 "A quantidade precisa ser maior que zero.",
             ));
+        }
+        if request.quantity > MAX_AMOUNT {
+            return Err(too_large("quantity").into());
         }
         let product = self
             .product_repository
@@ -176,21 +182,26 @@ impl RegisterMovementUseCase {
             now,
         )?;
         let event = registered(actor, &movement, product.category().as_str(), None);
-        let action = ActionPerformed::new(
+        let base = ActionPerformed::new(
             actor,
             "inventory.movement.register",
             "movement",
             movement.id(),
         )
-        .after(snapshot(&movement))
+        .personal_fields(["/reason"])
         .subject_ids(subject_ids(&movement));
-        let saved = self
-            .movement_repository
-            .register(vec![movement], &action, &[event])
-            .await?
-            .into_iter()
-            .next()
-            .ok_or(UseCaseError::NotFound("movement"))?;
+        let action: MovementAction = Box::new(move |saved: &[Movement]| match saved.first() {
+            Some(movement) => base.after(snapshot(movement)),
+            None => base,
+        });
+        let saved = accepted(
+            self.movement_repository
+                .register(vec![movement], action, &[event])
+                .await?,
+        )?
+        .into_iter()
+        .next()
+        .ok_or(UseCaseError::NotFound("movement"))?;
 
         Ok(RegisterMovementResponse { data: saved })
     }
@@ -211,6 +222,7 @@ impl RegisterMovementUseCase {
                 "Só a entrada e o ajuste para mais de um produto que não é grão têm custo.",
             )),
             Some(value) if value < 0 => Err(invalid("cost", "O custo não pode ser negativo.")),
+            Some(value) if value > MAX_AMOUNT => Err(too_large("cost").into()),
             Some(value) => Ok(value),
             None => Ok(0),
         }
@@ -470,6 +482,10 @@ pub(crate) mod tests {
             f.inventory.actions()[0].action,
             "inventory.movement.register"
         );
+        assert_eq!(
+            f.inventory.actions()[0].personal_fields,
+            vec!["/reason".to_string()]
+        );
     }
 
     #[tokio::test]
@@ -489,6 +505,8 @@ pub(crate) mod tests {
 
         assert_eq!(movement.lines()[0].cost, -732_000);
         assert_eq!(movement.used_in_harvest_id(), Some(f.harvest.id()));
+        let after = f.inventory.actions()[0].after.clone().unwrap();
+        assert_eq!(after["lines"][0]["cost"], -732_000);
         let balance = f.inventory.balance(f.at(&f.diesel, None, None));
         assert_eq!((balance.quantity, balance.value), (1_800_000, 1_098_000));
     }
@@ -759,6 +777,42 @@ pub(crate) mod tests {
         let result = b.f.usecase().handle(&b.actor, transfer).await;
 
         assert_eq!(invalid_field(&result), Some("destination.product_id"));
+    }
+
+    #[tokio::test]
+    async fn amounts_beyond_the_ceiling_or_sums_beyond_bigint_are_invalid() {
+        let f = Fixture::new();
+        let usecase = f.usecase();
+        let mut huge_cost = request(MovementKind::Entry, &f.diesel, 1);
+        huge_cost.cost = Some(MAX_AMOUNT + 1);
+        f.inventory
+            .set_balance(f.at(&f.diesel, None, None), i64::MAX - 5, 0);
+
+        let quantity = usecase
+            .handle(
+                &owner(f.company_id),
+                request(MovementKind::Entry, &f.diesel, MAX_AMOUNT + 1),
+            )
+            .await;
+        let cost = usecase.handle(&owner(f.company_id), huge_cost).await;
+        let overflow = usecase
+            .handle(
+                &owner(f.company_id),
+                request(MovementKind::Entry, &f.diesel, 10),
+            )
+            .await;
+        let at_ceiling = usecase
+            .handle(
+                &owner(f.company_id),
+                request(MovementKind::Entry, &f.soybean, MAX_AMOUNT),
+            )
+            .await;
+
+        assert_eq!(invalid_field(&quantity), Some("quantity"));
+        assert_eq!(invalid_field(&cost), Some("cost"));
+        assert_eq!(invalid_field(&overflow), Some("quantity"));
+        assert!(at_ceiling.is_ok());
+        assert_eq!(f.inventory.movements().len(), 1);
     }
 
     #[tokio::test]

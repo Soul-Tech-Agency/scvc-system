@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::snapshot;
 use crate::application::repositories::ProductRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Product;
 
 pub(crate) struct PurgeProductRequest {
@@ -48,9 +49,11 @@ impl PurgeProductUseCase {
                 company_id: actor.company_id(),
             },
         );
-        self.product_repository
-            .purge(&product, &action, &[event])
-            .await?;
+        accepted(
+            self.product_repository
+                .purge(&product, &action, &[event])
+                .await?,
+        )?;
 
         Ok(PurgeProductResponse { data: product })
     }

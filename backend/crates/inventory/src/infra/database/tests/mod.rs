@@ -12,12 +12,36 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{PgHarvestRepository, PgMovementRepository, PgProductRepository};
-use crate::application::repositories::{HarvestRepository, MovementRepository, ProductRepository};
+use crate::application::repositories::{
+    HarvestRepository, MovementAction, MovementRepository, Outcome, ProductRepository, Refusal,
+};
 use crate::enterprise::entities::{Harvest, Movement, MovementDraft, MovementLine, Product};
 use crate::enterprise::value_objects::MovementOrigin;
 
 pub(super) fn action(entity_id: Uuid) -> ActionPerformed {
     ActionPerformed::new(&Caller::system(None), "inventory.test", "test", entity_id)
+}
+
+pub(super) fn boxed(entity_id: Uuid) -> MovementAction {
+    let action = action(entity_id);
+    Box::new(move |_| action)
+}
+
+pub(super) fn refusal<T>(
+    outcome: Result<Outcome<T>, shared_kernel::RepositoryError>,
+) -> Option<Refusal> {
+    match outcome {
+        Ok(Outcome::Refused(refusal)) => Some(refusal),
+        _ => None,
+    }
+}
+
+pub(super) fn done<T>(outcome: Result<Outcome<T>, shared_kernel::RepositoryError>) -> T {
+    match outcome {
+        Ok(Outcome::Done(value)) => value,
+        Ok(Outcome::Refused(refusal)) => panic!("refused: {refusal:?}"),
+        Err(error) => panic!("failed: {error}"),
+    }
 }
 
 pub(super) async fn outbox_types(pool: &PgPool) -> Vec<String> {
@@ -28,18 +52,20 @@ pub(super) async fn outbox_types(pool: &PgPool) -> Vec<String> {
 }
 
 pub(super) async fn saved_product(pool: &PgPool, product: Product) -> Product {
-    PgProductRepository::new(pool.clone())
-        .register(&product, &action(product.id()))
-        .await
-        .unwrap();
+    done(
+        PgProductRepository::new(pool.clone())
+            .register(&product, &action(product.id()))
+            .await,
+    );
     product
 }
 
 pub(super) async fn saved_harvest(pool: &PgPool, harvest: Harvest) -> Harvest {
-    PgHarvestRepository::new(pool.clone())
-        .register(&harvest, &action(harvest.id()))
-        .await
-        .unwrap();
+    done(
+        PgHarvestRepository::new(pool.clone())
+            .register(&harvest, &action(harvest.id()))
+            .await,
+    );
     harvest
 }
 
@@ -75,11 +101,12 @@ pub(super) fn single(
 
 pub(super) async fn registered(pool: &PgPool, movement: Movement) -> Movement {
     let id = movement.id();
-    PgMovementRepository::new(pool.clone())
-        .register(vec![movement], &action(id), &[])
-        .await
-        .unwrap()
-        .remove(0)
+    done(
+        PgMovementRepository::new(pool.clone())
+            .register(vec![movement], boxed(id), &[])
+            .await,
+    )
+    .remove(0)
 }
 
 pub(super) async fn balance(

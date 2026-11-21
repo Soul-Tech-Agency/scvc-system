@@ -5,6 +5,7 @@ use shared_kernel::{Actor, UseCaseError};
 
 use super::snapshot;
 use crate::application::repositories::ProductRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Product;
 use crate::enterprise::value_objects::rules::product_name_in_use;
 use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory};
@@ -53,7 +54,7 @@ impl RegisterProductUseCase {
         let action =
             ActionPerformed::new(actor, "inventory.product.register", "product", product.id())
                 .after(snapshot(&product));
-        self.product_repository.register(&product, &action).await?;
+        accepted(self.product_repository.register(&product, &action).await?)?;
 
         Ok(RegisterProductResponse { data: product })
     }

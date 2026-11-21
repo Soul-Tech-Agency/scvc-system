@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::snapshot;
 use crate::application::repositories::ProductRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Product;
 use crate::enterprise::value_objects::rules::product_name_in_use;
 
@@ -55,7 +56,7 @@ impl UpdateProductUseCase {
             ActionPerformed::new(actor, "inventory.product.update", "product", product.id())
                 .before(before)
                 .after(snapshot(&product));
-        self.product_repository.update(&product, &action).await?;
+        accepted(self.product_repository.update(&product, &action).await?)?;
 
         Ok(UpdateProductResponse { data: product })
     }

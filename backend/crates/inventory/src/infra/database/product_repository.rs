@@ -1,14 +1,13 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::corrupt;
-use crate::application::repositories::{ProductFilter, ProductRepository};
+use super::{corrupt, refuse_conflict};
+use crate::application::repositories::{Outcome, ProductFilter, ProductRepository, Refusal};
 use crate::enterprise::entities::Product;
-use crate::enterprise::value_objects::rules::{product_has_stock, product_in_use};
 use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory};
 
 #[derive(FromRow)]
@@ -38,8 +37,6 @@ impl ProductRow {
     }
 }
 
-const COLUMNS: &str = "id, company_id, name, category, subcategory, unit, created_at, deleted_at";
-
 const FIND: &str = "
 SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at
 FROM inventory.products
@@ -51,12 +48,24 @@ SELECT EXISTS (
   WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)
 )";
 
-const FILTER: &str = "
+macro_rules! product_filter {
+    () => {
+        "
 FROM inventory.products
 WHERE company_id = $1 AND deleted_at IS NULL
   AND ($2::TEXT IS NULL OR category = $2)
   AND ($3::TEXT IS NULL OR subcategory = $3)
-  AND ($4::TEXT IS NULL OR strpos(normalized_name, $4) > 0)";
+  AND ($4::TEXT IS NULL OR strpos(normalized_name, $4) > 0)"
+    };
+}
+
+const LIST: &str = concat!(
+    "SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at",
+    product_filter!(),
+    " ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
+);
+
+const COUNT: &str = concat!("SELECT count(*)", product_filter!());
 
 const INSERT: &str = "
 INSERT INTO inventory.products (id, company_id, name, normalized_name, category, subcategory, unit, created_at, deleted_at)
@@ -68,11 +77,12 @@ WHERE id = $1 AND company_id = $2";
 
 const LOCK: &str = "SELECT id FROM inventory.products WHERE id = $1 AND company_id = $2 FOR UPDATE";
 
-const HAS_STOCK: &str = "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances WHERE product_id = $1 AND quantity <> 0)";
+const HAS_STOCK: &str = "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances WHERE company_id = $2 AND product_id = $1 AND quantity <> 0)";
 
-const IN_USE: &str = "SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE product_id = $1)";
+const IN_USE: &str = "SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE company_id = $2 AND product_id = $1)";
 
-const DELETE_BALANCES: &str = "DELETE FROM inventory.stock_balances WHERE product_id = $1";
+const DELETE_BALANCES: &str =
+    "DELETE FROM inventory.stock_balances WHERE company_id = $2 AND product_id = $1";
 
 const DELETE: &str = "DELETE FROM inventory.products WHERE id = $1 AND company_id = $2";
 
@@ -140,10 +150,7 @@ impl ProductRepository for PgProductRepository {
         filter: &ProductFilter,
         page: &PageRequest,
     ) -> Result<Page<Product>, RepositoryError> {
-        let select = format!(
-            "SELECT {COLUMNS} {FILTER} ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
-        );
-        let rows = sqlx::query_as::<_, ProductRow>(sqlx::AssertSqlSafe(select))
+        let rows = sqlx::query_as::<_, ProductRow>(LIST)
             .bind(company_id)
             .bind(filter.category.as_deref())
             .bind(filter.subcategory.as_deref())
@@ -152,14 +159,13 @@ impl ProductRepository for PgProductRepository {
             .bind(page.offset())
             .fetch_all(&self.pool)
             .await?;
-        let total: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {FILTER}")))
-                .bind(company_id)
-                .bind(filter.category.as_deref())
-                .bind(filter.subcategory.as_deref())
-                .bind(filter.search.as_deref())
-                .fetch_one(&self.pool)
-                .await?;
+        let total: i64 = sqlx::query_scalar(COUNT)
+            .bind(company_id)
+            .bind(filter.category.as_deref())
+            .bind(filter.subcategory.as_deref())
+            .bind(filter.search.as_deref())
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page {
             items: rows
                 .into_iter()
@@ -173,9 +179,9 @@ impl ProductRepository for PgProductRepository {
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(INSERT)
+        let written = sqlx::query(INSERT)
             .bind(product.id())
             .bind(product.company_id())
             .bind(product.name())
@@ -186,48 +192,63 @@ impl ProductRepository for PgProductRepository {
             .bind(product.created_at())
             .bind(product.deleted_at())
             .execute(&mut *tx)
-            .await?;
+            .await;
+        if let Err(error) = written {
+            return refuse_conflict(
+                error.into(),
+                "products_company_name_key",
+                Refusal::ProductNameInUse,
+            );
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        Ok(tx.commit().await?)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn update(
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(UPDATE)
+        let written = sqlx::query(UPDATE)
             .bind(product.id())
             .bind(product.company_id())
             .bind(product.name())
             .bind(product.normalized_name())
             .bind(product.deleted_at())
             .execute(&mut *tx)
-            .await?;
+            .await;
+        if let Err(error) = written {
+            return refuse_conflict(
+                error.into(),
+                "products_company_name_key",
+                Refusal::ProductNameInUse,
+            );
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
-        Ok(tx.commit().await?)
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn remove(
         &self,
         product: &Product,
         action: &ActionPerformed,
-    ) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query(LOCK)
             .bind(product.id())
             .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         let has_stock: bool = sqlx::query_scalar(HAS_STOCK)
             .bind(product.id())
+            .bind(product.company_id())
             .fetch_one(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         if has_stock {
-            return Err(product_has_stock().into());
+            return Ok(Outcome::Refused(Refusal::ProductHasStock));
         }
         sqlx::query(UPDATE)
             .bind(product.id())
@@ -236,11 +257,10 @@ impl ProductRepository for PgProductRepository {
             .bind(product.normalized_name())
             .bind(product.deleted_at())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(RepositoryError::from)?;
-        Ok(())
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 
     async fn purge(
@@ -248,35 +268,33 @@ impl ProductRepository for PgProductRepository {
         product: &Product,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), UseCaseError> {
-        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query(LOCK)
             .bind(product.id())
             .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         let in_use: bool = sqlx::query_scalar(IN_USE)
             .bind(product.id())
+            .bind(product.company_id())
             .fetch_one(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         if in_use {
-            return Err(product_in_use().into());
+            return Ok(Outcome::Refused(Refusal::ProductInUse));
         }
         sqlx::query(DELETE_BALANCES)
             .bind(product.id())
+            .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         sqlx::query(DELETE)
             .bind(product.id())
             .bind(product.company_id())
             .execute(&mut *tx)
-            .await
-            .map_err(RepositoryError::from)?;
+            .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(RepositoryError::from)?;
-        Ok(())
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
     }
 }

@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::snapshot;
 use crate::application::repositories::ProductRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Product;
 
 pub(crate) struct RemoveProductRequest {
@@ -45,7 +46,7 @@ impl RemoveProductUseCase {
             ActionPerformed::new(actor, "inventory.product.remove", "product", product.id())
                 .before(before)
                 .after(snapshot(&product));
-        self.product_repository.remove(&product, &action).await?;
+        accepted(self.product_repository.remove(&product, &action).await?)?;
 
         Ok(RemoveProductResponse { data: product })
     }

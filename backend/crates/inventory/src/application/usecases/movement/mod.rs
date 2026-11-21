@@ -30,6 +30,7 @@ fn snapshot(movement: &Movement) -> Value {
             "owner_id": l.owner_id,
             "harvest_id": l.harvest_id,
             "quantity": l.quantity,
+            "cost": l.cost,
         })).collect::<Vec<_>>(),
     })
 }

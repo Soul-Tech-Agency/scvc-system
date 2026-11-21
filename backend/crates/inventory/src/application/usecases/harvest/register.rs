@@ -6,6 +6,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 
 use super::snapshot;
 use crate::application::repositories::HarvestRepository;
+use crate::application::usecases::accepted;
 use crate::enterprise::entities::Harvest;
 use crate::enterprise::value_objects::Crop;
 use crate::enterprise::value_objects::rules::harvest_name_in_use;
@@ -59,7 +60,7 @@ impl RegisterHarvestUseCase {
         let action =
             ActionPerformed::new(actor, "inventory.harvest.register", "harvest", harvest.id())
                 .after(snapshot(&harvest));
-        self.harvest_repository.register(&harvest, &action).await?;
+        accepted(self.harvest_repository.register(&harvest, &action).await?)?;
 
         Ok(RegisterHarvestResponse { data: harvest })
     }

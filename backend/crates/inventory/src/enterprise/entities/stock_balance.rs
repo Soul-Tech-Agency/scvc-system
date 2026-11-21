@@ -1,12 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use shared_kernel::DomainError;
 use shared_kernel::value_objects::MovementKind;
 use uuid::Uuid;
 
 use super::Movement;
 use crate::enterprise::value_objects::MeasurementUnit;
-use crate::enterprise::value_objects::rules::insufficient_stock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct BalanceAddress {
@@ -77,6 +75,12 @@ pub(crate) fn address(line: &super::MovementLine) -> BalanceAddress {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PricingError {
+    InsufficientStock,
+    TooLarge,
+}
+
 pub(crate) struct PricedLine {
     pub(crate) address: BalanceAddress,
     pub(crate) quantity: i64,
@@ -87,7 +91,7 @@ pub(crate) fn price_lines(
     movement: &mut Movement,
     balances: &HashMap<BalanceAddress, BalanceState>,
     grain_products: &HashSet<Uuid>,
-) -> Result<Vec<PricedLine>, DomainError> {
+) -> Result<Vec<PricedLine>, PricingError> {
     let mut states = balances.clone();
     let mut costs = Vec::with_capacity(movement.lines().len());
     let mut priced = Vec::with_capacity(movement.lines().len());
@@ -107,13 +111,16 @@ pub(crate) fn price_lines(
             state.quantity = state
                 .quantity
                 .checked_add(line.quantity)
-                .ok_or_else(|| DomainError::invalid("quantity", "Quantidade grande demais."))?;
-            state.value = state.value.saturating_add(cost);
+                .ok_or(PricingError::TooLarge)?;
+            state.value = state
+                .value
+                .checked_add(cost)
+                .ok_or(PricingError::TooLarge)?;
             cost
         } else {
             let moved = -line.quantity;
             if state.quantity < moved {
-                return Err(insufficient_stock());
+                return Err(PricingError::InsufficientStock);
             }
             let cost = if grain {
                 0
@@ -154,9 +161,9 @@ mod tests {
         mut draft: MovementDraft,
         balances: &[(BalanceAddress, BalanceState)],
         grain: &[Uuid],
-    ) -> Result<Movement, DomainError> {
+    ) -> Result<Movement, PricingError> {
         draft.occurred_at = Utc::now() - chrono::Duration::minutes(1);
-        let mut movement = Movement::new(draft, Utc::now())?;
+        let mut movement = Movement::new(draft, Utc::now()).unwrap();
         price_lines(
             &mut movement,
             &balances.iter().copied().collect(),
@@ -231,13 +238,7 @@ mod tests {
             &[],
         );
 
-        assert!(matches!(
-            result,
-            Err(DomainError::Rule {
-                code: "insufficient_stock",
-                ..
-            })
-        ));
+        assert_eq!(result.err(), Some(PricingError::InsufficientStock));
         let missing = line(Uuid::now_v7(), Uuid::now_v7(), -1);
         assert!(priced(draft(MovementKind::Exit, vec![missing]), &[], &[]).is_err());
     }

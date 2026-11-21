@@ -1,23 +1,17 @@
 use chrono::Utc;
+use shared_kernel::PageRequest;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{DomainError, PageRequest, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, registered, saved_harvest, saved_product, single};
+use super::{action, done, refusal, registered, saved_harvest, saved_product, single};
+use crate::application::repositories::Refusal;
 use crate::application::repositories::{HarvestCost, HarvestFilter, HarvestRepository};
 use crate::enterprise::entities::harvest::tests::{date, soybean_2025};
 use crate::enterprise::entities::product::tests::{diesel, soybean};
 use crate::enterprise::entities::{Harvest, Movement, MovementDraft, MovementLine};
 use crate::enterprise::value_objects::{Crop, MovementOrigin};
 use crate::infra::database::PgHarvestRepository;
-
-fn rule<T>(result: Result<T, UseCaseError>) -> Option<&'static str> {
-    match result {
-        Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => Some(code),
-        _ => None,
-    }
-}
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
@@ -44,21 +38,20 @@ async fn an_overlapping_harvest_of_the_same_crop_is_refused(pool: PgPool) {
     let other_company = soybean_2025(Uuid::now_v7());
 
     assert_eq!(
-        rule(repository.register(&overlap, &action(overlap.id())).await),
-        Some("harvest_overlap")
+        refusal(repository.register(&overlap, &action(overlap.id())).await),
+        Some(Refusal::HarvestOverlap)
     );
-    assert!(repository.register(&corn, &action(corn.id())).await.is_ok());
-    assert!(
+    done(repository.register(&corn, &action(corn.id())).await);
+    done(
         repository
             .register(&other_company, &action(other_company.id()))
-            .await
-            .is_ok()
+            .await,
     );
     let mut moved = first.clone();
     moved
         .update("Soja 2025/26", date("2025-09-01"), date("2026-05-31"))
         .unwrap();
-    assert!(repository.update(&moved, &action(moved.id())).await.is_ok());
+    done(repository.update(&moved, &action(moved.id())).await);
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -86,7 +79,10 @@ async fn concurrent_overlapping_registers_let_only_one_in(pool: PgPool) {
 
     let mut ok = 0;
     for task in tasks {
-        if task.await.unwrap().is_ok() {
+        if matches!(
+            task.await.unwrap(),
+            Ok(crate::application::repositories::Outcome::Done(()))
+        ) {
             ok += 1;
         }
     }
@@ -207,8 +203,8 @@ async fn remove_purge_and_costs_follow_the_movements(pool: PgPool) {
             cost: 732_000
         }]
     );
-    assert_eq!(rule(removed), Some("harvest_has_stock"));
-    assert_eq!(rule(purged), Some("harvest_in_use"));
+    assert_eq!(refusal(removed), Some(Refusal::HarvestHasStock));
+    assert_eq!(refusal(purged), Some(Refusal::HarvestInUse));
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
@@ -218,10 +214,7 @@ async fn an_unused_harvest_is_purged(pool: PgPool) {
     let company_id = Uuid::now_v7();
     let harvest = saved_harvest(&pool, soybean_2025(company_id)).await;
 
-    repository
-        .purge(&harvest, &action(harvest.id()))
-        .await
-        .unwrap();
+    done(repository.purge(&harvest, &action(harvest.id())).await);
 
     assert!(
         repository
@@ -230,4 +223,26 @@ async fn an_unused_harvest_is_purged(pool: PgPool) {
             .unwrap()
             .is_none()
     );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_name_taken_by_a_concurrent_register_is_name_in_use(pool: PgPool) {
+    let repository = PgHarvestRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    saved_harvest(&pool, soybean_2025(company_id)).await;
+    let same_name = Harvest::new(
+        company_id,
+        "Soja 2025/26",
+        Crop::Corn,
+        date("2030-01-01"),
+        date("2030-02-01"),
+    )
+    .unwrap();
+
+    let result = repository
+        .register(&same_name, &action(same_name.id()))
+        .await;
+
+    assert_eq!(refusal(result), Some(Refusal::HarvestNameInUse));
 }
