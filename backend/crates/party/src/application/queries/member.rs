@@ -5,7 +5,7 @@ use shared_kernel::value_objects::{CompanyKind, Email, Phone};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{corrupt, repository_error};
+use super::corrupt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Membership {
@@ -39,8 +39,7 @@ pub async fn find_membership(
         .bind(company_id)
         .bind(user_id)
         .fetch_optional(pool)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     row.map(|row| {
         let owner = row.role == "owner";
         Ok(Membership {
@@ -89,8 +88,7 @@ pub async fn find_member_contacts(
     let rows = sqlx::query_as::<_, MemberContactRow>(FIND_MEMBER_CONTACTS)
         .bind(company_id)
         .fetch_all(pool)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     rows.into_iter()
         .map(|row| {
             Ok(MemberContact {

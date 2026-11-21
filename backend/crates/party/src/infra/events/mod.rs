@@ -9,7 +9,7 @@ use crate::application::usecases::user::confirm::ConfirmUserUseCase;
 use crate::infra::database::PgUserRepository;
 
 pub(crate) fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    let users = Arc::new(PgUserRepository::new(pool));
+    let users = Arc::new(PgUserRepository::new(pool, Arc::new([])));
     vec![Arc::new(user_confirmed::UserConfirmedSubscriber::new(
         ConfirmUserUseCase::new(users),
     ))]

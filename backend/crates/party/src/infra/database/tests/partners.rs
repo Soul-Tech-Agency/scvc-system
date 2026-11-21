@@ -32,6 +32,7 @@ fn page() -> PageRequest {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn register_saves_the_partner_with_its_address(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -65,6 +66,7 @@ async fn register_saves_the_partner_with_its_address(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn update_clears_the_address(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -103,6 +105,7 @@ async fn update_clears_the_address(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_partner_frees_its_document(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -150,6 +153,7 @@ async fn a_removed_partner_frees_its_document(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_filters_by_type_and_search(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -236,6 +240,7 @@ async fn list_filters_by_type_and_search(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -284,6 +289,7 @@ async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn list_orders_newest_first_and_pages(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -330,6 +336,7 @@ async fn list_orders_newest_first_and_pages(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_partner_of_another_company_is_not_found(pool: PgPool) {
     let repository = PgPartnerRepository::new(pool.clone());
     let company_id = company_id(&pool).await;
@@ -364,5 +371,68 @@ async fn a_partner_of_another_company_is_not_found(pool: PgPool) {
             .exists_document(other, partner.document(), None)
             .await
             .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn update_never_brings_back_a_removed_partner(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let mut partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
+    let stale = partner.clone();
+    partner.remove(Utc::now());
+    repository
+        .update(&partner, &action(partner.id()))
+        .await
+        .unwrap();
+
+    let result = repository.update(&stale, &action(stale.id())).await;
+
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    assert!(
+        repository
+            .find_by_id(company_id, partner.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn purge_of_a_purged_partner_enqueues_nothing(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
+    let event = || {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &PartnerPurged {
+                partner_id: partner.id(),
+                company_id,
+            },
+        )
+    };
+    repository
+        .purge(&partner, &action(partner.id()), &[event()])
+        .await
+        .unwrap();
+
+    repository
+        .purge(&partner, &action(partner.id()), &[event()])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        outbox_types(&pool)
+            .await
+            .iter()
+            .filter(|t| *t == "PartnerPurged")
+            .count(),
+        1
     );
 }

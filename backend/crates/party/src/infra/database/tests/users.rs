@@ -13,8 +13,9 @@ use crate::enterprise::value_objects::Role;
 use crate::infra::database::{PgCompanyRepository, PgUserRepository};
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn register_saves_the_user_with_its_events(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     let user = user_with("ana@example.com", "+5514999999999", "52998224725");
 
     repository
@@ -35,8 +36,9 @@ async fn register_saves_the_user_with_its_events(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn exists_checks_only_users_not_removed(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     let mut user = ana(&pool).await;
 
     assert!(repository.exists_email(user.email()).await.unwrap());
@@ -53,8 +55,9 @@ async fn exists_checks_only_users_not_removed(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn the_unique_index_rejects_a_second_active_email(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     ana(&pool).await;
     let other = User::new(
         "Outra",
@@ -73,8 +76,9 @@ async fn the_unique_index_rejects_a_second_active_email(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn confirm_writes_once_per_inbox_entry(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     let mut user = user_with("ana@example.com", "+5514999999999", "52998224725");
     repository
         .register(&user, &action(user.id()), &[])
@@ -112,8 +116,43 @@ async fn confirm_writes_once_per_inbox_entry(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn confirm_of_a_confirmed_user_records_only_the_inbox_entry(pool: PgPool) {
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
+    let mut user = user_with("ana@example.com", "+5514999999999", "52998224725");
+    repository
+        .register(&user, &action(user.id()), &[])
+        .await
+        .unwrap();
+    user.confirm(Utc::now());
+    let first = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.UserConfirmed",
+    };
+    let second = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.UserConfirmed",
+    };
+    repository
+        .confirm(&user, &first, &action(user.id()))
+        .await
+        .unwrap();
+
+    assert!(
+        repository
+            .confirm(&user, &second, &action(user.id()))
+            .await
+            .unwrap()
+    );
+
+    assert_eq!(outbox_types(&pool).await.len(), 2);
+    assert!(!repository.record_inbox(&second).await.unwrap());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn finds_users_unconfirmed_before_the_cutoff(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
     repository
         .register(&pending, &action(pending.id()), &[])
@@ -138,8 +177,9 @@ async fn finds_users_unconfirmed_before_the_cutoff(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_unconfirmed_skips_a_confirmed_user(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
     repository
         .register(&pending, &action(pending.id()), &[])
@@ -183,8 +223,9 @@ async fn purge_unconfirmed_skips_a_confirmed_user(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn remove_writes_the_user_and_its_memberships(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let companies = PgCompanyRepository::new(pool.clone(), super::catalog());
     let owner = ana(&pool).await;
     let mut member = bia(&pool).await;
@@ -220,8 +261,9 @@ async fn remove_writes_the_user_and_its_memberships(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn remove_writes_nothing_when_a_company_changed(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let companies = PgCompanyRepository::new(pool.clone(), super::catalog());
     let owner = ana(&pool).await;
     let mut member = bia(&pool).await;
@@ -261,8 +303,9 @@ async fn remove_writes_nothing_when_a_company_changed(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_deletes_the_user_and_every_membership(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let companies = PgCompanyRepository::new(pool.clone(), super::catalog());
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -296,8 +339,9 @@ async fn purge_deletes_the_user_and_every_membership(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_deletes_a_membership_the_user_had_left(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let companies = PgCompanyRepository::new(pool.clone(), super::catalog());
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -337,6 +381,7 @@ async fn purge_deletes_a_membership_the_user_had_left(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_by_user_includes_a_removed_company(pool: PgPool) {
     let companies = PgCompanyRepository::new(pool.clone(), super::catalog());
     let owner = ana(&pool).await;
@@ -357,8 +402,9 @@ async fn find_by_user_includes_a_removed_company(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_user_is_not_found(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     let mut user = ana(&pool).await;
     user.remove(Utc::now());
     repository
@@ -371,8 +417,9 @@ async fn a_removed_user_is_not_found(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_unconfirmed_writes_its_action_and_event(pool: PgPool) {
-    let repository = PgUserRepository::new(pool.clone());
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
     let user = user_with("ana@example.com", "+5514999999999", "52998224725");
     repository
         .register(&user, &action(user.id()), &[])
@@ -392,4 +439,26 @@ async fn purge_unconfirmed_writes_its_action_and_event(pool: PgPool) {
         types,
         vec!["ActionPerformed", "ActionPerformed", "UserRemoved"]
     );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn update_never_brings_back_a_removed_user(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
+    let mut user = ana(&pool).await;
+    let mut stale = user.clone();
+    user.remove(Utc::now());
+    users
+        .remove(&user, &[], &action(user.id()), &[])
+        .await
+        .unwrap();
+
+    stale.rename("Outro nome").unwrap();
+    let result = users.update(&stale, &action(stale.id())).await;
+
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    assert!(users.find_by_id(user.id()).await.unwrap().is_none());
 }

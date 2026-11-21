@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
@@ -7,7 +9,7 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::company_repository::save_company;
-use crate::application::queries::{corrupt, repository_error};
+use crate::application::queries::corrupt;
 use crate::application::repositories::UserRepository;
 use crate::enterprise::entities::{Company, User};
 
@@ -65,7 +67,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
 
 const UPDATE: &str = "
 UPDATE party.users SET name = $2, confirmed_at = $3, deleted_at = $4
-WHERE id = $1";
+WHERE id = $1 AND deleted_at IS NULL";
 
 const CONFIRM: &str = "
 UPDATE party.users SET confirmed_at = $2
@@ -77,11 +79,12 @@ const DELETE_UNCONFIRMED: &str = "DELETE FROM party.users WHERE id = $1 AND conf
 
 pub(crate) struct PgUserRepository {
     pool: PgPool,
+    catalog: Arc<[&'static str]>,
 }
 
 impl PgUserRepository {
-    pub(crate) fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub(crate) fn new(pool: PgPool, catalog: Arc<[&'static str]>) -> Self {
+        Self { pool, catalog }
     }
 
     async fn exists(&self, sql: &'static str, value: &str) -> Result<bool, RepositoryError> {
@@ -89,7 +92,7 @@ impl PgUserRepository {
             .bind(value)
             .fetch_one(&self.pool)
             .await
-            .map_err(repository_error)
+            .map_err(RepositoryError::from)
     }
 }
 
@@ -111,8 +114,7 @@ impl UserRepository for PgUserRepository {
         sqlx::query_as::<_, UserRow>(FIND_BY_ID)
             .bind(id)
             .fetch_optional(&self.pool)
-            .await
-            .map_err(repository_error)?
+            .await?
             .map(UserRow::into_user)
             .transpose()
     }
@@ -124,8 +126,7 @@ impl UserRepository for PgUserRepository {
         sqlx::query_as::<_, UserRow>(FIND_UNCONFIRMED_BEFORE)
             .bind(cutoff)
             .fetch_all(&self.pool)
-            .await
-            .map_err(repository_error)?
+            .await?
             .into_iter()
             .map(UserRow::into_user)
             .collect()
@@ -137,7 +138,7 @@ impl UserRepository for PgUserRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query(INSERT)
             .bind(user.id())
             .bind(user.name())
@@ -148,23 +149,22 @@ impl UserRepository for PgUserRepository {
             .bind(user.created_at())
             .bind(user.deleted_at())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 
     async fn update(&self, user: &User, action: &ActionPerformed) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         update_user(&mut tx, user).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         let recorded = inbox::record(&mut tx, INBOX, entry).await?;
-        tx.commit().await.map_err(repository_error)?;
+        tx.commit().await?;
         Ok(recorded)
     }
 
@@ -174,18 +174,20 @@ impl UserRepository for PgUserRepository {
         entry: &InboxEntry,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
-        sqlx::query(CONFIRM)
+        let confirmed = sqlx::query(CONFIRM)
             .bind(user.id())
             .bind(user.confirmed_at())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await.map_err(repository_error)?;
+            .await?
+            .rows_affected();
+        if confirmed > 0 {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
         Ok(true)
     }
 
@@ -196,13 +198,13 @@ impl UserRepository for PgUserRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         for company in companies {
-            save_company(&mut tx, company).await?;
+            save_company(&mut tx, company, &self.catalog).await?;
         }
         update_user(&mut tx, user).await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 
     async fn purge(
@@ -212,17 +214,16 @@ impl UserRepository for PgUserRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         for company in companies {
-            save_company(&mut tx, company).await?;
+            save_company(&mut tx, company, &self.catalog).await?;
         }
         sqlx::query(DELETE)
             .bind(user.id())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?;
+            .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository_error)
+        Ok(tx.commit().await?)
     }
 
     async fn purge_unconfirmed(
@@ -231,30 +232,32 @@ impl UserRepository for PgUserRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(repository_error)?;
+        let mut tx = self.pool.begin().await?;
         let deleted = sqlx::query(DELETE_UNCONFIRMED)
             .bind(user.id())
             .execute(&mut *tx)
-            .await
-            .map_err(repository_error)?
+            .await?
             .rows_affected();
         if deleted == 0 {
             return Ok(false);
         }
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(repository_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 }
 
 async fn update_user(conn: &mut sqlx::PgConnection, user: &User) -> Result<(), RepositoryError> {
-    sqlx::query(UPDATE)
+    let updated = sqlx::query(UPDATE)
         .bind(user.id())
         .bind(user.name())
         .bind(user.confirmed_at())
         .bind(user.deleted_at())
         .execute(conn)
-        .await
-        .map_err(repository_error)?;
+        .await?
+        .rows_affected();
+    if updated == 0 {
+        return Err(RepositoryError::Conflict("users_deleted_at".into()));
+    }
     Ok(())
 }

@@ -17,6 +17,7 @@ use crate::enterprise::value_objects::Role;
 use crate::infra::database::{PgCompanyRepository, PgPartnerRepository, PgUserRepository};
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_membership_gives_role_permissions_and_kind(pool: PgPool) {
     let companies = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -68,6 +69,7 @@ async fn find_membership_gives_role_permissions_and_kind(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn a_removed_company_has_no_membership_contacts_or_summary(pool: PgPool) {
     let companies = PgCompanyRepository::new(pool.clone(), catalog());
     let owner = ana(&pool).await;
@@ -114,6 +116,7 @@ async fn a_removed_company_has_no_membership_contacts_or_summary(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_companies_gives_the_summary(pool: PgPool) {
     let owner = ana(&pool).await;
     let company = company(owner.id());
@@ -131,6 +134,7 @@ async fn find_companies_gives_the_summary(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_member_contacts_flags_owners(pool: PgPool) {
     let owner = ana(&pool).await;
     let member = bia(&pool).await;
@@ -148,8 +152,9 @@ async fn find_member_contacts_flags_owners(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn find_user_by_contact_includes_unconfirmed_users(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let pending = user_with("ana@example.com", "+5514999999999", "52998224725");
     users
         .register(&pending, &action(pending.id()), &[])
@@ -188,8 +193,9 @@ async fn find_user_by_contact_includes_unconfirmed_users(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn removed_users_are_left_out(pool: PgPool) {
-    let users = PgUserRepository::new(pool.clone());
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
     let mut user = ana(&pool).await;
     let other = bia(&pool).await;
     user.remove(Utc::now());
@@ -211,6 +217,7 @@ async fn removed_users_are_left_out(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn partner_queries_filter_by_company_and_removal(pool: PgPool) {
     let partners = PgPartnerRepository::new(pool.clone());
     let owner = ana(&pool).await;

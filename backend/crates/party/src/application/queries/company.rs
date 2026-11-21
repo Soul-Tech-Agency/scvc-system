@@ -3,7 +3,7 @@ use shared_kernel::value_objects::{CompanyKind, Document};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{corrupt, repository_error};
+use super::corrupt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanySummary {
@@ -36,8 +36,7 @@ pub async fn find_companies(
     let rows = sqlx::query_as::<_, CompanySummaryRow>(FIND_COMPANIES)
         .bind(ids)
         .fetch_all(pool)
-        .await
-        .map_err(repository_error)?;
+        .await?;
     rows.into_iter()
         .map(|row| {
             Ok(CompanySummary {
