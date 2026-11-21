@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::{PgHarvestRepository, PgMovementRepository, PgProductRepository};
 use crate::application::repositories::{
     HarvestRepository, MovementAction, MovementRepository, Outcome, ProductRepository, Refusal,
+    WriteExtra, fixed_events,
 };
 use crate::enterprise::entities::{Harvest, Movement, MovementDraft, MovementLine, Product};
 use crate::enterprise::value_objects::MovementOrigin;
@@ -103,7 +104,12 @@ pub(super) async fn registered(pool: &PgPool, movement: Movement) -> Movement {
     let id = movement.id();
     done(
         PgMovementRepository::new(pool.clone())
-            .register(vec![movement], boxed(id), &[])
+            .register(
+                vec![movement],
+                boxed(id),
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
             .await,
     )
     .remove(0)

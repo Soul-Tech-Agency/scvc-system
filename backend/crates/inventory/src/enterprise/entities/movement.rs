@@ -340,6 +340,12 @@ impl Movement {
         &self.lines
     }
 
+    pub(crate) fn assign_harvest(&mut self, harvest_id: Option<Uuid>) {
+        if let Some(line) = self.lines.first_mut() {
+            line.harvest_id = harvest_id;
+        }
+    }
+
     pub(crate) fn set_costs(&mut self, costs: &[i64]) {
         for (line, cost) in self.lines.iter_mut().zip(costs) {
             line.cost = *cost;

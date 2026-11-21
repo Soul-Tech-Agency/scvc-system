@@ -6,7 +6,9 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{registered, snapshot, subject_ids};
-use crate::application::repositories::{MovementAction, MovementRepository, ProductRepository};
+use crate::application::repositories::{
+    MovementAction, MovementRepository, ProductRepository, WriteExtra, fixed_events,
+};
 use crate::application::usecases::accepted;
 use crate::enterprise::entities::Movement;
 use crate::enterprise::value_objects::MovementOrigin;
@@ -113,7 +115,12 @@ impl ReverseMovementUseCase {
             );
         let saved = accepted(
             self.movement_repository
-                .register(reversals, action, &events)
+                .register(
+                    reversals,
+                    action,
+                    fixed_events(events),
+                    WriteExtra::default(),
+                )
                 .await?,
         )?;
         let data = saved

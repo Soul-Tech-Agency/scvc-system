@@ -1,11 +1,11 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::EventEnvelope;
+use shared_kernel::events::{EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::{MovementAction, Outcome};
+use super::{MovementAction, MovementEvents, Outcome, WriteExtra};
 use crate::enterprise::entities::Movement;
 use crate::enterprise::value_objects::MovementOrigin;
 
@@ -41,10 +41,21 @@ pub(crate) trait MovementRepository: Send + Sync {
         origin: MovementOrigin,
     ) -> Result<Vec<Movement>, RepositoryError>;
     async fn is_reversed(&self, movement_id: Uuid) -> Result<bool, RepositoryError>;
+    async fn find_reversal(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError>;
     async fn register(
         &self,
         movements: Vec<Movement>,
         action: MovementAction,
-        events: &[EventEnvelope],
+        events: MovementEvents,
+        extra: WriteExtra,
     ) -> Result<Outcome<Vec<Movement>>, RepositoryError>;
+    async fn answer(
+        &self,
+        events: &[EventEnvelope],
+        inbox: &InboxEntry,
+    ) -> Result<Outcome<()>, RepositoryError>;
 }

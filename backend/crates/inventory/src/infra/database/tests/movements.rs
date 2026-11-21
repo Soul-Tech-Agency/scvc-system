@@ -8,7 +8,7 @@ use super::{
     balance, boxed, done, outbox_types, refusal, registered, saved_harvest, saved_product, single,
 };
 use crate::application::repositories::{MovementFilter, MovementRepository};
-use crate::application::repositories::{Outcome, Refusal};
+use crate::application::repositories::{Outcome, Refusal, WriteExtra, fixed_events};
 use crate::enterprise::entities::harvest::tests::soybean_2025;
 use crate::enterprise::entities::product::tests::{diesel, soybean};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine};
@@ -153,7 +153,12 @@ async fn an_exit_without_stock_writes_nothing(pool: PgPool) {
     let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -6, 0);
 
     let result = repository
-        .register(vec![exit.clone()], boxed(exit.id()), &[])
+        .register(
+            vec![exit.clone()],
+            boxed(exit.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert_eq!(refusal(result), Some(Refusal::InsufficientStock));
@@ -195,7 +200,12 @@ async fn concurrent_exits_never_take_more_than_the_balance(pool: PgPool) {
             let exit = single(MovementKind::Exit, company_id, fuel.id(), None, None, -4, 0);
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![exit.clone()], boxed(exit.id()), &[])
+                    .register(
+                        vec![exit.clone()],
+                        boxed(exit.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -265,7 +275,12 @@ async fn opposite_transfers_at_the_same_time_do_not_deadlock(pool: PgPool) {
             );
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![movement.clone()], boxed(movement.id()), &[])
+                    .register(
+                        vec![movement.clone()],
+                        boxed(movement.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -446,7 +461,12 @@ async fn a_movement_is_reversed_only_once(pool: PgPool) {
     let first = sale.reversal(Utc::now());
     done(
         repository
-            .register(vec![first.clone()], boxed(first.id()), &[])
+            .register(
+                vec![first.clone()],
+                boxed(first.id()),
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
             .await,
     );
     registered(
@@ -464,7 +484,12 @@ async fn a_movement_is_reversed_only_once(pool: PgPool) {
     .await;
     let second = sale.reversal(Utc::now());
     let again = repository
-        .register(vec![second.clone()], boxed(second.id()), &[])
+        .register(
+            vec![second.clone()],
+            boxed(second.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert!(repository.is_reversed(sale.id()).await.unwrap());
@@ -495,7 +520,12 @@ async fn a_movement_on_a_removed_product_is_a_conflict(pool: PgPool) {
     let entry = single(MovementKind::Entry, company_id, fuel.id(), None, None, 1, 0);
 
     let result = PgMovementRepository::new(pool.clone())
-        .register(vec![entry.clone()], boxed(entry.id()), &[])
+        .register(
+            vec![entry.clone()],
+            boxed(entry.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert_eq!(refusal(result), Some(Refusal::ProductNotFound));
@@ -573,7 +603,12 @@ async fn concurrent_transfers_into_a_new_balance_all_land(pool: PgPool) {
             );
             tokio::spawn(async move {
                 PgMovementRepository::new(pool)
-                    .register(vec![movement.clone()], boxed(movement.id()), &[])
+                    .register(
+                        vec![movement.clone()],
+                        boxed(movement.id()),
+                        fixed_events(vec![]),
+                        WriteExtra::default(),
+                    )
                     .await
             })
         })
@@ -644,7 +679,12 @@ async fn a_sum_beyond_bigint_is_refused_instead_of_failing(pool: PgPool) {
     );
 
     let result = PgMovementRepository::new(pool.clone())
-        .register(vec![entry.clone()], boxed(entry.id()), &[])
+        .register(
+            vec![entry.clone()],
+            boxed(entry.id()),
+            fixed_events(vec![]),
+            WriteExtra::default(),
+        )
         .await;
 
     assert_eq!(refusal(result), Some(Refusal::TooLarge));
