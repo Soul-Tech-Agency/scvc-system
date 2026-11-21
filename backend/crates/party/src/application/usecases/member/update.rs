@@ -1,0 +1,304 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::Permission;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{snapshot, visible_to};
+use crate::application::repositories::{CompanyRepository, MemberDetails, MemberRepository};
+use crate::enterprise::value_objects::Role;
+
+pub(crate) struct UpdateMemberRequest {
+    pub(crate) id: Uuid,
+    pub(crate) role: Option<Role>,
+    pub(crate) permissions: Option<Vec<String>>,
+}
+
+pub(crate) struct UpdateMemberResponse {
+    pub(crate) data: MemberDetails,
+}
+
+pub(crate) struct UpdateMemberUseCase {
+    company_repository: Arc<dyn CompanyRepository>,
+    member_repository: Arc<dyn MemberRepository>,
+    permission_catalog: Arc<[&'static str]>,
+}
+
+impl UpdateMemberUseCase {
+    pub(crate) fn new(
+        company_repository: Arc<dyn CompanyRepository>,
+        member_repository: Arc<dyn MemberRepository>,
+        permission_catalog: Arc<[&'static str]>,
+    ) -> Self {
+        Self {
+            company_repository,
+            member_repository,
+            permission_catalog,
+        }
+    }
+
+    pub(crate) async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateMemberRequest,
+    ) -> Result<UpdateMemberResponse, UseCaseError> {
+        actor.require("member:update")?;
+
+        let mut company = self
+            .company_repository
+            .find_by_id(actor.company_id())
+            .await?
+            .ok_or(UseCaseError::NotFound("company"))?;
+        let target = company
+            .active_member(request.id)
+            .ok_or(UseCaseError::NotFound("member"))?
+            .clone();
+
+        let role = request.role.unwrap_or(target.role());
+        let permissions = match request.permissions {
+            Some(values) => values
+                .iter()
+                .map(|value| Permission::new(value, &self.permission_catalog))
+                .collect::<Result<Vec<_>, _>>()?,
+            None => target.permissions().to_vec(),
+        };
+
+        if !actor.is_owner() {
+            if target.role() == Role::Owner || role == Role::Owner {
+                return Err(UseCaseError::Forbidden("owner"));
+            }
+            let grants_unheld = permissions
+                .iter()
+                .filter(|permission| !target.permissions().contains(permission))
+                .any(|permission| !actor.has(permission.as_str()));
+            if grants_unheld {
+                return Err(UseCaseError::Forbidden("permission"));
+            }
+        }
+
+        company.change_member_access(target.id(), role, permissions)?;
+        let updated = company
+            .member(target.id())
+            .ok_or(UseCaseError::NotFound("member"))?
+            .clone();
+        if updated == target {
+            return self.details(actor, target.id()).await;
+        }
+
+        let action = ActionPerformed::new(actor, "party.member.update", "member", target.id())
+            .before(snapshot(&target))
+            .after(snapshot(&updated))
+            .subject_ids([target.user_id()]);
+        self.company_repository.save(&company, &action, &[]).await?;
+
+        self.details(actor, target.id()).await
+    }
+
+    async fn details(
+        &self,
+        actor: &Actor,
+        member_id: Uuid,
+    ) -> Result<UpdateMemberResponse, UseCaseError> {
+        let details = self
+            .member_repository
+            .find_by_id(actor.company_id(), member_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("member"))?;
+        Ok(UpdateMemberResponse {
+            data: visible_to(actor, details),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::member::tests::{Setup, setup};
+    use crate::application::usecases::support::{
+        CATALOG, is_forbidden, is_not_found, owner, restricted, rule_code,
+    };
+
+    fn usecase(setup: &Setup) -> UpdateMemberUseCase {
+        UpdateMemberUseCase::new(setup.fake.clone(), setup.fake.clone(), CATALOG.into())
+    }
+
+    fn grant(setup: &Setup, permissions: &[&str]) -> UpdateMemberRequest {
+        UpdateMemberRequest {
+            id: setup.member_id,
+            role: None,
+            permissions: Some(permissions.iter().map(|p| p.to_string()).collect()),
+        }
+    }
+
+    fn promote(id: Uuid) -> UpdateMemberRequest {
+        UpdateMemberRequest {
+            id,
+            role: Some(Role::Owner),
+            permissions: None,
+        }
+    }
+
+    fn demote(id: Uuid) -> UpdateMemberRequest {
+        UpdateMemberRequest {
+            id,
+            role: Some(Role::Restricted),
+            permissions: None,
+        }
+    }
+
+    fn owner_actor(setup: &Setup) -> Actor {
+        owner(setup.company.id(), setup.owner_user_id)
+    }
+
+    #[tokio::test]
+    async fn an_owner_grants_permissions() {
+        let setup = setup(Role::Restricted);
+
+        let details = usecase(&setup)
+            .handle(&owner_actor(&setup), grant(&setup, &["partner:read"]))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(details.member.permissions()[0].as_str(), "partner:read");
+        let stored = setup.stored();
+        assert_eq!(
+            stored.member(setup.member_id).unwrap().permissions().len(),
+            1
+        );
+        assert_eq!(stored.version(), setup.company.version() + 1);
+        let action = &setup.fake.actions()[0];
+        assert_eq!(action.action, "party.member.update");
+        assert_eq!(action.subject_ids, vec![setup.user_id]);
+    }
+
+    #[tokio::test]
+    async fn rejects_a_permission_outside_the_catalog() {
+        let setup = setup(Role::Restricted);
+
+        let result = usecase(&setup)
+            .handle(&owner_actor(&setup), grant(&setup, &["ticket:read"]))
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::Domain(_))));
+    }
+
+    #[tokio::test]
+    async fn requires_member_update() {
+        let setup = setup(Role::Restricted);
+        let actor = restricted(setup.company.id(), Uuid::now_v7(), &["partner:read"]);
+
+        let result = usecase(&setup)
+            .handle(&actor, grant(&setup, &["partner:read"]))
+            .await;
+
+        assert!(is_forbidden(&result));
+    }
+
+    #[tokio::test]
+    async fn a_restricted_member_grants_only_what_they_hold() {
+        let setup = setup(Role::Restricted);
+        let actor = restricted(
+            setup.company.id(),
+            Uuid::now_v7(),
+            &["member:update", "partner:read"],
+        );
+
+        let allowed = usecase(&setup)
+            .handle(&actor, grant(&setup, &["partner:read"]))
+            .await;
+        let escalated = usecase(&setup)
+            .handle(&actor, grant(&setup, &["partner:read", "partner:delete"]))
+            .await;
+
+        assert!(allowed.is_ok());
+        assert!(is_forbidden(&escalated));
+        assert_eq!(
+            setup
+                .stored()
+                .member(setup.member_id)
+                .unwrap()
+                .permissions()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn a_restricted_member_cannot_make_an_owner() {
+        let setup = setup(Role::Restricted);
+        let actor = restricted(setup.company.id(), Uuid::now_v7(), &["member:update"]);
+
+        let result = usecase(&setup)
+            .handle(&actor, promote(setup.member_id))
+            .await;
+
+        assert!(is_forbidden(&result));
+    }
+
+    #[tokio::test]
+    async fn a_restricted_member_cannot_change_an_owner() {
+        let setup = setup(Role::Owner);
+        let actor = restricted(setup.company.id(), Uuid::now_v7(), crate::PERMISSIONS);
+
+        let result = usecase(&setup)
+            .handle(&actor, demote(setup.member_id))
+            .await;
+
+        assert!(is_forbidden(&result));
+        assert!(setup.stored().is_owner(setup.user_id));
+    }
+
+    #[tokio::test]
+    async fn an_owner_makes_someone_an_owner() {
+        let setup = setup(Role::Restricted);
+
+        usecase(&setup)
+            .handle(&owner_actor(&setup), promote(setup.member_id))
+            .await
+            .unwrap();
+
+        assert!(setup.stored().is_owner(setup.user_id));
+    }
+
+    #[tokio::test]
+    async fn demoting_the_last_owner_is_rejected() {
+        let setup = setup(Role::Restricted);
+
+        let result = usecase(&setup)
+            .handle(&owner_actor(&setup), demote(setup.owner_member_id))
+            .await;
+
+        assert_eq!(rule_code(&result), Some("last_owner"));
+        assert!(setup.stored().is_owner(setup.owner_user_id));
+    }
+
+    #[tokio::test]
+    async fn an_owner_demotes_another_owner() {
+        let setup = setup(Role::Owner);
+
+        usecase(&setup)
+            .handle(&owner_actor(&setup), demote(setup.member_id))
+            .await
+            .unwrap();
+
+        assert!(!setup.stored().is_owner(setup.user_id));
+    }
+
+    #[tokio::test]
+    async fn a_member_of_another_company_is_not_found() {
+        let setup = setup(Role::Restricted);
+        let other = crate::enterprise::entities::company::tests::company(setup.owner_user_id);
+        setup.fake.add_company(other.clone());
+
+        let result = usecase(&setup)
+            .handle(
+                &owner(other.id(), setup.owner_user_id),
+                grant(&setup, &["partner:read"]),
+            )
+            .await;
+
+        assert!(is_not_found(&result));
+    }
+}

@@ -20,5 +20,3 @@ unicode-normalization.workspace = true
 [dev-dependencies]
 tokio.workspace = true
 
-[lints.cargo]
-unused_dependencies = "allow"
