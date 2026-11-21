@@ -1,0 +1,137 @@
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+
+use super::{FakeFinance, State, refused};
+use crate::application::repositories::{Changes, OperationWriter, Outcome, Refusal, Write};
+
+fn upsert<T: Clone, S: PartialEq>(
+    items: &mut Vec<T>,
+    write: &Write<T, S>,
+    id: impl Fn(&T) -> uuid::Uuid,
+    status: impl Fn(&T) -> S,
+) -> Result<(), RepositoryError> {
+    match write {
+        Write::Insert(entity) => {
+            if items.iter().any(|i| id(i) == id(entity)) {
+                return Err(RepositoryError::Conflict("duplicate".into()));
+            }
+            items.push(entity.clone());
+        }
+        Write::Update(entity, expected) => {
+            let slot = items
+                .iter_mut()
+                .find(|i| id(i) == id(entity) && status(i) == *expected)
+                .ok_or_else(|| RepositoryError::Conflict("status".into()))?;
+            *slot = entity.clone();
+        }
+    }
+    Ok(())
+}
+
+impl State {
+    fn check(&self, changes: &Changes) -> Result<Option<Refusal>, RepositoryError> {
+        for write in &changes.purchases {
+            let purchase = write.entity();
+            if let Some(spot) = purchase.spot_price() {
+                if !self
+                    .board_prices
+                    .iter()
+                    .any(|b| b.id() == spot.board_price_id())
+                {
+                    return Ok(Some(Refusal::BoardPriceNotFound));
+                }
+            }
+        }
+        for write in &changes.input_purchases {
+            if let Write::Insert(purchase) = write {
+                if !self.category_live(purchase.company_id(), purchase.category_id()) {
+                    return Ok(Some(Refusal::CategoryNotFound));
+                }
+            }
+        }
+        for (_, transaction) in &changes.settlements {
+            if let Some(refusal) = self.check_transaction(transaction) {
+                return Ok(Some(refusal));
+            }
+        }
+        for change in &changes.titles {
+            if let Some(refusal) = self.check_title(change)? {
+                return Ok(Some(refusal));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[async_trait]
+impl OperationWriter for FakeFinance {
+    async fn commit(&self, changes: Changes) -> Result<Outcome<bool>, RepositoryError> {
+        let mut state = self.state();
+        if let Some(inbox) = &changes.inbox {
+            if state.inbox.contains(&(inbox.event_id, inbox.subscriber)) {
+                return Ok(Outcome::Done(false));
+            }
+        }
+        if let Some(refusal) = state.check(&changes)? {
+            return refused(refusal);
+        }
+        if let Some(board_price) = &changes.board_price {
+            if state.board_prices.iter().any(|b| {
+                b.company_id() == board_price.company_id()
+                    && b.product_id() == board_price.product_id()
+                    && b.effective_at() == board_price.effective_at()
+            }) {
+                return Err(RepositoryError::Conflict(
+                    "board_prices_effective_key".into(),
+                ));
+            }
+        }
+        let mut next = State {
+            purchases: state.purchases.clone(),
+            sales: state.sales.clone(),
+            withdrawals: state.withdrawals.clone(),
+            input_purchases: state.input_purchases.clone(),
+            freights: state.freights.clone(),
+            ..State::default()
+        };
+        for write in &changes.purchases {
+            upsert(&mut next.purchases, write, |p| p.id(), |p| p.status())?;
+        }
+        for write in &changes.sales {
+            upsert(&mut next.sales, write, |s| s.id(), |s| s.status())?;
+        }
+        for write in &changes.withdrawals {
+            upsert(&mut next.withdrawals, write, |w| w.id(), |w| w.status())?;
+        }
+        for write in &changes.input_purchases {
+            upsert(&mut next.input_purchases, write, |p| p.id(), |p| p.status())?;
+        }
+        for write in &changes.freights {
+            upsert(&mut next.freights, write, |f| f.id(), |_| ())?;
+        }
+        state.purchases = next.purchases;
+        state.sales = next.sales;
+        state.withdrawals = next.withdrawals;
+        state.input_purchases = next.input_purchases;
+        state.freights = next.freights;
+        for change in &changes.titles {
+            state.apply_title(change);
+        }
+        for (settlement, transaction) in &changes.settlements {
+            state.settlements.push(settlement.clone());
+            state.transactions.push(transaction.clone());
+        }
+        if let Some(settings) = changes.settings {
+            state.settings.insert(settings.company_id(), settings);
+        }
+        if let Some(board_price) = changes.board_price {
+            state.board_prices.push(board_price);
+        }
+        if let Some(inbox) = changes.inbox {
+            state.inbox.insert((inbox.event_id, inbox.subscriber));
+        }
+        state.actions.extend(changes.actions);
+        state.events.extend(changes.events);
+        Ok(Outcome::Done(true))
+    }
+}
