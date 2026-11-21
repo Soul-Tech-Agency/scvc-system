@@ -4,6 +4,7 @@ pub(crate) mod category;
 pub(crate) mod freight;
 pub(crate) mod input_purchase;
 pub(crate) mod movement;
+pub(crate) mod operations;
 pub(crate) mod purchase;
 pub(crate) mod sale;
 pub(crate) mod settings;
