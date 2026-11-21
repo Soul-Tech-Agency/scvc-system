@@ -83,6 +83,50 @@ pub struct BalanceChange { pub company_id: Uuid, pub product_id: Uuid, pub owner
 
 ## 4. notification
 
+No routes, no `ApiDoc`, `PERMISSIONS` empty. Rules: [How a message is sent](../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent), [Templates](../../backend/crates/notification/CLAUDE.md#templates), [Gateways](../../backend/crates/notification/CLAUDE.md#gateways).
+
+```rust
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()>;
+pub const PERMISSIONS: &[&str] = &[];
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+pub fn subscribers(pool: PgPool, gateway: Arc<dyn MessageGateway>, recipients: Arc<dyn RecipientDirectory>, config: NotificationConfig)
+    -> Vec<Arc<dyn EventSubscriber>>;   // notification.LoginCodeRequested, notification.MemberAdded, notification.UserPurged
+
+#[derive(Clone, Debug)]
+pub struct NotificationConfig { pub app_name: String }
+
+// port, application/ports/recipient_directory.rs
+pub struct MemberRecipient { pub user_id: Uuid, pub name: String, pub email: Email, pub phone: Phone, pub owner: bool }
+pub struct UserRecipient { pub user_id: Uuid, pub name: String, pub email: Email, pub phone: Phone }
+#[async_trait]
+pub trait RecipientDirectory: Send + Sync {
+    async fn members(&self, company_id: Uuid) -> Result<Vec<MemberRecipient>, UseCaseError>;
+    async fn users(&self, ids: &[Uuid]) -> Result<Vec<UserRecipient>, UseCaseError>;
+}
+
+// gateway, application/gateways/message_gateway.rs
+pub struct Message { pub channel: Channel, pub destination: String, pub template: Template, pub subject: Option<String>, pub body: String }
+#[async_trait]
+pub trait MessageGateway: Send + Sync {
+    async fn send(&self, message: &Message) -> Result<Option<String>, UseCaseError>;
+}
+pub use enterprise::value_objects::Template;
+
+// implementations, infra/gateways/
+pub struct SmtpConfig { pub host: String, pub port: u16, pub username: String, pub password: String, pub from: String }
+pub struct EvolutionConfig { pub api_url: String, pub instance: String, pub instance_token: String }
+impl SmtpGateway { pub fn new(config: SmtpConfig) -> Result<Self, Box<dyn Error + Send + Sync>>; }
+impl EvolutionGateway { pub fn new(config: EvolutionConfig) -> Result<Self, Box<dyn Error + Send + Sync>>; }
+impl LogGateway { pub fn new() -> Self; }
+impl ChannelRouter { pub fn new(email: Arc<dyn MessageGateway>, whatsapp: Arc<dyn MessageGateway>) -> Self; }
+```
+
+- `Message`, `SmtpConfig`, and `EvolutionConfig` implement `Debug` by hand: never the body (it can hold a code), the destination, the password, or the token.
+- `LogGateway` is the development fake: it logs channel, destination, subject, and body at `info` and returns `Ok(None)`. It is the only place a code may reach a log, and only when `APP_ENV=development` (section 7).
+- Libraries: `lettre` (`smtp-transport`, `builder`, `tokio1-rustls-tls`, no default features) and `reqwest` (`json`, `rustls-tls`, no default features), so no OpenSSL. Both clients time out at 10 seconds.
+- Each delivery saved goes with its `ActionPerformed` (`notification.delivery.register`); `PurgeUserDeliveriesUseCase` records one `notification.user_purged` with the count.
+- `SendCodeUseCase` stops without writing when `expires_at` has passed; the kernel's `retry` then clears the payload (see `crates/shared_kernel/CLAUDE.md`).
+
 ## 5. audit
 
 ## 6. inventory
