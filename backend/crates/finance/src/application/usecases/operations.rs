@@ -107,10 +107,10 @@ pub(crate) fn undo_title(
 ) -> (bool, Option<TitleChange>) {
     match existing {
         None => (false, None),
-        Some(title) if title.has_settlements() => (true, None),
+        Some(title) if title.has_settlements() => (true, Some(TitleChange::Update(title))),
         Some(mut title) => match title.discard(now) {
             Ok(()) => (false, Some(TitleChange::Remove(title))),
-            Err(_) => (true, None),
+            Err(_) => (true, Some(TitleChange::Update(title))),
         },
     }
 }
@@ -305,7 +305,10 @@ mod tests {
         );
         let open = settled.clone();
         settled.settle(1, 1).unwrap();
-        assert_eq!(undo_title(Some(settled), Utc::now()), (true, None));
+        assert!(matches!(
+            undo_title(Some(settled), Utc::now()),
+            (true, Some(TitleChange::Update(_)))
+        ));
         assert!(matches!(
             undo_title(Some(open), Utc::now()),
             (false, Some(TitleChange::Remove(_)))

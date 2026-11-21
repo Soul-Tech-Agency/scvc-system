@@ -174,7 +174,7 @@ mod tests {
             fake.purchase(bought.id()).unwrap().status(),
             CommercialStatus::Reverted
         );
-        assert!(fake.title_of(TitleOrigin::Purchase(bought.id())).is_some());
+        assert_eq!(fake.title_of(TitleOrigin::Purchase(bought.id())).map(|t| t.version()), Some(1));
     }
 
     #[tokio::test]
