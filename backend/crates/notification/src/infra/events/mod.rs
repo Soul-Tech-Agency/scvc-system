@@ -43,3 +43,42 @@ pub(crate) fn subscribers(
         )),
     ]
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use super::*;
+    use crate::application::gateways::fakes::FakeMessageGateway;
+    use crate::application::ports::fakes::FakeRecipients;
+
+    #[tokio::test]
+    async fn the_module_subscribes_to_every_event_it_consumes_once() {
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+
+        let list = subscribers(
+            pool,
+            FakeMessageGateway::new(),
+            FakeRecipients::new(),
+            NotificationConfig {
+                app_name: "Armazém".into(),
+            },
+        );
+
+        let mut pairs: Vec<(&str, &str)> = list
+            .iter()
+            .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+            .collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![
+                ("notification.LoginCodeRequested", "LoginCodeRequested"),
+                ("notification.MemberAdded", "MemberAdded"),
+                (
+                    "notification.TicketsAwaitingStockDetected",
+                    "TicketsAwaitingStockDetected"
+                ),
+                ("notification.UserPurged", "UserPurged"),
+            ]
+        );
+    }
+}

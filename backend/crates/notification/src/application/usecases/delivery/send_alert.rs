@@ -314,3 +314,59 @@ mod tests {
         assert!(matches!(result, Err(UseCaseError::Forbidden("system"))));
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use super::*;
+    use crate::application::gateways::fakes::FakeMessageGateway;
+    use crate::application::ports::fakes::{FakeRecipients, Person};
+    use crate::application::repositories::fakes::FakeDeliveries;
+
+    #[tokio::test]
+    async fn a_responsible_who_is_an_owner_gets_one_message_and_the_other_owners_none() {
+        let recipients = FakeRecipients::new();
+        let company_id = Uuid::now_v7();
+        let responsible = Person {
+            owner: true,
+            ..Person::new("ana@example.com", "+5514999999999")
+        };
+        let other_owner = Person {
+            owner: true,
+            ..Person::new("caio@example.com", "+5514977776666")
+        };
+        recipients.add_member(company_id, responsible.clone());
+        recipients.add_member(company_id, other_owner);
+        let gateway = FakeMessageGateway::new();
+        let usecase = SendAlertUseCase::new(
+            Sender::new(FakeDeliveries::new(), gateway.clone(), "Armazém".into()),
+            recipients,
+        );
+
+        let response = usecase
+            .handle(
+                &Actor::system(None, company_id),
+                SendAlertRequest {
+                    inbox: InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "notification.TicketsAwaitingStockDetected",
+                    },
+                    scale_name: "Saída".into(),
+                    responsible_user_id: responsible.user_id,
+                    ticket_count: 2,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.len(), 1);
+        let sent = gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].destination, "+5514999999999");
+        assert_eq!(sent[0].channel, Channel::WhatsApp);
+        assert_eq!(sent[0].subject, None);
+        assert_eq!(
+            sent[0].body,
+            "Balança Saída: 2 tickets estão há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no Armazém."
+        );
+    }
+}
