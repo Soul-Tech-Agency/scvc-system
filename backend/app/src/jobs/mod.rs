@@ -1,3 +1,6 @@
+mod auth_cleanup;
+mod unconfirmed_users;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,6 +11,9 @@ use sqlx::Postgres;
 use sqlx::pool::PoolConnection;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+
+pub use auth_cleanup::AuthCleanupJob;
+pub use unconfirmed_users::UnconfirmedUsersJob;
 
 pub const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -118,6 +124,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn runs_when_the_lock_is_free_and_releases_it(pool: PgPool) {
         let job = Counter {
             runs: AtomicUsize::new(0),
@@ -130,6 +137,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn skips_when_another_instance_holds_the_lock(pool: PgPool) {
         let job = Counter {
             runs: AtomicUsize::new(0),

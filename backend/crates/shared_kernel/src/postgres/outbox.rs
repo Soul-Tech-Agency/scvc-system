@@ -238,6 +238,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_writes_the_action_and_the_events_whole(pool: PgPool) {
         setup(&pool).await;
         let actor = Caller::system(None);
@@ -264,6 +265,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn enqueue_events_with_nothing_writes_nothing(pool: PgPool) {
         setup(&pool).await;
         let mut conn = pool.acquire().await.unwrap();
@@ -278,6 +280,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_returns_due_events_of_the_given_types_in_order(pool: PgPool) {
         setup(&pool).await;
         let first = confirmed();
@@ -301,6 +304,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_respects_the_limit(pool: PgPool) {
         setup(&pool).await;
         let mut conn = pool.acquire().await.unwrap();
@@ -316,6 +320,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_skips_rows_locked_by_another_transaction(pool: PgPool) {
         setup(&pool).await;
         let event = confirmed();
@@ -352,6 +357,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_marks_an_undecodable_row_failed_and_returns_the_others(pool: PgPool) {
         setup(&pool).await;
         let good = confirmed();
@@ -377,6 +383,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn claim_clears_an_undecodable_sensitive_row(pool: PgPool) {
         setup(&pool).await;
         let bad = Uuid::now_v7();
@@ -394,6 +401,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn delete_removes_the_event(pool: PgPool) {
         setup(&pool).await;
         let event = confirmed();
@@ -408,6 +416,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_records_the_error_and_postpones_the_event(pool: PgPool) {
         setup(&pool).await;
         let event = confirmed();
@@ -436,6 +445,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_marks_failed_at_the_tenth_attempt(pool: PgPool) {
         setup(&pool).await;
         let event = confirmed();
@@ -454,6 +464,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_never_stores_the_message_of_a_sensitive_event(pool: PgPool) {
         setup(&pool).await;
         let event = login_code(Duration::minutes(10));
@@ -477,6 +488,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_clears_an_expired_sensitive_event_at_once(pool: PgPool) {
         setup(&pool).await;
         let event = login_code(-Duration::seconds(1));
@@ -494,6 +506,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn retry_clears_a_sensitive_event_at_the_tenth_attempt(pool: PgPool) {
         setup(&pool).await;
         let event = login_code(Duration::hours(1));
@@ -514,6 +527,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_puts_failed_events_back_by_id_or_type(pool: PgPool) {
         setup(&pool).await;
         let by_id = confirmed();
@@ -553,6 +567,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeue_never_takes_back_sensitive_events(pool: PgPool) {
         setup(&pool).await;
         let event = login_code(-Duration::seconds(1));
@@ -567,6 +582,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn requeued_event_is_claimed_again(pool: PgPool) {
         setup(&pool).await;
         let event = confirmed();
