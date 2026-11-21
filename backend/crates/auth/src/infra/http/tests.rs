@@ -52,7 +52,7 @@ impl Setup {
             self.sessions.clone(),
             self.keys.clone(),
             CATALOG.into(),
-            AuthConfig::new(vec![9; 32], false),
+            AuthConfig::new(vec![9; 32], false).unwrap(),
         ))
         .oneshot(request)
         .await

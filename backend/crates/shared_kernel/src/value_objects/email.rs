@@ -4,7 +4,7 @@ use crate::error::DomainError;
 
 const MAX_LENGTH: usize = 254;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Email(String);
 
 impl Email {
@@ -18,6 +18,12 @@ impl Email {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl fmt::Debug for Email {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Email([redacted])")
     }
 }
 
@@ -43,6 +49,13 @@ fn is_valid(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_hides_the_value() {
+        let output = format!("{:?}", Email::new("ana@example.com").unwrap());
+
+        assert!(!output.contains("ana"));
+    }
 
     fn is_invalid(value: &str) -> bool {
         matches!(

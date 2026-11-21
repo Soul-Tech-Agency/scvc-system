@@ -74,4 +74,48 @@ mod tests {
             Some(&serde_json::json!("sign_up"))
         );
     }
+
+    #[test]
+    fn user_confirmed_payload_has_the_user_id() {
+        let user_id = Uuid::now_v7();
+
+        assert_eq!(
+            serde_json::to_value(UserConfirmed { user_id }).ok(),
+            Some(serde_json::json!({ "user_id": user_id }))
+        );
+    }
+
+    #[test]
+    fn login_code_requested_payload_has_every_catalog_field() {
+        let event = LoginCodeRequested {
+            channel: Channel::WhatsApp,
+            purpose: LoginCodePurpose::CompanyPurge,
+            ..event()
+        };
+
+        let value = serde_json::to_value(&event).ok();
+
+        assert_eq!(
+            value,
+            Some(serde_json::json!({
+                "user_id": event.user_id,
+                "purpose": "company_purge",
+                "channel": "whatsapp",
+                "destination": "ana@example.com",
+                "code": "987654",
+                "expires_at": event.expires_at
+            }))
+        );
+    }
+
+    #[test]
+    fn login_code_requested_round_trips_through_json() {
+        let event = event();
+
+        let restored = serde_json::to_value(&event)
+            .ok()
+            .and_then(|value| serde_json::from_value::<LoginCodeRequested>(value).ok());
+
+        assert!(restored == Some(event));
+    }
 }

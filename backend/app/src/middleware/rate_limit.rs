@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -49,7 +49,7 @@ impl RateLimiter {
                 .retain(|_, hits| hits.back().is_some_and(|hit| !expired(hit)));
         }
 
-        let hits = state.by_ip.entry(ip).or_default();
+        let hits = state.by_ip.entry(ip.map(bucket)).or_default();
         while hits.front().is_some_and(expired) {
             hits.pop_front();
         }
@@ -58,6 +58,13 @@ impl RateLimiter {
         }
         hits.push_back(now);
         true
+    }
+}
+
+fn bucket(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & !(u128::MAX >> 64))),
+        v4 => v4,
     }
 }
 
@@ -118,6 +125,26 @@ mod tests {
         assert!(limiter.allow(ip("203.0.113.7"), now));
         assert!(limiter.allow(ip("203.0.113.8"), now));
         assert!(!limiter.allow(ip("203.0.113.7"), now));
+    }
+
+    #[test]
+    fn counts_ipv6_by_its_64_prefix() {
+        let limiter = RateLimiter::per_minute(1);
+        let now = Instant::now();
+
+        assert!(limiter.allow(ip("2001:db8:1:2::1"), now));
+        assert!(!limiter.allow(ip("2001:db8:1:2:ffff:ffff:ffff:ffff"), now));
+        assert!(limiter.allow(ip("2001:db8:1:3::1"), now));
+    }
+
+    #[test]
+    fn counts_ipv4_by_the_full_address() {
+        let limiter = RateLimiter::per_minute(1);
+        let now = Instant::now();
+
+        assert!(limiter.allow(ip("203.0.113.7"), now));
+        assert!(limiter.allow(ip("203.0.113.8"), now));
+        assert!(!limiter.allow(ip("::ffff:203.0.113.7"), now));
     }
 
     #[test]

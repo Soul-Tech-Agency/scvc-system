@@ -58,4 +58,34 @@ mod tests {
             Err(DomainError::Invalid { field: "kind", .. })
         ));
     }
+
+    #[test]
+    fn deserializes_from_the_stored_text() {
+        for (value, text) in all() {
+            assert_eq!(
+                serde_json::from_value::<CompanyKind>(serde_json::json!(text)).ok(),
+                Some(value)
+            );
+        }
+    }
+
+    #[test]
+    fn display_gives_the_stored_text() {
+        for (value, text) in all() {
+            assert_eq!(value.to_string(), text);
+        }
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn schema_lists_the_stored_texts() {
+        use utoipa::PartialSchema;
+
+        let schema = serde_json::to_value(CompanyKind::schema()).ok();
+
+        assert_eq!(
+            schema.as_ref().and_then(|s| s.get("enum")),
+            Some(&serde_json::json!(["farm", "grain_merchant"]))
+        );
+    }
 }

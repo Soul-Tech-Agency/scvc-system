@@ -151,4 +151,25 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn first_page_has_offset_zero() {
+        let request = PageRequest::new(Some(1), Some(20)).ok();
+
+        assert_eq!(request.map(|r| r.offset()), Some(0));
+    }
+
+    #[test]
+    fn page_meta_serializes_as_snake_case() {
+        let meta = PageMeta {
+            page: 1,
+            per_page: 20,
+            total: 3,
+        };
+
+        assert_eq!(
+            serde_json::to_value(meta).ok(),
+            Some(serde_json::json!({ "page": 1, "per_page": 20, "total": 3 }))
+        );
+    }
 }

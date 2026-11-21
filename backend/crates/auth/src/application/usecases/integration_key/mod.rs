@@ -7,12 +7,21 @@ pub(crate) mod update;
 
 use serde_json::{Value, json};
 use shared_kernel::value_objects::Permission;
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 
 use crate::enterprise::entities::integration_key::IntegrationKey;
 
 pub(crate) fn name_in_use() -> UseCaseError {
     DomainError::rule("name_in_use", "Já existe uma chave com este nome.").into()
+}
+
+pub(crate) fn name_conflict(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(constraint) if constraint == "integration_keys_name_key" => {
+            name_in_use()
+        }
+        other => other.into(),
+    }
 }
 
 pub(crate) fn parse_permissions(

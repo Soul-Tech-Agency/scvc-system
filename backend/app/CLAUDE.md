@@ -56,7 +56,7 @@ From the outermost layer in:
 1. **Request id:** a new UUID per request, returned in `X-Request-Id`.
 2. **Audit:** produces `RequestHandled` (see below).
 3. **CORS:** only `ALLOWED_ORIGINS`, with credentials. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
-4. **Rate limit:** at most 20 requests per minute per IP on `/auth/*` and on `POST /users` (sign-up); above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
+4. **Rate limit:** at most 20 requests per minute per IP on `/auth/*` and on `POST /users` (sign-up), counting an IPv4 by its full address and an IPv6 by its /64 prefix (an IPv4-mapped IPv6 counts as the IPv4); above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
 5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`. A request with neither is anonymous.
 6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
 7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
@@ -65,11 +65,11 @@ From the outermost layer in:
 
 Each module's router is mounted behind a check that answers 404 `not_found` when the request has an active company whose kind isn't in the module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`).
 
-The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies, and the exports of purged companies at `/company-exports`) take the `Caller`. An unknown route answers 404 `not_found` with the error body.
+The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies, and the exports of purged companies at `/company-exports`) take the `Caller`. An unknown route answers 404 `not_found` with the error body, and a known route called with another method answers 405 `method_not_allowed` ("Requisição inválida."), also with the error body.
 
 The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from the connection's address when the header is missing (no proxy, in development):
 
-- `x-forwarded-for`: its first address. This is safe only while the proxy in front of the API replaces any `X-Forwarded-For` the client sends; check it on every deploy change.
+- `x-forwarded-for`: its last address, the one the proxy in front of the API appended; the addresses before it came from the client and may be forged. This holds only while exactly one proxy sits in front of the API; check it on every deploy change.
 - `cf-connecting-ip`: its value, set by Cloudflare. The server must then accept connections only from Cloudflare (a firewall with Cloudflare's IP ranges, or a Cloudflare Tunnel); otherwise anyone can forge the header and dodge the rate limit on `/auth/*` and `POST /users`.
 
 ### RequestHandled
@@ -100,7 +100,7 @@ CREATE INDEX events_pending_idx ON outbox.events (event_type, created_at, id) WH
 ```
 
 - Every module's subscribers are registered at startup. The dispatcher only takes event types that have at least one subscriber, so an event published before its subscriber exists waits until it does.
-- It wakes up on `LISTEN outbox`, and every 5 seconds as a fallback. Then, while there are events: it opens a transaction, takes up to 20 with `outbox::claim`, hands each one to every subscriber of its type, one after the other, and commits.
+- It wakes up on `LISTEN outbox`, and every 5 seconds as a fallback. Then, while there are events: it opens a transaction, takes up to 20 with `outbox::claim`, hands each one to every subscriber of its type, one after the other, and commits. It keeps going while a batch claimed any row, even when none of them decoded.
 - `outbox::claim` receives the event types that have subscribers and filters by them, so it reads `events_pending_idx`:
 
 ```sql
@@ -166,7 +166,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 |---|---|---|
 | Audit partitions | at startup and daily | `audit`'s `EnsurePartitionsUseCase`: the partitions of the current month and the next two |
 | Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
-| Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions |
+| Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions; then the kernel's `outbox::expire_sensitive`, in its own transaction: every sensitive event whose `expires_at` has passed, with a subscriber or not |
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
 | Ticket alerts | every hour | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
 | Notes in processing | every 5 minutes | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |

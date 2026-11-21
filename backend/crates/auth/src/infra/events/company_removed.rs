@@ -50,3 +50,40 @@ impl EventSubscriber for CompanyRemovedSubscriber {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use shared_kernel::Caller;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn subscriber() -> CompanyRemovedSubscriber {
+        CompanyRemovedSubscriber::new(RevokeCompanyKeysUseCase::new(Arc::new(crate::application::repositories::fakes::integration_key_repository::FakeIntegrationKeyRepository::default())))
+    }
+
+    #[test]
+    fn subscribes_to_companyremoved_with_a_stable_name() {
+        let subscriber = subscriber();
+
+        assert_eq!(subscriber.name(), "auth.CompanyRemoved");
+        assert_eq!(subscriber.event_type(), "CompanyRemoved");
+    }
+
+    #[tokio::test]
+    async fn rejects_a_malformed_payload_without_echoing_it() {
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &CompanyRemoved {
+                company_id: Uuid::now_v7(),
+            },
+        );
+        event.payload = serde_json::json!({ "company": "Fazenda" });
+
+        let error = subscriber().handle(&event).await.unwrap_err();
+
+        assert_eq!(error.to_string(), "invalid CompanyRemoved payload");
+    }
+}

@@ -7,7 +7,9 @@ use shared_kernel::value_objects::CompanyKind;
 use super::ActiveCompanyKind;
 
 pub fn restrict_to_kinds(router: Router, kinds: &'static [CompanyKind]) -> Router {
-    router.layer(from_fn_with_state(kinds, check))
+    router
+        .method_not_allowed_fallback(|| async { super::method_not_allowed() })
+        .layer(from_fn_with_state(kinds, check))
 }
 
 async fn check(

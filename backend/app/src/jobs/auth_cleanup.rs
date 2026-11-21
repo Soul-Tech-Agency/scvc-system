@@ -2,17 +2,26 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use auth::{CleanUpRequest, CleanUpUseCase};
-use shared_kernel::{Caller, UseCaseError};
+use shared_kernel::{Caller, RepositoryError, UseCaseError, outbox};
+use sqlx::PgPool;
 
 use super::{DAILY, Job};
 
 pub struct AuthCleanupJob {
+    pool: PgPool,
     usecase: CleanUpUseCase,
 }
 
 impl AuthCleanupJob {
-    pub fn new(usecase: CleanUpUseCase) -> Self {
-        Self { usecase }
+    pub fn new(pool: PgPool, usecase: CleanUpUseCase) -> Self {
+        Self { pool, usecase }
+    }
+
+    async fn expire_sensitive_events(&self) -> Result<u64, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let expired = outbox::expire_sensitive(&mut tx).await?;
+        tx.commit().await?;
+        Ok(expired)
     }
 }
 
@@ -35,9 +44,10 @@ impl Job for AuthCleanupJob {
             .usecase
             .handle(&Caller::system(None), CleanUpRequest)
             .await?;
+        let expired = self.expire_sensitive_events().await?;
         Ok(format!(
-            "deleted {} codes and {} sessions",
-            response.codes, response.sessions
+            "deleted {} codes and {} sessions, cleared {} expired sensitive events",
+            response.codes, response.sessions, expired
         ))
     }
 }

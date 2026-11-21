@@ -254,4 +254,68 @@ mod tests {
         assert!(is_not_found(&result));
         assert_eq!(fake.partner(partner.id()).unwrap(), partner);
     }
+
+    #[tokio::test]
+    async fn records_before_after_and_personal_fields() {
+        let (fake, partner) = seeded();
+        let usecase = UpdatePartnerUseCase::new(fake.clone());
+
+        usecase
+            .handle(
+                &editor(partner.company_id()),
+                UpdatePartnerRequest {
+                    name: Some("Maria".into()),
+                    ..empty(partner.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &fake.actions()[0];
+        assert_eq!(action.action, "party.partner.update");
+        assert_eq!(action.subject_ids, vec![partner.id()]);
+        assert_eq!(action.personal_fields, vec!["/name", "/phone", "/document"]);
+        assert_eq!(action.before.as_ref().unwrap()["name"], "João da Silva");
+        assert_eq!(action.after.as_ref().unwrap()["name"], "Maria");
+    }
+
+    #[tokio::test]
+    async fn keeping_its_own_document_is_not_a_conflict() {
+        let (fake, partner) = seeded();
+        let usecase = UpdatePartnerUseCase::new(fake.clone());
+
+        let result = usecase
+            .handle(
+                &editor(partner.company_id()),
+                UpdatePartnerRequest {
+                    name: Some("Maria".into()),
+                    document: Some("529.982.247-25".into()),
+                    ..empty(partner.id())
+                },
+            )
+            .await;
+
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_removed_partner_is_not_found() {
+        let (fake, partner) = seeded();
+        let mut removed = partner.clone();
+        removed.remove(chrono::Utc::now());
+        fake.state().partners = vec![removed];
+        let usecase = UpdatePartnerUseCase::new(fake.clone());
+
+        let result = usecase
+            .handle(
+                &editor(partner.company_id()),
+                UpdatePartnerRequest {
+                    name: Some("Maria".into()),
+                    ..empty(partner.id())
+                },
+            )
+            .await;
+
+        assert!(is_not_found(&result));
+    }
 }

@@ -534,4 +534,84 @@ mod tests {
         assert!(error.to_string().contains("ErrorDetail"));
         assert!(meta.to_string().contains("per_page"));
     }
+
+    #[tokio::test]
+    async fn actor_extractor_answers_400_company_required_for_integration_without_company() {
+        let mut parts = parts("/");
+        parts
+            .extensions
+            .insert(Caller::new(None, CallerKind::Integration(Uuid::now_v7())));
+
+        let rejection = Actor::from_request_parts(&mut parts, &())
+            .await
+            .err()
+            .unwrap();
+
+        let (status, json) = read(rejection).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json, body("company_required", "Selecione uma empresa."));
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_without_caller_answers_500() {
+        let mut parts = parts("/");
+
+        let rejection = Actor::from_request_parts(&mut parts, &())
+            .await
+            .err()
+            .unwrap();
+
+        let (status, json) = read(rejection).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(json, body("internal", "Erro interno. Tente novamente."));
+    }
+
+    #[tokio::test]
+    async fn api_json_rejects_a_body_of_the_wrong_shape_with_400() {
+        let rejection = ApiJson::<Input>::from_request(json_request(r#"{"name":1}"#), &())
+            .await
+            .err()
+            .unwrap();
+
+        let (status, json) = read(rejection).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json, body("bad_request", "Requisição inválida."));
+    }
+
+    #[tokio::test]
+    async fn api_query_rejects_a_missing_required_value_with_400() {
+        let mut parts = parts("/partners");
+
+        let rejection = ApiQuery::<Paging>::from_request_parts(&mut parts, &())
+            .await
+            .err()
+            .unwrap();
+
+        let (status, json) = read(rejection).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json, body("bad_request", "Requisição inválida."));
+    }
+
+    #[tokio::test]
+    async fn errors_answer_json() {
+        let response = UseCaseError::NotFound("partner").into_response();
+
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+    }
+
+    #[test]
+    fn error_body_schema_has_code_message_and_optional_field() {
+        use utoipa::PartialSchema;
+
+        let schema = serde_json::to_value(ErrorDetail::schema()).unwrap();
+
+        assert_eq!(schema["required"], json!(["code", "message"]));
+        assert!(schema["properties"].get("field").is_some());
+    }
 }

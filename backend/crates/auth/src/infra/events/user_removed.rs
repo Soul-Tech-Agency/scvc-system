@@ -48,3 +48,40 @@ impl EventSubscriber for UserRemovedSubscriber {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use shared_kernel::Caller;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn subscriber() -> UserRemovedSubscriber {
+        UserRemovedSubscriber::new(EndUserSessionsUseCase::new(Arc::new(crate::application::repositories::fakes::session_repository::FakeSessionRepository::new(Arc::new(crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository::default())))))
+    }
+
+    #[test]
+    fn subscribes_to_userremoved_with_a_stable_name() {
+        let subscriber = subscriber();
+
+        assert_eq!(subscriber.name(), "auth.UserRemoved");
+        assert_eq!(subscriber.event_type(), "UserRemoved");
+    }
+
+    #[tokio::test]
+    async fn rejects_a_malformed_payload_without_echoing_it() {
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserRemoved {
+                user_id: Uuid::now_v7(),
+            },
+        );
+        event.payload = serde_json::json!({ "user": "ana@example.com" });
+
+        let error = subscriber().handle(&event).await.unwrap_err();
+
+        assert_eq!(error.to_string(), "invalid UserRemoved payload");
+    }
+}

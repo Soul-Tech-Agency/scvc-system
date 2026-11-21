@@ -7,6 +7,12 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::login_code::LoginCode;
 
+#[derive(Debug, Clone, Copy)]
+pub struct SendLimit {
+    pub since: DateTime<Utc>,
+    pub max: i64,
+}
+
 #[async_trait]
 pub trait LoginCodeRepository: Send + Sync {
     async fn count_since(
@@ -27,6 +33,7 @@ pub trait LoginCodeRepository: Send + Sync {
         action: &ActionPerformed,
         events: &[EventEnvelope],
         inbox: Option<&InboxEntry>,
+        limits: &[SendLimit],
     ) -> Result<bool, RepositoryError>;
 
     async fn record_inbox(&self, inbox: &InboxEntry) -> Result<bool, RepositoryError>;

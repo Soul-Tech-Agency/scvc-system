@@ -150,3 +150,59 @@ mod tests {
         assert_eq!(job.runs.load(Ordering::SeqCst), 0);
     }
 }
+
+#[cfg(test)]
+mod qa_tests {
+    use super::*;
+
+    struct Failing;
+
+    #[async_trait]
+    impl Job for Failing {
+        fn name(&self) -> &'static str {
+            "failing"
+        }
+
+        fn lock_key(&self) -> i64 {
+            43
+        }
+
+        fn period(&self) -> Duration {
+            DAILY
+        }
+
+        async fn run(&self) -> Result<String, UseCaseError> {
+            Err(UseCaseError::NotFound("thing"))
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn a_failed_run_still_releases_the_lock(pool: PgPool) {
+        run_once(&pool, &Failing).await;
+
+        let mut other = pool.acquire().await.unwrap();
+        assert!(try_lock(&mut other, 43).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn each_job_has_its_own_lock_key() {
+        let keys = [
+            AuthCleanupJob::new(lazy_pool(), auth_cleanup_usecase()).lock_key(),
+            UnconfirmedUsersJob::new(unconfirmed_usecase()).lock_key(),
+        ];
+        assert_ne!(keys[0], keys[1]);
+    }
+
+    fn lazy_pool() -> PgPool {
+        PgPool::connect_lazy("postgres://localhost/unused").unwrap()
+    }
+
+    fn auth_cleanup_usecase() -> auth::CleanUpUseCase {
+        auth::clean_up_usecase(lazy_pool())
+    }
+
+    fn unconfirmed_usecase() -> party::PurgeUnconfirmedUsersUseCase {
+        party::purge_unconfirmed_users_usecase(lazy_pool())
+    }
+}
