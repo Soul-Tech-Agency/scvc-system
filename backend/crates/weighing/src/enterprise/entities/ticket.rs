@@ -638,6 +638,7 @@ impl Ticket {
         match (self.stock.status, self.stock.movement_id) {
             (StockStatus::Posted, Some(movement_id)) => {
                 self.stock.status = StockStatus::ReversalRequested;
+                self.stock.rejection = None;
                 Ok(movement_id)
             }
             _ => Err(rules::ticket_not_posted()),
@@ -1117,6 +1118,7 @@ pub(crate) mod tests {
         );
 
         ticket.revert().unwrap();
+        assert_eq!(ticket.stock().rejection, None);
         assert_eq!(
             ticket.apply(StockResult::Reversed(Uuid::now_v7())),
             Some(StockStatus::ReversalRequested)
