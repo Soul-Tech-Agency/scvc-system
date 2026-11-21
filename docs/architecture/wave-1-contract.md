@@ -239,6 +239,24 @@ pub async fn find_balances(pool: &PgPool, company_id: Uuid, keys: &[BalanceKey])
 
 ## 7. app wiring
 
+All of it is W1-W's, in `backend/app/`.
+
+- **Startup:** run `notification::migrate`, `audit::migrate`, `inventory::migrate` after `party` and `auth`; add `audit::PERMISSIONS` and `inventory::PERMISSIONS` to the catalog; merge `audit::router` and `inventory::router` with `restrict_to_kinds`; add both `ApiDoc`s to `module_docs`; regenerate `openapi.json`.
+- **Adapters** (`src/adapters/`, one file each):
+
+| Adapter | Implements | Calls |
+|---|---|---|
+| `PartyRecipientDirectory` | `notification::RecipientDirectory` | `party::find_member_contacts`, `party::find_user_contacts` |
+| `PartyPartnerDirectory` | `inventory::PartnerDirectory` | `party::find_partners` |
+| `PartyMembershipDirectory` | `inventory::MembershipDirectory` | `party::find_membership`: `owner \|\| permissions.contains(permission)` |
+| `PartyCompanyDirectory` | `inventory::CompanyDirectory` | `party::find_companies` |
+
+- **Gateways:** with `APP_ENV=development`, `ChannelRouter::new(LogGateway, LogGateway)`; in production, `ChannelRouter::new(SmtpGateway, EvolutionGateway)`.
+- **Configuration:** `APP_NAME` is required always. `SMTP_HOST`, `SMTP_PORT` (`u16`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` are required in production and ignored in development. A missing or invalid one, or a gateway `new` that fails, is a configuration error: the binary exits with failure. `.env.example` lists them all.
+- **Subscribers:** add `notification::subscribers(...)` and `audit::subscribers(pool)`.
+- **Jobs:** `AuditPartitionsJob`, lock key `0x5343_5643_0004`, daily, calling `audit::ensure_partitions_usecase` with `Caller::system(None)`. It also runs once at startup **before** the dispatcher starts, and a failure there stops the startup, so no audit record arrives without its month's partition.
+- Next free job lock key: `0x5343_5643_0005`.
+
 ## 8. Migrations
 
 ## 9. Questions for the user
