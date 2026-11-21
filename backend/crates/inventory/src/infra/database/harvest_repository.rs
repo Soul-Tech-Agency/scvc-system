@@ -100,13 +100,14 @@ WHERE id = $1 AND company_id = $2";
 
 const LOCK: &str = "SELECT id FROM inventory.harvests WHERE id = $1 AND company_id = $2 FOR UPDATE";
 
-const HAS_STOCK: &str = "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances WHERE harvest_id = $1 AND quantity <> 0)";
+const HAS_STOCK: &str = "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances WHERE company_id = $2 AND harvest_id = $1 AND quantity <> 0)";
 
 const IN_USE: &str = "
-SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE harvest_id = $1)
-    OR EXISTS (SELECT 1 FROM inventory.movements WHERE used_in_harvest_id = $1)";
+SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE company_id = $2 AND harvest_id = $1)
+    OR EXISTS (SELECT 1 FROM inventory.movements WHERE company_id = $2 AND used_in_harvest_id = $1)";
 
-const DELETE_BALANCES: &str = "DELETE FROM inventory.stock_balances WHERE harvest_id = $1";
+const DELETE_BALANCES: &str =
+    "DELETE FROM inventory.stock_balances WHERE company_id = $2 AND harvest_id = $1";
 
 const DELETE: &str = "DELETE FROM inventory.harvests WHERE id = $1 AND company_id = $2";
 
@@ -305,6 +306,7 @@ impl HarvestRepository for PgHarvestRepository {
         lock(&mut tx, harvest).await?;
         let has_stock: bool = sqlx::query_scalar(HAS_STOCK)
             .bind(harvest.id())
+            .bind(harvest.company_id())
             .fetch_one(&mut *tx)
             .await
             .map_err(repository)?;
@@ -321,6 +323,7 @@ impl HarvestRepository for PgHarvestRepository {
         lock(&mut tx, harvest).await?;
         let in_use: bool = sqlx::query_scalar(IN_USE)
             .bind(harvest.id())
+            .bind(harvest.company_id())
             .fetch_one(&mut *tx)
             .await
             .map_err(repository)?;
@@ -329,6 +332,7 @@ impl HarvestRepository for PgHarvestRepository {
         }
         sqlx::query(DELETE_BALANCES)
             .bind(harvest.id())
+            .bind(harvest.company_id())
             .execute(&mut *tx)
             .await
             .map_err(repository)?;

@@ -45,7 +45,8 @@ CREATE TABLE inventory.products (
     AND (category <> 'seed' OR unit IN ('kilogram', 'unit'))
     AND (category <> 'fuel' OR subcategory NOT IN ('diesel_s10', 'diesel_s500', 'gasoline', 'additized_gasoline', 'ethanol', 'aviation_gasoline', 'arla32') OR unit = 'liter')
     AND (category <> 'fuel' OR subcategory NOT IN ('lpg', 'firewood', 'wood_chips', 'wood_pellets', 'rice_husk') OR unit = 'kilogram')
-  )
+  ),
+  CONSTRAINT products_company_id_key UNIQUE (company_id, id)
 );
 
 CREATE UNIQUE INDEX products_company_name_key ON inventory.products (company_id, name) WHERE deleted_at IS NULL;
@@ -61,7 +62,8 @@ CREATE TABLE inventory.harvests (
   created_at TIMESTAMPTZ NOT NULL,
   deleted_at TIMESTAMPTZ,
   CONSTRAINT harvests_crop_check CHECK (crop IN ('corn', 'popcorn', 'wheat', 'rice', 'sorghum', 'white_oat', 'black_oat', 'barley', 'rye', 'triticale', 'pearl_millet', 'buckwheat', 'canary_seed', 'quinoa', 'soybean', 'sunflower', 'canola', 'peanut', 'sesame', 'flaxseed', 'cottonseed', 'castor_bean', 'crambe', 'chia', 'bean', 'cowpea', 'mung_bean', 'pea', 'lentil', 'chickpea', 'coffee', 'cocoa', 'brachiaria', 'panicum', 'forage_radish', 'crotalaria', 'ryegrass', 'vetch', 'lupin', 'pigeon_pea', 'jack_bean', 'velvet_bean')),
-  CONSTRAINT harvests_period_check CHECK (ends_on >= starts_on)
+  CONSTRAINT harvests_period_check CHECK (ends_on >= starts_on),
+  CONSTRAINT harvests_company_id_key UNIQUE (company_id, id)
 );
 
 CREATE UNIQUE INDEX harvests_company_name_key ON inventory.harvests (company_id, name) WHERE deleted_at IS NULL;
@@ -77,7 +79,7 @@ CREATE TABLE inventory.movements (
   transfer_purpose   TEXT,
   reason             TEXT,
   counterparty_id    UUID,
-  used_in_harvest_id UUID REFERENCES inventory.harvests (id),
+  used_in_harvest_id UUID,
   occurred_at        TIMESTAMPTZ NOT NULL,
   created_at         TIMESTAMPTZ NOT NULL,
   CONSTRAINT movements_kind_check CHECK (kind IN ('entry', 'exit', 'transfer', 'adjustment', 'loss', 'reversal')),
@@ -93,7 +95,8 @@ CREATE TABLE inventory.movements (
   ),
   CONSTRAINT movements_reason_check CHECK (kind NOT IN ('adjustment', 'loss') OR reason IS NOT NULL),
   CONSTRAINT movements_counterparty_check CHECK (counterparty_id IS NULL OR kind = 'exit'),
-  CONSTRAINT movements_used_in_harvest_check CHECK (used_in_harvest_id IS NULL OR kind IN ('exit', 'loss'))
+  CONSTRAINT movements_used_in_harvest_check CHECK (used_in_harvest_id IS NULL OR kind IN ('exit', 'loss')),
+  CONSTRAINT movements_used_in_harvest_fkey FOREIGN KEY (company_id, used_in_harvest_id) REFERENCES inventory.harvests (company_id, id)
 );
 
 CREATE UNIQUE INDEX movements_purchase_key ON inventory.movements (origin_id) WHERE origin = 'purchase';
@@ -106,16 +109,18 @@ CREATE TABLE inventory.movement_lines (
   movement_id UUID NOT NULL REFERENCES inventory.movements (id),
   line        SMALLINT NOT NULL,
   company_id  UUID NOT NULL,
-  product_id  UUID NOT NULL REFERENCES inventory.products (id),
+  product_id  UUID NOT NULL,
   owner_id    UUID,
-  harvest_id  UUID REFERENCES inventory.harvests (id),
+  harvest_id  UUID,
   quantity    BIGINT NOT NULL,
   cost        BIGINT NOT NULL,
   occurred_at TIMESTAMPTZ NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (movement_id, line),
   CONSTRAINT movement_lines_line_check CHECK (line IN (1, 2)),
-  CONSTRAINT movement_lines_quantity_check CHECK (quantity <> 0)
+  CONSTRAINT movement_lines_quantity_check CHECK (quantity <> 0),
+  CONSTRAINT movement_lines_product_fkey FOREIGN KEY (company_id, product_id) REFERENCES inventory.products (company_id, id),
+  CONSTRAINT movement_lines_harvest_fkey FOREIGN KEY (company_id, harvest_id) REFERENCES inventory.harvests (company_id, id)
 );
 
 CREATE INDEX movement_lines_company_created_idx ON inventory.movement_lines (company_id, created_at DESC, movement_id DESC);
@@ -125,14 +130,16 @@ CREATE INDEX movement_lines_harvest_idx ON inventory.movement_lines (harvest_id)
 
 CREATE TABLE inventory.stock_balances (
   company_id UUID NOT NULL,
-  product_id UUID NOT NULL REFERENCES inventory.products (id),
+  product_id UUID NOT NULL,
   owner_id   UUID,
-  harvest_id UUID REFERENCES inventory.harvests (id),
+  harvest_id UUID,
   quantity   BIGINT NOT NULL,
   value      BIGINT NOT NULL,
   CONSTRAINT stock_balances_key UNIQUE NULLS NOT DISTINCT (company_id, product_id, owner_id, harvest_id),
   CONSTRAINT stock_balances_quantity_check CHECK (quantity >= 0),
-  CONSTRAINT stock_balances_value_check CHECK (value >= 0)
+  CONSTRAINT stock_balances_value_check CHECK (value >= 0),
+  CONSTRAINT stock_balances_product_fkey FOREIGN KEY (company_id, product_id) REFERENCES inventory.products (company_id, id),
+  CONSTRAINT stock_balances_harvest_fkey FOREIGN KEY (company_id, harvest_id) REFERENCES inventory.harvests (company_id, id)
 );
 
 CREATE INDEX stock_balances_harvest_idx ON inventory.stock_balances (harvest_id);

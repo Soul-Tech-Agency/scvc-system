@@ -509,3 +509,32 @@ async fn a_movement_on_a_removed_product_is_a_conflict(pool: PgPool) {
         Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
     ));
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_line_never_points_at_a_product_of_another_company(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let elsewhere = saved_product(&pool, diesel(Uuid::now_v7())).await;
+    let movement_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO inventory.movements (id, company_id, kind, origin, occurred_at, created_at) \
+         VALUES ($1, $2, 'entry', 'manual', now(), now())",
+    )
+    .bind(movement_id)
+    .bind(company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let line = sqlx::query(
+        "INSERT INTO inventory.movement_lines (movement_id, line, company_id, product_id, quantity, cost, occurred_at, created_at) \
+         VALUES ($1, 1, $2, $3, 1, 0, now(), now())",
+    )
+    .bind(movement_id)
+    .bind(company_id)
+    .bind(elsewhere.id())
+    .execute(&pool)
+    .await;
+
+    assert!(line.is_err());
+}

@@ -78,11 +78,12 @@ WHERE id = $1 AND company_id = $2";
 
 const LOCK: &str = "SELECT id FROM inventory.products WHERE id = $1 AND company_id = $2 FOR UPDATE";
 
-const HAS_STOCK: &str = "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances WHERE product_id = $1 AND quantity <> 0)";
+const HAS_STOCK: &str = "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances WHERE company_id = $2 AND product_id = $1 AND quantity <> 0)";
 
-const IN_USE: &str = "SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE product_id = $1)";
+const IN_USE: &str = "SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE company_id = $2 AND product_id = $1)";
 
-const DELETE_BALANCES: &str = "DELETE FROM inventory.stock_balances WHERE product_id = $1";
+const DELETE_BALANCES: &str =
+    "DELETE FROM inventory.stock_balances WHERE company_id = $2 AND product_id = $1";
 
 const DELETE: &str = "DELETE FROM inventory.products WHERE id = $1 AND company_id = $2";
 
@@ -229,6 +230,7 @@ impl ProductRepository for PgProductRepository {
             .map_err(RepositoryError::from)?;
         let has_stock: bool = sqlx::query_scalar(HAS_STOCK)
             .bind(product.id())
+            .bind(product.company_id())
             .fetch_one(&mut *tx)
             .await
             .map_err(RepositoryError::from)?;
@@ -264,6 +266,7 @@ impl ProductRepository for PgProductRepository {
             .map_err(RepositoryError::from)?;
         let in_use: bool = sqlx::query_scalar(IN_USE)
             .bind(product.id())
+            .bind(product.company_id())
             .fetch_one(&mut *tx)
             .await
             .map_err(RepositoryError::from)?;
@@ -272,6 +275,7 @@ impl ProductRepository for PgProductRepository {
         }
         sqlx::query(DELETE_BALANCES)
             .bind(product.id())
+            .bind(product.company_id())
             .execute(&mut *tx)
             .await
             .map_err(RepositoryError::from)?;
