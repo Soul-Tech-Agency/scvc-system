@@ -37,6 +37,7 @@ mod movement_kind;
 mod partner_type;
 mod permission;
 mod phone;
+mod ticket_stock_kind;
 mod transfer_purpose;
 
 pub use address::{Address, AddressFields};
@@ -49,4 +50,5 @@ pub use movement_kind::MovementKind;
 pub use partner_type::PartnerType;
 pub use permission::Permission;
 pub use phone::Phone;
+pub use ticket_stock_kind::TicketStockKind;
 pub use transfer_purpose::TransferPurpose;

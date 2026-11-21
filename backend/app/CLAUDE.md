@@ -132,7 +132,8 @@ Each adapter implements a module's port by calling another module's public query
 | `inventory::MembershipDirectory` and `weighing::MembershipDirectory` | `PartyMembershipDirectory` | `party::find_membership` |
 | `notification::RecipientDirectory` | `PartyRecipientDirectory` | `party::find_member_contacts` and `party::find_user_contacts` |
 | `auth::UserDirectory` | `PartyUserDirectory` | `party::find_user_by_contact` |
-| `weighing::ProductCatalog`, `finance::ProductCatalog`, and `fiscal::ProductCatalog` | `InventoryProductCatalog` | `inventory::find_products` |
+| `weighing::ProductCatalog` and `fiscal::ProductCatalog` | `InventoryProductCatalog` | `inventory::find_products` |
+| `finance::ProductCatalog` (with `removed`) | `InventoryProductCatalog` | `inventory::find_products_including_removed` |
 | `weighing::HarvestCatalog` and `finance::HarvestCatalog` | `InventoryHarvestCatalog` | `inventory::find_harvests` |
 | `finance::StockDirectory` | `InventoryStockDirectory` | `inventory::find_balances` |
 | `inventory::CompanyDirectory` and `fiscal::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` |

@@ -3,17 +3,18 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::EventEnvelope;
+use shared_kernel::events::{EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{corrupt, refuse_conflict};
 use crate::application::repositories::{
-    MovementAction, MovementFilter, MovementRepository, Outcome, Refusal,
+    HarvestChoice, MovementAction, MovementEvents, MovementFilter, MovementRepository, Outcome,
+    Refusal, WriteExtra,
 };
-use crate::enterprise::entities::stock_balance::{BalanceAddress, PricedLine};
+use crate::enterprise::entities::stock_balance::{BalanceAddress, PricedLine, pick_harvest};
 use crate::enterprise::entities::{
     BalanceState, Movement, MovementLine, PricingError, price_lines,
 };
@@ -111,6 +112,24 @@ SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.
 FROM inventory.movements m
 WHERE m.company_id = $1 AND m.origin = $2 AND m.origin_id IS NOT DISTINCT FROM $3
 ORDER BY m.created_at, m.id";
+
+const FIND_REVERSAL: &str = "
+SELECT id FROM inventory.movements WHERE company_id = $1 AND origin = 'reversal' AND origin_id = $2";
+
+const LOCK_CANDIDATE_HARVESTS: &str = "
+SELECT id, starts_on FROM inventory.harvests
+WHERE company_id = $1 AND crop = $2 AND starts_on <= $3 AND deleted_at IS NULL
+ORDER BY id
+FOR SHARE";
+
+const LOCK_CANDIDATE_BALANCES: &str = "
+SELECT harvest_id, quantity FROM inventory.stock_balances
+WHERE company_id = $1 AND product_id = $2 AND owner_id IS NOT DISTINCT FROM $3
+  AND (harvest_id IS NULL OR harvest_id = ANY($4))
+ORDER BY company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST
+FOR UPDATE";
+
+const INBOX: &str = "inventory.inbox";
 
 const IS_REVERSED: &str = "
 SELECT EXISTS (SELECT 1 FROM inventory.movements WHERE origin = 'reversal' AND origin_id = $1)";
@@ -242,7 +261,9 @@ async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
 ) -> Result<Outcome<HashSet<Uuid>>, RepositoryError> {
-    let reversal = movements.iter().all(|m| m.kind() == MovementKind::Reversal);
+    let reversal = movements.iter().all(|m| {
+        m.kind() == MovementKind::Reversal || matches!(m.origin(), MovementOrigin::InputPurchase(_))
+    });
     let mut products: Vec<Uuid> = movements
         .iter()
         .flat_map(|m| m.lines().iter().map(|l| l.product_id))
@@ -285,6 +306,42 @@ async fn lock_references(
             .map(|p| p.id)
             .collect(),
     ))
+}
+
+async fn choose_harvest(
+    conn: &mut PgConnection,
+    movement: &mut Movement,
+    choice: HarvestChoice,
+) -> Result<bool, RepositoryError> {
+    let Some(line) = movement.lines().first().cloned() else {
+        return Ok(false);
+    };
+    if line.harvest_id.is_some() || line.quantity >= 0 {
+        return Ok(true);
+    }
+    let candidates: Vec<(Uuid, chrono::NaiveDate)> = sqlx::query_as(LOCK_CANDIDATE_HARVESTS)
+        .bind(line.company_id)
+        .bind(choice.crop.as_str())
+        .bind(choice.date)
+        .fetch_all(&mut *conn)
+        .await?;
+    let ids: Vec<Uuid> = candidates.iter().map(|(id, _)| *id).collect();
+    let quantities: HashMap<Option<Uuid>, i64> = sqlx::query_as(LOCK_CANDIDATE_BALANCES)
+        .bind(line.company_id)
+        .bind(line.product_id)
+        .bind(line.owner_id)
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect();
+    match pick_harvest(&candidates, &quantities, -line.quantity) {
+        Some(harvest_id) => {
+            movement.assign_harvest(harvest_id);
+            Ok(true)
+        }
+        None => Ok(false),
+    }
 }
 
 async fn lock_balances(
@@ -500,6 +557,32 @@ impl MovementRepository for PgMovementRepository {
         with_lines(&mut conn, rows).await
     }
 
+    async fn find_reversal(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(FIND_REVERSAL)
+            .bind(company_id)
+            .bind(movement_id)
+            .fetch_optional(&self.pool)
+            .await?)
+    }
+
+    async fn answer(
+        &self,
+        events: &[EventEnvelope],
+        inbox: &InboxEntry,
+    ) -> Result<Outcome<()>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, inbox).await? {
+            return Ok(Outcome::Refused(Refusal::AlreadyProcessed));
+        }
+        outbox::enqueue_events(&mut tx, events).await?;
+        tx.commit().await?;
+        Ok(Outcome::Done(()))
+    }
+
     async fn is_reversed(&self, movement_id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(IS_REVERSED)
             .bind(movement_id)
@@ -511,13 +594,25 @@ impl MovementRepository for PgMovementRepository {
         &self,
         movements: Vec<Movement>,
         action: MovementAction,
-        events: &[EventEnvelope],
+        events: MovementEvents,
+        extra: WriteExtra,
     ) -> Result<Outcome<Vec<Movement>>, RepositoryError> {
+        let mut movements = movements;
         let mut tx = self.pool.begin().await?;
+        if let Some(entry) = &extra.inbox
+            && !inbox::record(&mut tx, INBOX, entry).await?
+        {
+            return Ok(Outcome::Refused(Refusal::AlreadyProcessed));
+        }
         let grain = match lock_references(&mut tx, &movements).await? {
             Outcome::Done(grain) => grain,
             Outcome::Refused(refusal) => return Ok(Outcome::Refused(refusal)),
         };
+        if let (Some(choice), Some(first)) = (extra.harvest_choice, movements.first_mut())
+            && !choose_harvest(&mut tx, first, choice).await?
+        {
+            return Ok(Outcome::Refused(Refusal::InsufficientStock));
+        }
         let mut balances = lock_balances(&mut tx, &movements).await?;
         let mut saved = Vec::with_capacity(movements.len());
         for mut movement in movements {
@@ -537,8 +632,15 @@ impl MovementRepository for PgMovementRepository {
             }
             saved.push(movement);
         }
-        let action = action(&saved);
-        outbox::enqueue(&mut tx, &action, events).await?;
+        let mut actions = action(&saved).into_iter();
+        let first = actions.next().ok_or_else(|| {
+            RepositoryError::Unexpected("a movement write needs an ActionPerformed".into())
+        })?;
+        let events: Vec<EventEnvelope> = actions
+            .map(|other| other.envelope())
+            .chain(events(&saved))
+            .collect();
+        outbox::enqueue(&mut tx, &first, &events).await?;
         tx.commit().await?;
         Ok(Outcome::Done(saved))
     }

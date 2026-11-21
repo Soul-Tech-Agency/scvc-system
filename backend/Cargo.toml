@@ -8,6 +8,8 @@ members = [
     "crates/notification",
     "crates/audit",
     "crates/inventory",
+    "crates/weighing",
+    "crates/finance",
 ]
 
 [workspace.package]
@@ -22,6 +24,8 @@ auth = { path = "crates/auth" }
 notification = { path = "crates/notification" }
 audit = { path = "crates/audit" }
 inventory = { path = "crates/inventory" }
+weighing = { path = "crates/weighing" }
+finance = { path = "crates/finance" }
 
 async-trait = "0.1.92"
 axum = "0.8.9"
@@ -34,10 +38,11 @@ hmac = "0.13.0"
 lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "builder", "tokio1-rustls-tls"] }
 rand = "0.10.4"
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
+rust_decimal = { version = "1.43.0", features = ["serde-str"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
-sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "uuid", "chrono", "json", "migrate", "sqlx-toml", "macros", "tls-rustls-ring-webpki"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "uuid", "chrono", "json", "migrate", "sqlx-toml", "macros", "tls-rustls-ring-webpki", "rust_decimal"] }
 subtle = "2.6.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }

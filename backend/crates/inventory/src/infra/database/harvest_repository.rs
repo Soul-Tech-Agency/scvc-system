@@ -58,6 +58,13 @@ SELECT id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at
 FROM inventory.harvests
 WHERE company_id = $1 AND id = $2 AND ($3 OR deleted_at IS NULL)";
 
+const FIND_CONTAINING: &str = "
+SELECT id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at
+FROM inventory.harvests
+WHERE company_id = $1 AND crop = $2 AND starts_on <= $3 AND ends_on >= $3 AND deleted_at IS NULL
+ORDER BY starts_on DESC, id DESC
+LIMIT 1";
+
 const EXISTS_NAME: &str = "
 SELECT EXISTS (
   SELECT 1 FROM inventory.harvests
@@ -225,6 +232,22 @@ impl HarvestRepository for PgHarvestRepository {
         id: Uuid,
     ) -> Result<Option<Harvest>, RepositoryError> {
         self.find(company_id, id, true).await
+    }
+
+    async fn find_containing(
+        &self,
+        company_id: Uuid,
+        crop: Crop,
+        date: NaiveDate,
+    ) -> Result<Option<Harvest>, RepositoryError> {
+        sqlx::query_as::<_, HarvestRow>(FIND_CONTAINING)
+            .bind(company_id)
+            .bind(crop.as_str())
+            .bind(date)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(HarvestRow::into_harvest)
+            .transpose()
     }
 
     async fn exists_name(

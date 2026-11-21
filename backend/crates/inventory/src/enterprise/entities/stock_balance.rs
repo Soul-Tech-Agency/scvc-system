@@ -66,6 +66,20 @@ pub(crate) fn decrease_cost(value: i64, quantity: i64, moved: i64) -> i64 {
     i64::try_from(cost).unwrap_or(value)
 }
 
+pub(crate) fn pick_harvest(
+    candidates: &[(Uuid, chrono::NaiveDate)],
+    quantities: &HashMap<Option<Uuid>, i64>,
+    needed: i64,
+) -> Option<Option<Uuid>> {
+    let mut ordered = candidates.to_vec();
+    ordered.sort_by_key(|(id, starts_on)| std::cmp::Reverse((*starts_on, *id)));
+    ordered
+        .into_iter()
+        .map(|(id, _)| Some(id))
+        .chain(std::iter::once(None))
+        .find(|harvest| quantities.get(harvest).copied().unwrap_or(0) >= needed)
+}
+
 pub(crate) fn address(line: &super::MovementLine) -> BalanceAddress {
     BalanceAddress {
         company_id: line.company_id,
@@ -174,6 +188,30 @@ mod tests {
 
     fn at(line: &MovementLine) -> BalanceAddress {
         address(line)
+    }
+
+    #[test]
+    fn an_outbound_ticket_takes_the_latest_harvest_with_enough_then_sem_safra() {
+        let older = Uuid::now_v7();
+        let newer = Uuid::now_v7();
+        let candidates = [
+            (older, "2024-09-01".parse().unwrap()),
+            (newer, "2025-09-01".parse().unwrap()),
+        ];
+        let quantities: HashMap<Option<Uuid>, i64> =
+            [(Some(older), 100), (Some(newer), 40), (None, 70)].into();
+
+        assert_eq!(
+            pick_harvest(&candidates, &quantities, 40),
+            Some(Some(newer))
+        );
+        assert_eq!(
+            pick_harvest(&candidates, &quantities, 41),
+            Some(Some(older))
+        );
+        assert_eq!(pick_harvest(&candidates, &quantities, 101), None);
+        assert_eq!(pick_harvest(&[], &quantities, 70), Some(None));
+        assert_eq!(pick_harvest(&[], &HashMap::new(), 1), None);
     }
 
     #[test]

@@ -2,7 +2,9 @@ mod harvests;
 mod movements;
 mod products;
 mod qa;
+mod qa_wave_2;
 mod queries;
+mod tickets;
 
 use chrono::Utc;
 use shared_kernel::Caller;
@@ -14,6 +16,7 @@ use uuid::Uuid;
 use super::{PgHarvestRepository, PgMovementRepository, PgProductRepository};
 use crate::application::repositories::{
     HarvestRepository, MovementAction, MovementRepository, Outcome, ProductRepository, Refusal,
+    WriteExtra, fixed_events,
 };
 use crate::enterprise::entities::{Harvest, Movement, MovementDraft, MovementLine, Product};
 use crate::enterprise::value_objects::MovementOrigin;
@@ -24,7 +27,7 @@ pub(super) fn action(entity_id: Uuid) -> ActionPerformed {
 
 pub(super) fn boxed(entity_id: Uuid) -> MovementAction {
     let action = action(entity_id);
-    Box::new(move |_| action)
+    Box::new(move |_| vec![action])
 }
 
 pub(super) fn refusal<T>(
@@ -103,7 +106,12 @@ pub(super) async fn registered(pool: &PgPool, movement: Movement) -> Movement {
     let id = movement.id();
     done(
         PgMovementRepository::new(pool.clone())
-            .register(vec![movement], boxed(id), &[])
+            .register(
+                vec![movement],
+                boxed(id),
+                fixed_events(vec![]),
+                WriteExtra::default(),
+            )
             .await,
     )
     .remove(0)

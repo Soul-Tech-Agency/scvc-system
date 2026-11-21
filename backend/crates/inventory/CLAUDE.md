@@ -322,6 +322,7 @@ Each line updates its balance with a single guarded SQL statement. The one excep
 - For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease's cost is `round(value::numeric * $q / quantity)` (half up, in `numeric`) from the locked row, and the `UPDATE ... WHERE quantity >= $q` sets `value` to `GREATEST(value - cost, 0)`, or 0 when the quantity reaches 0.
 - Harvest overlap is checked without a database extension: harvest `register` and `update` take `pg_advisory_xact_lock(hashtextextended('inventory.harvest:' || company_id || ':' || crop, 0))`, then look for an overlapping harvest of the same crop not removed (`harvest_overlap`), then write, in one transaction.
 - `stock_balances` also has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net.
+- An outbound ticket's harvest choice (see Harvests) first takes `FOR SHARE` on every candidate harvest, by id, then `FOR UPDATE` on all the producer's candidate balances (those harvests and sem safra) in the canonical order, and only then picks one; its decrease is still guarded by `quantity >= $q`.
 
 ## Ports
 
@@ -338,6 +339,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Query | Returns | Used by |
 |---|---|---|
 | `find_products(company_id, ids)` | `Vec<ProductSummary>` (`id`, `name`, and `category`, `subcategory`, and `unit` as stored, e.g., `grain`, `corn`, `kilogram`) of the products that exist and are not removed | `weighing`, `finance`, and `fiscal`, through their `ProductCatalog` ports |
+| `find_products_including_removed(company_id, ids)` | `Vec<(ProductSummary, bool)>`: the same summaries for the products that exist, removed or not, with `true` when removed | `finance`, through its `ProductCatalog` port (names for titles of movements whose product was removed since) |
 | `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
 | `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
 | `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
@@ -349,7 +351,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
 | `ProductPurged` | after product `purge` | `product_id`, `company_id` | `weighing` (unlinks product aliases) |
-| `MovementRegistered` | every movement, in the same transaction: `register`, `post_ticket_stock`, `reverse_ticket_stock`, `reverse`, `register_input_purchase_entries`, and `register_purchase_transfer` | `movement_id`, `company_id`, `product_id` (the first line's), `category` (the product's, as stored, e.g., `grain`), `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `occurred_at`, and `changes`: its lines, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta`. The ids come from `origin`; for a `Reversal`, `reverses_id` is its origin, and `source_ticket_id`, `input_purchase_id`, and `purchase_id` are those of the movement it reverses | `finance` (purchases, sales, and withdrawals) |
+| `MovementRegistered` | every movement, in the same transaction: `register`, `post_ticket_stock`, `reverse_ticket_stock`, `reverse`, `register_input_purchase_entries`, and `register_purchase_transfer` | `movement_id`, `company_id`, `product_id` (the first line's), `category` (the product's, as stored, e.g., `grain`), `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `reversed_kind`, `reversed_transfer_purpose`, `occurred_at`, and `changes`: its lines, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta`. The ids come from `origin`; for a `Reversal`, `reverses_id` is its origin, and `source_ticket_id`, `input_purchase_id`, and `purchase_id` are those of the movement it reverses, and `reversed_kind` and `reversed_transfer_purpose` are its `kind` and `transfer_purpose` (both `None` on any other kind) | `finance` (purchases, sales, and withdrawals) |
 | `TicketStockPosted` | a ticket's movement exists (see Tickets) | `ticket_id`, `company_id`, `movement_id` | `weighing` (marks the ticket `Posted`) |
 | `TicketStockRejected` | a ticket's movement was refused (see Tickets) | `ticket_id`, `company_id`, `code` | `weighing` (marks the ticket `Rejected`) |
 | `TicketStockReversed` | a ticket's movement was reversed (see Tickets) | `ticket_id`, `company_id`, `movement_id` (the reversal) | `weighing` (marks the ticket `Reverted`) |
@@ -367,6 +369,14 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements (already in its data export), except transfers to or from another company, which stay as that company's history |
 
 `PartnerPurged` is not consumed: movements and balances keep the partner id as history.
+
+**Technical notes on the consumed events**
+
+- Audit actions of the movements they write: `inventory.movement.post_ticket_stock`, `inventory.movement.reverse_ticket_stock`, `inventory.movement.register_purchase_transfer`, and `inventory.movement.register_input_purchase_entries` (one per entry). An answer without a movement writes no `ActionPerformed`.
+- A ticket's or a purchase's quantity not above 0, or above the maximum, is a rejection with code `invalid_quantity` (`TicketStockRejected`, `PurchaseRejected`), never an error.
+- An outbound ticket's `counterparty_id`, when set, is checked with `PartnerDirectory` right after the owner: a partner missing in the company is a rejection with code `counterparty_not_found`.
+- An input purchase has no rejection event: a bad quantity or cost, or a product that doesn't exist in the company (a removed one still exists), returns an error, so the event is retried and ends failed for the operator (an open question to the user in `docs/architecture/wave-2-contract.md`).
+- An `occurred_at` in the future becomes now for tickets, purchases, and input purchases. A ticket's `harvest_id` is ignored for a product outside `Grain`.
 
 ## Tables
 
