@@ -2,6 +2,8 @@ mod adapters;
 mod config;
 mod dispatcher;
 mod jobs;
+#[cfg(test)]
+mod journeys;
 mod middleware;
 mod openapi;
 
