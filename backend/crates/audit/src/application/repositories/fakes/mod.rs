@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -246,41 +246,26 @@ impl ChangeRecordRepository for FakeAudit {
         Ok(page(items, page_request))
     }
 
-    async fn anonymizable(
+    async fn anonymize_batch(
         &self,
-        subject_id: Uuid,
+        subject: &PurgedSubject,
         limit: i64,
-    ) -> Result<Vec<ChangeRecord>, RepositoryError> {
-        Ok(self
-            .state()
-            .changes
-            .iter()
-            .filter(|record| {
-                record.actor_id() == Some(subject_id) || record.subject_ids().contains(&subject_id)
-            })
-            .take(usize::try_from(limit).unwrap())
-            .cloned()
-            .collect())
-    }
-
-    async fn save_anonymized(
-        &self,
-        _subject: &PurgedSubject,
-        records: &[ChangeRecord],
+        now: DateTime<Utc>,
     ) -> Result<u64, RepositoryError> {
         let mut state = self.state();
-        let mut saved = 0;
-        for record in records {
-            if let Some(stored) = state
-                .changes
-                .iter_mut()
-                .find(|stored| stored.id() == record.id())
-            {
-                *stored = record.clone();
-                saved += 1;
+        let id = subject.subject_id();
+        let mut changed = 0;
+        for record in state
+            .changes
+            .iter_mut()
+            .filter(|record| record.actor_id() == Some(id) || record.subject_ids().contains(&id))
+            .take(usize::try_from(limit).unwrap())
+        {
+            if record.anonymize(subject, now) {
+                changed += 1;
             }
         }
-        Ok(saved)
+        Ok(changed)
     }
 }
 

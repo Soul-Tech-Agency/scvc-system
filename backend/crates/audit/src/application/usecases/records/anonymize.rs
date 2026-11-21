@@ -105,23 +105,12 @@ impl AnonymizeRecordsUseCase {
 
         let mut change_records = 0;
         loop {
-            let mut batch = self
-                .change_record_repository
-                .anonymizable(subject.subject_id(), BATCH_SIZE)
-                .await?;
-            if batch.is_empty() {
-                break;
-            }
-            let now = Utc::now();
-            for record in &mut batch {
-                record.anonymize(&subject, now);
-            }
             let saved = self
                 .change_record_repository
-                .save_anonymized(&subject, &batch)
+                .anonymize_batch(&subject, BATCH_SIZE, Utc::now())
                 .await?;
             if saved == 0 {
-                return Err(no_progress());
+                break;
             }
             change_records += saved;
         }

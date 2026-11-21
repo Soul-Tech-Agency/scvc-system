@@ -12,7 +12,7 @@ use crate::application::repositories::traits::change_record_repository::{
 };
 use crate::application::repositories::traits::{LateCheck, RegisterOutcome};
 use crate::enterprise::entities::{ChangeRecord, ChangeRecordFields, PurgedSubject};
-use crate::enterprise::value_objects::{ActorKind, SubjectKind};
+use crate::enterprise::value_objects::ActorKind;
 
 const COLUMNS: &str = "id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id, \
     before, after, personal_fields, subject_ids, occurred_at, anonymized_at";
@@ -36,13 +36,17 @@ WHERE company_id = $1
 
 const SAVE_ANONYMIZED: &str = "
 UPDATE audit.change_records c
-SET before = CASE WHEN c.subject_ids @> ARRAY[$6::uuid] THEN u.before ELSE c.before END,
-    after = CASE WHEN c.subject_ids @> ARRAY[$6::uuid] THEN u.after ELSE c.after END,
-    actor_id = CASE WHEN $8 AND c.actor_id = $6 THEN $7 ELSE c.actor_id END,
-    subject_ids = array_replace(c.subject_ids, $6, $7),
-    anonymized_at = COALESCE(c.anonymized_at, u.anonymized_at)
-FROM UNNEST($1::uuid[], $2::timestamptz[], $3::jsonb[], $4::jsonb[], $5::timestamptz[])
-  AS u(id, occurred_at, before, after, anonymized_at)
+SET actor_id = u.actor_id,
+    entity_id = u.entity_id,
+    before = u.before,
+    after = u.after,
+    subject_ids = ARRAY(
+      SELECT e::uuid FROM jsonb_array_elements_text(u.subject_ids) WITH ORDINALITY AS t(e, n) ORDER BY n
+    ),
+    anonymized_at = u.anonymized_at
+FROM UNNEST($1::uuid[], $2::timestamptz[], $3::uuid[], $4::uuid[], $5::jsonb[], $6::jsonb[],
+            $7::jsonb[], $8::timestamptz[])
+  AS u(id, occurred_at, actor_id, entity_id, before, after, subject_ids, anonymized_at)
 WHERE c.id = u.id AND c.occurred_at = u.occurred_at";
 
 #[derive(FromRow)]
@@ -190,34 +194,33 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         Ok(Page { items, total })
     }
 
-    async fn anonymizable(
+    async fn anonymize_batch(
         &self,
-        subject_id: Uuid,
+        subject: &PurgedSubject,
         limit: i64,
-    ) -> Result<Vec<ChangeRecord>, RepositoryError> {
-        sqlx::query_as::<_, ChangeRecordRow>(sqlx::AssertSqlSafe(format!(
+        now: DateTime<Utc>,
+    ) -> Result<u64, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let mut records = sqlx::query_as::<_, ChangeRecordRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM audit.change_records \
-             WHERE actor_id = $1 OR subject_ids @> ARRAY[$1::uuid] LIMIT $2"
+             WHERE actor_id = $1 OR subject_ids @> ARRAY[$1::uuid] \
+             ORDER BY occurred_at, id LIMIT $2 FOR UPDATE"
         )))
-        .bind(subject_id)
+        .bind(subject.subject_id())
         .bind(limit)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?
         .into_iter()
         .map(ChangeRecord::try_from)
-        .collect()
-    }
-
-    async fn save_anonymized(
-        &self,
-        subject: &PurgedSubject,
-        records: &[ChangeRecord],
-    ) -> Result<u64, RepositoryError> {
-        let Some(replacement) = subject.replacement_id() else {
+        .collect::<Result<Vec<_>, _>>()?;
+        records.retain_mut(|record| record.anonymize(subject, now));
+        if records.is_empty() {
             return Ok(0);
-        };
+        }
         let ids: Vec<Uuid> = records.iter().map(ChangeRecord::id).collect();
         let occurred: Vec<DateTime<Utc>> = records.iter().map(ChangeRecord::occurred_at).collect();
+        let actors: Vec<Option<Uuid>> = records.iter().map(ChangeRecord::actor_id).collect();
+        let entities: Vec<Uuid> = records.iter().map(ChangeRecord::entity_id).collect();
         let before: Vec<Option<serde_json::Value>> = records
             .iter()
             .map(|record| record.before().cloned())
@@ -226,18 +229,21 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
             .iter()
             .map(|record| record.after().cloned())
             .collect();
+        let subjects: Vec<serde_json::Value> = records
+            .iter()
+            .map(|record| serde_json::json!(record.subject_ids()))
+            .collect();
         let anonymized: Vec<Option<DateTime<Utc>>> =
             records.iter().map(ChangeRecord::anonymized_at).collect();
-        let mut tx = self.pool.begin().await?;
         let result = sqlx::query(SAVE_ANONYMIZED)
             .bind(&ids)
             .bind(&occurred)
+            .bind(&actors)
+            .bind(&entities)
             .bind(&before)
             .bind(&after)
+            .bind(&subjects)
             .bind(&anonymized)
-            .bind(subject.subject_id())
-            .bind(replacement)
-            .bind(subject.kind() == SubjectKind::User)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

@@ -38,15 +38,10 @@ pub(crate) trait ChangeRecordRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<ChangeRecord>, RepositoryError>;
 
-    async fn anonymizable(
-        &self,
-        subject_id: Uuid,
-        limit: i64,
-    ) -> Result<Vec<ChangeRecord>, RepositoryError>;
-
-    async fn save_anonymized(
+    async fn anonymize_batch(
         &self,
         subject: &PurgedSubject,
-        records: &[ChangeRecord],
+        limit: i64,
+        now: DateTime<Utc>,
     ) -> Result<u64, RepositoryError>;
 }
