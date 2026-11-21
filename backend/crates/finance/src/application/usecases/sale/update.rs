@@ -10,7 +10,7 @@ use crate::application::repositories::{
     CategoryRepository, Changes, OperationWriter, SaleRepository, TitleChange, Write,
 };
 use crate::application::usecases::operations::sale_title;
-use crate::application::usecases::{accepted, product_name, snapshot, system_category};
+use crate::application::usecases::{accepted, product_name, snapshot, subjects, system_category};
 use crate::enterprise::entities::Sale;
 use crate::enterprise::value_objects::rules::sale_not_pending;
 use crate::enterprise::value_objects::{CommercialStatus, SystemCategory};
@@ -69,6 +69,7 @@ impl UpdateSaleUseCase {
             return Err(UseCaseError::NotFound("partner"));
         }
         let before = snapshot::sale(&sale);
+        let previous_buyer = sale.buyer_id();
         sale.update(request.buyer_id, request.price_per_sack)?;
         let title = if sale.status() == CommercialStatus::Priced {
             let name =
@@ -83,7 +84,7 @@ impl UpdateSaleUseCase {
         let action = ActionPerformed::new(actor, "finance.sale.update", "sale", sale.id())
             .before(before)
             .after(snapshot::sale(&sale))
-            .subject_ids(sale.buyer_id());
+            .subject_ids(subjects([previous_buyer, sale.buyer_id()]));
         accepted(
             self.writer
                 .commit(Changes {
@@ -169,5 +170,39 @@ mod tests {
         assert_eq!((title.amount(), title.partner_id()), (700_000, buyer));
         assert!(title.description().starts_with("Venda de grão em"));
         assert_eq!(rule_code(&again), Some("sale_not_pending"));
+    }
+
+    #[tokio::test]
+    async fn a_new_buyer_audits_the_old_and_the_new_one() {
+        let fake = FakeFinance::new();
+        let ports = FakePorts::new();
+        let company_id = Uuid::now_v7();
+        let (old, new) = (ports.add_partner(company_id), ports.add_partner(company_id));
+        let sold = sale(company_id, SaleSource::Exit, Some(old));
+        fake.add_sale(sold.clone());
+        let usecase =
+            UpdateSaleUseCase::new(fake.clone(), fake.clone(), fake.clone(), ports.ports());
+        let change = |buyer_id| UpdateSaleRequest {
+            id: sold.id(),
+            buyer_id: Some(buyer_id),
+            price_per_sack: None,
+        };
+
+        usecase
+            .handle(&owner(company_id), change(Some(new)))
+            .await
+            .unwrap();
+        usecase
+            .handle(&owner(company_id), change(None))
+            .await
+            .unwrap();
+
+        let subjects: Vec<Vec<Uuid>> = fake
+            .actions()
+            .into_iter()
+            .filter(|a| a.action == "finance.sale.update")
+            .map(|a| a.subject_ids)
+            .collect();
+        assert_eq!(subjects, vec![vec![old, new], vec![new]]);
     }
 }

@@ -42,6 +42,7 @@ impl PurgeTitleUseCase {
 
         let action = ActionPerformed::new(actor, "finance.title.purge", "title", title.id())
             .before(snapshot::title(&title))
+            .personal_fields(["/description"])
             .subject_ids([title.partner_id()]);
         accepted(self.title_repository.purge(&title, &action).await?)?;
 
@@ -94,5 +95,12 @@ mod tests {
         assert!(purged.is_ok());
         assert!(fake.title(manual.id()).is_none());
         assert_eq!(rule_code(&refused), Some("title_generated"));
+        assert_eq!(
+            fake.actions()
+                .into_iter()
+                .find(|a| a.action == "finance.title.purge")
+                .map(|a| a.personal_fields),
+            Some(vec!["/description".to_string()])
+        );
     }
 }

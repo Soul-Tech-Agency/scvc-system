@@ -350,6 +350,7 @@ impl ApplyMovementUseCase {
                     .withdrawals
                     .push(Write::Update(withdrawal, expected));
             }
+            return Ok(());
         }
         if must_exist {
             return Err(UseCaseError::NotFound("sale"));
@@ -673,6 +674,43 @@ mod tests {
             CommercialStatus::Canceled
         );
         assert!(s.fake.title_of(TitleOrigin::Sale(sale.id())).is_none());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_withdrawal_cancels_it_and_removes_its_receivable_once() {
+        let s = setup();
+        s.fake
+            .set_settings(Settings::restore(s.company_id, 1000, Some(250)).unwrap());
+        let exit = s.movement(
+            MovementKind::Exit,
+            vec![s.change(Some(s.producer), -18_000_000)],
+        );
+        s.apply(exit.clone()).await.unwrap();
+        let withdrawal = s.fake.state().withdrawals[0].clone();
+        assert!(
+            s.fake
+                .title_of(TitleOrigin::Withdrawal(withdrawal.id()))
+                .is_some()
+        );
+        let mut reversal = s.movement(
+            MovementKind::Reversal,
+            vec![s.change(Some(s.producer), 18_000_000)],
+        );
+        reversal.reverses_id = Some(exit.movement_id);
+        reversal.reversed_kind = Some(MovementKind::Exit);
+
+        assert!(s.apply(reversal.clone()).await.unwrap());
+        assert!(s.apply(reversal).await.unwrap());
+
+        assert_eq!(
+            s.fake.withdrawal(withdrawal.id()).unwrap().status(),
+            CommercialStatus::Canceled
+        );
+        assert!(
+            s.fake
+                .title_of(TitleOrigin::Withdrawal(withdrawal.id()))
+                .is_none()
+        );
     }
 
     #[tokio::test]

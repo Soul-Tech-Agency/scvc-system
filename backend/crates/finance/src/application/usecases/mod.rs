@@ -135,18 +135,39 @@ pub(crate) async fn product(
         .ok_or(UseCaseError::NotFound("product"))
 }
 
+pub(crate) fn subjects<const N: usize>(ids: [Option<Uuid>; N]) -> Vec<Uuid> {
+    let mut subjects: Vec<Uuid> = Vec::new();
+    for id in ids.into_iter().flatten() {
+        if !subjects.contains(&id) {
+            subjects.push(id);
+        }
+    }
+    subjects
+}
+
 pub(crate) async fn product_name(
     products: &dyn ProductCatalog,
     company_id: Uuid,
     id: Uuid,
 ) -> Result<String, UseCaseError> {
+    let mut names = product_names(products, company_id, vec![id]).await?;
+    Ok(names.remove(&id).unwrap_or_else(|| "grão".to_string()))
+}
+
+pub(crate) async fn product_names(
+    products: &dyn ProductCatalog,
+    company_id: Uuid,
+    mut ids: Vec<Uuid>,
+) -> Result<std::collections::HashMap<Uuid, String>, UseCaseError> {
+    ids.sort();
+    ids.dedup();
     Ok(products
-        .find(company_id, &[id])
+        .find(company_id, &ids)
         .await?
         .into_iter()
-        .find(|p| p.id == id)
-        .map(|p| p.name)
-        .unwrap_or_else(|| "grão".to_string()))
+        .filter(|p| ids.contains(&p.id))
+        .map(|p| (p.id, p.name))
+        .collect())
 }
 
 pub(crate) fn grain(product: &CatalogProduct) -> Result<(), DomainError> {

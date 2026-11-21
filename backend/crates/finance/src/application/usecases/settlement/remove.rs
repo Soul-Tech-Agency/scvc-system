@@ -84,6 +84,7 @@ impl RemoveSettlementUseCase {
             "settlement": snapshot::settlement(&settlement),
             "title": snapshot::title(&title),
         }))
+        .personal_fields(["/title/description"])
         .subject_ids([title.partner_id()]);
         accepted(
             self.settlement_repository
@@ -162,5 +163,12 @@ mod tests {
         assert_eq!(stored.version(), 2);
         assert!(fake.transactions()[0].deleted_at().is_some());
         assert!(is_not_found(&again));
+        assert_eq!(
+            fake.actions()
+                .into_iter()
+                .find(|a| a.action == "finance.settlement.remove")
+                .map(|a| a.personal_fields),
+            Some(vec!["/title/description".to_string()])
+        );
     }
 }

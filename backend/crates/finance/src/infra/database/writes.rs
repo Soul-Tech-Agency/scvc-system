@@ -32,7 +32,8 @@ UPDATE finance.titles
 SET description = $4, category_id = $5, next_due_on = $6, deleted_at = $7, version = version + 1
 WHERE company_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL";
 
-const DELETE_INSTALLMENTS: &str = "DELETE FROM finance.installments WHERE title_id = $1";
+const DELETE_INSTALLMENTS: &str =
+    "DELETE FROM finance.installments WHERE company_id = $1 AND title_id = $2";
 
 const INSERT_INSTALLMENT: &str = "
 INSERT INTO finance.installments (title_id, number, company_id, due_on, amount, settled)
@@ -207,6 +208,7 @@ pub(crate) async fn write_title(
             }
             if matches!(change, TitleChange::Update(_)) {
                 sqlx::query(DELETE_INSTALLMENTS)
+                    .bind(title.company_id())
                     .bind(title.id())
                     .execute(&mut *conn)
                     .await?;

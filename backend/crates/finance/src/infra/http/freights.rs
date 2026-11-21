@@ -8,13 +8,13 @@ use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::State as FinanceState;
+use super::{State as FinanceState, nullable};
 use crate::application::usecases::freight::get::GetFreightRequest;
 use crate::application::usecases::freight::list::ListFreightsRequest;
 use crate::application::usecases::freight::register::RegisterFreightRequest;
 use crate::application::usecases::freight::remove::RemoveFreightRequest;
 use crate::application::usecases::freight::update::UpdateFreightRequest;
-use crate::application::usecases::freight::{FreightFields, PaymentFields};
+use crate::application::usecases::freight::{FreightChanges, FreightFields, PaymentFields};
 use crate::enterprise::entities::Freight;
 
 #[derive(Deserialize, ToSchema)]
@@ -37,18 +37,50 @@ pub(crate) struct FreightBody {
     informed_value: Option<i64>,
 }
 
+impl From<FreightPaymentBody> for PaymentFields {
+    fn from(body: FreightPaymentBody) -> Self {
+        Self {
+            method: body.method,
+            rate: body.rate,
+            measure: body.measure,
+            due_on: body.due_on,
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct UpdateFreightBody {
+    carrier_id: Option<Uuid>,
+    #[schema(example = "cif")]
+    terms: Option<String>,
+    company_pays: Option<bool>,
+    #[serde(default, deserialize_with = "nullable")]
+    #[schema(nullable)]
+    payment: Option<Option<FreightPaymentBody>>,
+    #[serde(default, deserialize_with = "nullable")]
+    #[schema(nullable)]
+    informed_value: Option<Option<i64>>,
+}
+
+impl From<UpdateFreightBody> for FreightChanges {
+    fn from(body: UpdateFreightBody) -> Self {
+        Self {
+            carrier_id: body.carrier_id,
+            terms: body.terms,
+            company_pays: body.company_pays,
+            payment: body.payment.map(|p| p.map(Into::into)),
+            informed_value: body.informed_value,
+        }
+    }
+}
+
 impl From<FreightBody> for FreightFields {
     fn from(body: FreightBody) -> Self {
         Self {
             carrier_id: body.carrier_id,
             terms: body.terms,
             company_pays: body.company_pays,
-            payment: body.payment.map(|p| PaymentFields {
-                method: p.method,
-                rate: p.rate,
-                measure: p.measure,
-                due_on: p.due_on,
-            }),
+            payment: body.payment.map(Into::into),
             informed_value: body.informed_value,
         }
     }
@@ -242,7 +274,7 @@ pub(crate) async fn get(
 #[utoipa::path(
     patch, path = "/freights/{id}", tag = "finance",
     params(("id" = Uuid, Path, description = "Id do frete")),
-    request_body = FreightBody,
+    request_body = UpdateFreightBody,
     responses(
         (status = 200, description = "Frete alterado; o título a pagar acompanha", body = FreightResponse),
         (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
@@ -259,7 +291,7 @@ pub(crate) async fn update(
     State(usecases): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<FreightBody>,
+    ApiJson(body): ApiJson<UpdateFreightBody>,
 ) -> Result<ApiJson<FreightResponse>, UseCaseError> {
     let response = usecases
         .update_freight
@@ -267,7 +299,7 @@ pub(crate) async fn update(
             &actor,
             UpdateFreightRequest {
                 id,
-                fields: body.into(),
+                changes: body.into(),
             },
         )
         .await?;

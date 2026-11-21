@@ -10,7 +10,7 @@ use crate::application::repositories::{
 };
 use crate::application::usecases::operations::withdrawal_title_change;
 use crate::application::usecases::{
-    accepted, product_name, settings_seed, snapshot, system_category,
+    accepted, product_names, settings_seed, snapshot, system_category,
 };
 use crate::enterprise::entities::Settings;
 use crate::enterprise::value_objects::{CommercialStatus, SystemCategory};
@@ -92,19 +92,22 @@ impl UpdateSettingsUseCase {
                 )
                 .await?;
                 let now = Utc::now();
+                let names = product_names(
+                    self.ports.products.as_ref(),
+                    company_id,
+                    pending.iter().map(|w| w.product_id()).collect(),
+                )
+                .await?;
                 for mut withdrawal in pending {
                     let before = snapshot::withdrawal(&withdrawal);
                     withdrawal.charge_fee(fee)?;
-                    let name = product_name(
-                        self.ports.products.as_ref(),
-                        company_id,
-                        withdrawal.product_id(),
-                    )
-                    .await?;
+                    let name = names
+                        .get(&withdrawal.product_id())
+                        .map_or("grão", String::as_str);
                     changes.titles.extend(withdrawal_title_change(
                         &withdrawal,
                         None,
-                        &name,
+                        name,
                         category_id,
                         now,
                     )?);
@@ -139,6 +142,7 @@ mod tests {
     use crate::application::ports::fakes::FakePorts;
     use crate::application::repositories::fakes::FakeFinance;
     use crate::application::usecases::support::{invalid_field, is_forbidden, owner, restricted};
+    use crate::enterprise::entities::Withdrawal;
     use crate::enterprise::entities::withdrawal::tests::withdrawal;
     use crate::enterprise::value_objects::TitleOrigin;
 
@@ -200,6 +204,59 @@ mod tests {
             Some(25_000)
         );
         assert_eq!(fake.operation_actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_pending_withdrawals_name_their_products_in_one_lookup() {
+        let fake = FakeFinance::new();
+        let ports = FakePorts::new();
+        let company_id = Uuid::now_v7();
+        let corn = ports.add_grain(company_id);
+        let soy = ports.add_grain(company_id);
+        let taken = |product_id| {
+            Withdrawal::new(
+                company_id,
+                Uuid::now_v7(),
+                None,
+                Uuid::now_v7(),
+                product_id,
+                6_000_000,
+                Utc::now(),
+                None,
+            )
+            .unwrap()
+        };
+        let withdrawals = [taken(corn), taken(soy), taken(corn)];
+        for withdrawal in &withdrawals {
+            fake.add_withdrawal(withdrawal.clone());
+        }
+        let usecase = UpdateSettingsUseCase::new(
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            ports.ports(),
+        );
+
+        usecase
+            .handle(
+                &owner(company_id),
+                UpdateSettingsRequest {
+                    withdrawal_markup_per_sack: None,
+                    drying_cleaning_fee_per_sack: Some(Some(250)),
+                },
+            )
+            .await
+            .unwrap();
+
+        let lookups = ports.state().product_lookups.clone();
+        assert_eq!(lookups.len(), 1);
+        assert_eq!(lookups[0].len(), 2);
+        assert!(
+            withdrawals
+                .iter()
+                .all(|w| { fake.title_of(TitleOrigin::Withdrawal(w.id())).is_some() })
+        );
     }
 
     #[tokio::test]

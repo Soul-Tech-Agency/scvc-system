@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::{
     account, action, category, conflict, date, done, named_category, outbox_types, refusal,
+    settings_read,
 };
 use crate::application::repositories::{
     Changes, FreightRepository, InputPurchaseRepository, OperationWriter, PurchaseRepository,
@@ -67,6 +68,7 @@ async fn a_priced_purchase_is_saved_with_its_payable_its_event_and_its_lousa(poo
     done(
         writer
             .commit(Changes {
+                settings_read: settings_read(&pool, company_id).await,
                 board_price: Some(entry.clone()),
                 actions: vec![action(entry.id())],
                 ..Changes::default()
@@ -121,12 +123,14 @@ async fn a_priced_purchase_is_saved_with_its_payable_its_event_and_its_lousa(poo
             "ActionPerformed",
             "ActionPerformed",
             "ActionPerformed",
+            "ActionPerformed",
             "ProductPurged"
         ]
     );
     assert!(conflict(
         writer
             .commit(Changes {
+                settings_read: settings_read(&pool, company_id).await,
                 board_price: Some(
                     BoardPrice::restore(
                         Uuid::now_v7(),
@@ -320,6 +324,7 @@ async fn settings_and_withdrawals_are_written_together_with_the_withdrawal_versi
     done(
         writer
             .commit(Changes {
+                settings_read: settings_read(&pool, company_id).await,
                 withdrawals: vec![Write::Insert(taken.clone())],
                 actions: vec![action(Uuid::nil())],
                 ..Changes::default()
@@ -335,6 +340,7 @@ async fn settings_and_withdrawals_are_written_together_with_the_withdrawal_versi
     done(
         writer
             .commit(Changes {
+                settings_read: settings_read(&pool, company_id).await,
                 settings: Some(Settings::restore(company_id, 900, Some(250)).unwrap()),
                 withdrawals: vec![Write::Update(charged.clone(), CommercialStatus::Pending)],
                 titles: titles.into_iter().collect(),
@@ -799,6 +805,165 @@ async fn a_lousa_leaving_a_sale_waiting_or_a_sale_missing_the_lousa_in_effect_wr
             })
             .await,
     );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_stale_sale_or_purchase_still_pending_is_not_updated(pool: PgPool) {
+    let writer = PgOperationWriter::new(pool.clone());
+    let sales = PgSaleRepository::new(pool.clone());
+    let purchases = PgPurchaseRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let sale = Sale::new(
+        company_id,
+        SaleDraft {
+            movement_id: Uuid::now_v7(),
+            source: SaleSource::Exit,
+            ticket_id: None,
+            buyer_id: None,
+            product_id: Uuid::now_v7(),
+            quantity: 6_000_000,
+            occurred_at: Utc::now(),
+            harvest_id: None,
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let bought = purchase(company_id);
+    done(
+        writer
+            .commit(Changes {
+                sales: vec![Write::Insert(sale.clone())],
+                purchases: vec![Write::Insert(bought.clone())],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+
+    let buyer = Uuid::now_v7();
+    let mut with_buyer = sale.clone();
+    with_buyer.update(Some(Some(buyer)), None).unwrap();
+    let mut unpriced = bought.clone();
+    unpriced.set_spot_price(None).unwrap();
+    done(
+        writer
+            .commit(Changes {
+                sales: vec![Write::Update(with_buyer, CommercialStatus::Pending)],
+                purchases: vec![Write::Update(unpriced.clone(), CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await,
+    );
+
+    let mut with_price = sale.clone();
+    with_price.update(None, Some(Some(6_000))).unwrap();
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                sales: vec![Write::Update(with_price, CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+    assert!(conflict(
+        writer
+            .commit(Changes {
+                purchases: vec![Write::Update(unpriced, CommercialStatus::Pending)],
+                actions: vec![action(Uuid::nil())],
+                ..Changes::default()
+            })
+            .await
+    ));
+
+    let stored = sales.find(company_id, sale.id()).await.unwrap().unwrap();
+    assert_eq!(
+        (stored.version(), stored.buyer_id(), stored.price_per_sack()),
+        (1, Some(buyer), None)
+    );
+    assert_eq!(
+        purchases
+            .find(company_id, bought.id())
+            .await
+            .unwrap()
+            .map(|p| p.version()),
+        Some(1)
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_priced_write_without_the_settings_it_read_is_refused(pool: PgPool) {
+    let writer = PgOperationWriter::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let product_id = Uuid::now_v7();
+    let withdrawal = Withdrawal::new(
+        company_id,
+        Uuid::now_v7(),
+        None,
+        Uuid::now_v7(),
+        product_id,
+        6_000_000,
+        Utc::now(),
+        None,
+    )
+    .unwrap();
+    let transfer = Sale::new(
+        company_id,
+        SaleDraft {
+            movement_id: Uuid::now_v7(),
+            source: SaleSource::Transfer,
+            ticket_id: None,
+            buyer_id: Some(Uuid::now_v7()),
+            product_id,
+            quantity: 6_000_000,
+            occurred_at: Utc::now(),
+            harvest_id: None,
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let unpriced = [
+        Changes {
+            settings: Some(Settings::default_for(company_id)),
+            ..Changes::default()
+        },
+        Changes {
+            board_price: Some(board(company_id, product_id)),
+            ..Changes::default()
+        },
+        Changes {
+            withdrawals: vec![Write::Insert(withdrawal)],
+            ..Changes::default()
+        },
+        Changes {
+            sales: vec![Write::Insert(transfer)],
+            ..Changes::default()
+        },
+    ];
+
+    for changes in unpriced {
+        let result = writer
+            .commit(Changes {
+                actions: vec![action(Uuid::nil())],
+                ..changes
+            })
+            .await;
+        assert!(matches!(
+            result,
+            Err(shared_kernel::RepositoryError::Unexpected(_))
+        ));
+    }
+    let written: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM finance.withdrawals) + (SELECT count(*) FROM finance.sales)
+              + (SELECT count(*) FROM finance.board_prices)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(written, 0);
 }
 
 fn taken(company_id: Uuid) -> Withdrawal {

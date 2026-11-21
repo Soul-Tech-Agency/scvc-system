@@ -104,6 +104,11 @@ impl RegisterSettlementUseCase {
             "title": snapshot::title(&title),
             "transaction": snapshot::transaction(&transaction),
         }))
+        .personal_fields([
+            "/description",
+            "/title/description",
+            "/transaction/description",
+        ])
         .subject_ids([title.partner_id()]);
         accepted(
             self.settlement_repository
@@ -178,6 +183,17 @@ mod tests {
         assert_eq!(
             transaction.origin(),
             TransactionOrigin::Settlement(settlement.id())
+        );
+        assert_eq!(
+            fake.actions()
+                .into_iter()
+                .find(|a| a.action == "finance.settlement.register")
+                .map(|a| a.personal_fields),
+            Some(vec![
+                "/description".to_string(),
+                "/title/description".to_string(),
+                "/transaction/description".to_string()
+            ])
         );
     }
 

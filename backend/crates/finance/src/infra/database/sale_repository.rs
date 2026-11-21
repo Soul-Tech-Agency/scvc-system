@@ -27,6 +27,7 @@ struct SaleRow {
     price_per_sack: Option<i64>,
     contract_id: Option<Uuid>,
     status: String,
+    version: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -43,7 +44,7 @@ struct ItemRow {
 macro_rules! columns {
     () => {
         "SELECT id, company_id, movement_id, source, ticket_id, buyer_id, product_id, quantity, sold_on,
-       occurred_at, harvest_id, price_per_sack, contract_id, status, created_at
+       occurred_at, harvest_id, price_per_sack, contract_id, status, version, created_at
 FROM finance.sales"
     };
 }
@@ -129,6 +130,7 @@ impl PgSaleRepository {
                     row.contract_id,
                     items.remove(&row.id).unwrap_or_default(),
                     CommercialStatus::parse(&row.status).map_err(corrupt)?,
+                    row.version,
                     row.created_at,
                 )
                 .map_err(corrupt)

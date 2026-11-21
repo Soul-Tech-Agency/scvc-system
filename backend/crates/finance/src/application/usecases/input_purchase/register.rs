@@ -219,6 +219,7 @@ impl RegisterInputPurchaseUseCase {
             "input_purchase": snapshot::input_purchase(&purchase),
             "title": snapshot::title(&title),
         }))
+        .personal_fields(["/title/description"])
         .subject_ids([purchase.supplier_id()]);
         accepted(
             self.writer
@@ -351,6 +352,14 @@ mod tests {
             .decode::<InputPurchaseRegistered>()
             .unwrap();
         assert_eq!(event.items[0].cost, 650_000);
+        assert_eq!(
+            s.fake
+                .actions()
+                .into_iter()
+                .find(|a| a.action == "finance.input_purchase.register")
+                .map(|a| a.personal_fields),
+            Some(vec!["/title/description".to_string()])
+        );
     }
 
     #[tokio::test]

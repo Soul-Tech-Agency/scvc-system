@@ -410,4 +410,29 @@ mod tests {
             Some("120.5".into())
         );
     }
+
+    #[test]
+    fn a_freight_patch_reads_only_the_fields_it_has() {
+        let only_value: crate::application::usecases::freight::FreightChanges =
+            serde_json::from_str::<freights::UpdateFreightBody>(r#"{"informed_value":500}"#)
+                .unwrap()
+                .into();
+        let unpaid: crate::application::usecases::freight::FreightChanges =
+            serde_json::from_str::<freights::UpdateFreightBody>(
+                r#"{"payment":null,"informed_value":null}"#,
+            )
+            .unwrap()
+            .into();
+
+        assert_eq!(
+            (
+                only_value.terms,
+                only_value.payment.is_none(),
+                only_value.informed_value
+            ),
+            (None, true, Some(Some(500)))
+        );
+        assert!(matches!(unpaid.payment, Some(None)));
+        assert_eq!(unpaid.informed_value, Some(None));
+    }
 }

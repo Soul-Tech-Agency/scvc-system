@@ -421,3 +421,95 @@ async fn the_report_sums_due_and_done_per_category(pool: PgPool) {
     assert_eq!((freight.due, freight.done), (1_000, 475));
     assert_eq!(report.len(), 11);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_settled_title_is_updated_and_a_settlement_needs_its_installment(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let settlements = PgSettlementRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let cash = account(&pool, company_id, "Caixa", 0).await;
+    let stored = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-02-01", 1_000), ("2026-03-01", 1_000)],
+    )
+    .await;
+    let settlement = Settlement::new(
+        company_id,
+        stored.id(),
+        1,
+        cash.id(),
+        1_000,
+        0,
+        0,
+        date("2026-02-05"),
+        Utc::now(),
+    )
+    .unwrap();
+    let transaction = Transaction::new(
+        company_id,
+        TransactionDraft {
+            account_id: cash.id(),
+            direction: stored.kind().cash_direction(),
+            amount: settlement.total(),
+            occurred_on: date("2026-02-05"),
+            description: "Baixa".into(),
+            origin: TransactionOrigin::Settlement(settlement.id()),
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let mut settled = stored.clone();
+    settled.settle(1, 1_000).unwrap();
+    done(
+        settlements
+            .register(
+                &settlement,
+                &transaction,
+                &settled,
+                &action(settlement.id()),
+            )
+            .await,
+    );
+
+    let mut renamed = titles.find(company_id, stored.id()).await.unwrap().unwrap();
+    renamed
+        .update_details(Some("Outra descrição"), None)
+        .unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(renamed), &action(stored.id()))
+            .await,
+    );
+
+    let reloaded = titles.find(company_id, stored.id()).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            reloaded.description(),
+            reloaded.settled(),
+            reloaded.version()
+        ),
+        ("Outra descrição", 1_000, 2)
+    );
+    assert!(
+        settlements
+            .find(company_id, settlement.id())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let dangling = sqlx::query(
+        "INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, account_id, amount, interest, discount, settled_on, created_at)
+         VALUES ($1, $2, $3, 9, $4, 1, 0, 0, '2026-02-05', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_id)
+    .bind(stored.id())
+    .bind(cash.id())
+    .execute(&pool)
+    .await;
+    assert!(dangling.is_err());
+}
