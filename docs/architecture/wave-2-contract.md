@@ -74,6 +74,7 @@ pub struct InputPurchaseItem { pub product_id: Uuid, pub quantity: i64, pub cost
 - `TYPE` is the struct's name. Each event gets the round-trip and exact-JSON tests of wave 1: payloads are frozen once published.
 - `code` in the rejections is the `inventory` rule code as text (`insufficient_stock`, `product_not_found`, ...), so a new code needs no kernel change.
 - `occurred_at` of the two `finance` events is the start of `purchased_on` in Brasília time, converted to UTC.
+- **`MovementRegistered` grows** (decision e of section 6): `#[serde(default)] pub reversed_kind: Option<MovementKind>` and `#[serde(default)] pub reversed_transfer_purpose: Option<TransferPurpose>`, set by `inventory` only on a `Reversal` (the reversed movement's kind and purpose). Owner: Backend Dev A, as kernel owner; the exact-JSON test gains a reversal case and a case without the fields.
 
 ## 4. weighing
 
@@ -295,7 +296,7 @@ All W2-W's, in `backend/app/`.
 |---|---|---|
 | `PartyPartnerDirectory` (exists) | `weighing::PartnerDirectory`, `finance::PartnerDirectory`, `inventory::PartnerDirectory` (already) | `party::find_partners` |
 | `PartyMembershipDirectory` (exists) | `weighing::MembershipDirectory` | `party::find_membership` |
-| `InventoryProductCatalog` | `weighing::ProductCatalog` (`measured_in_kilograms` = `unit == "kilogram"`), `finance::ProductCatalog` | `inventory::find_products` |
+| `InventoryProductCatalog` | `weighing::ProductCatalog` (`measured_in_kilograms` = `unit == "kilogram"`) with `inventory::find_products`; `finance::ProductCatalog` (with `removed`) with `inventory::find_products_including_removed` | `inventory` |
 | `InventoryHarvestCatalog` | `weighing::HarvestCatalog`, `finance::HarvestCatalog` | `inventory::find_harvests` |
 | `InventoryStockDirectory` | `finance::StockDirectory` | `inventory::find_balances` with one `BalanceKey` |
 | `WeighingTicketDirectory` | `finance::TicketDirectory` | `weighing::find_tickets` |
