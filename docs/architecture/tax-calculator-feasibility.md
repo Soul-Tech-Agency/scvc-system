@@ -50,7 +50,7 @@ There is **no field for the producer's regime or the buyer's profile**: they dec
 
 - **What the file holds:** CST (`SITUACAO_TRIBUTARIA`), `cClassTrib` (`CLASSIFICACAO_TRIBUTARIA`, ≈ 190 codes, with credit indicators and the formula of each treatment), the NCM/NBS links per classification and the LC 214/2025 annexes, reduction percentages per classification and tax, reference rates, municipalities and UFs, DF-e types, all with validity dates. Every row has `inicio_vigencia`/`fim_vigencia`, so a past date is computed with the tables of that date.
 - **Where it comes from:** the official tables published by the Receita and the CG-IBS on the DF-e portal (the `cClassTrib` table is the "IT 2025.002", now v1.71), the NCM from Classif/MDIC, municipalities from the IBGE. Serpro turns each publication into a Flyway script (`V0011 ... nova_tabela_cclasstrib_portal_03_10_2025`, `V0073 ... IT 2025.002 v.1.71`).
-- **How often:** 73 scripts since 2025; the classification table changed about once a month in 2026. Releases of the regime regular: 1.2.4 (July) to 1.7.2 (November 18), about two a month, some only for the data or security.
+- **How often:** 73 scripts since 2025; the classification table changed every one to two months in 2026 (October and December 2025, April, June, October, and November 2026). Releases of the regime regular: 1.2.4 (July) to 1.7.2 (November 18), about two a month, some only for the data or security.
 - **How to update:** rebuild the SQLite file from the new release's scripts (`flyway:migrate`), replace the file, restart; `GET /versao/status` compares the local version with the online install.
 - **Rates:** the file holds only the **2026 test rates** (CBS 0.9%, IBS state 0.1%, IBS municipal 0%, valid until 2026-12-31). The rates from 2027 (the Senate's reference rates and each state's and municipality's own) aren't published yet, so from 2027 the caller sends them (`aliquotasNominais`). Whoever integrates must keep a table of rates per UF and municipality until the calculator carries them; the roadmap doesn't promise a date.
 
@@ -103,4 +103,24 @@ From LC 214/2025 and EC 132/2023; the dates are the law's, and the accountant co
 
 ## 8. Recommendation
 
+**Use the regime regular calculator as a separate service (option A), called by `fiscal` through a gateway, in phases; ignore the DANFSe generator; the Simples Nacional one only if question 3 says so.**
+
+- **Module: `fiscal`.** It already owns what the calculator needs and what it produces: the NCM (`ProductTax`), the accountant's rule per scope (`TaxRule.taxes`, where the CST and `cClassTrib` go), and the note (`NfeDocument`, whose items carry the IBS/CBS group). Not `finance` (it stores values, not taxes) and not a new module (the calculator is an outside engine, like SEFAZ). `fiscal` gets a `TaxCalculatorGateway` trait (`calculate(operation) -> per-item values or per-item errors`), implemented in `app` by an HTTP client to the container; no type of the calculator leaves `infra/gateways/`, as with `NfeGateway`.
+- **Flow:** when a note is built, `fiscal` sends the date, the place, and each item's NCM, value, and the rule's CST and `cClassTrib` to `POST /observabilidade/regime-geral`, puts the returned values on the note as they come, and refuses to issue (`DomainError::Rule`, code to define) when an item isn't `CALCULADO`/`CALCULO_SIMULADO`, with the calculator's message. The rule also stores which values were used (the release and the result), for the audit.
+- **Optionally, at rule registration:** check the `cClassTrib` against the product's NCM and the date through the calculator's open data, so a wrong rule is caught before a note.
+- **Phases:**
+  1. Now, no code: the accountant's tax data (`fiscal` Pending 1) includes the IBS/CBS CST and `cClassTrib` per scope.
+  2. With #11/#12 in homologation: the container (image built by us from a pinned tag, offline, private network), the gateway, and tests with our grain cases; 2026 uses the test rates the calculator knows.
+  3. Before 2027-01-01: the rates per UF and municipality (question 5), sent as `aliquotasNominais`, until the calculator carries them.
+- **Fallback:** if the server can't hold a JVM, option E (official tables loaded into `fiscal`, our own short computation for the few classifications in section 5). Not B (a pilot, and it sends every sale out) and not C (porting every release by hand).
+- **Effort, rough:** the image and its CI (Java 25 build, scan) and deploy: a few days of infra; the gateway, its adapter, and the note's IBS/CBS group: about one slice of `fiscal`; then a version bump with its test on every release that touches our classifications.
+
 ## 9. Questions for the user
+
+1. **Compute IBS and CBS with the official calculator** (the rule keeps only CST and `cClassTrib`, the values come from it), or keep the accountant's fixed values per rule as `fiscal` plans today?
+2. **Hosting:** may the server run one more service in Java (around half a gigabyte of memory)? If not, option E.
+3. **Simples Nacional:** is any client company, or a farm issuing with a CPF, in the Simples Nacional? Only then the second calculator is needed.
+4. **Service notes:** do the companies charge storage (the withdrawal fee) with an NFS-e? Today the system issues none; if they will, IBS/CBS on services and the DANFSe generator come in.
+5. **Rates from 2027:** who provides each state's and municipality's IBS rate and the CBS rate until the calculator carries them: the accountant, per company, in the system?
+6. **Producer purchases:** should the system compute the presumed credit of a purchase from a rural producer who isn't a taxpayer, or check the IBS/CBS of the notes received? The calculator does neither alone; it would be a new feature.
+7. **Sending data out:** is calling the Receita's online calculator acceptable (sale values and codes, no personal data, but the company's operations), as a fallback when ours is down? The recommendation is no.
