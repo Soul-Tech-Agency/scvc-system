@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::writes::{check_transactions, insert_settlement, insert_transaction, write_title};
 use super::{INBOX, record, stale};
 use crate::application::repositories::{
-    Changes, OperationWriter, Outcome, Refusal, Write, unaudited_error,
+    Changes, OperationWriter, Outcome, Refusal, TitleChange, Write, unaudited_error,
 };
 use crate::enterprise::entities::{
     BoardPrice, Freight, InputPurchase, Purchase, Sale, Settings, Withdrawal,
@@ -226,6 +226,15 @@ async fn pricing_still_holds(
         }
     }
     Ok(true)
+}
+
+fn titles_in_lock_order(titles: &[TitleChange]) -> Vec<&TitleChange> {
+    let mut ordered: Vec<&TitleChange> = titles.iter().collect();
+    ordered.sort_by_key(|change| match change {
+        TitleChange::Insert(_) => (true, Uuid::nil()),
+        TitleChange::Update(title) | TitleChange::Remove(title) => (false, title.id()),
+    });
+    ordered
 }
 
 async fn write_settings(
@@ -656,7 +665,7 @@ impl OperationWriter for PgOperationWriter {
         if let Some(refusal) = check_transactions(&mut tx, &transactions).await? {
             return Ok(Outcome::Refused(refusal));
         }
-        for change in &changes.titles {
+        for change in titles_in_lock_order(&changes.titles) {
             if let Some(refusal) = write_title(&mut tx, change).await? {
                 return Ok(Outcome::Refused(refusal));
             }
