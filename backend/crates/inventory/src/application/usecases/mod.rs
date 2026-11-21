@@ -1,6 +1,7 @@
 pub(crate) mod harvest;
 pub(crate) mod movement;
 pub(crate) mod product;
+pub(crate) mod stock_balance;
 
 #[cfg(test)]
 pub(crate) mod support {
