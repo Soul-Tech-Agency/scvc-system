@@ -189,7 +189,7 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 
 Products outside `Grain` (fuel, fertilizer, seeds, parts...) are valued at the weighted average cost (custo médio): each balance keeps its `value` in cents next to its `quantity`, and the average cost is `value / quantity`. Grain isn't valued here: its prices are in `finance`.
 
-- A positive line of an `Entry` adds its `cost` to the value: its item's cost, for an input purchase's entry (see Input purchases); the cost the user types, for a manual one (e.g., the opening stock; it can be 0). An `Adjustment` increase does the same, with the cost the user types.
+- A positive line of an `Entry` adds its `cost` to the value: its item's cost, for an input purchase's entry (see Input purchases); the cost the user types, for a manual one (e.g., the opening stock): required, 0 allowed (decided 2026-11-22, design Q25); a manual `Entry` of a product outside `Grain` without it is `DomainError::Invalid` with field `cost`. An `Adjustment` increase does the same, with the cost the user types.
 - A negative line (an `Exit`, a `Loss`, an `Adjustment` decrease, a `Transfer`'s origin) takes `round(value × moved quantity / quantity)` out of its balance (half up, computed in `i128`); that is the line's `cost`, and a `Transfer`'s destination line adds the same amount to its balance.
 - A `Reversal`'s lines carry the reversed lines' costs with their signs flipped: the reversal of an `Entry` takes the entry's cost out, and that of an `Exit` puts its cost back.
 - When a balance's quantity reaches 0, its value becomes 0, so rounding leftovers don't pile up. The value is never negative: a reversal that would take out more than there is leaves it at 0.
@@ -273,7 +273,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `product:create` | name unique within the company; see the invariants in Product |
-| get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, and `search` (by name) |
+| get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, `search` (by name), and `ids` (see The `ids` filter) |
 | update | owner or `product:update` | only the name can change; `category` (with its sub-item) and `unit` cannot |
 | remove | owner or `product:delete` | blocked while any of its balances is not zero |
 | purge | owner only | only for products that are in no movement line; publishes `ProductPurged` |
@@ -283,7 +283,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `harvest:create` | name unique within the company; see the invariant in Harvest |
-| get / list | owner or `harvest:read` | `list` is ordered by `starts_on DESC, id DESC`; filters: `crop`, and a date (the harvests that contain it) |
+| get / list | owner or `harvest:read` | `list` is ordered by `starts_on DESC, id DESC`; filters: `crop`, a date (the harvests that contain it), and `ids` (see The `ids` filter) |
 | update | owner or `harvest:update` | the name and the dates, with the same rules; `crop` cannot change |
 | remove | owner or `harvest:delete` | blocked while any of its balances is not zero (`harvest_has_stock`) |
 | purge | owner only | only for a harvest no movement ever used, in a line or as `used_in_harvest_id` (`harvest_in_use`) |
@@ -302,11 +302,16 @@ stock_balance:read
 | register_purchase_transfer | `System` only | `RegisterPurchaseTransferUseCase`, called by the `PurchaseRegistered` subscriber; see Purchases |
 | update / remove / purge | — | not exposed: the ledger is never changed (see Movement) |
 
+### The `ids` filter
+
+Decided (2026-11-22, U1): product and harvest `list` take `ids`, a comma-separated list of at most 100 UUIDs (more, or a value that isn't a UUID, is `DomainError::Invalid` with field `ids`), and return only those records of the active company, combined with the other filters. With `ids`, removed products and harvests are returned too, with `deleted_at` set, so history screens show their name with "(excluído)"; without `ids`, `list` keeps ignoring removed records. A purged record is gone and is simply absent. The parsing is the kernel's shared helper (`docs/architecture/frontend-api-gaps.md`, section 2.1, at the repository root).
+
 ### StockBalance
 
 | Usecase | Who can | Rules |
 |---|---|---|
 | list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, and the product's `category` and `subcategory` |
+| summary | owner or `stock_balance:read` | `SummarizeStockUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For each `Grain` product, all harvests and sem safra together: the total quantity, the company's own (`owner_id` `None`), and the partners' (every other owner), in grams. Totals only: no owner. Which products appear (all balances zero, removed) follows the open board question 21, as `list`. Integration keys holding `stock_balance:read` may call it |
 | get / register / update / remove / purge | — | not exposed |
 
 ## Concurrency

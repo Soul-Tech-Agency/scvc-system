@@ -107,7 +107,7 @@ change_record:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | `System` only | called by the `RequestHandled` subscriber; idempotent by event id; see Records that arrive late |
-| get / list | owner or `request_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `route`, `method`, `status`, `request_id` |
+| get / list | owner or `request_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `route`, `method`, `status`, `request_id`; each record with `actor_name` (see The actor's name) |
 | update / remove / purge | — | not exposed |
 
 ### ChangeRecord
@@ -115,7 +115,7 @@ change_record:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | `System` only | called by the `ActionPerformed` subscriber; idempotent by event id; see Records that arrive late |
-| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id` |
+| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id`; each record with `actor_name` (see The actor's name) |
 | update / remove / purge | — | not exposed; only anonymization changes a record |
 
 Records without a company are for the platform's admins only, never for a company's members; there is no platform admin yet, so they aren't exposed by the API (see Pending). Reading the audit is audited too, like any other request.
@@ -123,6 +123,14 @@ Records without a company are for the platform's admins only, never for a compan
 Two more usecases, both `System` only:
 - `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
 - `EnsurePartitionsUseCase`: called by `app` at startup and daily; creates the missing partitions of the current month and the next two.
+
+### The actor's name
+
+Decided (2026-11-22, U2): `get` and `list` of both records return `actor_name`, resolved when reading, never stored: no new personal data is kept in a record.
+
+- For a `User` actor: the user's current name, for users who are or were members of the company and aren't purged; for an `Integration` actor: the integration key's current name, revoked keys included. Read through a port (a name directory, implemented by `app` over `party` and `auth`), with one call per page of records.
+- `null` for `System`, `Anonymous`, a purged user (whose `actor_id` was already replaced by a random UUID, see Anonymization), and any id the directory doesn't find.
+- Anyone who may read the records sees the actors' names, even without `member:read`.
 
 ## Public queries
 

@@ -23,6 +23,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Parceiro | `Partner` |
 | Tipo de parceiro | `PartnerType` (shared_kernel) |
 | Documento (CPF ou CNPJ) | `Document` (shared_kernel) |
+| CNPJ/CPF e inscrição de um parceiro ("CNPJs e inscrições"; "CNPJ/CPF da nota" nas operações) | `PartnerEstablishment` |
+| CNPJ/CPF principal | `PartnerEstablishment.main` |
 | Troca de e-mail ou telefone | `ContactChange` |
 | Pedido para apagar a empresa | `CompanyPurgeRequest` |
 
@@ -112,13 +114,27 @@ A person or company the company does business with. Belongs to a company.
 | company_id | `Uuid` | |
 | name | `String` | required, cannot be empty |
 | normalized_name | `String` | derived from `name`, used only for searching: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed |
-| phone | `Phone` | required |
-| document | `Document` | required; CPF or CNPJ; unique within the company |
+| phone | `Phone` | required; one per partner, not per establishment |
 | types | `Vec<PartnerType>` | at least one type; no duplicates |
-| state_registration | `Option<String>` | the inscrição estadual: digits only, or `ISENTO`; needed on the notes the company issues to the partner, when he has one |
-| address | `Option<Address>` (shared_kernel) | needed on the notes the company issues to the partner |
+| establishments | `Vec<PartnerEstablishment>` | at least one, exactly one of them `main` (see A partner's several CNPJs); the partner's `document`, `state_registration`, and `address` are his main establishment's |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+### PartnerEstablishment
+
+One of a partner's documents with its own note data (see A partner's several CNPJs). Exists only inside a `Partner`, saved with it.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new`; what operations in other modules reference |
+| partner_id | `Uuid` | |
+| document | `Document` | required; CPF or CNPJ; the same root as the partner's other establishments (see A partner's several CNPJs) |
+| state_registration | `Option<String>` | the inscrição estadual: digits only, or `ISENTO`; needed on the notes the company issues to it, when it has one |
+| legal_name | `String` | the razão social or the person's name on the note; required, cannot be empty; defaults to the partner's `name` |
+| address | `Option<Address>` (shared_kernel) | needed on the notes the company issues to it |
+| main | `bool` | exactly one per partner among those not removed |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set when it is removed |
 
 ### Value objects
 
@@ -194,11 +210,11 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `partner:create` | document unique within the company (`DomainError::Rule` with code `document_in_use`, "Já existe um parceiro com este CPF ou CNPJ."); at least one type, no duplicates; the state registration and the address are optional |
-| get / list | owner or `partner:read` | `list` filters: `type`, and `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation) |
-| update | owner or `partner:update` | same rules as `register` |
+| register | owner or `partner:create` | with the document, state registration, address, and legal name of his main establishment (see A partner's several CNPJs for uniqueness, `document_in_use`); at least one type, no duplicates; the state registration and the address are optional |
+| get / list | owner or `partner:read` | `list` filters: `type`; `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation); and `ids`, a comma-separated list of at most 100 UUIDs (more, or a value that isn't a UUID, is `DomainError::Invalid` with field `ids`; parsed by the kernel's shared helper). Decided (2026-11-22, U1): with `ids`, removed partners are returned too, with `deleted_at` set, so history screens show the name with "(excluído)"; without `ids`, `list` keeps ignoring removed partners. A purged partner is gone and is simply absent |
+| update | owner or `partner:update` | same rules as `register`; also adds, changes, removes, and marks main the partner's establishments (see A partner's several CNPJs) |
 | remove | owner or `partner:delete` | |
-| purge | owner only | publishes `PartnerPurged` |
+| purge | owner only | deletes his establishments too; publishes `PartnerPurged` |
 
 ## Routes
 
@@ -216,7 +232,22 @@ Users and companies don't follow the standard routes, because they act on the lo
 
 ## A partner's several CNPJs
 
-Decided (2026-11-21): a partner can have several CNPJs (filiais). When paying for grain or fixing the saca's price, the user chooses which of the partner's CNPJs receives the payment and appears on the note. This is about partners only: the company's own CNPJs stay separate companies (see Transfer between companies in `crates/inventory/CLAUDE.md`). How the CNPJs are registered and where they are chosen is Pending 2.
+Decided (2026-11-21 and 2026-11-22; spec in `docs/product/features/branches.md`, at the repository root): a partner can have several documents, each an establishment (`PartnerEstablishment`) with its own state registration, legal name, and address. When paying for grain or fixing the saca's price, the user chooses which of the partner's establishments receives the payment and appears on the note. This is about partners only: the company's own CNPJs stay separate companies (see Transfer between companies in `crates/inventory/CLAUDE.md`).
+
+- **One partner, several establishments:** the partner keeps one name, one phone, and his types (and so one stock, one set of contracts, one scale link); each establishment has its document, state registration, legal name, and address. Users read "CNPJs e inscrições" on the partner screen and "CNPJ/CPF da nota" on operations.
+- **Which documents:** every establishment of a partner has the same root as the others (the kernel's `Document::root()`): CNPJs of the same root (matriz and filiais), or the same CPF with different state registrations (a producer with one inscrição per farm). CPFs of different people, or a CPF together with a CNPJ, are never in one partner: `DomainError::Rule` with code `document_root_mismatch` ("Todos os CPF/CNPJ do parceiro precisam ser do mesmo CPF ou da mesma raiz de CNPJ.", provisional text, user to confirm).
+- **Uniqueness:** an establishment is a document plus a state registration (no state registration counts as one value): the pair is unique among the establishments not removed of every partner of the company (`DomainError::Rule` with code `document_in_use`, "Já existe um parceiro com este CPF ou CNPJ."). Whether the same document may be in two partners with different state registrations is Pending 2; until then it is `document_in_use`.
+- **Main:** exactly one establishment not removed is `main`; it is the default wherever one is chosen. Marking another one main unmarks the previous one in the same change. `list` and `search` show and find every document of the partner.
+- **Removing:** an establishment is removed softly (`deleted_at`): it stays on the records that used it and can't be chosen again. The main one can't be removed (`DomainError::Rule` with code `establishment_is_main`, "Escolha outro CNPJ principal antes de remover este."). Removed with the partner's `remove`; deleted with his `purge`.
+- **Phone and bank data:** no phone per establishment; no bank data in this feature (the system records which establishment is paid, not how).
+- **Who:** adding, changing, removing, and marking main need `partner:update` (or owner).
+- **Existing partners** (only adds data): the release that brings establishments gives every existing partner one main establishment with the document, state registration, and address he has today and his `name` as legal name; past operations are read as naming it. No record changes value or status (see Changing what is already in production in `backend/CLAUDE.md`).
+- **Audit:** adding, changing, removing, or marking main an establishment is part of the partner's `ActionPerformed` (`party.partner.update`), with the partner before and after with his establishments; each establishment's document and legal name are in `personal_fields`, and so are its state registration and address when the document is a CPF; the partner in `subject_ids`.
+- **Other modules:** where the establishment is chosen (purchases, sales, contracts, fixations, titles), the note's recipient and tax profile, and the stock (one per partner, unchanged) are in the spec's acceptance criteria, to be written into `finance` and `fiscal` with their slice.
+
+## The member's own membership
+
+Decided (2026-11-22, home dashboard Q8): a logged-in user reads their own membership in the active company (role, permissions, and the company's kind) without `member:read`, so the frontend shows only the menus, buttons, and dashboard metrics they may use. It reveals nothing they don't already hold. A need for `party` and `auth` (the data is `find_membership`'s); the route and where it lives are the Architect's and the backend's choice. Integration keys don't use it.
 
 ## Contact change
 
@@ -261,13 +292,15 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | Query | Returns | Used by |
 |---|---|---|
 | `find_partners(company_id, ids)` | `Vec<PartnerSummary>` (`id`, `name`, `types`) of the partners that exist and are not removed | `weighing`, `inventory`, and `finance`, through their `PartnerDirectory` ports |
-| `find_partner_details(company_id, ids)` | `Vec<PartnerDetails>` (`id`, `name`, `document`, `state_registration`, `address`) of the partners that exist and are not removed | `fiscal`, through its `PartnerDirectory` port |
+| `find_partner_details(company_id, ids)` | `Vec<PartnerDetails>` (`id`, `name`, `document`, `state_registration`, `address`) of the partners that exist and are not removed; the document, state registration, and address are the main establishment's | `fiscal`, through its `PartnerDirectory` port |
+| establishments by id (need, with A partner's several CNPJs) | each establishment's `id`, `partner_id`, `document`, `state_registration`, `legal_name`, `address`, `main`, and `deleted_at`, removed ones included (operations keep naming them) | `finance` and `fiscal`, through their ports, with the slice that chooses establishments |
+| actors' names (need, U2) | the current name of users who are or were members of the company (removed memberships included, purged users absent) | `audit`, through its name directory (see The actor's name in `crates/audit/CLAUDE.md`) |
 | `find_membership(company_id, user_id)` | the member's role and permissions and the company's `kind`, or `None` if the user is not a member or the company is removed | `app`, to build the `Actor`, and `inventory` and `weighing`, through their `MembershipDirectory` ports |
 | `find_member_contacts(company_id)` | `Vec<MemberContact>` (`user_id`, `name`, `email`, `phone`, `owner`) of the company's members, users not removed; empty if the company is removed | `notification`, through its `RecipientDirectory` port |
 | `find_companies(ids)` | `Vec<CompanySummary>` (`id`, `name`, `document`, `kind`) of the companies that exist and are not removed | `app`, for the kind of an integration key's company, and `inventory` and `fiscal`, through their `CompanyDirectory` ports |
 | `find_user_by_contact(contact)` | `Option<UserSummary>` (`id`, `email`, `phone`, `confirmed`) of a user that is not removed, found by e-mail or phone | `auth`, through its `UserDirectory` port |
 | `find_user_contacts(ids)` | `Vec<UserContact>` (`user_id`, `name`, `email`, `phone`) of the users that exist and are not removed | `notification`, through its `RecipientDirectory` port, for messages about a company already removed |
-| `export_company(company_id)` | the company's files for its data export, in `empresa/`: `empresa.csv` (name, document, kind, created at), `membros.csv` (user id, name, e-mail, phone, role, permissions), and `parceiros.csv` (id, name, document, phone, types, state registration, address), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `empresa/`: `empresa.csv` (name, document, kind, created at), `membros.csv` (user id, name, e-mail, phone, role, permissions), `parceiros.csv` (id, name, document, phone, types, state registration, address: the main establishment's), and `cnpjs_dos_parceiros.csv` (id, partner id, document, state registration, legal name, address, main, removed at), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -316,4 +349,4 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 ## Pending (do not implement until defined)
 
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
-2. **A partner's several CNPJs:** decided that they exist (see A partner's several CNPJs); open: how they are registered (one partner with several documents, each with its state registration, address, and legal name), which documents are allowed, uniqueness, removal, and the existing partners' data. Questions in `docs/product/features/branches.md` (at the repository root). Until decided, a partner keeps exactly one document.
+2. **Establishment follow-ups** (see A partner's several CNPJs; questions in `docs/product/features/branches.md`, at the repository root): whether a document already used by one partner may be added to another partner with a different state registration, and the text of `document_root_mismatch`. Until decided, a document already used by an establishment of another partner is `document_in_use` whatever the state registration, and the provisional text stands.

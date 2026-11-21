@@ -198,6 +198,8 @@ Only purchases and sales of the contract's harvest are allocated to it: one of a
 | fixed_on | `NaiveDate` | not in the future |
 | created_at | `DateTime<Utc>` | set in `new` |
 
+A purchase contract a fixar with partial fixations is wanted (Pending 1); until it is decided, the rules here stand.
+
 A fixation generates one receivable from the buyer (a title with the fixation as origin), for the value of the sale items it prices, due by the contract's payment modality (see Titles in `docs/stock-and-pricing.md`).
 
 ### ContractLink
@@ -245,6 +247,19 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | items | `Vec<PurchaseItem>` | one item once priced: `quantity`, `price_per_sack` (`None` while unpriced), `board_price_id` (the lousa entry, when the price came from the lousa: a spot price or a `ToBeFixed` contract), and `value` |
 | status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a payable (a title with this purchase as origin) |
 | rejection_code | `Option<String>` | the `code` of the `PurchaseRejected` that canceled or reverted it (`insufficient_stock`, `invalid_quantity`, `product_not_found`, `owner_not_found`, `harvest_not_found`, ...); `None` otherwise, and for purchases canceled before it was kept |
+
+The text the screen shows for each `rejection_code` (approved 2026-11-22, U4):
+
+| `rejection_code` | Text |
+|---|---|
+| `insufficient_stock` | A compra foi cancelada: o produtor não tinha esse grão no estoque quando ela foi registrada. |
+| `invalid_quantity` | A compra foi cancelada: a quantidade é inválida. |
+| `product_not_found` | A compra foi cancelada: o produto não existe mais no estoque. |
+| `owner_not_found` | A compra foi cancelada: o produtor não está mais cadastrado. |
+| `harvest_not_found` | A compra foi cancelada: a safra não existe mais. |
+| any other | A compra foi cancelada por uma regra do estoque. Confira o saldo do produtor. |
+
+Only a purchase is canceled because the producer lacks the grain: a sale or a withdrawal is created from a movement `inventory` already recorded, so it is never canceled for that (see `docs/stock-and-pricing.md`).
 
 ### Sale
 
@@ -427,6 +442,7 @@ finance_report:read
 | update | owner or `title:update` | the description and the category, and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`) |
 | remove | owner or `title:delete` | only a manual title without settlements (`title_generated`, `title_has_settlements`) |
 | purge | owner only | same rule as `remove` |
+| summary | owner or `title:read` | `SummarizeTitlesUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For payables and receivables each, over the installments not fully settled of titles not removed: overdue (`due_on` before today), due today, and due in the 7 days after today, each with the count of installments and the sum of what they still owe (`amount - settled`); "today" is the current date in Brasília time. Totals only: no partner. The accounts' balances come from account `list` (`account:read`). Integration keys holding `title:read` may call it |
 
 ### Settlement
 
@@ -504,7 +520,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction |
-| get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
+| get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period by `created_at` (a freight has no trip date: decided 2026-11-22, U3) |
 | update | owner or `freight:update` | any field but `ticket_id`, only the ones sent: an absent field keeps the saved value (the carrier stays the one chosen; `payment` and `informed_value` are cleared with `null`, and each is dropped when the new `company_pays` doesn't allow it); `payment` is required only when the result has `company_pays` and no payment; when `company_pays`, recalculates the value and updates the payable, only while it has no settlement (`title_has_settlements`) |
 | remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
 
@@ -591,4 +607,4 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 
 ## Pending (do not implement until defined)
 
-Nothing for now.
+1. **Purchase contract a fixar with partial fixations:** decided (2026-11-22) that a purchase contract a fixar takes partial fixations, for producers. Open: when the delivered grain becomes the company's, the fixation's price (the lousa plus the adicional, or negotiated), titles per fixation, fixing ahead of delivery, the unfixed grain at the contract's end, undoing a fixation, canceling, withdrawals and sales of grain waiting to be fixed, and contracts created before. Questions in `docs/product/features/purchase-to-be-fixed.md` (at the repository root). Until decided, Contract, Fixation, ContractLink, and `docs/stock-and-pricing.md` stand as written: a purchase contract has no fixations (`fixation_not_allowed`).
