@@ -1,0 +1,977 @@
+use std::sync::Arc;
+
+use chrono::{Duration, TimeZone, Utc};
+use serde_json::json;
+use shared_kernel::events::{ActionPerformed, InboxEntry, RequestHandled};
+use shared_kernel::{Caller, CallerKind, PageRequest, RepositoryError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::*;
+use crate::application::repositories::traits::change_record_repository::{
+    ChangeRecordFilter, ChangeRecordRepository,
+};
+use crate::application::repositories::traits::partition_repository::PartitionRepository;
+use crate::application::repositories::traits::purged_subject_repository::PurgedSubjectRepository;
+use crate::application::repositories::traits::request_record_repository::{
+    RequestRecordFilter, RequestRecordRepository,
+};
+use crate::application::repositories::traits::{LateCheck, RegisterOutcome};
+use crate::application::usecases::records::anonymize::{
+    AnonymizeRecordsRequest, AnonymizeRecordsUseCase,
+};
+use crate::application::usecases::request_record::register::{
+    RegisterRequestRecordRequest, RegisterRequestRecordUseCase,
+};
+use crate::enterprise::entities::{
+    ChangeRecord, ChangeRecordFields, PurgedSubject, RequestRecord, RequestRecordFields,
+    change_record, request_record,
+};
+use crate::enterprise::value_objects::{ActorKind, SubjectKind};
+use crate::{EnsurePartitionsRequest, ensure_partitions_usecase};
+
+const NONE: LateCheck<'static> = LateCheck {
+    ids: &[],
+    purged: 0,
+};
+
+async fn create_outbox(pool: &PgPool) {
+    sqlx::raw_sql(
+        "CREATE SCHEMA IF NOT EXISTS outbox; \
+         CREATE TABLE IF NOT EXISTS outbox.events ( \
+           id UUID PRIMARY KEY, \
+           event_type TEXT NOT NULL, \
+           payload JSONB NOT NULL, \
+           sensitive BOOLEAN NOT NULL DEFAULT false, \
+           created_at TIMESTAMPTZ NOT NULL DEFAULT now(), \
+           attempts INT NOT NULL DEFAULT 0, \
+           next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(), \
+           last_error TEXT, \
+           failed_at TIMESTAMPTZ)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn setup(pool: &PgPool) {
+    create_outbox(pool).await;
+    ensure_partitions_usecase(pool.clone())
+        .handle(&Caller::system(None), EnsurePartitionsRequest)
+        .await
+        .unwrap();
+}
+
+fn request_by(company_id: Uuid, user_id: Uuid) -> RequestRecord {
+    RequestRecord::new(RequestRecordFields {
+        company_id: Some(company_id),
+        ..request_record::tests::fields(ActorKind::User, Some(user_id))
+    })
+    .unwrap()
+}
+
+fn change_about(company_id: Uuid, actor_id: Uuid, subject_ids: &[Uuid]) -> ChangeRecord {
+    ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        subject_ids: subject_ids.to_vec(),
+        ..change_record::tests::fields(ActorKind::User, Some(actor_id))
+    })
+    .unwrap()
+}
+
+fn page() -> PageRequest {
+    PageRequest::new(None, None).unwrap()
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn partitions_are_created_once_from_november_2026(pool: PgPool) {
+    create_outbox(&pool).await;
+    let usecase = ensure_partitions_usecase(pool.clone());
+
+    let first = usecase
+        .handle(&Caller::system(None), EnsurePartitionsRequest)
+        .await
+        .unwrap();
+    let second = usecase
+        .handle(&Caller::system(None), EnsurePartitionsRequest)
+        .await
+        .unwrap();
+
+    let existing = PgPartitionRepository::new(pool.clone())
+        .existing()
+        .await
+        .unwrap();
+    assert_eq!(first.created, existing.len() as u64);
+    assert!(first.created >= 6);
+    assert_eq!(second.created, 0);
+    for name in ["request_records_2026_11", "change_records_2026_11"] {
+        assert!(existing.contains(&name.to_string()), "{name}");
+    }
+    let defaults: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_partitioned_table pt JOIN pg_class c ON c.oid = pt.partrelid \
+         JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = 'audit' AND pt.partdefid <> 0",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(defaults, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn partitions_inherit_the_indexes_of_their_parent(pool: PgPool) {
+    setup(&pool).await;
+
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes \
+         WHERE schemaname = 'audit' AND tablename = 'change_records_2026_11' ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(indexes.len(), 5);
+    assert!(
+        indexes
+            .iter()
+            .any(|index| index.contains("gin (subject_ids)"))
+    );
+    assert!(
+        indexes
+            .iter()
+            .any(|index| index.contains("(company_id, occurred_at, id)"))
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_record_whose_month_has_no_partition_fails(pool: PgPool) {
+    setup(&pool).await;
+    let record = RequestRecord::new(RequestRecordFields {
+        occurred_at: Utc.with_ymd_and_hms(2026, 10, 31, 23, 59, 59).unwrap(),
+        ..request_record::tests::fields(ActorKind::Anonymous, None)
+    })
+    .unwrap();
+
+    let result = PgRequestRecordRepository::new(pool)
+        .register(&record, NONE)
+        .await;
+
+    assert!(matches!(result, Err(RepositoryError::Unexpected(_))));
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_request_record_is_registered_once_and_read_only_by_its_company(pool: PgPool) {
+    setup(&pool).await;
+    let repository = PgRequestRecordRepository::new(pool);
+    let company_id = Uuid::now_v7();
+    let record = request_by(company_id, Uuid::now_v7());
+
+    assert_eq!(
+        repository.register(&record, NONE).await.unwrap(),
+        RegisterOutcome::Inserted
+    );
+    assert_eq!(
+        repository.register(&record, NONE).await.unwrap(),
+        RegisterOutcome::Duplicate
+    );
+
+    assert_eq!(
+        repository.find(company_id, record.id()).await.unwrap(),
+        Some(record.clone())
+    );
+    assert!(
+        repository
+            .find(Uuid::now_v7(), record.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn request_records_are_filtered_ordered_and_paged(pool: PgPool) {
+    setup(&pool).await;
+    let repository = PgRequestRecordRepository::new(pool);
+    let company_id = Uuid::now_v7();
+    let user_id = Uuid::now_v7();
+    let now = Utc::now();
+    let mut records = Vec::new();
+    for (minutes, status, method) in [(30, 200, "GET"), (20, 500, "POST"), (10, 200, "GET")] {
+        let record = RequestRecord::new(RequestRecordFields {
+            company_id: Some(company_id),
+            status,
+            method: method.into(),
+            occurred_at: now - Duration::minutes(minutes),
+            ..request_record::tests::fields(ActorKind::User, Some(user_id))
+        })
+        .unwrap();
+        repository.register(&record, NONE).await.unwrap();
+        records.push(record);
+    }
+    repository
+        .register(&request_by(Uuid::now_v7(), user_id), NONE)
+        .await
+        .unwrap();
+
+    let all = repository
+        .list(company_id, &RequestRecordFilter::default(), &page())
+        .await
+        .unwrap();
+    assert_eq!(all.total, 3);
+    assert_eq!(
+        all.items.iter().map(RequestRecord::id).collect::<Vec<_>>(),
+        vec![records[2].id(), records[1].id(), records[0].id()]
+    );
+
+    let filtered = repository
+        .list(
+            company_id,
+            &RequestRecordFilter {
+                from: Some(now - Duration::minutes(25)),
+                to: Some(now - Duration::minutes(10)),
+                actor_id: Some(user_id),
+                route: Some("/partners/{id}".into()),
+                method: Some("POST".into()),
+                status: Some(500),
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(filtered.total, 1);
+    assert_eq!(filtered.items[0].id(), records[1].id());
+
+    let second_page = repository
+        .list(
+            company_id,
+            &RequestRecordFilter::default(),
+            &PageRequest::new(Some(2), Some(2)).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second_page.total, 3);
+    assert_eq!(second_page.items.len(), 1);
+    assert_eq!(second_page.items[0].id(), records[0].id());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_change_record_round_trips_and_is_filtered(pool: PgPool) {
+    setup(&pool).await;
+    let repository = PgChangeRecordRepository::new(pool);
+    let company_id = Uuid::now_v7();
+    let record = change_about(
+        company_id,
+        Uuid::now_v7(),
+        &[Uuid::now_v7(), Uuid::now_v7()],
+    );
+    let system = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        before: None,
+        after: None,
+        personal_fields: Vec::new(),
+        ..change_record::tests::fields(ActorKind::System, None)
+    })
+    .unwrap();
+
+    assert_eq!(
+        repository.register(&record, NONE).await.unwrap(),
+        RegisterOutcome::Inserted
+    );
+    assert_eq!(
+        repository.register(&record, NONE).await.unwrap(),
+        RegisterOutcome::Duplicate
+    );
+    repository.register(&system, NONE).await.unwrap();
+
+    assert_eq!(
+        repository.find(company_id, record.id()).await.unwrap(),
+        Some(record.clone())
+    );
+    assert_eq!(
+        repository.find(company_id, system.id()).await.unwrap(),
+        Some(system.clone())
+    );
+    let filtered = repository
+        .list(
+            company_id,
+            &ChangeRecordFilter {
+                actor_id: record.actor_id(),
+                action: Some("party.partner.update".into()),
+                entity: Some("partner".into()),
+                entity_id: Some(record.entity_id()),
+                request_id: record.request_id(),
+                ..ChangeRecordFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(filtered.total, 1);
+    assert_eq!(filtered.items[0].id(), record.id());
+    assert_eq!(
+        repository
+            .list(Uuid::now_v7(), &ChangeRecordFilter::default(), &page())
+            .await
+            .unwrap()
+            .total,
+        0
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_purged_subject_keeps_its_first_replacement_and_only_its_hash(pool: PgPool) {
+    setup(&pool).await;
+    let repository = PgPurgedSubjectRepository::new(pool.clone());
+    let user_id = Uuid::now_v7();
+
+    let first = repository
+        .record(&PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap())
+        .await
+        .unwrap();
+    let again = repository
+        .record(&PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(again.replacement_id(), first.replacement_id());
+    assert_eq!(
+        repository.find(&[user_id, Uuid::now_v7()]).await.unwrap(),
+        vec![first.clone()]
+    );
+    let stored: (String, String) =
+        sqlx::query_as("SELECT subject_hash, kind FROM audit.purged_subjects")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored.0, subject_hash(user_id));
+    assert_eq!(stored.0.len(), 64);
+    assert_ne!(stored.0, user_id.to_string());
+    assert_eq!(stored.1, "user");
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_purged_subjects_checks_reject_a_bad_replacement(pool: PgPool) {
+    setup(&pool).await;
+
+    for (kind, replacement) in [("user", None), ("company", Some(Uuid::now_v7()))] {
+        let result = sqlx::query(
+            "INSERT INTO audit.purged_subjects (subject_hash, kind, replacement_id, purged_at) \
+             VALUES ($1, $2, $3, now())",
+        )
+        .bind(subject_hash(Uuid::now_v7()))
+        .bind(kind)
+        .bind(replacement)
+        .execute(&pool)
+        .await;
+        assert!(result.is_err(), "{kind}");
+    }
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn registering_is_stale_when_a_subject_was_purged_after_the_check(pool: PgPool) {
+    setup(&pool).await;
+    let user_id = Uuid::now_v7();
+    PgPurgedSubjectRepository::new(pool.clone())
+        .record(&PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap())
+        .await
+        .unwrap();
+    let repository = PgRequestRecordRepository::new(pool);
+    let record = request_by(Uuid::now_v7(), user_id);
+
+    let outcome = repository
+        .register(
+            &record,
+            LateCheck {
+                ids: &[user_id],
+                purged: 0,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(outcome, RegisterOutcome::Stale);
+    assert!(
+        repository
+            .anonymizable(user_id, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+fn anonymize_usecase(pool: &PgPool) -> AnonymizeRecordsUseCase {
+    AnonymizeRecordsUseCase::new(
+        Arc::new(PgRequestRecordRepository::new(pool.clone())),
+        Arc::new(PgChangeRecordRepository::new(pool.clone())),
+        Arc::new(PgPurgedSubjectRepository::new(pool.clone())),
+    )
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_purged_user_is_anonymized_in_the_database_once(pool: PgPool) {
+    setup(&pool).await;
+    let requests = PgRequestRecordRepository::new(pool.clone());
+    let changes = PgChangeRecordRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let user_id = Uuid::now_v7();
+    let other = Uuid::now_v7();
+    let by_user = request_by(company_id, user_id);
+    let by_other = request_by(company_id, other);
+    let about_user = change_about(company_id, other, &[user_id, other]);
+    let done_by_user = change_about(company_id, user_id, &[other]);
+    for record in [&by_user, &by_other] {
+        requests.register(record, NONE).await.unwrap();
+    }
+    for record in [&about_user, &done_by_user] {
+        changes.register(record, NONE).await.unwrap();
+    }
+    let inbox = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "audit.UserPurged",
+    };
+
+    let response = anonymize_usecase(&pool)
+        .handle(
+            &Caller::system(None),
+            AnonymizeRecordsRequest {
+                kind: SubjectKind::User,
+                subject_id: user_id,
+                inbox: inbox.clone(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let replacement = response.data.unwrap().replacement_id().unwrap();
+    assert_eq!(response.request_records, 1);
+    assert_eq!(response.change_records, 2);
+
+    let stored = requests
+        .find(company_id, by_user.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.actor_id(), Some(replacement));
+    assert!(stored.ip().is_none() && stored.user_agent().is_none());
+    assert!(stored.anonymized_at().is_some());
+    assert_eq!(
+        requests.find(company_id, by_other.id()).await.unwrap(),
+        Some(by_other)
+    );
+
+    let stored = changes
+        .find(company_id, about_user.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.subject_ids(), &[replacement, other]);
+    assert_eq!(
+        stored.before(),
+        Some(&json!({ "name": "[anonymized]", "phone": "[anonymized]", "types": ["producer"] }))
+    );
+    assert_eq!(stored.actor_id(), Some(other));
+
+    let stored = changes
+        .find(company_id, done_by_user.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.actor_id(), Some(replacement));
+    assert_eq!(stored.before(), done_by_user.before());
+    assert_eq!(stored.subject_ids(), &[other]);
+
+    let events: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox.events WHERE event_type = 'ActionPerformed'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events[0]["payload"]["action"],
+        json!("audit.records.anonymize")
+    );
+    assert!(!events[0].to_string().contains(&user_id.to_string()));
+
+    let again = anonymize_usecase(&pool)
+        .handle(
+            &Caller::system(None),
+            AnonymizeRecordsRequest {
+                kind: SubjectKind::User,
+                subject_id: user_id,
+                inbox,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(again.data.is_none());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_late_change_about_a_purged_partner_is_stored_anonymized(pool: PgPool) {
+    setup(&pool).await;
+    let partner_id = Uuid::now_v7();
+    let company_id = Uuid::now_v7();
+    anonymize_usecase(&pool)
+        .handle(
+            &Caller::system(None),
+            AnonymizeRecordsRequest {
+                kind: SubjectKind::Partner,
+                subject_id: partner_id,
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "audit.PartnerPurged",
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let actor = shared_kernel::Actor::system(None, company_id);
+    let action = ActionPerformed::new(&actor, "party.partner.purge", "partner", partner_id)
+        .before(json!({ "name": "Ana" }))
+        .personal_fields(["/name"])
+        .subject_ids([partner_id]);
+    let envelope = action.envelope();
+    let changes = Arc::new(PgChangeRecordRepository::new(pool.clone()));
+    let purged = Arc::new(PgPurgedSubjectRepository::new(pool.clone()));
+
+    crate::application::usecases::change_record::register::RegisterChangeRecordUseCase::new(
+        changes.clone(),
+        purged,
+    )
+    .handle(
+        &Caller::system(None),
+        crate::application::usecases::change_record::register::RegisterChangeRecordRequest {
+            id: envelope.id,
+            occurred_at: envelope.occurred_at,
+            actor: envelope.actor,
+            event: action,
+        },
+    )
+    .await
+    .unwrap();
+
+    let stored = changes
+        .find(company_id, envelope.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.before(), Some(&json!({ "name": "[anonymized]" })));
+    assert!(!stored.subject_ids().contains(&partner_id));
+    assert!(stored.anonymized_at().is_some());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn records_registered_while_the_user_is_purged_never_keep_the_users_id(pool: PgPool) {
+    setup(&pool).await;
+    let mut warm = Vec::new();
+    for _ in 0..5 {
+        warm.push(pool.acquire().await.unwrap());
+    }
+    drop(warm);
+    let user_id = Uuid::now_v7();
+    let company_id = Uuid::now_v7();
+    let start = Arc::new(tokio::sync::Barrier::new(21));
+    let mut tasks = Vec::new();
+    for _ in 0..20 {
+        let usecase = RegisterRequestRecordUseCase::new(
+            Arc::new(PgRequestRecordRepository::new(pool.clone())),
+            Arc::new(PgPurgedSubjectRepository::new(pool.clone())),
+        );
+        let start = start.clone();
+        tasks.push(tokio::spawn(async move {
+            start.wait().await;
+            usecase
+                .handle(
+                    &Caller::system(None),
+                    RegisterRequestRecordRequest {
+                        id: Uuid::now_v7(),
+                        occurred_at: Utc::now(),
+                        actor: CallerKind::User(user_id),
+                        event: RequestHandled {
+                            request_id: Uuid::now_v7(),
+                            actor: CallerKind::User(user_id),
+                            company_id: Some(company_id),
+                            method: "GET".into(),
+                            route: "/me".into(),
+                            params: json!({}),
+                            status: 200,
+                            duration_ms: 1,
+                            ip: Some("10.0.0.1".into()),
+                            user_agent: None,
+                        },
+                    },
+                )
+                .await
+                .map(|_| ())
+        }));
+    }
+    let anonymize = anonymize_usecase(&pool);
+    let purge = tokio::spawn({
+        let start = start.clone();
+        async move {
+            start.wait().await;
+            anonymize
+                .handle(
+                    &Caller::system(None),
+                    AnonymizeRecordsRequest {
+                        kind: SubjectKind::User,
+                        subject_id: user_id,
+                        inbox: InboxEntry {
+                            event_id: Uuid::now_v7(),
+                            subscriber: "audit.UserPurged",
+                        },
+                    },
+                )
+                .await
+                .map(|_| ())
+        }
+    });
+
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+    purge.await.unwrap().unwrap();
+
+    let raw: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit.request_records WHERE actor_id = $1 OR ip IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM audit.request_records")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(total, 20);
+    assert_eq!(raw, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn recording_a_purge_waits_for_a_registration_in_progress(pool: PgPool) {
+    setup(&pool).await;
+    let user_id = Uuid::now_v7();
+    let mut registering = pool.begin().await.unwrap();
+    assert!(
+        passes_late_check(
+            &mut registering,
+            LateCheck {
+                ids: &[user_id],
+                purged: 0,
+            },
+        )
+        .await
+        .unwrap()
+    );
+    let repository = PgPurgedSubjectRepository::new(pool.clone());
+    let purge = tokio::spawn(async move {
+        repository
+            .record(&PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap())
+            .await
+            .unwrap()
+    });
+
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!purge.is_finished());
+    registering.commit().await.unwrap();
+
+    let recorded = tokio::time::timeout(std::time::Duration::from_secs(5), purge)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(recorded.subject_id(), user_id);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_registration_waits_for_a_purge_being_recorded_and_then_sees_it(pool: PgPool) {
+    setup(&pool).await;
+    let user_id = Uuid::now_v7();
+    let mut purging = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('audit.subject:' || $1::text, 0))")
+        .bind(user_id)
+        .execute(&mut *purging)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO audit.purged_subjects (subject_hash, kind, replacement_id, purged_at) \
+         VALUES ($1, 'user', $2, now())",
+    )
+    .bind(subject_hash(user_id))
+    .bind(Uuid::now_v7())
+    .execute(&mut *purging)
+    .await
+    .unwrap();
+    let repository = PgRequestRecordRepository::new(pool.clone());
+    let record = request_by(Uuid::now_v7(), user_id);
+    let register = tokio::spawn(async move {
+        repository
+            .register(
+                &record,
+                LateCheck {
+                    ids: &[user_id],
+                    purged: 0,
+                },
+            )
+            .await
+            .unwrap()
+    });
+
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!register.is_finished());
+    purging.commit().await.unwrap();
+
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), register)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(outcome, RegisterOutcome::Stale);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn purged_ids_are_replaced_in_the_entity_id_and_inside_the_json(pool: PgPool) {
+    setup(&pool).await;
+    let changes = Arc::new(PgChangeRecordRepository::new(pool.clone()));
+    let purged = Arc::new(PgPurgedSubjectRepository::new(pool.clone()));
+    let company_id = Uuid::now_v7();
+    let user_id = Uuid::now_v7();
+    let partner_id = Uuid::now_v7();
+    let other = Uuid::now_v7();
+    let about_user = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        entity: "member".into(),
+        entity_id: user_id,
+        before: Some(json!({ "user_id": user_id, "added_by": other })),
+        after: Some(json!({ "user_id": user_id, "roles": { user_id.to_string(): "owner" } })),
+        personal_fields: Vec::new(),
+        subject_ids: vec![user_id],
+        ..change_record::tests::fields(ActorKind::User, Some(other))
+    })
+    .unwrap();
+    let by_user = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        before: None,
+        after: Some(json!({ "created_by": user_id })),
+        personal_fields: Vec::new(),
+        subject_ids: Vec::new(),
+        ..change_record::tests::fields(ActorKind::User, Some(user_id))
+    })
+    .unwrap();
+    let about_partner = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        entity_id: partner_id,
+        before: Some(json!({ "id": partner_id, "name": "Ana" })),
+        after: None,
+        personal_fields: vec!["/name".into()],
+        subject_ids: vec![partner_id],
+        ..change_record::tests::fields(ActorKind::User, Some(other))
+    })
+    .unwrap();
+    for record in [&about_user, &by_user, &about_partner] {
+        changes.register(record, NONE).await.unwrap();
+    }
+    let anonymize = |kind, subject_id, subscriber| {
+        let usecase = anonymize_usecase(&pool);
+        async move {
+            usecase
+                .handle(
+                    &Caller::system(None),
+                    AnonymizeRecordsRequest {
+                        kind,
+                        subject_id,
+                        inbox: InboxEntry {
+                            event_id: Uuid::now_v7(),
+                            subscriber,
+                        },
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .unwrap()
+                .replacement_id()
+                .unwrap()
+        }
+    };
+
+    let user_replacement = anonymize(SubjectKind::User, user_id, "audit.UserPurged").await;
+    let partner_replacement =
+        anonymize(SubjectKind::Partner, partner_id, "audit.PartnerPurged").await;
+
+    let stored = changes
+        .find(company_id, about_user.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.entity_id(), user_replacement);
+    assert_eq!(
+        stored.before(),
+        Some(&json!({ "user_id": user_replacement, "added_by": other }))
+    );
+    assert_eq!(
+        stored.after(),
+        Some(
+            &json!({ "user_id": user_replacement, "roles": { user_replacement.to_string(): "owner" } })
+        )
+    );
+    let stored = changes
+        .find(company_id, by_user.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.actor_id(), Some(user_replacement));
+    assert_eq!(
+        stored.after(),
+        Some(&json!({ "created_by": user_replacement }))
+    );
+    let stored = changes
+        .find(company_id, about_partner.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.entity_id(), partner_replacement);
+    assert_eq!(
+        stored.before(),
+        Some(&json!({ "id": partner_replacement, "name": "[anonymized]" }))
+    );
+
+    let actor = shared_kernel::Actor::system(None, company_id);
+    let late = ActionPerformed::new(&actor, "party.member.purge", "member", user_id)
+        .before(json!({ "user_id": user_id }));
+    let envelope = late.envelope();
+    crate::application::usecases::change_record::register::RegisterChangeRecordUseCase::new(
+        changes.clone(),
+        purged,
+    )
+    .handle(
+        &Caller::system(None),
+        crate::application::usecases::change_record::register::RegisterChangeRecordRequest {
+            id: envelope.id,
+            occurred_at: envelope.occurred_at,
+            actor: envelope.actor,
+            event: late,
+        },
+    )
+    .await
+    .unwrap();
+    let stored = changes
+        .find(company_id, envelope.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.entity_id(), user_replacement);
+    assert_eq!(
+        stored.before(),
+        Some(&json!({ "user_id": user_replacement }))
+    );
+
+    let leftovers: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit.change_records \
+         WHERE entity_id = ANY($1) OR before::text LIKE ANY($2) OR after::text LIKE ANY($2)",
+    )
+    .bind(vec![user_id, partner_id])
+    .bind(vec![format!("%{user_id}%"), format!("%{partner_id}%")])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(leftovers, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_partner_purge_ignores_the_actor_and_replaces_every_personal_field(pool: PgPool) {
+    setup(&pool).await;
+    let changes = PgChangeRecordRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let partner_id = Uuid::now_v7();
+    let acting_with_the_same_id = change_about(company_id, partner_id, &[]);
+    let about_partner = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        before: Some(json!({
+            "name": "Ana",
+            "phone": "+5514999999999",
+            "document": "52998224725",
+            "drivers": [{ "name": "Bia" }, { "name": "Caio" }],
+            "types": ["producer"],
+        })),
+        after: Some(
+            json!({ "name": "Ana Souza", "phone": "+5514988888888", "types": ["producer"] }),
+        ),
+        personal_fields: vec![
+            "/name".into(),
+            "/phone".into(),
+            "/document".into(),
+            "/drivers/0/name".into(),
+            "/drivers/1/name".into(),
+        ],
+        subject_ids: vec![partner_id],
+        ..change_record::tests::fields(ActorKind::System, None)
+    })
+    .unwrap();
+    for record in [&acting_with_the_same_id, &about_partner] {
+        changes.register(record, NONE).await.unwrap();
+    }
+
+    let response = anonymize_usecase(&pool)
+        .handle(
+            &Caller::system(None),
+            AnonymizeRecordsRequest {
+                kind: SubjectKind::Partner,
+                subject_id: partner_id,
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "audit.PartnerPurged",
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.change_records, 1);
+    assert_eq!(
+        changes
+            .find(company_id, acting_with_the_same_id.id())
+            .await
+            .unwrap(),
+        Some(acting_with_the_same_id)
+    );
+    let stored = changes
+        .find(company_id, about_partner.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored.before(),
+        Some(&json!({
+            "name": "[anonymized]",
+            "phone": "[anonymized]",
+            "document": "[anonymized]",
+            "drivers": [{ "name": "[anonymized]" }, { "name": "[anonymized]" }],
+            "types": ["producer"],
+        }))
+    );
+    assert_eq!(
+        stored.after(),
+        Some(&json!({ "name": "[anonymized]", "phone": "[anonymized]", "types": ["producer"] }))
+    );
+}
