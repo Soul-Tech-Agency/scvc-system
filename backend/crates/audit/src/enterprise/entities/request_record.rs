@@ -4,7 +4,7 @@ use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::{MASKED, PurgedSubject};
+use super::{MASKED, PurgedSubject, anonymized_month};
 use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 #[derive(Clone, PartialEq)]
@@ -121,7 +121,7 @@ impl RequestRecord {
 
     pub(crate) fn apply_purged(&mut self, purged: &[PurgedSubject], now: DateTime<Utc>) {
         for subject in purged {
-            self.anonymize(subject, Uuid::now_v7(), now);
+            self.anonymize(subject, Uuid::new_v4(), now);
         }
     }
 
@@ -137,7 +137,7 @@ impl RequestRecord {
         self.actor_id = Some(replacement);
         self.ip = None;
         self.user_agent = None;
-        self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
+        self.anonymized_at = Some(anonymized_month(self.anonymized_at.unwrap_or(now)));
         true
     }
 
@@ -149,7 +149,7 @@ impl RequestRecord {
         }
         self.ip = None;
         self.user_agent = None;
-        self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
+        self.anonymized_at = Some(anonymized_month(self.anonymized_at.unwrap_or(now)));
         true
     }
 
@@ -383,6 +383,11 @@ pub(crate) mod tests {
         assert_ne!(first.actor_id(), Some(user_id));
         assert_ne!(second.actor_id(), Some(user_id));
         assert_ne!(first.actor_id(), second.actor_id());
+        assert_eq!(first.actor_id().unwrap().get_version_num(), 4);
+        assert_eq!(
+            first.anonymized_at(),
+            Some(anonymized_month(first.anonymized_at().unwrap()))
+        );
     }
 
     #[test]

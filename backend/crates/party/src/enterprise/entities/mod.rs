@@ -2,11 +2,13 @@ pub(crate) mod company;
 pub(crate) mod member;
 pub(crate) mod partner;
 pub(crate) mod user;
+pub(crate) mod user_purge_request;
 
 pub(crate) use company::Company;
 pub(crate) use member::Member;
 pub(crate) use partner::{Partner, PartnerFields};
 pub(crate) use user::User;
+pub(crate) use user_purge_request::UserPurgeRequest;
 
 use shared_kernel::DomainError;
 

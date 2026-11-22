@@ -41,6 +41,18 @@ impl inventory::PartnerDirectory for PartyPartnerDirectory {
         PartyPartnerDirectory::exists(self, company_id, partner_id).await
     }
 
+    async fn exists_including_removed(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        Ok(
+            !party::find_partner_ids_including_removed(&self.pool, company_id, &[partner_id])
+                .await?
+                .is_empty(),
+        )
+    }
+
     async fn names(
         &self,
         company_id: Uuid,

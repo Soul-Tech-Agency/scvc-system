@@ -17,6 +17,12 @@ pub(crate) struct ChangeRecordFilter {
     pub(crate) request_id: Option<Uuid>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct AnonymizedBatch {
+    pub(crate) found: u64,
+    pub(crate) saved: u64,
+}
+
 #[async_trait]
 pub(crate) trait ChangeRecordRepository: Send + Sync {
     async fn register(
@@ -43,5 +49,5 @@ pub(crate) trait ChangeRecordRepository: Send + Sync {
         subject: &PurgedSubject,
         limit: i64,
         now: DateTime<Utc>,
-    ) -> Result<u64, RepositoryError>;
+    ) -> Result<AnonymizedBatch, RepositoryError>;
 }

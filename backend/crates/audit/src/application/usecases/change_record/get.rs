@@ -49,8 +49,11 @@ impl GetChangeRecordUseCase {
 
         let actor_name = actor_names(
             self.actor_directory.as_ref(),
-            actor.company_id(),
-            [(record.actor_kind(), record.actor_id())],
+            [(
+                record.company_id().unwrap_or(actor.company_id()),
+                record.actor_kind(),
+                record.actor_id(),
+            )],
         )
         .await?
         .into_values()
@@ -193,5 +196,33 @@ mod tests {
                 .unwrap();
             assert_eq!(response.actor_name, None);
         }
+    }
+
+    #[tokio::test]
+    async fn names_the_actor_of_a_transfer_among_the_origin_companys_members() {
+        let fake = FakeAudit::new();
+        let directory = FakeActorDirectory::new();
+        let origin = Uuid::now_v7();
+        let destination = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+        directory.add_user(origin, user_id, "Ana Souza");
+        let transfer = ChangeRecord::new(ChangeRecordFields {
+            company_id: Some(origin),
+            other_company_id: Some(destination),
+            ..fields(ActorKind::User, Some(user_id))
+        })
+        .unwrap();
+        fake.state().changes.push(transfer.clone());
+
+        let response = GetChangeRecordUseCase::new(fake, directory.clone())
+            .handle(
+                &restricted(destination, &["change_record:read"]),
+                GetChangeRecordRequest { id: transfer.id() },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.actor_name.as_deref(), Some("Ana Souza"));
+        assert_eq!(directory.calls()[0].2, origin);
     }
 }

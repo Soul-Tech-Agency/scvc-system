@@ -55,10 +55,13 @@ impl ListChangeRecordsUseCase {
             .await?;
         let actor_names = actor_names(
             self.actor_directory.as_ref(),
-            actor.company_id(),
-            page.items
-                .iter()
-                .map(|record| (record.actor_kind(), record.actor_id())),
+            page.items.iter().map(|record| {
+                (
+                    record.company_id().unwrap_or(actor.company_id()),
+                    record.actor_kind(),
+                    record.actor_id(),
+                )
+            }),
         )
         .await?;
         let data = if actor.is_owner() {
@@ -283,6 +286,7 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0.len(), 2);
         assert_eq!(calls[0].1, vec![key_id]);
+        assert_eq!(calls[0].2, company_id);
     }
 
     #[tokio::test]
@@ -338,5 +342,46 @@ mod tests {
             serde_json::json!("[masked]")
         );
         assert_eq!(at_origin.data.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn names_each_actor_among_the_members_of_the_records_own_company() {
+        let fake = FakeAudit::new();
+        let directory = FakeActorDirectory::new();
+        let origin = Uuid::now_v7();
+        let destination = Uuid::now_v7();
+        let origin_user = Uuid::now_v7();
+        let destination_user = Uuid::now_v7();
+        directory.add_user(origin, origin_user, "Ana Souza");
+        directory.add_user(destination, origin_user, "Outro Nome");
+        directory.add_user(destination, destination_user, "Bruno Lima");
+        let transfer = ChangeRecord::new(ChangeRecordFields {
+            company_id: Some(origin),
+            other_company_id: Some(destination),
+            ..fields(ActorKind::User, Some(origin_user))
+        })
+        .unwrap();
+        let own = ChangeRecord::new(ChangeRecordFields {
+            company_id: Some(destination),
+            ..fields(ActorKind::User, Some(destination_user))
+        })
+        .unwrap();
+        fake.state().changes.extend([transfer, own]);
+
+        let response = ListChangeRecordsUseCase::new(fake, directory.clone())
+            .handle(
+                &restricted(destination, &["change_record:read"]),
+                request(ChangeRecordFilter::default()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.actor_names[&origin_user], "Ana Souza");
+        assert_eq!(response.actor_names[&destination_user], "Bruno Lima");
+        let mut companies: Vec<Uuid> = directory.calls().iter().map(|call| call.2).collect();
+        companies.sort();
+        let mut expected = vec![origin, destination];
+        expected.sort();
+        assert_eq!(companies, expected);
     }
 }

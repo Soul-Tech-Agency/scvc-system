@@ -6,7 +6,7 @@
 - **Users:** the owner, and members with `request_record:read`. Desktop; more technical than change records, used rarely.
 - **Route:** `/auditoria/requisicoes` (assumed, A2), detail in a `Sheet` (`?registro=<id>`). Menu: Auditoria > Registros de requisição, owner or `request_record:read`. Both company kinds.
 - **API:** `GET /request-records?page&per_page&from&to&actor_id&route&method&status`, `GET /request-records/{id}`.
-- `RequestRecordData`: `id`, `request_id`, `company_id`, `actor_kind`, `actor_id`, `method`, `route` (template, e.g. `/partners/{id}`, or the raw path when no route matched), `params` (route params and query; `search` and `document` already `[anonymized]`), `status`, `duration_ms`, `ip` (nullable), `user_agent` (nullable), `occurred_at`, `anonymized_at`.
+- `RequestRecordData`: `id`, `request_id`, `company_id`, `actor_kind`, `actor_id`, `method`, `route` (template, e.g. `/partners/{id}`, or the raw path when no route matched), `params` (route params and query; `search` and `document` already `[anonymized]`), `status`, `duration_ms`, `ip` (nullable), `user_agent` (nullable), `occurred_at`, `anonymized` (bool; no anonymization date is returned or shown).
 
 ## Labels
 
@@ -70,7 +70,7 @@ Requisição nº   0193f3...77 (copy)
 ```
 
 - "Ver alterações desta requisição": link to `/auditoria/alteracoes?request_id={request_id}` (period cleared), only with owner or `change_record:read`; for `GET` requests it is not shown (reads change nothing).
-- `ip` or `user_agent` null (anonymized, or an integration): "–" and, when `anonymized_at` is set, the badge "Anonimizado".
+- `ip` or `user_agent` null (anonymized, or an integration): "–" and, when `anonymized` is true, the badge "Anonimizado".
 - Browser parsing is display-only (a small parser in `lib/`, no new dependency; unknown agents show "Outro navegador" with the raw text in the tooltip).
 
 ## States

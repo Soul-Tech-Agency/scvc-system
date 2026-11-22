@@ -80,7 +80,11 @@ pub fn parse_ids(value: Option<&str>) -> Result<Option<Vec<Uuid>>, DomainError> 
         return Ok(None);
     };
     let invalid = || DomainError::invalid("ids", "Requisição inválida.");
-    let parts: Vec<&str> = value.split(',').map(str::trim).collect();
+    let parts: Vec<&str> = value
+        .split(',')
+        .map(str::trim)
+        .take(MAX_PER_PAGE as usize + 1)
+        .collect();
     if parts.len() > MAX_PER_PAGE as usize {
         return Err(invalid());
     }
@@ -150,6 +154,13 @@ mod tests {
                 .map(|e| e.to_string().contains("Requisição inválida.")),
             Some(true)
         );
+    }
+
+    #[test]
+    fn rejects_a_list_far_longer_than_100_ids() {
+        let ids = vec![Uuid::now_v7().to_string(); 10_000].join(",");
+
+        assert!(invalid_ids(&ids));
     }
 
     #[test]

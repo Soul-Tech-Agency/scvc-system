@@ -87,7 +87,14 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn kinds() -> PermissionKinds {
-        PermissionKinds::new([("ticket:create", &[CompanyKind::GrainMerchant][..])])
+        const BOTH: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+        PermissionKinds::new(CATALOG.iter().map(|value| {
+            if *value == "ticket:create" {
+                (*value, &[CompanyKind::GrainMerchant][..])
+            } else {
+                (*value, BOTH)
+            }
+        }))
     }
 
     pub(crate) fn owner(company_id: Uuid) -> Actor {

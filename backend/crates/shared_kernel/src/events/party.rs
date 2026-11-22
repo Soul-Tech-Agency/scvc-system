@@ -45,6 +45,28 @@ impl Event for UserPurged {
     const TYPE: &'static str = "UserPurged";
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserPurgeRequested {
+    pub purge_request_id: Uuid,
+    pub user_id: Uuid,
+    pub channel: Channel,
+    pub destination: String,
+}
+
+impl Event for UserPurgeRequested {
+    const TYPE: &'static str = "UserPurgeRequested";
+}
+
+impl fmt::Debug for UserPurgeRequested {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UserPurgeRequested")
+            .field("purge_request_id", &self.purge_request_id)
+            .field("user_id", &self.user_id)
+            .field("channel", &self.channel)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompanyRemoved {
     pub company_id: Uuid,
@@ -167,6 +189,40 @@ mod tests {
             serde_json::to_value(UserPurged { user_id }).ok(),
             Some(json!({ "user_id": user_id }))
         );
+    }
+
+    #[test]
+    fn user_purge_requested_payload_has_the_request_and_destination() {
+        let purge_request_id = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+
+        assert_eq!(
+            serde_json::to_value(UserPurgeRequested {
+                purge_request_id,
+                user_id,
+                channel: Channel::Email,
+                destination: "ana@example.com".into(),
+            })
+            .ok(),
+            Some(json!({
+                "purge_request_id": purge_request_id,
+                "user_id": user_id,
+                "channel": "email",
+                "destination": "ana@example.com"
+            }))
+        );
+    }
+
+    #[test]
+    fn user_purge_requested_debug_hides_the_destination() {
+        let event = UserPurgeRequested {
+            purge_request_id: Uuid::now_v7(),
+            user_id: Uuid::now_v7(),
+            channel: Channel::WhatsApp,
+            destination: "+5514999999999".into(),
+        };
+
+        assert!(!format!("{event:?}").contains("+5514999999999"));
     }
 
     #[test]

@@ -49,8 +49,11 @@ impl GetRequestRecordUseCase {
 
         let actor_name = actor_names(
             self.actor_directory.as_ref(),
-            actor.company_id(),
-            [(record.actor_kind(), record.actor_id())],
+            [(
+                record.company_id().unwrap_or(actor.company_id()),
+                record.actor_kind(),
+                record.actor_id(),
+            )],
         )
         .await?
         .into_values()

@@ -175,4 +175,19 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
         *code = rebuild(code, code.attempts() + 1, code.used_at());
         Ok(true)
     }
+
+    async fn confirm(
+        &self,
+        id: Uuid,
+        used_at: DateTime<Utc>,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        if !self.mark_used(id, used_at) {
+            return Ok(false);
+        }
+        self.actions.lock().unwrap().push(action.clone());
+        self.events.lock().unwrap().extend_from_slice(events);
+        Ok(true)
+    }
 }

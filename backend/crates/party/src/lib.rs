@@ -14,10 +14,15 @@ pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::{
     CompanySummary, Contact, MemberContact, Membership, PartnerDetails, PartnerSummary,
     UserContact, UserSummary, find_companies, find_member_contacts, find_member_names,
-    find_membership, find_partner_details, find_partners, find_user_by_contact, find_user_contacts,
+    find_membership, find_partner_details, find_partner_ids_including_removed, find_partners,
+    find_user_by_contact, find_user_contacts,
 };
 pub use application::usecases::user::purge_unconfirmed::{
     PurgeUnconfirmedUsersRequest, PurgeUnconfirmedUsersResponse, PurgeUnconfirmedUsersUseCase,
+};
+pub use application::usecases::user::start_scheduled_purges::{
+    StartScheduledUserPurgesRequest, StartScheduledUserPurgesResponse,
+    StartScheduledUserPurgesUseCase,
 };
 pub use infra::http::ApiDoc;
 
@@ -58,4 +63,11 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
 
 pub fn purge_unconfirmed_users_usecase(pool: PgPool) -> PurgeUnconfirmedUsersUseCase {
     infra::database::purge_unconfirmed_users_usecase(pool)
+}
+
+pub fn start_scheduled_user_purges_usecase(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+) -> StartScheduledUserPurgesUseCase {
+    infra::database::start_scheduled_user_purges_usecase(pool, permission_catalog)
 }

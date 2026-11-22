@@ -44,7 +44,7 @@ pub(crate) struct RequestRecordData {
     ip: Option<String>,
     user_agent: Option<String>,
     occurred_at: DateTime<Utc>,
-    anonymized_at: Option<DateTime<Utc>>,
+    anonymized: bool,
 }
 
 impl RequestRecordData {
@@ -64,7 +64,7 @@ impl RequestRecordData {
             ip: record.ip().map(str::to_string),
             user_agent: record.user_agent().map(str::to_string),
             occurred_at: record.occurred_at(),
-            anonymized_at: record.anonymized_at(),
+            anonymized: record.anonymized_at().is_some(),
         }
     }
 }

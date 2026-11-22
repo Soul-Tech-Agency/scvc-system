@@ -5,10 +5,12 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use uuid::Uuid;
 
 use crate::enterprise::entities::PurgedSubject;
+use crate::enterprise::value_objects::SubjectKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GroupedSubject {
     pub(crate) subject_hash: String,
+    pub(crate) kind: SubjectKind,
     pub(crate) replacement_id: Uuid,
     pub(crate) purged_at: DateTime<Utc>,
 }
@@ -27,7 +29,11 @@ pub(crate) trait PurgedSubjectRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError>;
 
-    async fn grouped(&self, limit: i64) -> Result<Vec<GroupedSubject>, RepositoryError>;
+    async fn grouped(
+        &self,
+        after: Option<&GroupedSubject>,
+        limit: i64,
+    ) -> Result<Vec<GroupedSubject>, RepositoryError>;
 
     async fn ungroup(
         &self,

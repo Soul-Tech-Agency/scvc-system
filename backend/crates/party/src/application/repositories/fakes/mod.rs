@@ -1,6 +1,7 @@
 mod company_repository;
 mod member_repository;
 mod partner_repository;
+mod user_purge_request_repository;
 mod user_repository;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -9,13 +10,14 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::entities::{Company, Partner, User};
+use crate::enterprise::entities::{Company, Partner, User, UserPurgeRequest};
 
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) users: Vec<User>,
     pub(crate) companies: Vec<Company>,
     pub(crate) partners: Vec<Partner>,
+    pub(crate) purge_requests: Vec<UserPurgeRequest>,
     pub(crate) actions: Vec<ActionPerformed>,
     pub(crate) events: Vec<EventEnvelope>,
     pub(crate) inbox: Vec<InboxEntry>,
@@ -46,6 +48,22 @@ impl FakeParty {
 
     pub(crate) fn add_partner(&self, partner: Partner) {
         self.state().partners.push(partner);
+    }
+
+    pub(crate) fn add_purge_request(&self, request: UserPurgeRequest) {
+        self.state().purge_requests.push(request);
+    }
+
+    pub(crate) fn purge_request(&self, id: Uuid) -> Option<UserPurgeRequest> {
+        self.state()
+            .purge_requests
+            .iter()
+            .find(|r| r.id() == id)
+            .cloned()
+    }
+
+    pub(crate) fn purge_requests(&self) -> Vec<UserPurgeRequest> {
+        self.state().purge_requests.clone()
     }
 
     pub(crate) fn user(&self, id: Uuid) -> Option<User> {

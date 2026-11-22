@@ -87,7 +87,11 @@ impl ReverseTicketStockUseCase {
             return self.reject(actor, &event, "product_not_found", inbox).await;
         };
         for owner_id in movement.lines().iter().filter_map(|l| l.owner_id) {
-            if !self.partners.exists(company_id, owner_id).await? {
+            if !self
+                .partners
+                .exists_including_removed(company_id, owner_id)
+                .await?
+            {
                 return self.reject(actor, &event, "owner_not_found", inbox).await;
             }
         }
@@ -358,11 +362,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_movement_whose_owner_no_longer_exists_is_rejected() {
+    async fn a_movement_whose_owner_was_purged_is_rejected() {
         let f = Fixture::new();
         posted(&f, TicketStockKind::Entry, 1_000).await;
         let (ticket_id, exit) = posted(&f, TicketStockKind::Exit, 1_000).await;
-        f.directory.remove_partner(f.company_id, f.partner);
+        f.directory.purge_partner(f.company_id, f.partner);
 
         let result = reverse(&f, ticket_id, exit.id()).await;
 
@@ -372,5 +376,18 @@ mod tests {
             "owner_not_found"
         );
         assert!(last::<TicketStockReversed>(&f).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_movement_whose_owner_was_only_removed_is_reversed() {
+        let f = Fixture::new();
+        posted(&f, TicketStockKind::Entry, 1_000).await;
+        let (ticket_id, exit) = posted(&f, TicketStockKind::Exit, 1_000).await;
+        f.directory.remove_partner(f.company_id, f.partner);
+
+        let reversal = reverse(&f, ticket_id, exit.id()).await.unwrap();
+
+        assert_eq!(reversal.origin(), MovementOrigin::Reversal(exit.id()));
+        assert!(last::<TicketStockReversalRejected>(&f).is_none());
     }
 }

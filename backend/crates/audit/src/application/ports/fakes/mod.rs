@@ -7,11 +7,13 @@ use uuid::Uuid;
 
 use super::actor_directory::ActorDirectory;
 
+type DirectoryCall = (Vec<Uuid>, Vec<Uuid>, Uuid);
+
 #[derive(Default)]
 pub(crate) struct FakeActorDirectory {
     users: Mutex<HashMap<(Uuid, Uuid), String>>,
     keys: Mutex<HashMap<(Uuid, Uuid), String>>,
-    calls: Mutex<Vec<(Vec<Uuid>, Vec<Uuid>)>>,
+    calls: Mutex<Vec<DirectoryCall>>,
 }
 
 impl FakeActorDirectory {
@@ -33,7 +35,7 @@ impl FakeActorDirectory {
             .insert((company_id, key_id), name.to_string());
     }
 
-    pub(crate) fn calls(&self) -> Vec<(Vec<Uuid>, Vec<Uuid>)> {
+    pub(crate) fn calls(&self) -> Vec<DirectoryCall> {
         self.calls.lock().unwrap().clone()
     }
 }
@@ -49,7 +51,7 @@ impl ActorDirectory for FakeActorDirectory {
         self.calls
             .lock()
             .unwrap()
-            .push((user_ids.to_vec(), key_ids.to_vec()));
+            .push((user_ids.to_vec(), key_ids.to_vec(), company_id));
         let users = self.users.lock().unwrap();
         let keys = self.keys.lock().unwrap();
         Ok(user_ids

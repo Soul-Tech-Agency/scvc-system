@@ -292,6 +292,11 @@ Decided (2026-11-22, board question 7 and its follow-up): a user's purge needs a
 3. **The 24 hours:** the account works as usual. User `get` returns the scheduled request, so the frontend shows a banner with the date and time and a button to cancel. The user cancels it (`POST /me/purge/cancel`): `Canceled`. A request still `AwaitingCode` can be canceled too.
 4. **Purge:** `StartScheduledUserPurgesUseCase` takes the `Scheduled` requests whose `purge_at` has passed. If the user is by then the only owner of a company (`sole_owner`), the request becomes `Canceled`; otherwise `PurgeUserUseCase` deletes the user, their memberships, and the request, and publishes `UserPurged`.
 
+- **Removed meanwhile** (decided 2026-11-22): a user who removes their account (`DELETE /me`) while the purge is scheduled is still purged at `purge_at`; the removal doesn't cancel the request.
+- **Asking again** while a request awaits its code deletes that request and saves the new one (only the newest code works); the old request gets no audit record of its own.
+- **`purge_at`** is 24 hours after the code was confirmed in `auth` (the `UserPurgeConfirmed` event's `occurred_at`).
+- **Responses:** `POST /me/purge` answers 202 with `{ data: { id, status, channel, purge_at, created_at } }` (`status` `awaiting_code`, `purge_at` `null`); `POST /me/purge/cancel` answers 200 with the same shape, `status` `canceled`, or 404 `not_found` when the user has no request awaiting the code or scheduled; `POST /auth/user-purge-confirmations` answers 200 with `{ data: { purge_request_id, confirmed_at } }`; `GET /me` adds `purge_request` (the same shape) while it is `Scheduled`, `null` otherwise.
+
 - `UserPurgeRequest`: `id`, `user_id` (at most one `AwaitingCode` or `Scheduled` per user), `channel`, `status` (`AwaitingCode`, `Scheduled`, or `Canceled`; stored as `awaiting_code` / `scheduled` / `canceled`), `purge_at` (set when `Scheduled`), `created_at`; table `party.user_purge_requests`, deleted with the user.
 - Each step records an `ActionPerformed`: `party.user_purge_request.register`, `.confirm`, `.cancel`, and `party.user.purge`, with the user in `subject_ids`.
 - Whether the user is told by message when the purge is scheduled or canceled is Pending 2; the code message is the `UserPurgeCode` template (see Templates in `crates/notification/CLAUDE.md`).
@@ -330,7 +335,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | Query | Returns | Used by |
 |---|---|---|
 | `find_partners(company_id, ids)` | `Vec<PartnerSummary>` (`id`, `name`, `types`) of the partners that exist and are not removed | `weighing`, `inventory`, and `finance`, through their `PartnerDirectory` ports |
-| `find_partners_including_removed(company_id, ids)` | the same summaries for the partners that exist, removed or not (absent only when purged) | `inventory`, through its `PartnerDirectory` port, to refuse reversing a movement only for a purged partner (decided 2026-11-22) |
+| `find_partner_ids_including_removed(company_id, ids)` | `Vec<Uuid>` with the ids of the partners that exist, removed or not (absent only when purged) | `inventory`, through its `PartnerDirectory` port, to refuse reversing a movement only for a purged partner (decided 2026-11-22) |
 | `find_partner_details(company_id, ids)` | `Vec<PartnerDetails>` (`id`, `name`, `document`, `state_registration`, `address`) of the partners that exist and are not removed; the document, state registration, and address are the main establishment's | `fiscal`, through its `PartnerDirectory` port |
 | establishments by id (need, with A partner's several CNPJs) | each establishment's `id`, `partner_id`, `document`, `state_registration`, `legal_name`, `address`, `main`, and `deleted_at`, removed ones included (operations keep naming them) | `finance` and `fiscal`, through their ports, with the slice that chooses establishments |
 | `find_member_names(company_id, user_ids)` | `HashMap<Uuid, String>`: the current name of each of those users who is or was a member of the company (removed memberships and removed users included; purged users, purged memberships, and users never members absent) (U2) | `audit`, through its name directory (see The actor's name in `crates/audit/CLAUDE.md`) |
@@ -382,6 +387,7 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 | `party.contact_changes` | pending contact changes; unique `(user_id, channel)` |
 | `party.companies` | companies; `kind` restricted by a `CHECK` constraint to the `CompanyKind` values |
 | `party.company_purge_requests` | purge requests; a partial unique index on `company_id` among the requests `awaiting_code`, `scheduled`, or `exporting`; `CHECK` constraints tying `purge_at` and `canceled_by` to the status; an index on `purge_at` among the `scheduled` ones, for the job |
+| `party.user_purge_requests` | users' own purge requests; deleted with the user (foreign key `ON DELETE CASCADE`); a partial unique index on `user_id` among the requests `awaiting_code` or `scheduled`; a `CHECK` tying `purge_at` to the status; an index on `purge_at` among the `scheduled` ones, for the job |
 | `party.members` | links between users and companies |
 | `party.member_permissions` | permissions of each `Restricted` member |
 | `party.partners` | partners; the `types` column is a non-empty `TEXT[]` whose values are restricted by a `CHECK` constraint to the `PartnerType` values; `state_registration` and `deleted_at` are the only nullable columns |

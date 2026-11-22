@@ -300,15 +300,19 @@ mod tests {
             .unwrap()
             .data;
 
-        ReverseMovementUseCase::new(f.inventory.clone(), f.inventory.clone())
-            .handle(
-                &owner(f.company_id),
-                ReverseMovementRequest {
-                    id: entries[0].id(),
-                },
-            )
-            .await
-            .unwrap();
+        ReverseMovementUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
+        .handle(
+            &owner(f.company_id),
+            ReverseMovementRequest {
+                id: entries[0].id(),
+            },
+        )
+        .await
+        .unwrap();
 
         let balance = f.inventory.balance(f.at(&f.diesel, None, None));
         assert_eq!((balance.quantity, balance.value), (0, 0));

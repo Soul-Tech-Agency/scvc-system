@@ -32,8 +32,8 @@ use crate::adapters::{
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{
-    AuditPartitionsJob, AuthCleanupJob, Job, NotificationRetentionJob, TicketAlertsJob,
-    TicketStockJob, UnconfirmedUsersJob,
+    AuditPartitionsJob, AuditUngroupJob, AuthCleanupJob, Job, NotificationRetentionJob,
+    ScheduledUserPurgesJob, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
 };
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
@@ -88,9 +88,10 @@ fn permission_catalog() -> Arc<[&'static str]> {
 }
 
 fn permission_kinds() -> PermissionKinds {
-    let modules: [(&'static [&'static str], &'static [CompanyKind]); 6] = [
+    let modules: [(&'static [&'static str], &'static [CompanyKind]); 7] = [
         (party::PERMISSIONS, party::COMPANY_KINDS),
         (auth::PERMISSIONS, auth::COMPANY_KINDS),
+        (notification::PERMISSIONS, notification::COMPANY_KINDS),
         (audit::PERMISSIONS, audit::COMPANY_KINDS),
         (inventory::PERMISSIONS, inventory::COMPANY_KINDS),
         (weighing::PERMISSIONS, weighing::COMPANY_KINDS),
@@ -155,6 +156,9 @@ async fn run(
     let outcome = jobs::run_required(&pool, audit_partitions.as_ref()).await?;
     tracing::info!(job = audit_partitions.name(), outcome, "job finished");
 
+    let audit_ungroup = AuditUngroupJob::new(audit::ungroup_purged_users_usecase(pool.clone()));
+    jobs::run_once(&pool, &audit_ungroup).await;
+
     let modules = modules(&pool, &auth_config);
     let api = Middleware::new(
         &config,
@@ -178,6 +182,9 @@ async fn run(
         audit_partitions,
         Arc::new(UnconfirmedUsersJob::new(
             party::purge_unconfirmed_users_usecase(pool.clone()),
+        )),
+        Arc::new(ScheduledUserPurgesJob::new(
+            party::start_scheduled_user_purges_usecase(pool.clone(), permission_catalog()),
         )),
         Arc::new(AuthCleanupJob::new(
             pool.clone(),
@@ -694,7 +701,9 @@ mod tests {
         let expected = [
             "party.UserConfirmed",
             "party.ContactVerified",
+            "party.UserPurgeConfirmed",
             "auth.UserRegistered",
+            "auth.UserPurgeRequested",
             "auth.UserRemoved",
             "auth.UserPurged",
             "auth.CompanyRemoved",
@@ -722,6 +731,23 @@ mod tests {
         let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len());
         assert_eq!(unique, expected.into_iter().collect());
+    }
+
+    #[test]
+    fn every_permission_in_the_catalog_has_its_company_kinds() {
+        let kinds = permission_kinds();
+
+        for value in permission_catalog().iter() {
+            let permission =
+                shared_kernel::value_objects::Permission::new(value, &permission_catalog())
+                    .unwrap();
+            assert!(
+                [CompanyKind::Farm, CompanyKind::GrainMerchant]
+                    .into_iter()
+                    .any(|kind| kinds.applies_to(&permission, kind)),
+                "{value}"
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]

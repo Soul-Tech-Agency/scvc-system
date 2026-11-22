@@ -307,13 +307,17 @@ mod tests {
         f.inventory.set_balance(held, 1_000, 0);
         let transfer = register(&f, purchase(&f, 1_000)).await.unwrap();
 
-        ReverseMovementUseCase::new(f.inventory.clone(), f.inventory.clone())
-            .handle(
-                &owner(f.company_id),
-                ReverseMovementRequest { id: transfer.id() },
-            )
-            .await
-            .unwrap();
+        ReverseMovementUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
+        .handle(
+            &owner(f.company_id),
+            ReverseMovementRequest { id: transfer.id() },
+        )
+        .await
+        .unwrap();
 
         assert_eq!(f.inventory.balance(held).quantity, 1_000);
     }
