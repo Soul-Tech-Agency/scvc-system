@@ -49,7 +49,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 - `Email`, `Phone`, `Document`, and `Address` implement `Debug` by hand and never print their values (`Document` prints only its kind), and so do the events with personal data or secrets (`UserRegistered` prints only `user_id` and `confirmation_channel`; `LoginCodeRequested` leaves out `destination` and `code`), so logging them can't leak personal data.
 - `Permission`: `resource:action`, where the action is `create`, `read`, `update`, or `delete`. `Permission::new(value, catalog: &[&str])` also requires it to be in the catalog `app` builds from every module's `PERMISSIONS`.
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
-- `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, `CompanyPurge`, or `UserPurge` (`sign_up` / `login` / `contact_change` / `company_purge` / `user_purge`; `UserPurge` decided 2026-11-22, see User purge confirmation in `crates/auth/CLAUDE.md`, not built while auth Pending 2 is open).
+- `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, `CompanyPurge`, or `UserPurge` (`sign_up` / `login` / `contact_change` / `company_purge` / `user_purge`; `UserPurge` decided 2026-11-22, see User purge confirmation in `crates/auth/CLAUDE.md`).
 - `TicketStockKind`: `Entry` or `Exit` (`entry` / `exit`).
 - `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer).
 - `MovementKind`: `Entry`, `Exit`, `Transfer`, `Adjustment`, `Loss`, or `Reversal` (`entry` / `exit` / `transfer` / `adjustment` / `loss` / `reversal`). Used by `inventory` (its movements) and `finance` (reading `MovementRegistered`).
@@ -317,8 +317,8 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `UserConfirmed` | `user_id` | `auth` | `party` |
 | `InputPurchaseRejected` | `input_purchase_id`, `company_id`, `code` | `inventory` | `finance` |
 | `ContactVerified` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
-| `UserPurgeRequested` | `user_id`, `channel: Channel`, `destination` | `party` | `auth` |
-| `UserPurgeConfirmed` | `user_id` | `auth` | `party` |
+| `UserPurgeRequested` | `purge_request_id`, `user_id`, `channel: Channel`, `destination` | `party` | `auth` |
+| `UserPurgeConfirmed` | `purge_request_id`, `user_id` | `auth` | `party` |
 | `UserRemoved` | `user_id` | `party` | `auth` |
 | `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit`, `data_export` |
 | `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |

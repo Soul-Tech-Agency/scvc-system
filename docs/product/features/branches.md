@@ -1,6 +1,6 @@
 # A partner's several CNPJs (filiais)
 
-**Status:** decided (Q1 on 2026-11-21; Q2–Q16 on 2026-11-22; follow-ups Q17–Q18 open) · **Modules:** `party` (the partner's CNPJs), `finance` (purchases, sales, contracts, fixations, titles, settlements), `fiscal` (note recipient and received notes), `data_export`; `inventory` and `weighing` unchanged (Q5) · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** decided (Q1 on 2026-11-21; Q2–Q18 on 2026-11-22) · **Modules:** `party` (the partner's CNPJs), `finance` (purchases, sales, contracts, fixations, titles, settlements), `fiscal` (note recipient and received notes), `data_export`; `inventory` and `weighing` unchanged (Q5) · **Company kinds:** `Farm`, `GrainMerchant`
 
 Rules: [party, Partner](../../../backend/crates/party/CLAUDE.md#partner), [party, A partner's several CNPJs](../../../backend/crates/party/CLAUDE.md#a-partners-several-cnpjs), [finance, Title](../../../backend/crates/finance/CLAUDE.md#title), [Settlement](../../../backend/crates/finance/CLAUDE.md#settlement), [Contract](../../../backend/crates/finance/CLAUDE.md#contract), [Fixation](../../../backend/crates/finance/CLAUDE.md#fixation), [Purchase](../../../backend/crates/finance/CLAUDE.md#purchase), [Sale](../../../backend/crates/finance/CLAUDE.md#sale), [fiscal, Choosing a note's tax rule](../../../backend/crates/fiscal/CLAUDE.md#choosing-a-notes-tax-rule), [Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale), [Keeping a note issued elsewhere](../../../backend/crates/fiscal/CLAUDE.md#keeping-a-note-issued-elsewhere), [inventory, Stock and owners](../../../backend/crates/inventory/CLAUDE.md#stock-and-owners), [tax-reform-calculator](tax-reform-calculator.md).
 
@@ -14,7 +14,7 @@ A producer or a buyer often works with more than one CNPJ (filiais, or a firm pe
 - **2026-11-22**, decided by the user (Q2, Q4–Q16 with the recommended options; Q3 as below), written in [party, A partner's several CNPJs](../../../backend/crates/party/CLAUDE.md#a-partners-several-cnpjs):
   - **Q2:** one partner with a list of establishments, each with its document, state registration, address, and legal name; one is main; the partner keeps one name, phone, and types.
   - **Q3:** CNPJs of the same root (matriz and filiais) and the same CPF with different state registrations are allowed; CPFs of different people in one partner are not, nor any CPF and CNPJ mixed: every establishment has the same root (`Document::root()`). Rejected: any CNPJ or CPF mixed.
-  - **Q4:** an establishment is a document plus a state registration; uniqueness per pair within the company (follow-up: Q17).
+  - **Q4:** an establishment is a document plus a state registration; uniqueness per pair within the company, and a document in one partner only (Q17).
   - **Q5:** the stock is per partner, one balance whatever establishment each operation names; `inventory` and `weighing` don't change.
   - **Q6:** chosen on purchases and sales, purchase and sale contracts (as default), and fixations; the other titles (withdrawal fee, freight, input purchase, manual) take the main one and can be edited.
   - **Q7:** the chosen establishment can change while the title has no settlement and the operation has no note `Processing` or `Authorized`.
@@ -27,6 +27,8 @@ A producer or a buyer often works with more than one CNPJ (filiais, or a firm pe
   - **Q14:** users read "CNPJs e inscrições" on the partner screen and "CNPJ/CPF da nota" on operations.
   - **Q15:** the texts of AC-2, AC-4, and AC-17 are approved.
   - **Q16:** in the backlog right after contracts (#10), before fiscal goes to production (#11).
+  - **Q17:** a CPF or CNPJ belongs to one partner only: it can't be added to another partner, whatever the state registration. Rejected: allowed when the pair differs.
+  - **Q18:** the text of `document_root_mismatch` is approved.
 
 Below, "estabelecimento" is the working name for one of the partner's documents with its own data (`PartnerEstablishment` in code); users read "CNPJs e inscrições" and "CNPJ/CPF da nota" (Q14).
 
@@ -44,12 +46,12 @@ Written for the decided answers.
 
 ## Acceptance criteria
 
-Texts in quotes are what the user reads; approved (Q15), except the text of `document_root_mismatch` (Q18).
+Texts in quotes are what the user reads; approved (Q15, Q18).
 
 ### Registering (US-1, US-7), `party`
 
-- **AC-1** Given a partner, when a user with `partner:update` adds a CNPJ with its state registration (digits or `ISENTO`, optional), address, and legal name (default: the partner's name), then the partner has one more estabelecimento ([party, A partner's several CNPJs](../../../backend/crates/party/CLAUDE.md#a-partners-several-cnpjs); Q2, Q3, Q13). Its document has the same root as the partner's others (the same CPF, or a CNPJ with the same first 8 digits); otherwise 422 `document_root_mismatch` "Todos os CPF/CNPJ do parceiro precisam ser do mesmo CPF ou da mesma raiz de CNPJ." (Q3, text Q18).
-- **AC-2** Given a document with a state registration already used by any estabelecimento not removed of any partner of the company (no state registration counts as one value), when a user adds it, then 422 `document_in_use` "Já existe um parceiro com este CPF ou CNPJ." (Q4); the same CPF with another state registration in the same partner is accepted; in another partner, Q17 (until decided, `document_in_use`).
+- **AC-1** Given a partner, when a user with `partner:update` adds a CNPJ with its state registration (digits or `ISENTO`, optional), address, and legal name (default: the partner's name), then the partner has one more estabelecimento ([party, A partner's several CNPJs](../../../backend/crates/party/CLAUDE.md#a-partners-several-cnpjs); Q2, Q3, Q13). Its document has the same root as the partner's others (the same CPF, or a CNPJ with the same first 8 digits); otherwise 422 `document_root_mismatch` "Todos os CPF/CNPJ do parceiro precisam ser do mesmo CPF ou da mesma raiz de CNPJ." (Q3, Q18).
+- **AC-2** Given a document with a state registration already used by any estabelecimento not removed of any partner of the company (no state registration counts as one value), when a user adds it, then 422 `document_in_use` "Já existe um parceiro com este CPF ou CNPJ." (Q4); the same CPF with another state registration in the same partner is accepted; the same document in another partner is `document_in_use` whatever the state registration (Q17).
 - **AC-3** Given a partner, then exactly one estabelecimento is the main one; it is the default wherever one is chosen (AC-6, AC-9), and the partner's list and search show and find every document of the partner ([party, Partner](../../../backend/crates/party/CLAUDE.md#partner), `search`).
 - **AC-4** Given an estabelecimento used in an operation, when a user removes it, then it stays on the records that used it and can't be chosen again; the main one can't be removed until another is marked main ("Escolha outro CNPJ principal antes de remover este.") (Q11).
 - **AC-5** Given the release that brings this feature, then every existing partner has one estabelecimento with the document, state registration, and address it has today, marked main, and every existing operation keeps meaning that document; no record changes value or status ([backend, Changing what is already in production](../../../backend/CLAUDE.md#changing-what-is-already-in-production); Q10).
@@ -94,16 +96,6 @@ Texts in quotes are what the user reads; approved (Q15), except the text of `doc
 - Splitting one purchase, sale, or fixation between two CNPJs: register two.
 - Producer's notes the system issues (the producer issues his own); notes of a sale a fixar (backlog #15).
 - Grouping different partners as an economic group.
-
-## Open questions
-
-Follow-ups from the 2026-11-22 decisions:
-
-17. **The same document in two partners?** Q4 makes the establishment a document plus a state registration, unique per pair within the company. May a CPF (or CNPJ) already used by partner A be added to partner B with another state registration?
-   - (a) No: a document belongs to one partner of the company; another state registration of it is added to that partner.
-   - (b) Yes, as long as the pair differs.
-   - **Recommended: (a)**: the point of the feature is one producer, one stock and one history; (b) brings back the duplicate the feature removes. Until decided, it is `document_in_use` ([party, Pending 2](../../../backend/crates/party/CLAUDE.md#pending-do-not-implement-until-defined)).
-18. **Text of `document_root_mismatch`** (Q3): "Todos os CPF/CNPJ do parceiro precisam ser do mesmo CPF ou da mesma raiz de CNPJ." **Recommended:** approve.
 
 ## Contradictions and impacts found
 
