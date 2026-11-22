@@ -37,7 +37,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Lousa (o preço em vigor a partir de um momento) | `BoardPrice` |
 | Retirada (o produtor tira o grão dele do armazém) | `Withdrawal` |
 | Taxa de secagem e limpeza (cobrada por saca na retirada) | `drying_cleaning_fee_per_sack` |
-| Acréscimo na compra para retirada (R$ 10,00 por saca) | `withdrawal_markup_per_sack` |
+| Acréscimo na compra de grão pelo produtor (R$ 10,00 por saca) | `withdrawal_markup_per_sack` |
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |
 | Frete / CIF / FOB | `Freight` / `FreightTerms::Cif` / `FreightTerms::Fob` |
@@ -55,11 +55,11 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 `finance` follows every stock movement through `inventory`'s `MovementRegistered` event. **The rules are in `docs/stock-and-pricing.md` (in this module): read it when working on purchases, sales, contracts, or fixations.** In short:
 
-- A producer's grain is just his balance in `inventory`, never split by ticket: he can sell or withdraw up to what he has.
+- A producer's grain is just his balance in `inventory`, never split by ticket. He can sell to the company only what he has, but he can withdraw more, and his balance goes negative (decided 2026-11-23, #32; see Negative balances in `crates/inventory/CLAUDE.md`).
 - A `Purchase` (the company buying a producer's grain) is registered here, in one step, with its price (the lousa in effect plus an adicional, or the producer's purchase contract) and, optionally, the installments of its payable. Under a purchase contract a fixar (`PartialFixations`), each delivery is such a purchase, registered without a price (`Pending`): the grain becomes the company's on delivery, and the contract's fixations price it later; under a contract a fixar created before #29 (`PerPurchase`), each fixation is a purchase, and the grain becomes the company's when the producer fixes. `inventory` then moves the grain from the producer to the company's own stock with a `Purchase` transfer; if the producer no longer has it, the purchase is canceled.
-- An exit from a producer's balance is a `Withdrawal`: he takes his own grain and pays the drying and cleaning fee per saca (`drying_cleaning_fee_per_sack`), a receivable.
+- An exit from a producer's balance is a `Withdrawal`: he takes his own grain and pays the drying and cleaning fee per saca (`drying_cleaning_fee_per_sack`), a receivable. One `Withdrawal` for the movement's whole quantity, also when it takes his balance below 0, with the fee on the whole quantity (#32 N8; when the fee is charged: Pending 2); no sale is created for the part above his balance (#32 N7).
 - An exit from the company's own stock is a `Sale` to the movement's buyer: priced by a typed price (the buyer's) or by the buyer's sale contract, it generates the receivable (for a sale contract a fixar, one receivable per fixation).
-- A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: the grain he buys when he wants to withdraw more than he has, at the lousa in effect at that moment (`BoardPrice`) plus `withdrawal_markup_per_sack`.
+- A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: grain he agrees to buy instead of owing it, optional since #32 N7 (a withdrawal above his balance no longer needs it), at the lousa in effect at that moment (`BoardPrice`) plus `withdrawal_markup_per_sack`.
 - A transfer with purpose `Correction` is neither a purchase nor a sale: it only fixes whose grain it is.
 - A reversal (of a ticket's movement, or of a `Purchase` or `Sale` transfer) cancels the withdrawal, sale, or purchase it undoes and removes its title.
 - A purchase or sale without all its prices waits (`Pending`) and generates its title once the prices arrive.
@@ -345,7 +345,7 @@ One per company, created with the defaults the first time it is read.
 | Field | Type | Rules |
 |---|---|---|
 | company_id | `Uuid` | the primary key |
-| withdrawal_markup_per_sack | `i64` | cents, greater than or equal to 0; what a producer pays above the lousa for grain he buys to withdraw; default `1000` (R$ 10,00) |
+| withdrawal_markup_per_sack | `i64` | cents, greater than or equal to 0; what a producer pays above the lousa for grain he buys from the company (a `Sale` transfer to him, optional since #32 N7); default `1000` (R$ 10,00) |
 | drying_cleaning_fee_per_sack | `Option<i64>` | cents, greater than or equal to 0; the default drying and cleaning fee of a withdrawal; while it isn't set, withdrawals wait as `Pending`. Once set, it can't go back to `None` (decided 2026-11-22, board question 40): 0 means no fee (`DomainError::Invalid` on `drying_cleaning_fee_per_sack`, "Informe a taxa. Use 0 para não cobrar.", approved) |
 
 ### Category
@@ -655,3 +655,4 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
    - G6: what fixation remove does to the items it priced on a `Reverted` purchase (the rule today sends their purchases back to `Pending`).
    - G7: a reverted delivery whose fixation's payable already has a settlement, which fixation remove refuses (`title_has_settlements`): what the user does then.
    G1 itself is built (`ApplyMovementUseCase` makes such a purchase `Reverted` and changes nothing else); what G5–G7 ask is not, until decided.
+2. **When the drying and cleaning fee is charged, follow-up of #32 N8** (`docs/product/features/negative-grain-balance.md`, at the repository root): N8 decided the fee stays on the whole withdrawn quantity, as built, including the part above the producer's balance. Still open: whether the business charges it when the grain enters (a fee on delivery) or when it leaves (today). Nothing changes until decided.

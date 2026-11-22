@@ -66,7 +66,7 @@ Rules in [finance, Installment](../../../backend/crates/finance/CLAUDE.md#instal
 
 Rules in [inventory, StockBalance](../../../backend/crates/inventory/CLAUDE.md#stockbalance), [Stock and owners](../../../backend/crates/inventory/CLAUDE.md#stock-and-owners), [Quantities](../../../backend/crates/inventory/CLAUDE.md#quantities).
 
-- **AC-19** Given balances of `Grain` products, then the metrics are, per product, the total quantity in the company, split into "Próprio" (`owner_id` `None`) and "De terceiros" (every partner), all harvests and sem safra together, in sacas with one decimal (Q2, Q4).
+- **AC-19** Given balances of `Grain` products, then the metrics are, per product, the total quantity in the company, split into "Próprio" (`owner_id` `None`) and "De terceiros" (every partner), all harvests and sem safra together, in sacas with one decimal (Q2, Q4). Since #32 (decided 2026-11-23, N10), these are net sums, so a negative grain balance lowers them, and a metric "Produtores devendo" shows the sum of the partners' negative balances per product ([negative-grain-balance](negative-grain-balance.md), AC-12).
 - **AC-20** Given a product whose balances are all zero, or a removed product, then it doesn't appear in lists and charts (board question 21, decided 2026-11-22: the same default as `GET /stock-balances`); a card over that one product: Q17.
 - **AC-21** Given no grain in stock, then a card of stock shows "Nenhum grão em estoque."
 - **AC-22** Given products outside `Grain` (inputs), then they have no metric (Q2).

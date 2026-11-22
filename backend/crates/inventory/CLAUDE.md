@@ -35,6 +35,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Local | the company (`company_id`) |
 | Dono | `owner_id` (a `party` partner) |
 | Saldo | `StockBalance` |
+| Saldo negativo (grão que o dono deve) | a `Grain` `StockBalance` with `quantity` below 0 |
 | Comprador (na saída de venda) | `counterparty_id` |
 
 ## Quantities
@@ -47,7 +48,14 @@ Business terms (as users say them, in Portuguese) and their names in code.
 - Stock is kept per company (the location), product, and owner, and grain also per harvest (see Harvests). A movement happens in the active company; only a transfer between companies also reaches another one (see Transfer between companies).
 - The owner is a `party` partner (`owner_id`). `None` means the company's own stock.
 - `inventory` stores only partner ids and never reads `party`'s tables. A movement checks its owners through the `PartnerDirectory` port (see Ports); the frontend gets partner names from `party`'s API.
-- The balance of a product for an owner is never negative. A movement that would make it negative is rejected, and nothing is written.
+- **Negative balances (decided 2026-11-23, #32, `docs/product/features/negative-grain-balance.md` at the repository root):**
+
+| Product | May its balance go negative? | Rule |
+|---|---|---|
+| category `Grain` (N1) | yes, for any owner, the company's own stock included (N2) | every grain movement may take a balance below 0 (outbound tickets, manual exits, losses, adjustment decreases, transfers of any purpose or between companies, reversals: N3, N6), except a `Purchase` transfer, which still needs the producer's quantity (N5, see Purchases). No limit and no refusal: the warnings are the frontend's (N9) |
+| any other category, `Seed` included (N1) | never | a movement that would make a balance negative is `DomainError::Rule` with code `insufficient_stock`, and nothing is written |
+
+- A grain balance below 0 is grain its owner owes (e.g., a producer who withdrew more than he delivered); later entries add to it as to any balance. Netting harvests (a negative harvest against a positive one) is a `Correction` transfer made by a user; nothing does it automatically.
 
 ## Entities
 
@@ -138,8 +146,8 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 | product_id | `Uuid` | |
 | owner_id | `Option<Uuid>` | `None` = the company's own stock |
 | harvest_id | `Option<Uuid>` | only for `Grain` products: the harvest; `None` = sem safra, and always `None` for other products |
-| quantity | `i64` | greater than or equal to 0 |
-| value | `i64` | only for products outside `Grain`: the stock's value in cents, for the average cost (see Average cost); always 0 for grain |
+| quantity | `i64` | greater than or equal to 0 for products outside `Grain`; any sign for `Grain` (see Stock and owners) |
+| value | `i64` | only for products outside `Grain`: the stock's value in cents, for the average cost (see Average cost); always 0 for grain; never negative |
 
 ### Value objects
 
@@ -181,7 +189,7 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 
 - **Grain is kept per harvest.** A balance of a `Grain` product also has a `harvest_id`: a harvest of the product's crop, or `None` (sem safra). João's soybean of 2024/25 and of 2025/26 are two balances.
 - **An inbound ticket** goes to the company's harvest of the product's crop whose period contains the date of the ticket's `occurred_at` (its second weighing, in Brasília time), not the date it reached the system, so a retroactive ticket falls in the right harvest. When no harvest contains that date, it goes in without one (`None`), to be fixed with a `Correction` transfer.
-- **An outbound ticket** comes out of the most recent harvest of the product's crop (latest `starts_on`) that started on or before that date and in which the owner has enough for the whole quantity; failing that, of the owner's balance without harvest. If none has enough, it is `insufficient_stock`. A user can choose another harvest for the ticket in `weighing`.
+- **An outbound ticket** comes out of the most recent harvest of the product's crop (latest `starts_on`) that started on or before that date and in which the owner has enough for the whole quantity; failing that, of the owner's balance without harvest. If none has enough, the whole quantity comes out of the most recent harvest of the crop that started on or before that date, or, when there is none, of the balance without harvest, which goes negative: one line, never split across harvests (decided 2026-11-23, #32 N4). A user can choose another harvest for the ticket in `weighing`, and the exit comes out of it even if it goes negative.
 - **Other movements of grain** carry the harvest the user chooses, or `None`. The frontend suggests one by the same rules as tickets (for an exit, the most recent harvest), and the user can pick an earlier one. A `Purchase` or `Sale` transfer keeps the harvest on both lines; a `Correction` can change it.
 - **Other products** (fuel, fertilizer, seeds, parts...) aren't kept per harvest: their lines and balances have `harvest_id` `None`. An `Exit` or a `Loss` of one can say which harvest the item was used in (`used_in_harvest_id`, optional), so the company knows how much of each item went to each harvest; the same stock can be used in several harvests.
 - Changing a harvest's dates doesn't move stock already in it.
@@ -194,6 +202,7 @@ Products outside `Grain` (fuel, fertilizer, seeds, parts...) are valued at the w
 - A negative line (an `Exit`, a `Loss`, an `Adjustment` decrease, a `Transfer`'s origin) takes `round(value × moved quantity / quantity)` out of its balance (half up, computed in `i128`); that is the line's `cost`, and a `Transfer`'s destination line adds the same amount to its balance.
 - A `Reversal`'s lines carry the reversed lines' costs with their signs flipped: the reversal of an `Entry` takes the entry's cost out, and that of an `Exit` puts its cost back.
 - When a balance's quantity reaches 0, its value becomes 0, so rounding leftovers don't pile up. The value is never negative: a reversal that would take out more than there is leaves it at 0.
+- Only grain can go negative (see Stock and owners), and grain has no value here, so a valued balance never has a negative quantity and the average cost is never computed over one.
 - The cost of an `Exit` or a `Loss` with a `used_in_harvest_id` is what that harvest spent on the item (see the harvest `costs` usecase).
 
 Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R$ 6.300,00: 3,000 L worth R$ 18.300,00, an average of R$ 6,10 per liter. An exit of 1,200 L used in Soja 2025/26 costs R$ 7.320,00, which goes to that harvest, and 1,800 L worth R$ 10.980,00 remain.
@@ -208,7 +217,7 @@ A purchase typed wrong is undone by reversing any of its entries (see Reversing 
 
 A grain purchase is registered in `finance`, with its price and payment, which publishes `PurchaseRegistered`. `RegisterPurchaseTransferUseCase` carries it out: a `Transfer` with purpose `Purchase`, origin `Purchase(purchase_id)`, and the event's `occurred_at`, whose lines take the event's `quantity` from `(producer_id, harvest_id)` and add it to the company's own stock in the same harvest.
 
-- It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
+- It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`): a purchase is the one grain movement that never makes a balance negative (decided 2026-11-23, #32 N5). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
 - A purchase registered by mistake is undone by reversing its transfer (see Reversing a movement).
 - A delivery under a purchase contract a fixar (decided 2026-11-22, #29) is such a purchase, registered without a price: the transfer is the same, and the grain is the company's from then; the producer gets it back only by reversing the transfer. Nothing changes in this module.
 
@@ -229,7 +238,7 @@ A purpose whose lines don't match its row is `DomainError::Invalid` with field `
 A `Purchase` or `Sale` transfer, or an input purchase's entry, registered by mistake is undone with `ReverseMovementUseCase` (`POST /movements/{id}/reverse`):
 
 - Only for a `Transfer` with purpose `Purchase` or `Sale`, or an `Entry` with origin `InputPurchase`, that wasn't reversed yet; otherwise `DomainError::Rule` with code `movement_not_reversible`. A `Correction` is undone with another `Correction`, and a ticket's movement through `weighing`.
-- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). Every partner owning a line (`owner_id` set) must still exist in the company, removed (soft-deleted) or not, checked with `PartnerDirectory::exists_including_removed`: only a purged partner is refused, and a removed partner's movements can be reversed (decided 2026-11-22, audit questions from Dev C). A purged partner is `UseCaseError::NotFound("partner")` (404 `not_found`, no text of its own), and nothing is written (decided 2026-11-22, partner purge review and block L: accepting it would give a balance back to a purged partner, which party's purge rule prevents). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
+- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). Every partner owning a line (`owner_id` set) must still exist in the company, removed (soft-deleted) or not, checked with `PartnerDirectory::exists_including_removed`: only a purged partner is refused, and a removed partner's movements can be reversed (decided 2026-11-22, audit questions from Dev C). A purged partner is `UseCaseError::NotFound("partner")` (404 `not_found`, no text of its own), and nothing is written (decided 2026-11-22, partner purge review and block L: accepting it would give a balance back to a purged partner, which party's purge rule prevents). A grain reversal is written even if a balance goes negative (e.g., the company already sold the grain it bought; decided 2026-11-23, #32 N6). For a product outside `Grain` (an input purchase's entries), if a balance no longer has the quantity, it is `insufficient_stock`, and nothing is written.
 - `finance` then cancels the purchase, the sale, or the input purchase and removes its title; if the title already has settlements, it keeps both, marked `Reverted`. To undo a purchase already paid, remove the settlement first (estorno da baixa), then reverse the transfer.
 
 ## Transfer between companies
@@ -249,12 +258,12 @@ A `Transfer` whose destination line is in another company moves stock from the a
 
 `PostTicketStockUseCase`:
 1. It checks, in this order, and at the first failure answers `TicketStockRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); it is measured in kilograms (`product_unit_not_kilogram`); the owner exists in the company, checked with `PartnerDirectory` (`owner_not_found`); for a `Grain` product, the event's `harvest_id`, when set, is a harvest of the company of the product's crop, not removed (`harvest_not_found`).
-2. Otherwise, it registers the `Entry` or `Exit` (origin `Ticket(ticket_id)`; `occurred_at` = the event's, or now if that is in the future; for an `Exit`, `counterparty_id` = the event's; one line with the product, the owner, `quantity_grams` with the kind's sign, and, for a `Grain` product, the event's `harvest_id` or else the one Harvests gives) and answers `TicketStockPosted` with the movement's id, in the same transaction. If an `Exit` hits `insufficient_stock` (see Concurrency), the movement is not written, and it answers `TicketStockRejected` with that code.
+2. Otherwise, it registers the `Entry` or `Exit` (origin `Ticket(ticket_id)`; `occurred_at` = the event's, or now if that is in the future; for an `Exit`, `counterparty_id` = the event's; one line with the product, the owner, `quantity_grams` with the kind's sign, and, for a `Grain` product, the event's `harvest_id` or else the one Harvests gives) and answers `TicketStockPosted` with the movement's id, in the same transaction. An `Exit` of a `Grain` product is always written, even if the balance goes negative (see Stock and owners and Harvests). If an `Exit` of a product outside `Grain` hits `insufficient_stock` (see Concurrency), the movement is not written, and it answers `TicketStockRejected` with that code.
 
 `ReverseTicketStockUseCase`:
 1. If the movement in `movement_id` was already reversed, it answers `TicketStockReversed` with that reversal's id and does nothing else.
 2. It checks that the movement is an `Entry` or `Exit` with origin `Ticket` of that ticket in the company (`movement_not_found`), that its product isn't removed (`product_not_found`), and that its line's owner, when set, still exists in the company, removed or not, checked with `PartnerDirectory::exists_including_removed` (`owner_not_found` only for a purged partner, decided 2026-11-22, block L and audit questions from Dev C: a purged partner's balance never comes back), and answers `TicketStockReversalRejected` with the code at the first failure.
-3. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. Reversing an `Entry` takes the quantity back out of the owner's balance: if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
+3. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. Reversing an `Entry` takes the quantity back out of the owner's balance: for a `Grain` product it is written even if the balance goes negative (#32 N6); for a product outside `Grain`, if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.
 
@@ -264,7 +273,7 @@ Approved by the user (2026-11-22, board question 11):
 
 | Code | Text |
 |---|---|
-| `insufficient_stock` | Saldo insuficiente. |
+| `insufficient_stock` | Saldo insuficiente. (products outside `Grain`, and a grain purchase; see Stock and owners) |
 | `harvest_overlap` | Já existe uma safra desta cultura neste período. |
 | `harvest_has_stock` | A safra ainda tem saldo em estoque. |
 | `harvest_in_use` | A safra já foi usada em movimentos e não pode ser apagada. |
@@ -329,8 +338,8 @@ Decided (2026-11-22, U1): product and harvest `list` take `ids`, a comma-separat
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| list | owner or `stock_balance:read` | each balance with its `value` and `average_cost`: cents per kg, L, or unit (the product's `MeasurementUnit`), `value × 1000 / quantity` for kg and L and `value / quantity` for units, rounded half up, for display only; the stock keeps using `value` and `quantity` (decided 2026-11-22, board question 12). By default it hides balances with quantity 0 and balances of removed products or harvests; `include_hidden=true` shows them too (decided 2026-11-22, board question 21). Filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, and the product's `category` and `subcategory` |
-| summary | owner or `stock_balance:read` | `SummarizeStockUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For each `Grain` product, all harvests and sem safra together: the total quantity, the company's own (`owner_id` `None`), and the partners' (every other owner), in grams. Totals only: no owner. Products with all balances zero, and removed products and harvests, don't appear (board question 21, as `list`'s default). Integration keys holding `stock_balance:read` may call it |
+| list | owner or `stock_balance:read` | each balance with its `value` and `average_cost`: cents per kg, L, or unit (the product's `MeasurementUnit`), `value × 1000 / quantity` for kg and L and `value / quantity` for units, rounded half up, for display only; the stock keeps using `value` and `quantity` (decided 2026-11-22, board question 12). By default it hides balances with quantity 0 and balances of removed products or harvests; `include_hidden=true` shows them too (decided 2026-11-22, board question 21). Negative grain balances are never hidden by default: only quantity 0 is (decided 2026-11-23, #32 N9). Filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, the product's `category` and `subcategory`, and `negative` (`true`: only balances with quantity below 0; the "Saldos negativos" filter, #32 N9) |
+| summary | owner or `stock_balance:read` | `SummarizeStockUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For each `Grain` product, all harvests and sem safra together: the total quantity, the company's own (`owner_id` `None`), and the partners' (every other owner), in grams, each a net sum of the balances, so a negative balance lowers it; and `partners_owing`: the sum of the partners' balances below 0, as a quantity of 0 or less ("Produtores devendo", decided 2026-11-23, #32 N10). Totals only: no owner. Products with all balances zero, and removed products and harvests, don't appear (board question 21, as `list`'s default). Integration keys holding `stock_balance:read` may call it |
 | get / register / update / remove / purge | — | not exposed |
 
 ## Concurrency
@@ -340,13 +349,14 @@ Each line updates its balance with a single guarded SQL statement. The one excep
 - First, the movement takes `SELECT ... FOR SHARE` on the products and the harvests it uses, ordered by id. Product and harvest `remove` and `purge` take `FOR UPDATE` on their row, so their "no stock" or "never used" check can't pass while a movement is being written.
 
 - Increase: `INSERT ... ON CONFLICT (company_id, product_id, owner_id, harvest_id) DO UPDATE SET quantity = stock_balances.quantity + EXCLUDED.quantity`.
-- Decrease: `UPDATE ... SET quantity = quantity - $q WHERE ... AND quantity >= $q`. If no row is affected, the stock is insufficient: return `DomainError::Rule` with code `insufficient_stock` and roll back the whole movement.
+- Decrease of a product outside `Grain`, and of a `Purchase` transfer's origin: `UPDATE ... SET quantity = quantity - $q WHERE ... AND quantity >= $q`. If no row is affected, the stock is insufficient: return `DomainError::Rule` with code `insufficient_stock` and roll back the whole movement.
+- Decrease of any other grain line (see Stock and owners): `INSERT ... ON CONFLICT (company_id, product_id, owner_id, harvest_id) DO UPDATE SET quantity = stock_balances.quantity + EXCLUDED.quantity`, with the negative quantity, so a missing or short balance becomes negative; no guard.
 - To match the company's own stock (`owner_id` is `NULL`), compare with `owner_id IS NOT DISTINCT FROM $n`, never with `=`, which is never true for `NULL`. The same goes for `harvest_id`, which is `NULL` for grain without harvest and for every other product.
 - A movement with two lines touches two balances. Lock and update them in the canonical order `(company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST)`, so that two opposite transfers can't deadlock.
 - For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease's cost is `round(value::numeric * $q / quantity)` (half up, in `numeric`) from the locked row, and the `UPDATE ... WHERE quantity >= $q` sets `value` to `GREATEST(value - cost, 0)`, or 0 when the quantity reaches 0.
 - Harvest overlap is checked without a database extension: harvest `register` and `update` take `pg_advisory_xact_lock(hashtextextended('inventory.harvest:' || company_id || ':' || crop, 0))`, then look for an overlapping harvest of the same crop not removed (`harvest_overlap`), then write, in one transaction.
-- `stock_balances` also has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net.
-- An outbound ticket's harvest choice (see Harvests) first takes `FOR SHARE` on every candidate harvest, by id, then `FOR UPDATE` on all the producer's candidate balances (those harvests and sem safra) in the canonical order, and only then picks one; its decrease is still guarded by `quantity >= $q`.
+- `stock_balances` also has a check that the quantity is not negative for products outside `Grain`, and `CHECK (value >= 0)`, as a safety net (see Tables).
+- An outbound ticket's harvest choice (see Harvests) first takes `FOR SHARE` on every candidate harvest, by id, then `FOR UPDATE` on all the producer's candidate balances (those harvests and sem safra) in the canonical order, and only then picks one (a harvest with enough, else the fallback of Harvests); for a grain product its decrease has no guard, for any other it is guarded by `quantity >= $q`.
 
 ## Ports
 
@@ -366,7 +376,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `find_products_including_removed(company_id, ids)` | `Vec<(ProductSummary, bool)>`: the same summaries for the products that exist, removed or not, with `true` when removed | `finance`, through its `ProductCatalog` port (names for titles of movements whose product was removed since) |
 | `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
 | `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
-| `owner_has_stock(company_id, owner_id)` | `bool`: whether the partner owns a balance with quantity other than 0 in the company (any product or harvest, removed or not) | `party`, through its `StockDirectory` port, before purging a partner (board question 25) |
+| `owner_has_stock(company_id, owner_id)` | `bool`: whether the partner owns a balance with quantity other than 0 in the company (any product or harvest, removed or not), negative grain balances included (#32 N12) | `party`, through its `StockDirectory` port, before purging a partner (board question 25) |
 | `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
@@ -414,7 +424,7 @@ All tables live in the `inventory` schema (see Migrations in `backend/CLAUDE.md`
 | `inventory.harvests` | harvests; unique `(company_id, name)` among those not removed; `CHECK (ends_on >= starts_on)`; overlaps are prevented by the usecase under an advisory lock (see Concurrency), not by an exclusion constraint, so the module needs no extension |
 | `inventory.movements` | the ledger's headers; rows are only inserted; `origin` and `origin_id` (`NULL` only for `manual`), with a `CHECK` tying the origin to the kind; `CHECK` constraints tying `transfer_purpose`, `reason`, `counterparty_id`, and `used_in_harvest_id` to the kind; unique `origin_id` among the `purchase` origins and among the `reversal` origins (partial unique indexes); indexes on `(company_id, occurred_at)`, `(origin, origin_id)`, and `used_in_harvest_id`; foreign key `used_in_harvest_id` → `harvests` |
 | `inventory.movement_lines` | one row per balance a movement changes; primary key `(movement_id, line)`, where `line` is 1 for the origin and 2 for a transfer's destination; copies the movement's `occurred_at` and `created_at`; foreign keys to `products` and `harvests`; `CHECK (quantity <> 0)`; indexes on `(company_id, created_at DESC, movement_id DESC)`, `(company_id, product_id)`, `owner_id`, and `harvest_id` |
-| `inventory.stock_balances` | current balances; unique `(company_id, product_id, owner_id, harvest_id)` with `NULLS NOT DISTINCT` (PostgreSQL 15+), because `owner_id` is `NULL` for the company's own stock and `harvest_id` for stock without harvest; foreign keys to `products` and `harvests`; `CHECK (quantity >= 0)` and `CHECK (value >= 0)` |
+| `inventory.stock_balances` | current balances; unique `(company_id, product_id, owner_id, harvest_id)` with `NULLS NOT DISTINCT` (PostgreSQL 15+), because `owner_id` is `NULL` for the company's own stock and `harvest_id` for stock without harvest; foreign keys to `products` and `harvests`; `CHECK (value >= 0)`; the quantity may be negative only for `Grain` products (decided 2026-11-23, #32): the old `CHECK (quantity >= 0)` is widened, never narrowed, and no existing row is changed or deleted to do it (N13). The row has no category today; how the database knows a balance is grain (a column copied from the product, a trigger, or the check dropped and the rule kept in the usecase and the guarded statements) is the Database Architect's choice, under Changing what is already in production in `backend/CLAUDE.md` |
 | `inventory.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
 
 A `CHECK` constraint passes when its expression evaluates to `NULL`. So, in the `(category, subcategory)` check, the branch of each category with sub-items must test `subcategory IS NOT NULL` explicitly. Without it, a grain product with no sub-item is accepted.
