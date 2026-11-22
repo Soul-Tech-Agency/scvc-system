@@ -887,3 +887,97 @@ async fn a_farm_has_finance_but_not_the_scale(pool: PgPool) {
         assert_eq!(status, StatusCode::OK, "{uri}: {body}");
     }
 }
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_partner_who_owns_stock_is_purged_only_after_the_stock_leaves(pool: PgPool) {
+    let world = world(pool).await;
+    let (_, session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/companies",
+            Some(&session),
+            None,
+            Some(json!({ "name": "Cerealista Boa Vista", "document": "11.222.333/0001-81", "kind": "grain_merchant" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let company: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
+    let s = session.as_str();
+    let soy = id_of(
+        &ok(&world, "POST", "/products", s, company, Some(json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" })))
+            .await["data"]["id"],
+    );
+    let harvest = id_of(
+        &ok(&world, "POST", "/harvests", s, company, Some(json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-08-31" })))
+            .await["data"]["id"],
+    );
+    let joao = id_of(
+        &ok(&world, "POST", "/partners", s, company, Some(json!({ "name": "João Lima", "phone": "+5514999990002", "document": "111.444.777-35", "types": ["producer"] })))
+            .await["data"]["id"],
+    );
+    ok(
+        &world,
+        "POST",
+        "/movements",
+        s,
+        company,
+        Some(json!({ "kind": "entry", "product_id": soy, "owner_id": joao, "harvest_id": harvest, "quantity": 30_000 })),
+    )
+    .await;
+
+    let purge = format!("/partners/{joao}/purge");
+    let (status, _, body) = world
+        .send("POST", &purge, Some(s), Some(company), None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "partner_has_stock");
+
+    ok(
+        &world,
+        "POST",
+        "/movements",
+        s,
+        company,
+        Some(json!({ "kind": "exit", "product_id": soy, "owner_id": joao, "harvest_id": harvest, "quantity": 30_000 })),
+    )
+    .await;
+    assert_eq!(balance(&world, company, Some(&joao)).await, 0);
+    ok(
+        &world,
+        "DELETE",
+        &format!("/partners/{joao}"),
+        s,
+        company,
+        None,
+    )
+    .await;
+    let (status, _, body) = world
+        .send(
+            "GET",
+            &format!("/partners?ids={joao},{}", Uuid::now_v7()),
+            Some(s),
+            Some(company),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["meta"]["total"], 1);
+    assert_eq!(body["data"][0]["name"], "João Lima");
+    assert!(body["data"][0]["deleted_at"].is_string());
+    let (status, _, body) = world
+        .send("GET", "/partners?ids=abc", Some(s), Some(company), None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "ids");
+
+    ok(&world, "POST", &purge, s, company, None).await;
+}

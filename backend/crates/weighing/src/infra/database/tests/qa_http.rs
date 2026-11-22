@@ -11,7 +11,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::saved_scale;
+use super::{link, outbox_types, saved_scale};
 use crate::application::ports::fakes::FakePorts;
 
 fn api(pool: &PgPool, actor: Actor) -> Router {
@@ -266,4 +266,52 @@ async fn the_import_size_limits_answer_422_with_the_field(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(tickets, 1);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_third_party_ticket_is_imported_skipped_even_with_its_links_complete(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let scale = saved_scale(&pool, company_id).await;
+    let app = api(&pool, key(company_id, &["ticket:create"]));
+    let (status, _) = send(&app, "POST", "/tickets", Some(ticket(scale.id()))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    link(
+        &pool,
+        scale.id(),
+        Some(Uuid::now_v7()),
+        Some(Uuid::now_v7()),
+        false,
+    )
+    .await;
+    let mut avulsa = ticket(scale.id());
+    avulsa["external_id"] = json!("1002");
+    avulsa["third_party"] = json!(true);
+
+    let (status, created) = send(&app, "POST", "/tickets", Some(avulsa.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["data"]["third_party"], true);
+    assert_eq!(created["data"]["stock_status"], "skipped");
+    let (status, again) = send(&app, "POST", "/tickets", Some(avulsa.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["id"], created["data"]["id"]);
+    avulsa.as_object_mut().unwrap().remove("third_party");
+    let (status, conflict) = send(&app, "POST", "/tickets", Some(avulsa)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+    assert_eq!(conflict["error"]["code"], "ticket_conflict");
+
+    let stored: (bool, String) = sqlx::query_as(
+        "SELECT t.third_party, s.stock_status FROM weighing.tickets t \
+         JOIN weighing.ticket_stock s ON s.ticket_id = t.id WHERE t.external_id = '1002'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, (true, "skipped".to_string()));
+    assert!(
+        !outbox_types(&pool)
+            .await
+            .iter()
+            .any(|t| t == "TicketStockRequested")
+    );
 }

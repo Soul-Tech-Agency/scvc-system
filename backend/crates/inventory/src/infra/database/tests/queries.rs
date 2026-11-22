@@ -180,3 +180,31 @@ async fn owner_has_stock_only_with_a_balance_other_than_zero_in_the_company(pool
             .unwrap()
     );
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn owner_has_stock_counts_a_balance_of_a_removed_product(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let grain = saved_product(&pool, soybean(company_id)).await;
+    let holder = Uuid::now_v7();
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            grain.id(),
+            Some(holder),
+            None,
+            42,
+            0,
+        ),
+    )
+    .await;
+    sqlx::query("UPDATE inventory.products SET deleted_at = now() WHERE id = $1")
+        .bind(grain.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert!(owner_has_stock(&pool, company_id, holder).await.unwrap());
+}
