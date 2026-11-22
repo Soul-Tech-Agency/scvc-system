@@ -11,7 +11,7 @@
 |---|---|---|
 | Read | `GET /me` (`UserData`: `id`, `name`, `email`, `phone`, `document`, `confirmed_at`, `created_at`) | yes |
 | Change name | `PATCH /me { name }` | yes |
-| Delete account | `DELETE /me` (soft) or `POST /me/purge` (hard) | yes (Q8) |
+| Delete account | `POST /me/purge`, confirmed with a code (see `party/account-purge.md`) | partly (Q53) |
 | Ask a contact change | `POST /me/contact-changes { email }` or `{ phone }` (202) | **no** (slice #2, Q16) |
 | Confirm it | `POST /auth/contact-changes { contact, code }` (200) | **no** (Q16) |
 | List the user's companies | `GET /companies` | yes |
@@ -38,7 +38,7 @@ Minha conta
 | Empresas apagadas  Peça a exclusão definitiva...            >|
 +--------------------------------------------------------------+
 | Excluir conta                                                |
-| Apaga seus dados e encerra o acesso. [Excluir minha conta]   |
+| Seus dados pessoais são apagados...   [Apagar minha conta]    |
 +--------------------------------------------------------------+
 ```
 
@@ -99,16 +99,7 @@ Contact change errors:
 
 ## Delete account
 
-Card "Excluir conta": text "Seus dados pessoais são apagados e você perde o acesso. Esta ação não pode ser desfeita." Button "Excluir minha conta" (`destructive outline`).
-
-Written for Q8 option (b), hard delete (`POST /me/purge`); if the user decides otherwise only the endpoint and the text change.
-
-Dialog (`AlertDialog`, level 2: type to confirm):
-- Title "Excluir sua conta?"
-- Text "Você perde o acesso ao sistema e seus dados pessoais são apagados. Esta ação não pode ser desfeita."
-- Field "Digite APAGAR para confirmar" (`Input`, case-insensitive compare); the button "Excluir minha conta" (`destructive`) is enabled when it matches. "Cancelar" has focus.
-- 200: the cookie is gone; go to `/entrar` with a toast "Conta excluída." (the toast shows on the login page through a one-time in-memory flag).
-- 422 `sole_owner`: `Alert` destructive **inside the dialog**, the API's text "Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta." (several companies: all names, per the contract). The dialog stays open; a link "Ver membros da empresa" is added only when the user's active company is the one named (it goes to `/configuracoes/membros`); otherwise the text alone, since the user must switch company first.
+Specified in `party/account-purge.md` (code by e-mail or WhatsApp, then 24 hours to cancel; decided 2026-11-22, board question 7). The card "Excluir conta" stays last on this page, `border-destructive`, with its states from that spec.
 
 ## States
 
@@ -135,4 +126,4 @@ AC-1, AC-2 (code goes to the new contact: the step-2 text names it), AC-3 (`cont
 
 ## Questions
 
-Q8 (remove or purge), Q16 (contact change bodies and availability), Q17 (`invalid_code` text), Q15 (leaving a company from here is not offered).
+Q16 (contact change bodies and availability), Q17 (`invalid_code` text), Q15 (leaving a company from here is not offered).

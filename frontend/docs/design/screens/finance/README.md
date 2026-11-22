@@ -1,6 +1,6 @@
 # Finance screens: shared rules
 
-Specs of `finance` (#9) screens. Contracts, fixations, and contract links (#10) are **not designed**; where they will plug in is noted in each spec ("#10 seam"). API: `docs/architecture/wave-2-contract.md` section 6 and `backend/openapi.json`; rules: `backend/crates/finance/CLAUDE.md` and its `docs/stock-and-pricing.md`.
+Specs of `finance` (#9) screens. Contracts, fixations, and contract links (#10) are **not designed**, except what the purchase contract a fixar (#29) adds (`purchase-to-be-fixed.md`); where they will plug in is noted in each spec ("#10 seam"). API: `docs/architecture/wave-2-contract.md` section 6 and `backend/openapi.json`; rules: `backend/crates/finance/CLAUDE.md` and its `docs/stock-and-pricing.md`.
 
 | Spec | Screens | Route (assumed, A2) |
 |---|---|---|
@@ -14,6 +14,7 @@ Specs of `finance` (#9) screens. Contracts, fixations, and contract links (#10) 
 | `board-prices.md` | lousa: prices in effect, history, new price | `/financeiro/lousa` |
 | `freights.md` | fretes: list, register, edit, remove | `/financeiro/fretes` |
 | `categories-report.md` | categorias and the report by category | `/financeiro/categorias`, `/financeiro/relatorio` |
+| `purchase-to-be-fixed.md` | contratos de compra a fixar (#29): figures, overdue list, fixation, undo, close, delivery a fixar | `/financeiro/contratos`, `/financeiro/contratos/[id]` |
 | `settings.md` | configurações do financeiro (markup, drying and cleaning fee) | `/financeiro/configuracoes` |
 
 ## Labels (`lib/finance-labels.ts`)
@@ -26,6 +27,7 @@ Specs of `finance` (#9) screens. Contracts, fixations, and contract links (#10) 
 | installment `settled` | Paga (payable) / Recebida (receivable) | success | `CheckCircle2` |
 | installment `overdue: true` (not settled) | Vencida (replaces Em aberto / Parcial) | destructive | `AlertTriangle` |
 | title origin `manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase` | Manual / Compra / Venda / Fixação (#10) / Retirada / Frete / Compra de insumo | text, link to the operation | |
+| commercial status `pending` with a `contract_id` (a delivery a fixar, #29) | A fixar | warning | `Hourglass` |
 | commercial status `pending` | Pendente | warning | `Hourglass` |
 | commercial status `priced` | Com preço | success | `CheckCircle2` |
 | commercial status `canceled` | Cancelada | muted | `Ban` |
@@ -48,4 +50,4 @@ Specs of `finance` (#9) screens. Contracts, fixations, and contract links (#10) 
 - **Names**: partners, products, harvests, accounts, categories, titles through `useEntityNames` (14.1), extended with `accounts`, `categories` (both small lists: fetched whole and cached) and `titles` (per id, Q42).
 - **Operations follow the stock**: sales and withdrawals are never created in finance; purchases, sales, and withdrawals are never removed; a mistake is undone by reversing the movement in Estoque > Movimentos (`movements.md`, Estorno). Each operation's detail says so and links to its movement.
 - **Generated titles**: purchases, sales, withdrawals, freights, and input purchases show their title (payable or receivable) in their detail. Finding it needs `GET /titles?origin=&origin_id=`, which the API lacks (Q44); until then the detail shows "Ver em Contas a pagar e a receber" linking to the list filtered by `origin` and the partner.
-- **#10 seams**: `contract_id` on purchases and sales is always null in wave 2. Price sections are built so a third option "Contrato" can be added beside "Lousa" / "Preço digitado" without moving fields.
+- **#10 seams**: `contract_id` on purchases and sales is always null in wave 2. Price sections are built so a third option "Contrato" can be added beside "Lousa" / "Preço digitado" without moving fields. The purchase side's "Contrato" option and the delivery a fixar are in `purchase-to-be-fixed.md`.

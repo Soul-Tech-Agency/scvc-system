@@ -238,6 +238,7 @@ Routes are pt-BR; proposed paths below follow `frontend/CLAUDE.md` examples; scr
 - Items: each company from `GET /companies` with name, document (masked), kind; the active one has a check icon and `aria-current`. Last item: "Cadastrar empresa" (`POST /companies`, form in a `Dialog`/page, asks for name, CPF/CNPJ, kind) and, for owners with removed companies, "Empresas apagadas" (`GET /companies?removed=true`, for the purge request flow; screen spec later).
 - Choosing a company: saves `active_company_id` in `localStorage`, clears the TanStack Query cache, navigates to `/` (not the same sub-route, since the new kind may not have it). Toast not needed; the header changes.
 - Right after login with no stored id (or when the API answers 400 `company_required`, or the stored company is no longer in the list): a blocking `Dialog` "Escolha a empresa" with the same list, not closable until chosen. User with one company: selected automatically, no dialog. User with none: the page "Você ainda não tem uma empresa" with the action "Cadastrar empresa".
+- A user whose own account purge is scheduled sees, in every layout, the banner "Sua conta será apagada em {dd/MM/yyyy} às {HH:mm}." with "Cancelar exclusão", above the company's (`party/account-purge.md`).
 - A company with a scheduled purge shows a persistent `Alert` banner (variant destructive) under the header: "Esta empresa será apagada em {dd/MM/yyyy} às {HH:mm}." (text from the party doc); owners get the button "Cancelar exclusão".
 
 ### 3.4 User menu
@@ -369,7 +370,7 @@ Same pattern everywhere (`ConfirmDialog` wrapping `AlertDialog`):
 - Levels:
   1. **Reversible/soft** (`remove`, which sets `deleted_at`): simple `ConfirmDialog`.
   2. **Irreversible** (`purge`, owner only): the dialog asks to type the record's name (or "APAGAR") to enable the button; description states "Esta ação não pode ser desfeita."
-  3. **Company purge** (`POST /company/purge`): a dedicated flow (code by e-mail/WhatsApp, 24 hours, export). Spec later; do not use level 2 for it.
+  3. **Company purge** (`POST /company/purge`) and **own account purge** (`POST /me/purge`): dedicated flows (code by e-mail/WhatsApp, 24 hours to cancel; `party/removed-companies.md`, `party/account-purge.md`); do not use level 2 for them.
 - After success: toast "Produto excluído." and the list refetches. Removing never offers "Desfazer" because the API has no restore (do not promise it).
 - Not a confirmation: ordinary saves, registers, and filters.
 
@@ -565,6 +566,10 @@ Source: `docs/architecture/slice-0-contract.md`, `wave-1-contract.md`, `wave-2-c
 | `title_has_settlements` | O título já tem baixas. Estorne-as antes. | row action |
 | `settlement_exceeds_installment` | O valor passa do que a parcela ainda deve. | amount |
 | `settlement_total_not_positive` | O valor da baixa, com juros e desconto, precisa ser maior que zero. | amount |
+| `fixation_exceeds_delivered` | A quantidade passa do que foi entregue e ainda não foi fixado. (**provisional**, #29) | quantity |
+| `contract_has_unfixed_grain` | O contrato ainda tem grão entregue a fixar. Fixe o restante ou estorne as entregas antes de encerrar. (**provisional**, #29) | close dialog |
+| `contract_harvest_mismatch` | A safra da compra ou da venda não é a safra do contrato. | harvest |
+| `purge_already_scheduled` (own account) | Sua conta já está marcada para ser apagada. (provisional, party Pending 2) | toast |
 | `purchase_not_pending` / `sale_not_pending` | Só é possível alterar uma compra / venda pendente. | top alert |
 | `installments_total_mismatch` | A soma das parcelas é diferente do valor total. | installments |
 | `product_is_grain` | Compras de insumo não aceitam produtos da categoria Grãos. | product |
@@ -577,6 +582,7 @@ Source: `docs/architecture/slice-0-contract.md`, `wave-1-contract.md`, `wave-2-c
 | `withdrawal_not_open` | Esta retirada foi cancelada ou desfeita e não pode mudar. | top alert |
 | Ticket stock rejections (shown on the ticket, from `stock_rejection`): `insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `invalid_quantity`, `counterparty_not_found` | `invalid_quantity`: A quantidade do ticket é inválida. `counterparty_not_found`: O cliente do ticket não está cadastrado nesta empresa. The others have no text yet (Q2). | ticket detail |
 | Company scheduled purge banner | Esta empresa será apagada em {dd/MM/yyyy} às {HH:mm}. | banner |
+| Own account scheduled purge banner | Sua conta será apagada em {dd/MM/yyyy} às {HH:mm}. (**provisional**, `screens/party/account-purge.md`) | banner |
 | `invalid` (kernel) | "Informe o nome." is an example; other field messages come from the API | field |
 
 Missing and needed before screens ship: texts of `unauthenticated`, `forbidden`, `not_found`, `conflict`, `bad_request`, `gateway_error`, `company_required` (they exist in the API as `ErrorBody` messages, but the docs do not state them), and the stock rejection texts above (Q2).
@@ -653,7 +659,7 @@ Until answered, the menu uses the owner/permissions logic in 3.2 with permission
 Slice 0 screen specs (`screens/auth/`, `screens/party/`) add the questions below. Each has options and a recommendation; the user's answer updates the spec named in brackets.
 
 - Q7. Terms of use and privacy policy acceptance at sign-up [sign-up]. Options: (a) none now; (b) a required checkbox with links. Recommend (b) before launch (LGPD), but it needs the texts and a stored consent field in the API; left out of the spec until decided.
-- Q8. "Excluir minha conta": `DELETE /me` (soft) or `POST /me/purge` (hard) [my-account]. Options: (a) soft only; (b) hard only; (c) both. Recommend (b) behind a typed confirmation, because a user asking to leave expects their personal data gone (LGPD); the spec is written for (b) and says where it changes.
+- Q8. "Excluir minha conta": `DELETE /me` (soft) or `POST /me/purge` (hard) [my-account]. Options: (a) soft only; (b) hard only; (c) both. Recommend (b) behind a typed confirmation, because a user asking to leave expects their personal data gone (LGPD); the spec is written for (b) and says where it changes. **Settled (2026-11-22, board question 7):** the purge, with a code and 24 hours to cancel (`screens/party/account-purge.md`); whether to offer `DELETE /me` too is Q52.
 - Q9. `POST /members` (add member, feature add-member) is not in `openapi.json` yet [members]. The body is assumed from the party doc: `contact`, `role`, `permissions`. The add screen is specified but ships when the endpoint exists.
 - Q10. Own permissions and the permission catalog [members, integration-keys; same as Q1]. Options: (a) `GET /companies` items gain `permissions`; (b) a `GET /me/membership` for the active company; (c) the permissions inside `GET /company`. And a `GET /permissions` with the catalog, so the checklist never drifts from the backend. Recommend (a) plus the catalog endpoint. Until then, buttons are shown and a 403 becomes a toast, and the checklist uses the static label table in `members.md`.
 - Q11. Nobody owns a "Empresa" settings screen yet (`/configuracoes/empresa`: rename, remove the company, request its purge) [company-choose-create, removed-companies]. Recommend one more spec, since "removed companies" is only reachable after the company is removed.
@@ -698,6 +704,15 @@ For finance (`screens/finance/`):
 - Q45. Statement with a running balance per transaction [accounts]. Recommend later, with reconciliation. Not designed.
 - Q46. A sale's `source` (`exit` / `transfer`) is not exposed [sales]: the UI can't tell "aguardando lousa" from "falta o preço". Recommend `source` (or a waiting flag) in `SaleData`.
 - Q47. Why a purchase was canceled [purchases]: the `PurchaseRejected` code isn't returned. Recommend `cancel_reason` in `PurchaseData`.
+
+Own account purge (`screens/party/account-purge.md`) and the purchase contract a fixar (#29, `screens/finance/purchase-to-be-fixed.md`) add:
+
+- Q52. Offer `DELETE /me` (remove without a code, data kept) beside the purge [account-purge]. Options: (a) no, only the purge; (b) both, "Desativar conta" and "Apagar minha conta". Recommend (a): a user who leaves expects their data gone, and two buttons confuse; the spec is written for (a).
+- Q53. Own account purge API [account-purge]: `POST /me/purge` today deletes at once (200, no body); the flow needs it to take `{ channel }` and answer 202 with the request (`id`, `status`, `channel`), plus `POST /auth/user-purge-confirmations { purge_request_id, code }`, `POST /me/purge/cancel`, and `purge_request` (`id`, `status`, `purge_at`) in `UserData` of `GET /me` (the party doc says `get` returns it; `openapi.json` doesn't have it). Also: a user's purge expires their company exports not downloaded yet (`data_export`); should step 1 warn about it when they have one? Recommend a line only when `GET /me` says so (needs a flag); left out until decided.
+- Q54. Contract screens of #10 (register and edit form, sale contracts, sale fixations, contract links and margin) have no spec [purchase-to-be-fixed]. Recommend one spec for #10 next; #29's spec defines the purchase-contract columns, figures, actions, and the two form fields it adds.
+- Q55. No contract or fixation endpoint is in `openapi.json` (`/contracts`, `/contracts/{id}`, `/contracts/{id}/close`, `/fixations`, `/fixations/{id}`, `/contract-links`) [purchase-to-be-fixed]. Shapes assumed from the finance doc; `ContractData` needs `purchase_fixation_rule`, `fixation_deadline`, `delivered`, `fixed`, `to_fix`, `average_fixed_price`, `fixation_overdue`, `closed_at`, typed enums (Q40).
+- Q56. Fields and filters for #29 [purchase-to-be-fixed, purchases]: `GET /purchases?contract_id`; `contract_id` in `RegisterPurchaseBody`; `fixation_id` in `PurchaseItemData`; in `FixationData` the lousa entry (`board_price_id`, `board_price`), `premium`, `value`, `establishment_id`, the payable's `title_id` and whether it has a settlement (to show "Desfazer fixação" only when allowed); the rule code for a fixation on a closed or removed contract (AC-14).
+- Q57. Another lousa entry of the same day in a fixation [purchase-to-be-fixed]. The finance doc chooses the entry "as for a purchase's date", so the clerk may name an earlier entry of the day (the producer called at 11:00, registered at 15:00). Options: (a) the entry in effect, read-only, with "Usar outra lousa deste dia" when the day has several; (b) only the entry in effect. Recommend (a); the spec is written for it.
 - Q48. Default account in "Dar baixa" [settlements]. Options: (a) none; (b) per-user default from the API; (c) last baixa's account from the API. Recommend (a) for v1.
 - Q49. Purge of titles and accounts [titles, accounts]: an account with a non-zero opening balance and no transactions can only be purged. Options: (a) offer it (owner) on accounts without transactions and manual titles without baixas; (b) omit. Recommend (a) for accounts, (b) for titles.
 - Q50. Which column `GET /freights?from&to` filters (date-time; freights have only `created_at`) [freights]. Recommend the trip's date as a date filter; the spec assumes `created_at`.
@@ -714,7 +729,7 @@ For finance (`screens/finance/`):
 | `/parceiros` | partners | `(app)` |
 | `/configuracoes/membros`, `/configuracoes/membros/novo`, `/configuracoes/membros/[id]` | members | `(app)` |
 | `/configuracoes/chaves`, `/configuracoes/chaves/nova`, `/configuracoes/chaves/[id]` | integration keys | `(app)` |
-| `/conta`, `/conta/sessoes`, `/conta/empresas-apagadas` | my account, sessions, removed companies | `(app)`, no active company needed |
+| `/conta`, `/conta/sessoes`, `/conta/empresas-apagadas` | my account (with the own account purge, `party/account-purge.md`), sessions, removed companies | `(app)`, no active company needed |
 
 - **A1 (assumption, = Q1/Q10):** the frontend receives the user's `owner` flag and `permissions` for the active company from the API. Screens say "if the user can X" for that; without it they show the action and turn a 403 into a toast.
 - **A2 (assumption):** the pt-BR paths above.
@@ -809,3 +824,23 @@ On tickets, the names are the scale's, as sent ("MARCO", "MILHO"), labelled "(ba
 |---|---|
 | `/balanca/tickets` (`?ticket=<id>`), `/balanca/codigos` (`?aba=`), `/balanca/balancas` (`?balanca=<id>`) | weighing |
 | `/financeiro/...` | see `screens/finance/README.md` |
+
+## 16. Patterns added by the own account purge and #29
+
+### 16.1 Purge flows
+
+The own account purge follows the company purge: a request with the channel, the shared `CodeStep`, then 24 hours with a non-dismissible banner and "Cancelar exclusão". The request id lives in memory only (13.3).
+
+### 16.2 Read-only computed prices
+
+Where a price is computed by a rule and never typed (a purchase fixation: the lousa plus the contract's adicional), each part is read-only text with a lock icon, the result is live, and the help says "Não pode ser digitado." No `MoneyInput` appears for it.
+
+### 16.3 `ContractFigures`
+
+The contract's quantities (Contratado, Entregue, Fixado, A fixar, Falta entregar) and prices (Preço médio fixado, Valor fixado) in one component, full in the detail and compact in lists and dialogs; "A fixar" is the main number. Defined in `screens/finance/purchase-to-be-fixed.md`.
+
+### 16.4 Routes added (assumed, A2)
+
+| Route | Screen |
+|---|---|
+| `/financeiro/contratos` (`?tipo=compra`, `?prazo_vencido=1`), `/financeiro/contratos/[id]` (`?fixar=1`) | purchase contracts a fixar (#29); the rest of contracts with #10 |

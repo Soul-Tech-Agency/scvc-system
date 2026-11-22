@@ -63,7 +63,7 @@ Preço
 | Saldo do produtor | read-only, `GET /stock-balances?product_id&owner_id&harvest_id`; hidden without `stock_balance:read` | | | warning (not a block): "O produtor tem só {saldo} nesta safra." | |
 | Quantidade | `QuantityInput unit="sc"` (2 decimals), kg live below | yes | empty | "Informe a quantidade." / "A quantidade deve ser maior que zero." | `quantity` (grams) |
 | Data | `DateInput` | yes | today | "A data não pode ser futura." | `purchased_on` |
-| Preço | `RadioGroup` "Lousa do dia" / "Definir depois" (#10 seam: a third option "Contrato" will sit here) | yes | Lousa do dia | | (`spot_price` or none) |
+| Preço | `RadioGroup` "Lousa do dia" / "Definir depois" / "Contrato" (the third option, the delivery under a contract, and its detail lines: `purchase-to-be-fixed.md`, Delivery under the contract) | yes | Lousa do dia | | (`spot_price` or none) |
 | Lousa | `Select` of the product's entries in effect on Data: for today, the one in effect now first; for a past date, the entries of that day plus the one in effect at its start, newest first, each "R$ 59,00/sc · desde dd/MM/yyyy HH:mm" | yes with Lousa | the one in effect at the end of Data (or now for today), as the API defaults | "Não há lousa de {produto} em vigor nesse dia." + link "Cadastrar lousa" (`board_price:create`) | `spot_price.board_price_id` (omitted when the default is kept) |
 | Adicional | `MoneyInput` suffix "/sc", label "Adicional (opcional)" | no | 0 | "O adicional não pode ser negativo." | `spot_price.premium` |
 | Preço / Valor estimado | read-only, live (README value rule) | | | | |
@@ -126,4 +126,4 @@ No feature spec. Follows `crates/finance/CLAUDE.md` and `docs/stock-and-pricing.
 
 ## Questions
 
-Q44 (the purchase's payable), Q47 (rejection reason), Q4 (sacas primary here), board questions 31 (lousa at the same moment) and 39 (R$ 0,00).
+Q56 (the contract filter and fields of a delivery a fixar), Q44 (the purchase's payable), Q47 (rejection reason), Q4 (sacas primary here), board questions 31 (lousa at the same moment) and 39 (R$ 0,00).
