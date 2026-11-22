@@ -154,6 +154,25 @@ Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as
 | `Email` | Subject: `Código para apagar sua conta: {code}`. Body: `Use o código {code} para confirmar o pedido para apagar sua conta no {app_name}. Ele vale por 10 minutos. Depois de confirmado, sua conta será apagada em 24 horas, e até lá você pode cancelar o pedido no {app_name}. Se você não fez esse pedido, ignore esta mensagem: sua conta continua como está.` |
 | `WhatsApp` | `{code} é o seu código para confirmar o pedido para apagar sua conta no {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
 
+## Notices (templates `UserPurgeScheduled`, `UserPurgeCanceled`)
+
+Decided by the user on 2026-11-22: when the purge is scheduled, a notice goes to every contact on file (e-mail and WhatsApp), including the previous contact when it changed recently; the cancel notice goes to the same contacts. Same shape as `CompanyPurgeScheduled` and `CompanyPurgeCanceled`: one text for both channels, plain UTF-8; `{purge_on}` and `{purge_time}` are the date (`dd/MM/yyyy`) and time (`HH:mm`, Brasília) of `purge_at`. **All texts below are provisional, for user approval (U-9 to U-11).**
+
+**U-9, purge scheduled** (`Email` and `WhatsApp`):
+
+- Subject: `Sua conta será apagada em {purge_on}`
+- Body: `Foi pedido para apagar sua conta no {app_name}. Ela será apagada em {purge_on} às {purge_time}. Para cancelar, entre no {app_name} até lá, abra Minha conta e toque em Cancelar exclusão. Depois disso, não será possível recuperar a conta.`
+
+**U-10, purge canceled** (`Email` and `WhatsApp`):
+
+- Subject: `Pedido para apagar sua conta cancelado`
+- Body: `O pedido para apagar sua conta no {app_name} foi cancelado. Sua conta continua ativa e nada foi apagado.`
+- Without a user action (the system canceled because the user became the only owner of a company): `O pedido para apagar sua conta no {app_name} foi cancelado, porque você passou a ser o único dono de uma empresa. Sua conta continua ativa e nada foi apagado.`
+
+**U-11, final text of `purge_already_scheduled`** (replaces "Sua conta já está marcada para ser apagada."; shown in the toast of the error mapping): `Sua conta já será apagada em {purge_on}. Para manter a conta, cancele a exclusão em Minha conta.` The API's text has no placeholders today; if it can't carry the date, the short form is `Sua conta já está marcada para ser apagada. Para mantê-la, cancele a exclusão em Minha conta.`
+
+Note for the user: a previous contact receives the same text but may have no way to log in to cancel; see question below.
+
 ## Fields
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
@@ -195,7 +214,7 @@ Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as
 
 ## Texts to approve (U-1 to U-7)
 
-U-1 the e-mail (subject and body) and U-2 the WhatsApp message: approved on 2026-11-22. Still to approve: U-3 the card texts, U-4 the dialog texts (step 1, success toast, scheduling warning), U-5 the cancel dialog and its toast, U-6 the line about records staying in the companies "sem o seu nome", U-7 the banner. `purge_already_scheduled` stays as party Pending 2 has it. New: U-8, the resend hint in step 2 (provisional).
+U-1 the e-mail (subject and body) and U-2 the WhatsApp message: approved on 2026-11-22. Still to approve: U-3 the card texts, U-4 the dialog texts (step 1, success toast, scheduling warning), U-5 the cancel dialog and its toast, U-6 the line about records staying in the companies "sem o seu nome", U-7 the banner. `purge_already_scheduled` stays as party Pending 2 has it. New: U-8, the resend hint in step 2 (provisional); U-9 to U-11, the scheduled and canceled notices and the final `purge_already_scheduled` text (provisional).
 
 ## Questions
 
