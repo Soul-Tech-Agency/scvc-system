@@ -1,3 +1,4 @@
+pub mod ports;
 pub(crate) mod queries;
 pub(crate) mod repositories;
 pub(crate) mod usecases;

@@ -67,7 +67,7 @@ pub(crate) mod test_support {
 
     use chrono::Utc;
     use shared_kernel::Actor;
-    use shared_kernel::value_objects::Permission;
+    use shared_kernel::value_objects::{CompanyKind, Permission, PermissionKinds};
     use uuid::Uuid;
 
     use crate::enterprise::entities::integration_key::IntegrationKey;
@@ -84,6 +84,10 @@ pub(crate) mod test_support {
 
     pub(crate) fn catalog() -> Arc<[&'static str]> {
         CATALOG.into()
+    }
+
+    pub(crate) fn kinds() -> PermissionKinds {
+        PermissionKinds::new([("ticket:create", &[CompanyKind::GrainMerchant][..])])
     }
 
     pub(crate) fn owner(company_id: Uuid) -> Actor {

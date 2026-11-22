@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 const KEY_RESOURCE: &str = "integration_key";
 const LAST_FOUR_LENGTH: usize = 4;
+const NAME_MAX_LENGTH: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegrationKey {
@@ -45,7 +46,7 @@ impl IntegrationKey {
         Self::restore(IntegrationKeyFields {
             id: Uuid::now_v7(),
             company_id,
-            name: name.to_string(),
+            name: new_name(name)?,
             secret_hash,
             last_four,
             permissions,
@@ -112,7 +113,7 @@ impl IntegrationKey {
     }
 
     pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
-        self.name = valid_name(name)?;
+        self.name = new_name(name)?;
         Ok(())
     }
 
@@ -126,6 +127,17 @@ impl IntegrationKey {
             self.revoked_at = Some(now.trunc_subsecs(6));
         }
     }
+}
+
+fn new_name(name: &str) -> Result<String, DomainError> {
+    let name = valid_name(name)?;
+    if name.chars().count() > NAME_MAX_LENGTH {
+        return Err(DomainError::invalid(
+            "name",
+            "O nome pode ter até 100 caracteres.",
+        ));
+    }
+    Ok(name)
 }
 
 fn valid_name(name: &str) -> Result<String, DomainError> {
@@ -260,6 +272,41 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn rejects_a_name_longer_than_100_characters_on_new_and_rename() {
+        let longest = "ç".repeat(100);
+        let mut stored = key(&format!(" {longest} "), vec![permission("partner:read")]).unwrap();
+
+        assert_eq!(stored.name(), longest);
+        assert!(matches!(
+            key(&"a".repeat(101), vec![permission("partner:read")]),
+            Err(DomainError::Invalid { field: "name", .. })
+        ));
+        assert!(matches!(
+            stored.rename(&"a".repeat(101)),
+            Err(DomainError::Invalid { field: "name", .. })
+        ));
+        assert_eq!(stored.name(), longest);
+    }
+
+    #[test]
+    fn restore_accepts_a_longer_name_already_stored() {
+        let key = IntegrationKey::restore(IntegrationKeyFields {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            name: "a".repeat(150),
+            secret_hash: "hash".into(),
+            last_four: "abcd".into(),
+            permissions: vec![permission("partner:read")],
+            created_by: Uuid::now_v7(),
+            created_at: Utc::now(),
+            revoked_at: None,
+        })
+        .unwrap();
+
+        assert_eq!(key.name().chars().count(), 150);
     }
 
     #[test]

@@ -1,0 +1,239 @@
+use std::sync::Arc;
+
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Caller, UseCaseError};
+use uuid::Uuid;
+
+use super::super::require_system;
+use super::{anonymize_changes, anonymize_requests, clear_sign_in_requests};
+use crate::application::repositories::traits::change_record_repository::ChangeRecordRepository;
+use crate::application::repositories::traits::purged_subject_repository::PurgedSubjectRepository;
+use crate::application::repositories::traits::request_record_repository::RequestRecordRepository;
+use crate::enterprise::entities::PurgedSubject;
+use crate::enterprise::value_objects::SubjectKind;
+
+const SUBJECTS_PER_ROUND: i64 = 100;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct UngroupPurgedUsersResponse {
+    pub users: u64,
+    pub request_records: u64,
+    pub change_records: u64,
+}
+
+pub struct UngroupPurgedUsersUseCase {
+    request_record_repository: Arc<dyn RequestRecordRepository>,
+    change_record_repository: Arc<dyn ChangeRecordRepository>,
+    purged_subject_repository: Arc<dyn PurgedSubjectRepository>,
+}
+
+impl UngroupPurgedUsersUseCase {
+    pub(crate) fn new(
+        request_record_repository: Arc<dyn RequestRecordRepository>,
+        change_record_repository: Arc<dyn ChangeRecordRepository>,
+        purged_subject_repository: Arc<dyn PurgedSubjectRepository>,
+    ) -> Self {
+        Self {
+            request_record_repository,
+            change_record_repository,
+            purged_subject_repository,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        caller: &Caller,
+    ) -> Result<UngroupPurgedUsersResponse, UseCaseError> {
+        require_system(caller)?;
+        let mut response = UngroupPurgedUsersResponse::default();
+        loop {
+            let grouped = self
+                .purged_subject_repository
+                .grouped(SUBJECTS_PER_ROUND)
+                .await?;
+            if grouped.is_empty() {
+                return Ok(response);
+            }
+            for group in grouped {
+                let subject = PurgedSubject::restore(
+                    group.replacement_id,
+                    SubjectKind::User,
+                    group.purged_at,
+                );
+                let request_records =
+                    anonymize_requests(self.request_record_repository.as_ref(), &subject).await?
+                        + clear_sign_in_requests(
+                            self.request_record_repository.as_ref(),
+                            group.replacement_id,
+                        )
+                        .await?;
+                let change_records =
+                    anonymize_changes(self.change_record_repository.as_ref(), &subject).await?;
+                let action = ActionPerformed::new(
+                    caller,
+                    "audit.records.anonymize",
+                    "purged_subject",
+                    Uuid::now_v7(),
+                )
+                .after(json!({
+                    "kind": SubjectKind::User.as_str(),
+                    "request_records": request_records,
+                    "change_records": change_records,
+                }));
+                if self
+                    .purged_subject_repository
+                    .ungroup(&group, &action)
+                    .await?
+                {
+                    response.users += 1;
+                    response.request_records += request_records;
+                    response.change_records += change_records;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use shared_kernel::CallerKind;
+
+    use super::*;
+    use crate::application::repositories::fakes::FakeAudit;
+    use crate::application::repositories::traits::purged_subject_repository::GroupedSubject;
+    use crate::application::usecases::support::{is_forbidden, user_caller};
+    use crate::enterprise::entities::change_record::tests::{change_fields_of, record_about};
+    use crate::enterprise::entities::request_record::tests::{fields, record_by};
+    use crate::enterprise::entities::{ChangeRecord, ChangeRecordFields, RequestRecord};
+    use crate::enterprise::value_objects::ActorKind;
+
+    fn usecase(fake: &Arc<FakeAudit>) -> UngroupPurgedUsersUseCase {
+        UngroupPurgedUsersUseCase::new(fake.clone(), fake.clone(), fake.clone())
+    }
+
+    fn group(replacement_id: Uuid) -> GroupedSubject {
+        GroupedSubject {
+            subject_hash: format!("hash-{replacement_id}"),
+            replacement_id,
+            purged_at: Utc::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn records_grouped_under_one_id_get_one_new_id_each() {
+        let fake = FakeAudit::new();
+        let grouped = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        fake.state().grouped.push(group(grouped));
+        fake.state()
+            .requests
+            .extend([record_by(grouped), record_by(grouped), record_by(other)]);
+        fake.state().changes.extend([
+            record_about(&[grouped], other),
+            record_about(&[grouped], grouped),
+            record_about(&[], grouped),
+            record_about(&[other], other),
+        ]);
+
+        let response = usecase(&fake).handle(&Caller::system(None)).await.unwrap();
+
+        assert_eq!(
+            response,
+            UngroupPurgedUsersResponse {
+                users: 1,
+                request_records: 2,
+                change_records: 3,
+            }
+        );
+        let state = fake.state();
+        let mut ids = vec![
+            state.requests[0].actor_id().unwrap(),
+            state.requests[1].actor_id().unwrap(),
+            state.changes[0].subject_ids()[0],
+            state.changes[1].actor_id().unwrap(),
+            state.changes[2].actor_id().unwrap(),
+        ];
+        assert_eq!(
+            state.changes[1].subject_ids(),
+            &[state.changes[1].actor_id().unwrap()]
+        );
+        assert!(!ids.contains(&grouped));
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 5);
+        assert_eq!(state.requests[2].actor_id(), Some(other));
+        assert_eq!(state.changes[3].subject_ids(), &[other]);
+        assert!(state.grouped.is_empty());
+    }
+
+    #[tokio::test]
+    async fn runs_once_and_records_one_action_per_user_with_counts_only() {
+        let fake = FakeAudit::new();
+        let grouped = Uuid::now_v7();
+        fake.state()
+            .grouped
+            .extend([group(grouped), group(Uuid::now_v7())]);
+        fake.state().requests.push(record_by(grouped));
+        let usecase = usecase(&fake);
+
+        let first = usecase.handle(&Caller::system(None)).await.unwrap();
+        let again = usecase.handle(&Caller::system(None)).await.unwrap();
+
+        assert_eq!(first.users, 2);
+        assert_eq!(again, UngroupPurgedUsersResponse::default());
+        let state = fake.state();
+        assert_eq!(state.actions.len(), 2);
+        let action = &state.actions[0];
+        assert_eq!(action.action, "audit.records.anonymize");
+        assert_eq!(action.actor, CallerKind::System);
+        assert!(action.personal_fields.is_empty());
+        assert!(action.subject_ids.is_empty());
+        assert_ne!(action.entity_id, grouped);
+        assert!(
+            !action
+                .after
+                .as_ref()
+                .unwrap()
+                .to_string()
+                .contains(&grouped.to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn the_sign_up_and_login_requests_of_a_grouped_user_lose_ip_and_browser() {
+        let fake = FakeAudit::new();
+        let grouped = Uuid::now_v7();
+        let sign_up = RequestRecord::new(fields(ActorKind::Anonymous, None)).unwrap();
+        let unrelated = RequestRecord::new(fields(ActorKind::Anonymous, None)).unwrap();
+        let change = record_about(&[grouped], Uuid::now_v7());
+        let change = ChangeRecord::restore(ChangeRecordFields {
+            request_id: Some(sign_up.request_id()),
+            ..change_fields_of(&change)
+        })
+        .unwrap();
+        fake.state().grouped.push(group(grouped));
+        fake.state()
+            .requests
+            .extend([sign_up.clone(), unrelated.clone()]);
+        fake.state().changes.push(change);
+
+        let response = usecase(&fake).handle(&Caller::system(None)).await.unwrap();
+
+        assert_eq!(response.request_records, 1);
+        let state = fake.state();
+        assert!(state.requests[0].ip().is_none());
+        assert!(state.requests[0].user_agent().is_none());
+        assert!(state.requests[0].anonymized_at().is_some());
+        assert_eq!(state.requests[1].ip(), unrelated.ip());
+        assert!(!state.changes[0].subject_ids().contains(&grouped));
+    }
+
+    #[tokio::test]
+    async fn only_the_system_ungroups() {
+        let result = usecase(&FakeAudit::new()).handle(&user_caller()).await;
+
+        assert!(is_forbidden(&result));
+    }
+}

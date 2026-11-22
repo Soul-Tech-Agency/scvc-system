@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 
 use crate::actor::{Actor, Caller, CallerKind};
 use crate::error::{DomainError, RepositoryError, UseCaseError};
+use crate::value_objects::CompanyKind;
 
 const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
 pub const INTERNAL_MESSAGE: &str = "Erro interno. Tente novamente.";
@@ -206,6 +207,21 @@ impl<S: Send + Sync> FromRequestParts<S> for Actor {
                 None,
             )),
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActiveCompanyKind(pub CompanyKind);
+
+impl<S: Send + Sync> FromRequestParts<S> for ActiveCompanyKind {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<ActiveCompanyKind>()
+            .copied()
+            .ok_or_else(missing_caller)
     }
 }
 

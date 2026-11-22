@@ -16,6 +16,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
@@ -24,14 +25,15 @@ use utoipa::OpenApi;
 use uuid::Uuid;
 
 use crate::adapters::{
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    AuditActorDirectory, InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyCompanyDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
     PartyRecipientDirectory, PartyUserDirectory, WeighingTicketDirectory,
 };
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{
-    AuditPartitionsJob, AuthCleanupJob, Job, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
+    AuditPartitionsJob, AuditUngroupJob, AuthCleanupJob, Job, NotificationRetentionJob,
+    TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
 };
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
@@ -83,6 +85,22 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .chain(finance::PERMISSIONS)
         .copied()
         .collect()
+}
+
+fn permission_kinds() -> PermissionKinds {
+    let modules: [(&'static [&'static str], &'static [CompanyKind]); 6] = [
+        (party::PERMISSIONS, party::COMPANY_KINDS),
+        (auth::PERMISSIONS, auth::COMPANY_KINDS),
+        (audit::PERMISSIONS, audit::COMPANY_KINDS),
+        (inventory::PERMISSIONS, inventory::COMPANY_KINDS),
+        (weighing::PERMISSIONS, weighing::COMPANY_KINDS),
+        (finance::PERMISSIONS, finance::COMPANY_KINDS),
+    ];
+    PermissionKinds::new(
+        modules
+            .into_iter()
+            .flat_map(|(permissions, kinds)| permissions.iter().map(move |value| (*value, kinds))),
+    )
 }
 
 async fn serve() -> ExitCode {
@@ -137,6 +155,10 @@ async fn run(
     let outcome = jobs::run_required(&pool, audit_partitions.as_ref()).await?;
     tracing::info!(job = audit_partitions.name(), outcome, "job finished");
 
+    let audit_ungroup = AuditUngroupJob::new(audit::ungroup_purged_users_usecase(pool.clone()));
+    let outcome = jobs::run_required(&pool, &audit_ungroup).await?;
+    tracing::info!(job = audit_ungroup.name(), outcome, "job finished");
+
     let modules = modules(&pool, &auth_config);
     let api = Middleware::new(
         &config,
@@ -170,6 +192,9 @@ async fn run(
         ))),
         Arc::new(TicketAlertsJob::new(
             weighing::alert_awaiting_tickets_usecase(pool.clone()),
+        )),
+        Arc::new(NotificationRetentionJob::new(
+            notification::purge_old_deliveries_usecase(pool.clone()),
         )),
     ];
 
@@ -312,19 +337,28 @@ fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
 
 fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
     let catalog = permission_catalog();
+    let kinds = permission_kinds();
     let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
 
     Router::new()
         .merge(restrict_to_kinds(
-            party::router(pool.clone(), catalog.clone()),
+            party::router(
+                pool.clone(),
+                catalog.clone(),
+                kinds.clone(),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+            ),
             party::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
-            auth::router(pool.clone(), users, catalog, auth_config.clone()),
+            auth::router(pool.clone(), users, catalog, kinds, auth_config.clone()),
             auth::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
-            audit::router(pool.clone()),
+            audit::router(
+                pool.clone(),
+                Arc::new(AuditActorDirectory::new(pool.clone())),
+            ),
             audit::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
@@ -663,6 +697,7 @@ mod tests {
 
         let expected = [
             "party.UserConfirmed",
+            "party.ContactVerified",
             "auth.UserRegistered",
             "auth.UserRemoved",
             "auth.UserPurged",

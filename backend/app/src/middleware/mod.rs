@@ -28,8 +28,7 @@ pub use sources::{AuthAuthenticator, PartyCompanyAccess};
 
 use crate::config::{ClientIpHeader, Config};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ActiveCompanyKind(pub CompanyKind);
+pub use shared_kernel::http::ActiveCompanyKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionIdentity {
@@ -538,7 +537,7 @@ mod qa_tests {
         assert!(response.headers().contains_key("x-request-id"));
         assert_eq!(error_code(response).await, "not_found");
         let event = fixture.sink.last();
-        assert_eq!(event.route, "/nothing/here");
+        assert_eq!(event.route, "[unmatched]");
         assert_eq!(
             event.params,
             serde_json::json!({ "document": "[anonymized]" })

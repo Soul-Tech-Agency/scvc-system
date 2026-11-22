@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use uuid::Uuid;
 
 use super::required_name;
@@ -13,6 +13,8 @@ pub(crate) struct User {
     phone: Phone,
     document: Document,
     confirmed_at: Option<DateTime<Utc>>,
+    email_verified_at: Option<DateTime<Utc>>,
+    phone_verified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -31,6 +33,8 @@ impl User {
             phone,
             document,
             confirmed_at: None,
+            email_verified_at: None,
+            phone_verified_at: None,
             created_at: Utc::now(),
             deleted_at: None,
         })
@@ -44,6 +48,8 @@ impl User {
         phone: Phone,
         document: Document,
         confirmed_at: Option<DateTime<Utc>>,
+        email_verified_at: Option<DateTime<Utc>>,
+        phone_verified_at: Option<DateTime<Utc>>,
         created_at: DateTime<Utc>,
         deleted_at: Option<DateTime<Utc>>,
     ) -> Result<Self, DomainError> {
@@ -54,6 +60,8 @@ impl User {
             phone,
             document,
             confirmed_at,
+            email_verified_at,
+            phone_verified_at,
             created_at,
             deleted_at,
         })
@@ -83,6 +91,14 @@ impl User {
         self.confirmed_at
     }
 
+    pub(crate) fn email_verified_at(&self) -> Option<DateTime<Utc>> {
+        self.email_verified_at
+    }
+
+    pub(crate) fn phone_verified_at(&self) -> Option<DateTime<Utc>> {
+        self.phone_verified_at
+    }
+
     pub(crate) fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
@@ -104,6 +120,23 @@ impl User {
         if self.confirmed_at.is_none() {
             self.confirmed_at = Some(at);
         }
+    }
+
+    pub(crate) fn verify_contact(
+        &mut self,
+        channel: Channel,
+        destination: &str,
+        at: DateTime<Utc>,
+    ) -> bool {
+        let (current, verified_at) = match channel {
+            Channel::Email => (self.email.as_str(), &mut self.email_verified_at),
+            Channel::WhatsApp => (self.phone.as_str(), &mut self.phone_verified_at),
+        };
+        if current != destination {
+            return false;
+        }
+        *verified_at = Some(at);
+        true
     }
 
     pub(crate) fn remove(&mut self, at: DateTime<Utc>) {
@@ -129,6 +162,36 @@ pub(crate) mod tests {
             Document::new(document).unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_new_user_has_no_verified_contact() {
+        let user = user();
+
+        assert_eq!(user.email_verified_at(), None);
+        assert_eq!(user.phone_verified_at(), None);
+    }
+
+    #[test]
+    fn verifies_the_current_contact_of_the_channel() {
+        let mut user = user();
+        let at = Utc::now();
+
+        assert!(user.verify_contact(Channel::Email, "ana@example.com", at));
+        assert_eq!(user.email_verified_at(), Some(at));
+        assert_eq!(user.phone_verified_at(), None);
+        assert!(user.verify_contact(Channel::WhatsApp, "+5514999999999", at));
+        assert_eq!(user.phone_verified_at(), Some(at));
+    }
+
+    #[test]
+    fn a_contact_no_longer_the_users_is_not_verified() {
+        let mut user = user();
+
+        assert!(!user.verify_contact(Channel::Email, "old@example.com", Utc::now()));
+        assert!(!user.verify_contact(Channel::WhatsApp, "ana@example.com", Utc::now()));
+        assert_eq!(user.email_verified_at(), None);
+        assert_eq!(user.phone_verified_at(), None);
     }
 
     #[test]

@@ -17,21 +17,21 @@ use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 macro_rules! columns {
     () => {
         "id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id, \
-    before, after, personal_fields, subject_ids, occurred_at, anonymized_at"
+    before, after, personal_fields, subject_ids, other_company_id, occurred_at, anonymized_at"
     };
 }
 
 const INSERT: &str = "
 INSERT INTO audit.change_records
   (id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id, before, after,
-   personal_fields, subject_ids, occurred_at, anonymized_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+   personal_fields, subject_ids, other_company_id, occurred_at, anonymized_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (id, occurred_at) DO NOTHING";
 
 macro_rules! filter {
     () => {
         "
-WHERE company_id = $1
+WHERE (company_id = $1 OR other_company_id = $1)
   AND ($2::timestamptz IS NULL OR occurred_at >= $2)
   AND ($3::timestamptz IS NULL OR occurred_at < $3)
   AND ($4::uuid IS NULL OR actor_id = $4)
@@ -60,7 +60,7 @@ WHERE c.id = u.id AND c.occurred_at = u.occurred_at";
 const FIND: &str = concat!(
     "SELECT ",
     columns!(),
-    " FROM audit.change_records WHERE company_id = $1 AND id = $2"
+    " FROM audit.change_records WHERE (company_id = $1 OR other_company_id = $1) AND id = $2"
 );
 const LIST: &str = concat!(
     "SELECT ",
@@ -93,6 +93,7 @@ struct ChangeRecordRow {
     after: Option<serde_json::Value>,
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
+    other_company_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -114,6 +115,7 @@ impl TryFrom<ChangeRecordRow> for ChangeRecord {
             after: row.after,
             personal_fields: row.personal_fields,
             subject_ids: row.subject_ids,
+            other_company_id: row.other_company_id,
             occurred_at: row.occurred_at,
             anonymized_at: row.anonymized_at,
         })
@@ -155,6 +157,7 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
             .bind(record.after())
             .bind(record.personal_fields())
             .bind(record.subject_ids())
+            .bind(record.other_company_id())
             .bind(record.occurred_at())
             .bind(record.anonymized_at())
             .execute(&mut *tx)
@@ -235,7 +238,7 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
             .into_iter()
             .map(ChangeRecord::try_from)
             .collect::<Result<Vec<_>, _>>()?;
-        records.retain_mut(|record| record.anonymize(subject, now));
+        records.retain_mut(|record| record.anonymize(subject, Uuid::now_v7(), now));
         if records.is_empty() {
             return Ok(0);
         }

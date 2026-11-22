@@ -355,6 +355,12 @@
           "actor_kind": {
             "$ref": "#/components/schemas/ActorKindData"
           },
+          "actor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "after": {
             "type": [
               "object",
@@ -2405,6 +2411,7 @@
       "RegisterIntegrationKeyBody": {
         "properties": {
           "name": {
+            "maxLength": 100,
             "type": "string"
           },
           "permissions": {
@@ -2932,6 +2939,12 @@
           },
           "actor_kind": {
             "$ref": "#/components/schemas/ActorKindData"
+          },
+          "actor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "anonymized_at": {
             "format": "date-time",
@@ -4232,6 +4245,7 @@
       "UpdateIntegrationKeyBody": {
         "properties": {
           "name": {
+            "maxLength": 100,
             "type": [
               "string",
               "null"
@@ -8786,6 +8800,15 @@
             }
           },
           {
+            "example": "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
             "in": "header",
             "name": "X-Company-Id",
@@ -10056,7 +10079,7 @@
                 }
               }
             },
-            "description": "Dados inválidos, ou `name_in_use`"
+            "description": "Dados inválidos, ou `name_in_use`, `permission_not_for_company_kind`"
           }
         },
         "security": [
@@ -10352,7 +10375,7 @@
                 }
               }
             },
-            "description": "Dados inválidos, ou `name_in_use`"
+            "description": "Dados inválidos, ou `name_in_use`, `permission_not_for_company_kind`"
           }
         },
         "security": [
@@ -12236,6 +12259,14 @@
             }
           },
           {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
             "in": "header",
             "name": "X-Company-Id",
@@ -12851,6 +12882,16 @@
             },
             "description": "Conflito"
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`partner_has_stock`"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -13290,6 +13331,15 @@
           {
             "in": "query",
             "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "example": "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002",
+            "in": "query",
+            "name": "ids",
             "required": false,
             "schema": {
               "type": "string"
@@ -16386,6 +16436,14 @@
           {
             "in": "query",
             "name": "own_stock",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_hidden",
             "required": false,
             "schema": {
               "type": "boolean"

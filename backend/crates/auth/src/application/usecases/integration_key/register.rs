@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use shared_kernel::{Actor, UseCaseError};
 
 use super::{key_json, name_conflict, name_in_use, parse_permissions, require_grantable};
@@ -12,6 +13,7 @@ use crate::enterprise::entities::integration_key::IntegrationKey;
 pub struct RegisterIntegrationKeyRequest {
     pub name: String,
     pub permissions: Vec<String>,
+    pub company_kind: CompanyKind,
 }
 
 pub struct RegisterIntegrationKeyResponse {
@@ -22,16 +24,19 @@ pub struct RegisterIntegrationKeyResponse {
 pub struct RegisterIntegrationKeyUseCase {
     integration_key_repository: Arc<dyn IntegrationKeyRepository>,
     permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
 }
 
 impl RegisterIntegrationKeyUseCase {
     pub fn new(
         integration_key_repository: Arc<dyn IntegrationKeyRepository>,
         permission_catalog: Arc<[&'static str]>,
+        permission_kinds: PermissionKinds,
     ) -> Self {
         Self {
             integration_key_repository,
             permission_catalog,
+            permission_kinds,
         }
     }
 
@@ -44,6 +49,8 @@ impl RegisterIntegrationKeyUseCase {
         let user_id = actor.caller().require_user()?;
 
         let permissions = parse_permissions(&request.permissions, &self.permission_catalog)?;
+        self.permission_kinds
+            .check_new_grants(&permissions, &[], request.company_kind)?;
         let secret = generate_secret()?;
         let last_four: String = secret.chars().skip(secret.chars().count() - 4).collect();
         let key = IntegrationKey::new(
@@ -91,7 +98,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::integration_key_repository::FakeIntegrationKeyRepository;
     use crate::application::usecases::integration_key::test_support::{
-        catalog, key, owner, restricted,
+        catalog, key, kinds, owner, restricted,
     };
 
     fn setup() -> (
@@ -101,7 +108,7 @@ mod tests {
         let keys = Arc::new(FakeIntegrationKeyRepository::default());
         (
             keys.clone(),
-            RegisterIntegrationKeyUseCase::new(keys, catalog()),
+            RegisterIntegrationKeyUseCase::new(keys, catalog(), kinds()),
         )
     }
 
@@ -109,7 +116,33 @@ mod tests {
         RegisterIntegrationKeyRequest {
             name: name.into(),
             permissions: permissions.iter().map(|value| value.to_string()).collect(),
+            company_kind: CompanyKind::GrainMerchant,
         }
+    }
+
+    #[tokio::test]
+    async fn rejects_a_permission_of_another_company_kind() {
+        let (keys, usecase) = setup();
+        let actor = owner(Uuid::now_v7());
+
+        let result = usecase
+            .handle(
+                &actor,
+                RegisterIntegrationKeyRequest {
+                    company_kind: CompanyKind::Farm,
+                    ..request("Automação", &["partner:read", "ticket:create"])
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "permission_not_for_company_kind",
+                ..
+            }))
+        ));
+        assert!(keys.actions.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -4,7 +4,9 @@ mod partner;
 mod user;
 
 pub use company::{CompanySummary, find_companies};
-pub use member::{MemberContact, Membership, find_member_contacts, find_membership};
+pub use member::{
+    MemberContact, Membership, find_member_contacts, find_member_names, find_membership,
+};
 pub(crate) use partner::{AddressRow, parse_types};
 pub use partner::{
     PartnerDetails, PartnerSummary, find_partner_details, find_partner_ids_including_removed,

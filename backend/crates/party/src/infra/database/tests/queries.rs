@@ -3,10 +3,11 @@ use shared_kernel::value_objects::{Email, PartnerType, Permission, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, ana, bia, catalog, create_outbox, registered_company};
+use super::{action, ana, bia, catalog, confirmed_user, create_outbox, registered_company};
 use crate::application::queries::{
-    Contact, find_companies, find_member_contacts, find_membership, find_partner_details,
-    find_partner_ids_including_removed, find_partners, find_user_by_contact, find_user_contacts,
+    Contact, find_companies, find_member_contacts, find_member_names, find_membership,
+    find_partner_details, find_partner_ids_including_removed, find_partners, find_user_by_contact,
+    find_user_contacts,
 };
 use crate::application::repositories::{CompanyRepository, PartnerRepository, UserRepository};
 use crate::enterprise::entities::company::tests::{company, with_member};
@@ -341,4 +342,64 @@ async fn partner_ids_including_removed_keep_removed_partners_but_not_purged_ones
             .unwrap()
             .is_empty()
     );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn find_member_names_includes_removed_memberships_of_the_company_only(pool: PgPool) {
+    create_outbox(&pool).await;
+    let companies = PgCompanyRepository::new(pool.clone(), catalog());
+    let owner = ana(&pool).await;
+    let former = bia(&pool).await;
+    let stranger = confirmed_user(&pool, "caio@example.com", "+5514977776666", "39053344705").await;
+    let company = with_member(company(owner.id()), former.id(), Role::Restricted);
+    registered_company(&pool, &company).await;
+    let elsewhere = with_member(company_of(stranger.id()), owner.id(), Role::Restricted);
+    registered_company(&pool, &elsewhere).await;
+    let mut loaded = companies.find_by_id(company.id()).await.unwrap().unwrap();
+    let member_id = loaded
+        .members()
+        .iter()
+        .find(|m| m.user_id() == former.id())
+        .unwrap()
+        .id();
+    loaded.remove_member(member_id, Utc::now()).unwrap();
+    companies
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
+
+    let names = find_member_names(
+        &pool,
+        company.id(),
+        &[owner.id(), former.id(), stranger.id(), Uuid::now_v7()],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(names.len(), 2);
+    assert_eq!(
+        names.get(&owner.id()).map(String::as_str),
+        Some(owner.name())
+    );
+    assert_eq!(
+        names.get(&former.id()).map(String::as_str),
+        Some(former.name())
+    );
+    assert!(
+        find_member_names(&pool, company.id(), &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+fn company_of(owner_id: Uuid) -> crate::enterprise::entities::Company {
+    crate::enterprise::entities::Company::new(
+        "Cerealista Vale",
+        shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+        shared_kernel::value_objects::CompanyKind::GrainMerchant,
+        owner_id,
+    )
+    .unwrap()
 }

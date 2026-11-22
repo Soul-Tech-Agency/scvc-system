@@ -1,5 +1,7 @@
 mod audit_partitions;
+mod audit_ungroup;
 mod auth_cleanup;
+mod notification_retention;
 mod ticket_alerts;
 mod ticket_stock;
 mod unconfirmed_users;
@@ -16,7 +18,9 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub use audit_partitions::AuditPartitionsJob;
+pub use audit_ungroup::AuditUngroupJob;
 pub use auth_cleanup::AuthCleanupJob;
+pub use notification_retention::NotificationRetentionJob;
 pub use ticket_alerts::TicketAlertsJob;
 pub use ticket_stock::TicketStockJob;
 pub use unconfirmed_users::UnconfirmedUsersJob;
@@ -287,8 +291,11 @@ mod qa_tests {
             AuthCleanupJob::new(lazy_pool(), auth_cleanup_usecase()).lock_key(),
             UnconfirmedUsersJob::new(unconfirmed_usecase()).lock_key(),
             AuditPartitionsJob::new(audit::ensure_partitions_usecase(lazy_pool())).lock_key(),
+            AuditUngroupJob::new(audit::ungroup_purged_users_usecase(lazy_pool())).lock_key(),
             TicketStockJob::new(weighing::request_ticket_stock_usecase(lazy_pool())).lock_key(),
             TicketAlertsJob::new(weighing::alert_awaiting_tickets_usecase(lazy_pool())).lock_key(),
+            NotificationRetentionJob::new(notification::purge_old_deliveries_usecase(lazy_pool()))
+                .lock_key(),
         ];
         let unique: std::collections::BTreeSet<i64> = keys.into_iter().collect();
         assert_eq!(unique.len(), keys.len());
@@ -320,6 +327,22 @@ mod qa_tests {
 
         assert_ne!(first, "created 0 partitions");
         assert_eq!(second, "created 0 partitions");
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn audit_ungroup_runs_at_startup_and_again_changes_nothing(pool: PgPool) {
+        audit::migrate(&pool).await.unwrap();
+        let job = AuditUngroupJob::new(audit::ungroup_purged_users_usecase(pool.clone()));
+
+        let first = run_required(&pool, &job).await.unwrap();
+        let second = run_required(&pool, &job).await.unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!(
+            second,
+            "ungrouped 0 users, 0 request records, 0 change records"
+        );
     }
 
     fn lazy_pool() -> PgPool {

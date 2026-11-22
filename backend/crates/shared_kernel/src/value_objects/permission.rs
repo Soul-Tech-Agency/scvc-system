@@ -1,6 +1,8 @@
 use std::fmt;
+use std::sync::Arc;
 
 use crate::error::DomainError;
+use crate::value_objects::CompanyKind;
 
 const FIELD: &str = "permission";
 const ACTIONS: [&str; 4] = ["create", "read", "update", "delete"];
@@ -41,6 +43,42 @@ impl fmt::Display for Permission {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct PermissionKinds(Arc<[(&'static str, &'static [CompanyKind])]>);
+
+impl PermissionKinds {
+    pub fn new(entries: impl IntoIterator<Item = (&'static str, &'static [CompanyKind])>) -> Self {
+        Self(entries.into_iter().collect())
+    }
+
+    pub fn applies_to(&self, permission: &Permission, kind: CompanyKind) -> bool {
+        self.0
+            .iter()
+            .find(|(value, _)| *value == permission.as_str())
+            .is_none_or(|(_, kinds)| kinds.contains(&kind))
+    }
+
+    pub fn check_new_grants(
+        &self,
+        granted: &[Permission],
+        held: &[Permission],
+        kind: CompanyKind,
+    ) -> Result<(), DomainError> {
+        if granted
+            .iter()
+            .filter(|permission| !held.contains(permission))
+            .all(|permission| self.applies_to(permission, kind))
+        {
+            Ok(())
+        } else {
+            Err(DomainError::rule(
+                "permission_not_for_company_kind",
+                "Esta permissão não se aplica a este tipo de empresa.",
+            ))
+        }
+    }
+}
+
 fn is_resource(value: &str) -> bool {
     let mut characters = value.chars();
     characters
@@ -55,6 +93,54 @@ mod tests {
     use super::*;
 
     const CATALOG: &[&str] = &["partner:create", "partner:read", "participant_alias:update"];
+
+    fn kinds() -> PermissionKinds {
+        PermissionKinds::new([
+            (
+                "partner:read",
+                &[CompanyKind::Farm, CompanyKind::GrainMerchant][..],
+            ),
+            ("scale:read", &[CompanyKind::GrainMerchant][..]),
+        ])
+    }
+
+    fn permission(value: &str) -> Permission {
+        Permission(value.to_string())
+    }
+
+    #[test]
+    fn a_permission_applies_to_the_kinds_of_its_module() {
+        let kinds = kinds();
+        assert!(kinds.applies_to(&permission("scale:read"), CompanyKind::GrainMerchant));
+        assert!(!kinds.applies_to(&permission("scale:read"), CompanyKind::Farm));
+        assert!(kinds.applies_to(&permission("partner:read"), CompanyKind::Farm));
+    }
+
+    #[test]
+    fn new_grants_of_another_kind_are_refused() {
+        let result = kinds().check_new_grants(
+            &[permission("partner:read"), permission("scale:read")],
+            &[permission("partner:read")],
+            CompanyKind::Farm,
+        );
+        assert!(matches!(
+            result,
+            Err(DomainError::Rule {
+                code: "permission_not_for_company_kind",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn grants_of_another_kind_already_held_are_accepted() {
+        let held = [permission("scale:read")];
+        assert!(
+            kinds()
+                .check_new_grants(&held, &held, CompanyKind::Farm)
+                .is_ok()
+        );
+    }
 
     fn is_invalid(value: &str) -> bool {
         matches!(

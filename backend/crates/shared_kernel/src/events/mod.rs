@@ -6,7 +6,7 @@ mod party;
 mod weighing;
 
 pub use audit::{ActionPerformed, RequestHandled};
-pub use auth::{LoginCodeRequested, UserConfirmed};
+pub use auth::{ContactVerified, LoginCodeRequested, UserConfirmed};
 pub use finance::{InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered};
 pub use inventory::{
     BalanceChange, MovementRegistered, ProductPurged, PurchaseRejected, TicketStockPosted,
@@ -249,6 +249,7 @@ mod tests {
     fn every_event_type_is_its_name() {
         assert_eq!(UserRegistered::TYPE, "UserRegistered");
         assert_eq!(UserConfirmed::TYPE, "UserConfirmed");
+        assert_eq!(ContactVerified::TYPE, "ContactVerified");
         assert_eq!(UserRemoved::TYPE, "UserRemoved");
         assert_eq!(UserPurged::TYPE, "UserPurged");
         assert_eq!(CompanyRemoved::TYPE, "CompanyRemoved");
@@ -264,6 +265,7 @@ mod tests {
             (LoginCodeRequested::TYPE, LoginCodeRequested::SENSITIVE),
             (UserRegistered::TYPE, UserRegistered::SENSITIVE),
             (UserConfirmed::TYPE, UserConfirmed::SENSITIVE),
+            (ContactVerified::TYPE, ContactVerified::SENSITIVE),
             (UserRemoved::TYPE, UserRemoved::SENSITIVE),
             (UserPurged::TYPE, UserPurged::SENSITIVE),
             (CompanyRemoved::TYPE, CompanyRemoved::SENSITIVE),

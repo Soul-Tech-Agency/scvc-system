@@ -69,7 +69,11 @@ impl PartnerRepository for FakeParty {
             .state()
             .partners
             .iter()
-            .filter(|p| p.company_id() == company_id && p.deleted_at().is_none())
+            .filter(|p| p.company_id() == company_id)
+            .filter(|p| match &filter.ids {
+                Some(ids) => ids.contains(&p.id()),
+                None => p.deleted_at().is_none(),
+            })
             .filter(|p| matches(p, filter))
             .cloned()
             .collect();
