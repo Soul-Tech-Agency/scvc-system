@@ -29,6 +29,7 @@ A producer or a buyer often works with more than one CNPJ (filiais, or a firm pe
   - **Q16:** in the backlog right after contracts (#10), before fiscal goes to production (#11).
   - **Q17:** a CPF or CNPJ belongs to one partner only: it can't be added to another partner, whatever the state registration. Rejected: allowed when the pair differs.
   - **Q18:** the text of `document_root_mismatch` is approved.
+  - **Scope (2026-11-22, block L):** Q17 and Q18 apply when #28 is built, not before.
 
 Below, "estabelecimento" is the working name for one of the partner's documents with its own data (`PartnerEstablishment` in code); users read "CNPJs e inscrições" and "CNPJ/CPF da nota" (Q14).
 
@@ -76,7 +77,7 @@ Texts in quotes are what the user reads; approved (Q15, Q18).
 - **AC-15** Given a note issued for a sale, then the recipient is the sale's estabelecimento: its document, legal name, state registration (and `indIEDest`), and address ([fiscal, Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale)); `recipient_incomplete` checks that estabelecimento's data.
 - **AC-16** Given the note's tax rule, then the derived profile (CPF with numeric state registration: `RuralProducer`; CNPJ with numeric state registration: `Taxpayer`; otherwise `NonTaxpayer`) and the destination (in or out of the issuer's state) come from the estabelecimento ([fiscal, Choosing a note's tax rule](../../../backend/crates/fiscal/CLAUDE.md#choosing-a-notes-tax-rule)); a profile set for the partner applies to all his estabelecimentos (Q9).
 - **AC-17** Given a producer's note (XML) attached to a purchase, when the note's issuer document differs from the purchase's estabelecimento, then the note is kept and the screen warns "Esta nota foi emitida por outro CPF/CNPJ que o da compra ({documento})." (Q12).
-- **AC-18** Given the tax calculator ([tax-reform-calculator](tax-reform-calculator.md)), then the recipient's UF and municipality it receives are the estabelecimento's address; which address the calculation uses stays [fiscal Pending 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
+- **AC-18** Given the tax calculator ([tax-reform-calculator](tax-reform-calculator.md)), then the recipient's UF and municipality it receives are the estabelecimento's address; which address the calculation uses stays [fiscal Pending 5](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
 
 ### Stock and scale (US-6), `inventory`, `weighing`
 
@@ -102,4 +103,4 @@ Texts in quotes are what the user reads; approved (Q15, Q18).
 - **Fixation with a producer.** The user confirmed (2026-11-22) a purchase contract a fixar with partial fixations, for producers: specified in [purchase-to-be-fixed](purchase-to-be-fixed.md), where F12 (decided 2026-11-22) has each purchase fixation name one of the producer's estabelecimentos, default the contract's, else the main one, as AC-13 does for a sale fixation. This spec covers the producer's estabelecimento at the purchase and the buyer's at a sale fixation.
 - **One document per partner** ([party, Partner](../../../backend/crates/party/CLAUDE.md#partner)), read by `fiscal` through `find_partner_details` (document, state registration, address) and by the derived tax profile: both move to the operation's estabelecimento.
 - **Partner bank data** doesn't exist in any module: "who receives the payment" can only be recorded (Q8).
-- **Tax calculator #26:** the recipient's UF and municipality come from the chosen CNPJ's address; the place of the operation is still [fiscal Pending 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
+- **Tax calculator #26:** the recipient's UF and municipality come from the chosen CNPJ's address; the place of the operation is still [fiscal Pending 5](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).

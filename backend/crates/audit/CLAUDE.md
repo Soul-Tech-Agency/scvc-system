@@ -93,6 +93,9 @@ Events don't arrive in order, so a record about a person can arrive after that p
 
 - On `UserPurged`, `PartnerPurged`, and `CompanyPurged`, the subject is recorded there first, in a transaction of its own, before the anonymization batches (see Anonymization).
 - Before registering any record, `audit` checks its `actor_id`, each id in `subject_ids`, and its `company_id` against that table, and anonymizes the new record by the same rules when any of them was purged.
+- Accepted (decided 2026-11-22, audit questions from Dev C): an `Anonymous` sign-up or login request record that arrives after the user's purge stays as it is, because nothing links it to the user.
+- Users purged before the rule that clears their sign-up and login IP and browser (board question 18): those are cleared too, wherever the records can still be linked to the user (decided 2026-11-22).
+- The one-time re-anonymization of records grouped under one UUID (see `UserPurged` in Anonymization) rewrites existing data with the user's explicit approval (2026-11-22): it runs once, automatically, when the release starts; it is idempotent, in batches, and deletes nothing.
 
 ## This module's permissions
 
@@ -144,6 +147,7 @@ Decided (2026-11-22, U2): `get` and `list` of both records return `actor_name`, 
 - For a `User` actor: the user's current name, for users who are or were members of the company and aren't purged; for an `Integration` actor: the integration key's current name, revoked keys included. Read through a port (a name directory, implemented by `app` over `party` and `auth`), with one call per page of records.
 - `null` for `System`, `Anonymous`, a purged user (whose `actor_id` was already replaced by a random UUID, see Anonymization), and any id the directory doesn't find.
 - Anyone who may read the records sees the actors' names, even without `member:read`.
+- For a transfer between companies read from the destination company, the user is looked up among the members (current or past) of the origin company, the record's own company (decided 2026-11-22, audit questions from Dev C; rejected: `null` for the destination reader).
 
 ## Public queries
 
