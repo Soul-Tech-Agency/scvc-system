@@ -319,3 +319,16 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **T8:** stays a question for the accountant (whether Simples NF-e carries IBS/CBS in 2026).
 - **T9:** texts approved: `simples_rates_missing` "Faltam as alíquotas do Simples Nacional deste mês. Peça-as ao seu contador."; `tax_calculator_unavailable` "O cálculo dos tributos está indisponível. Tente de novo em instantes."; `tax_calculation_refused` carries the calculator's message for the item.
 - Still open: T1 (do companies charge storage with an NFS-e?), T8 (accountant), the production Evolution API URL, the Postgres TLS certificate.
+
+## 2026-11-22: Block L (user, recommended options)
+
+- **Manual reversal of a movement of a purged partner:** refused with the same partner 404 a new manual movement for a missing owner already returns (no new text). Rejected: a new `owner_not_found` rule text.
+- **`owner_not_found` on the weighing screen** (ticket reversal refused): "O parceiro deste movimento não está mais cadastrado."
+- **#29 G1:** reversing a delivery that has fixations makes the purchase Reverted and the user redoes the fixation. Rejected: keep fixations; deduct from titles from the last installment.
+- **#29 G2:** a pending delivery with a fixed part can't be changed; undo the fixation first.
+- **#29 G3:** the fixation deadline is required, never before the delivery start, editable.
+- **#29 G4:** fixing after the deadline uses the day's lousa + the contract's premium.
+- **#29 interpretations confirmed:** F7 is the contract close rule; the contract's fixation rule is chosen at registration and never changes; the average price is weighted by quantity, on the sale side too.
+- **#26:** new fiscal permissions for typing rates (until then only the owner types them); texts "A emissão de notas para MEI ainda não está disponível no sistema." and "Faltam as alíquotas de IBS e CBS desta data. Peça-as ao seu contador." approved; a tax rule without IBS/CBS classification is refused before calling the calculator; rates from 2027 are stored by the date they take effect.
+- **For the accountant** (with T1 and T8): a single rate table per company only works if the place of operation is the seller's; does SimplesExcess use the Simples calculator; where does `cAtivSN` go.
+- **Scope (Maestro):** #28 Q17/Q18 apply when #28 is built; the verified-contact rule of member registration applies when that route is built.
