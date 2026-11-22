@@ -18,6 +18,7 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 
 | Home dashboard #27, partner CNPJs #28, purchase to be fixed #29 | Product Owner (w6, account 1) | #27 decided; #28 decided except Q17–Q18; #29 specified with F1–F15; decisions of 2026-11-22 in docs | agent/w6 ae4d06b3 (not on main) | producer negative balance contradiction; #28 Q17–Q18; #29 F1–F15 | merge agent/w6 into main; designer (#27 slice A); Architect (dashboard module, my-permissions read) |
 | Design system + screens (slice #0, wave 1, wave 2) | Product Designer (design1, account 3) | specified: design system, slice #0, wave 1 (d961613e), wave 2 (0973b0ea); #10 contracts reserved | agent/design1 0973b0ea | design Q19–Q51 (design-system.md section 12); #27/#28 wait for user answers | Software Architect: API gaps (Q19, Q23–Q28, Q40–Q51); user: copy texts and Q25, Q31; then frontend-dev |
+| Wave 3: user decisions of 2026-11-22 (board 5, 8, 10, 11, 14, 15, 17–19, 21–25; U1, U2; design Q25) | Dev A (inventory + kernel ids helper), Dev C (audit, notification), Dev D (party, auth), Dev B (app; then assembly) | in progress since 00:50 | docs on agent/w6 59a1dd40 | item 6 (verified contacts) and 7 (/me/purge code) wait for PO questions; 22 unique index and 23 old transfers wait | QA Backend + Code Reviewer per slice; QA [Security] for audit/auth/party (LGPD, auth); Database Architect for migrations |
 
 ## Published
 
@@ -58,23 +59,23 @@ The `auto` nodes relaunched at 17:22 took new names w25–w30 (empty branches at
 23. (decided 2026-11-22) Transfers between companies: the change record stays only in the origin company's audit; should the destination company's auditors see it too?
 24. (decided 2026-11-22) Production Evolution API URL: the gateway now accepts only https; if EasyPanel reaches Evolution on the internal network over http (e.g. http://evolution:8080), production start fails. Which URL is used?
 25. (decided 2026-11-22) Purging a partner doesn't check whether they still own stock in inventory; the balance keeps the id of a partner that no longer exists. Block the purge, or allow it?
-26. Scale tickets flagged third-party (`third_party: true`) before #8: (a) #6 already skips them (never in stock), or (b) #6 answers 422 until #8? Provisional: (b); the Architect recommends (a).
-27. pt-BR texts of 30 weighing/finance rule errors (28 + harvest_crop_mismatch, withdrawal_not_open): provisional texts in `docs/architecture/wave-2-contract.md` section 10; approve or rewrite.
-28. Input purchase that inventory can't register (product missing in the company, invalid quantity or cost): add a rejection event so finance cancels the purchase and its payable title (or marks it Reverted if already settled)? Provisional: the event fails and the operator handles it.
-29. pt-BR texts of the two new ticket rejection codes: provisional "A quantidade do ticket é inválida." and "O cliente do ticket não está cadastrado nesta empresa."
-30. (Database Architect) Can a scale ticket have more than one active freight? If at most one, a unique partial index enforces it.
-31. (Code Reviewer) Purchase priced by the lousa is outside the settings lock: a lousa registered at the same moment, effective the same day, may leave the purchase on the previous lousa. Accept, or put purchase registration in the lock too?
-32. (Code Reviewer) Registering a lousa answers 409 when a producer sale of the same product waiting for a lousa arrives at the same moment; the user repeats it. Accept?
-33. (Security) `GET /finance/settings` needs no permission (any member, including an integration key with no finance permission), and the first read seeds the row (audited write). Intended, or require a finance permission?
-34. (Security, LGPD) Are descriptions of manual transactions (transaction register/remove, account transfer) personal data, like a title's description?
-35. (Security, LGPD) Should the settlement transaction keep copying the title's description ("Baixa da parcela n de ...")?
-36. (Security) Should member and integration-key registration refuse permissions of modules that do not apply to the company kind (e.g. `scale:*`, `ticket:*` in a Farm)? Today they are stored but useless (routes answer 404).
-37. (QA Backend, blocks a W2-F fix) Can a sale go back to having no buyer, especially a producer sale from a Transfer (buyer comes from the movement)? Today PATCH accepts buyer null and then every retroactive lousa of that product answers 409.
-38. (QA Backend) Does canceling a sale apply to the Transfer producer sale, or only to the Exit one? Today both; the grain the producer bought to withdraw is left uncharged.
-39. (QA Backend) A purchase or sale that rounds to R$ 0,00 is Priced with no title; the doc says this only for withdrawals. Confirm for purchases and sales.
-40. (QA Backend) Can `drying_cleaning_fee_per_sack` go back to null once defined?
-41. (QA Backend) Reversing a settlement in a removed account (zero balance) answers AccountNotFound: allow it, or refuse with a clear rule?
-42. (QA Backend) Updating a freight whose title is already settled answers `title_has_settlements` even for terms or informed value only; a freight whose ticket was reversed answers not found on any update. Intended?
+26. (decided 2026-11-22) Scale tickets flagged third-party (`third_party: true`) before #8: (a) #6 already skips them (never in stock), or (b) #6 answers 422 until #8? Provisional: (b); the Architect recommends (a).
+27. (decided 2026-11-22) pt-BR texts of 30 weighing/finance rule errors (28 + harvest_crop_mismatch, withdrawal_not_open): provisional texts in `docs/architecture/wave-2-contract.md` section 10; approve or rewrite.
+28. (decided 2026-11-22) Input purchase that inventory can't register (product missing in the company, invalid quantity or cost): add a rejection event so finance cancels the purchase and its payable title (or marks it Reverted if already settled)? Provisional: the event fails and the operator handles it.
+29. (decided 2026-11-22) pt-BR texts of the two new ticket rejection codes: provisional "A quantidade do ticket é inválida." and "O cliente do ticket não está cadastrado nesta empresa."
+30. (decided 2026-11-22) (Database Architect) Can a scale ticket have more than one active freight? If at most one, a unique partial index enforces it.
+31. (decided 2026-11-22) (Code Reviewer) Purchase priced by the lousa is outside the settings lock: a lousa registered at the same moment, effective the same day, may leave the purchase on the previous lousa. Accept, or put purchase registration in the lock too?
+32. (decided 2026-11-22) (Code Reviewer) Registering a lousa answers 409 when a producer sale of the same product waiting for a lousa arrives at the same moment; the user repeats it. Accept?
+33. (decided 2026-11-22) (Security) `GET /finance/settings` needs no permission (any member, including an integration key with no finance permission), and the first read seeds the row (audited write). Intended, or require a finance permission?
+34. (decided 2026-11-22) (Security, LGPD) Are descriptions of manual transactions (transaction register/remove, account transfer) personal data, like a title's description?
+35. (decided 2026-11-22) (Security, LGPD) Should the settlement transaction keep copying the title's description ("Baixa da parcela n de ...")?
+36. (decided 2026-11-22) (Security) Should member and integration-key registration refuse permissions of modules that do not apply to the company kind (e.g. `scale:*`, `ticket:*` in a Farm)? Today they are stored but useless (routes answer 404).
+37. (decided 2026-11-22) (QA Backend, blocks a W2-F fix) Can a sale go back to having no buyer, especially a producer sale from a Transfer (buyer comes from the movement)? Today PATCH accepts buyer null and then every retroactive lousa of that product answers 409.
+38. (decided 2026-11-22) (QA Backend) Does canceling a sale apply to the Transfer producer sale, or only to the Exit one? Today both; the grain the producer bought to withdraw is left uncharged.
+39. (decided 2026-11-22) (QA Backend) A purchase or sale that rounds to R$ 0,00 is Priced with no title; the doc says this only for withdrawals. Confirm for purchases and sales.
+40. (decided 2026-11-22) (QA Backend) Can `drying_cleaning_fee_per_sack` go back to null once defined?
+41. (decided 2026-11-22) (QA Backend) Reversing a settlement in a removed account (zero balance) answers AccountNotFound: allow it, or refuse with a clear rule?
+42. (decided 2026-11-22) (QA Backend) Updating a freight whose title is already settled answers `title_has_settlements` even for terms or informed value only; a freight whose ticket was reversed answers not found on any update. Intended?
 
 ### Tax calculator (#26), not blocking wave 2 (Architect study, agent/w1 1ce6a631, section 9)
 
