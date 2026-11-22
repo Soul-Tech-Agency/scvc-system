@@ -22,7 +22,7 @@ src/
 ├── events/
 │   ├── mod.rs          # Event, EventEnvelope, EventSubscriber, InboxEntry
 │   ├── audit.rs        # ActionPerformed, RequestHandled
-│   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs
+│   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs, finance.rs
 ├── postgres/           # feature postgres: outbox.rs, inbox.rs
 └── value_objects/      # one file per value object
 ```
@@ -49,7 +49,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 - `Email`, `Phone`, `Document`, and `Address` implement `Debug` by hand and never print their values (`Document` prints only its kind), and so do the events with personal data or secrets (`UserRegistered` prints only `user_id` and `confirmation_channel`; `LoginCodeRequested` leaves out `destination` and `code`), so logging them can't leak personal data.
 - `Permission`: `resource:action`, where the action is `create`, `read`, `update`, or `delete`. `Permission::new(value, catalog: &[&str])` also requires it to be in the catalog `app` builds from every module's `PERMISSIONS`.
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
-- `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` (`sign_up` / `login` / `contact_change` / `company_purge`).
+- `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, `CompanyPurge`, or `UserPurge` (`sign_up` / `login` / `contact_change` / `company_purge` / `user_purge`; `UserPurge` decided 2026-11-22, see User purge confirmation in `crates/auth/CLAUDE.md`).
 - `TicketStockKind`: `Entry` or `Exit` (`entry` / `exit`).
 - `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer).
 - `MovementKind`: `Entry`, `Exit`, `Transfer`, `Adjustment`, `Loss`, or `Reversal` (`entry` / `exit` / `transfer` / `adjustment` / `loss` / `reversal`). Used by `inventory` (its movements) and `finance` (reading `MovementRegistered`).
@@ -180,6 +180,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `RepositoryError::Conflict` | 409 | `conflict` | Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente. |
 | `RepositoryError::Unexpected` | 500 | `internal` | Erro interno. Tente novamente. |
 | input rejected by an extractor | 400 | `bad_request` | Requisição inválida. |
+| a route that exists, called with another HTTP method (`app`'s fallback) | 405 | `method_not_allowed` | Requisição inválida. (final, confirmed by the user 2026-11-22, board question 9) |
 | no active company (`Actor` extractor) | 400 | `company_required` | Selecione uma empresa. |
 
 ## HTTP extractors (feature `http`)
@@ -314,6 +315,10 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 |---|---|---|---|
 | `UserRegistered` | `user_id`, `email`, `phone`, `confirmation_channel: Channel` | `party` | `auth` |
 | `UserConfirmed` | `user_id` | `auth` | `party` |
+| `InputPurchaseRejected` | `input_purchase_id`, `company_id`, `code` | `inventory` | `finance` |
+| `ContactVerified` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
+| `UserPurgeRequested` | `purge_request_id`, `user_id`, `channel: Channel`, `destination` | `party` | `auth` |
+| `UserPurgeConfirmed` | `purge_request_id`, `user_id` | `auth` | `party` |
 | `UserRemoved` | `user_id` | `party` | `auth` |
 | `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit`, `data_export` |
 | `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |
@@ -337,7 +342,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `TicketStockReversed` | `ticket_id`, `company_id`, `movement_id` | `inventory` | `weighing` |
 | `TicketStockReversalRejected` | `ticket_id`, `company_id`, `code` | `inventory` | `weighing` |
 | `TicketsAwaitingStockDetected` | `company_id`, `scale_id`, `scale_name`, `responsible_user_id`, `ticket_count: i64` | `weighing` | `notification` |
-| `MovementRegistered` | `movement_id`, `company_id`, `product_id`, `category: String` (the product's category as stored, e.g., `grain`), `kind: MovementKind`, `transfer_purpose: Option<TransferPurpose>`, `counterparty_id: Option<Uuid>`, `source_ticket_id: Option<Uuid>`, `input_purchase_id: Option<Uuid>`, `purchase_id: Option<Uuid>`, `reverses_id: Option<Uuid>`, `occurred_at`, `changes: Vec<BalanceChange>` (`company_id`, `product_id`, `owner_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `delta: i64`) | `inventory` | `finance` |
+| `MovementRegistered` | `movement_id`, `company_id`, `product_id`, `category: String` (the product's category as stored, e.g., `grain`), `kind: MovementKind`, `transfer_purpose: Option<TransferPurpose>`, `counterparty_id: Option<Uuid>`, `source_ticket_id: Option<Uuid>`, `input_purchase_id: Option<Uuid>`, `purchase_id: Option<Uuid>`, `reverses_id: Option<Uuid>`, `reversed_kind: Option<MovementKind>` and `reversed_transfer_purpose: Option<TransferPurpose>` (`#[serde(default)]`; set only on a `Reversal`, from the reversed movement), `occurred_at`, `changes: Vec<BalanceChange>` (`company_id`, `product_id`, `owner_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `delta: i64`) | `inventory` | `finance` |
 | `PurchaseRegistered` | `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id: Option<Uuid>`, `quantity: i64`, `occurred_at` | `finance` | `inventory` |
 | `PurchaseRejected` | `purchase_id`, `company_id`, `code` | `inventory` | `finance` |
 | `InputPurchaseRegistered` | `input_purchase_id`, `company_id`, `occurred_at`, `items: Vec<InputPurchaseItem>` (`product_id`, `quantity: i64`, `cost: i64`) | `finance` | `inventory` |

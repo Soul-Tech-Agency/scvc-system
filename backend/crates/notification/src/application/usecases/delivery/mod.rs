@@ -1,4 +1,5 @@
 pub(crate) mod purge_user;
+pub(crate) mod send_alert;
 pub(crate) mod send_code;
 pub(crate) mod send_member_added;
 

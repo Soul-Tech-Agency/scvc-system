@@ -57,7 +57,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company |
+| name | `String` | required; unique within the company among products not removed, ignoring case, accents, punctuation, and spaces: compared through `normalized_name` with its spaces dropped (decided 2026-11-22, board question 22), so "Diesel S10", "diesel s10", "Diesel S-10", and "Diesel S 10" can't coexist (`DomainError::Rule` with code `name_in_use`). Only new names are checked: `register`, and `update` when the name changes. Duplicates registered before the rule stay as they are, so no unique index is created; the check runs under an advisory lock keyed by the company and the compared name (`normalized_name` with its spaces dropped), as harvests' |
+| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation replaced by a space, spaces trimmed and collapsed, as `party`'s partner `normalized_name`. The stored value keeps its spaces; only the uniqueness comparison drops them, so existing rows are not rewritten |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
 | unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -189,7 +190,7 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 
 Products outside `Grain` (fuel, fertilizer, seeds, parts...) are valued at the weighted average cost (custo médio): each balance keeps its `value` in cents next to its `quantity`, and the average cost is `value / quantity`. Grain isn't valued here: its prices are in `finance`.
 
-- A positive line of an `Entry` adds its `cost` to the value: its item's cost, for an input purchase's entry (see Input purchases); the cost the user types, for a manual one (e.g., the opening stock; it can be 0). An `Adjustment` increase does the same, with the cost the user types.
+- A positive line of an `Entry` adds its `cost` to the value: its item's cost, for an input purchase's entry (see Input purchases); the cost the user types, for a manual one (e.g., the opening stock): required, 0 allowed (decided 2026-11-22, design Q25); a manual `Entry` of a product outside `Grain` without it is `DomainError::Invalid` with field `cost`, "Informe o custo total. Use 0 se não houver." (approved 2026-11-22). An `Adjustment` increase does the same, with the cost the user types, required too, with the same error.
 - A negative line (an `Exit`, a `Loss`, an `Adjustment` decrease, a `Transfer`'s origin) takes `round(value × moved quantity / quantity)` out of its balance (half up, computed in `i128`); that is the line's `cost`, and a `Transfer`'s destination line adds the same amount to its balance.
 - A `Reversal`'s lines carry the reversed lines' costs with their signs flipped: the reversal of an `Entry` takes the entry's cost out, and that of an `Exit` puts its cost back.
 - When a balance's quantity reaches 0, its value becomes 0, so rounding leftovers don't pile up. The value is never negative: a reversal that would take out more than there is leaves it at 0.
@@ -199,7 +200,7 @@ Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R
 
 ## Input purchases
 
-`finance` registers purchases of supplies and publishes `InputPurchaseRegistered` (see Events). `RegisterInputPurchaseEntriesUseCase` registers one `Entry` per item, with origin `InputPurchase(input_purchase_id)`, the event's `occurred_at`, and one line in the company's own stock (`owner_id` is `None`) with the item's `quantity` and `cost`, all in one transaction. The purchase already happened, so it registers them even if a product was removed since.
+`finance` registers purchases of supplies and publishes `InputPurchaseRegistered` (see Events). `RegisterInputPurchaseEntriesUseCase` registers one `Entry` per item, with origin `InputPurchase(input_purchase_id)`, the event's `occurred_at`, and one line in the company's own stock (`owner_id` is `None`) with the item's `quantity` and `cost`, all in one transaction. The purchase already happened, so it registers them even if a product was removed since. If any item can't be registered (its product doesn't exist in the company, `product_not_found`; a quantity or cost the movement refuses, `invalid_quantity` or `invalid_cost`), it registers none and answers `InputPurchaseRejected` (`input_purchase_id`, `company_id`, `code`) with only the inbox entry and the event, as for tickets (decided 2026-11-22, board question 28).
 
 A purchase typed wrong is undone by reversing any of its entries (see Reversing a movement): all of its entries are reversed together, or none if the stock no longer has them all (`insufficient_stock`). `finance` then cancels the purchase.
 
@@ -209,6 +210,7 @@ A grain purchase is registered in `finance`, with its price and payment, which p
 
 - It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
 - A purchase registered by mistake is undone by reversing its transfer (see Reversing a movement).
+- A delivery under a purchase contract a fixar (decided 2026-11-22, #29) is such a purchase, registered without a price: the transfer is the same, and the grain is the company's from then; the producer gets it back only by reversing the transfer. Nothing changes in this module.
 
 ## Transfer purposes
 
@@ -227,7 +229,7 @@ A purpose whose lines don't match its row is `DomainError::Invalid` with field `
 A `Purchase` or `Sale` transfer, or an input purchase's entry, registered by mistake is undone with `ReverseMovementUseCase` (`POST /movements/{id}/reverse`):
 
 - Only for a `Transfer` with purpose `Purchase` or `Sale`, or an `Entry` with origin `InputPurchase`, that wasn't reversed yet; otherwise `DomainError::Rule` with code `movement_not_reversible`. A `Correction` is undone with another `Correction`, and a ticket's movement through `weighing`.
-- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
+- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). Every partner owning a line (`owner_id` set) must still exist in the company, checked with `PartnerDirectory`, as for a new movement: a purged partner is `DomainError::Rule` with code `owner_not_found`, and nothing is written (decided 2026-11-22, partner purge review: accepting it would give a balance back to a purged partner, which party's purge rule prevents). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
 - `finance` then cancels the purchase, the sale, or the input purchase and removes its title; if the title already has settlements, it keeps both, marked `Reverted`. To undo a purchase already paid, remove the settlement first (estorno da baixa), then reverse the transfer.
 
 ## Transfer between companies
@@ -238,6 +240,7 @@ A `Transfer` whose destination line is in another company moves stock from the a
 - Only a user can do it, with `movement:create` (or as owner) in both companies: in the active one through `actor.require`, and in the destination through the `MembershipDirectory` port. Otherwise, and for integrations and `System`, it returns `UseCaseError::Forbidden`.
 - The destination line's product is read from this module's own tables with the destination's `company_id`, after the membership check: a product of the destination company, not removed, with the same category, sub-item, and unit as the origin line's. So is its harvest, for grain: a harvest of the destination company with the same crop, or `None`. Its owner, when set, must exist in the destination company (`PartnerDirectory` with the destination's `company_id`).
 - The movement is visible in both companies: movement `get` and `list` return the movements with a line in the active company. These reads, and the checks above, are the only ones in this module outside the active company.
+- Its change record is visible in both companies' audits too (decided 2026-11-22, board question 23; see Records of two companies in `crates/audit/CLAUDE.md`).
 - When the grain is weighed at both ends, the origin's outbound ticket and the destination's inbound ticket already record the exit and the entry (see Tickets). A transfer between companies is for moves without tickets.
 
 ## Tickets
@@ -254,6 +257,23 @@ A `Transfer` whose destination line is in another company moves stock from the a
 3. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. Reversing an `Entry` takes the quantity back out of the owner's balance: if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.
+
+## Rule error texts
+
+Approved by the user (2026-11-22, board question 11):
+
+| Code | Text |
+|---|---|
+| `insufficient_stock` | Saldo insuficiente. |
+| `harvest_overlap` | Já existe uma safra desta cultura neste período. |
+| `harvest_has_stock` | A safra ainda tem saldo em estoque. |
+| `harvest_in_use` | A safra já foi usada em movimentos e não pode ser apagada. |
+| `product_has_stock` | O produto ainda tem saldo em estoque. |
+| `product_in_use` | O produto já foi usado em movimentos e não pode ser apagado. |
+| `movement_not_reversible` | Este movimento não pode ser estornado. |
+| `companies_not_same_owner` | Só é possível transferir entre empresas do mesmo dono (mesmo CPF ou raiz de CNPJ). |
+| `name_in_use` | Já existe um produto com este nome. (product) / Já existe uma safra com este nome. (harvest) |
+| `owner_not_found` | text to be approved by the user (reversing a movement of a purged partner) |
 
 ## This module's permissions
 
@@ -273,7 +293,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `product:create` | name unique within the company; see the invariants in Product |
-| get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, and `search` (by name) |
+| get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, `search` (by name), and `ids` (see The `ids` filter) |
 | update | owner or `product:update` | only the name can change; `category` (with its sub-item) and `unit` cannot |
 | remove | owner or `product:delete` | blocked while any of its balances is not zero |
 | purge | owner only | only for products that are in no movement line; publishes `ProductPurged` |
@@ -283,7 +303,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `harvest:create` | name unique within the company; see the invariant in Harvest |
-| get / list | owner or `harvest:read` | `list` is ordered by `starts_on DESC, id DESC`; filters: `crop`, and a date (the harvests that contain it) |
+| get / list | owner or `harvest:read` | `list` is ordered by `starts_on DESC, id DESC`; filters: `crop`, a date (the harvests that contain it), and `ids` (see The `ids` filter) |
 | update | owner or `harvest:update` | the name and the dates, with the same rules; `crop` cannot change |
 | remove | owner or `harvest:delete` | blocked while any of its balances is not zero (`harvest_has_stock`) |
 | purge | owner only | only for a harvest no movement ever used, in a line or as `used_in_harvest_id` (`harvest_in_use`) |
@@ -294,7 +314,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `movement:create` | origin `Manual`; see Movement, Stock and owners, and Transfer between companies; a `Reversal` never comes in its request (see Tickets and Reversing a movement), nor a `Purchase` transfer, which comes only from `finance` (see Purchases); for a product outside `Grain`, a manual `Entry` and an `Adjustment` increase carry the `cost` the user types (see Average cost); updates the balances in the same transaction (see Concurrency) |
-| get / list | owner or `movement:read` | with its lines; see Transfer between companies for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
+| get / list | owner or `movement:read` | with its lines and `reversed_by`: the id of the `Reversal` whose origin is the movement, or `None` when it wasn't reversed; see Transfer between companies for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `own_stock` (a line of the active company in the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
 | post_ticket_stock | `System` only | `PostTicketStockUseCase`; see Tickets |
 | reverse_ticket_stock | `System` only | `ReverseTicketStockUseCase`; see Tickets |
 | reverse | owner or `movement:create` | `ReverseMovementUseCase`; see Reversing a movement |
@@ -302,11 +322,16 @@ stock_balance:read
 | register_purchase_transfer | `System` only | `RegisterPurchaseTransferUseCase`, called by the `PurchaseRegistered` subscriber; see Purchases |
 | update / remove / purge | — | not exposed: the ledger is never changed (see Movement) |
 
+### The `ids` filter
+
+Decided (2026-11-22, U1): product and harvest `list` take `ids`, a comma-separated list of at most 100 UUIDs (more, or a value that isn't a UUID, is `DomainError::Invalid` with field `ids` and the text "Requisição inválida."), and return only those records of the active company, combined with the other filters. With `ids`, removed products and harvests are returned too, with `deleted_at` set, so history screens show their name with "(excluído)"; without `ids`, `list` keeps ignoring removed records. A purged record is gone and is simply absent. The parsing is the kernel's shared helper (`docs/architecture/frontend-api-gaps.md`, section 2.1, at the repository root).
+
 ### StockBalance
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory` |
+| list | owner or `stock_balance:read` | each balance with its `value` and `average_cost`: cents per kg, L, or unit (the product's `MeasurementUnit`), `value × 1000 / quantity` for kg and L and `value / quantity` for units, rounded half up, for display only; the stock keeps using `value` and `quantity` (decided 2026-11-22, board question 12). By default it hides balances with quantity 0 and balances of removed products or harvests; `include_hidden=true` shows them too (decided 2026-11-22, board question 21). Filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, and the product's `category` and `subcategory` |
+| summary | owner or `stock_balance:read` | `SummarizeStockUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For each `Grain` product, all harvests and sem safra together: the total quantity, the company's own (`owner_id` `None`), and the partners' (every other owner), in grams. Totals only: no owner. Products with all balances zero, and removed products and harvests, don't appear (board question 21, as `list`'s default). Integration keys holding `stock_balance:read` may call it |
 | get / register / update / remove / purge | — | not exposed |
 
 ## Concurrency
@@ -322,6 +347,7 @@ Each line updates its balance with a single guarded SQL statement. The one excep
 - For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease's cost is `round(value::numeric * $q / quantity)` (half up, in `numeric`) from the locked row, and the `UPDATE ... WHERE quantity >= $q` sets `value` to `GREATEST(value - cost, 0)`, or 0 when the quantity reaches 0.
 - Harvest overlap is checked without a database extension: harvest `register` and `update` take `pg_advisory_xact_lock(hashtextextended('inventory.harvest:' || company_id || ':' || crop, 0))`, then look for an overlapping harvest of the same crop not removed (`harvest_overlap`), then write, in one transaction.
 - `stock_balances` also has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net.
+- An outbound ticket's harvest choice (see Harvests) first takes `FOR SHARE` on every candidate harvest, by id, then `FOR UPDATE` on all the producer's candidate balances (those harvests and sem safra) in the canonical order, and only then picks one; its decrease is still guarded by `quantity >= $q`.
 
 ## Ports
 
@@ -338,8 +364,10 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Query | Returns | Used by |
 |---|---|---|
 | `find_products(company_id, ids)` | `Vec<ProductSummary>` (`id`, `name`, and `category`, `subcategory`, and `unit` as stored, e.g., `grain`, `corn`, `kilogram`) of the products that exist and are not removed | `weighing`, `finance`, and `fiscal`, through their `ProductCatalog` ports |
+| `find_products_including_removed(company_id, ids)` | `Vec<(ProductSummary, bool)>`: the same summaries for the products that exist, removed or not, with `true` when removed | `finance`, through its `ProductCatalog` port (names for titles of movements whose product was removed since) |
 | `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
 | `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
+| `owner_has_stock(company_id, owner_id)` | whether the partner owns a balance with quantity other than 0 in the company | `party`, through its `StockDirectory` port, before purging a partner (board question 25) |
 | `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
@@ -349,12 +377,13 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
 | `ProductPurged` | after product `purge` | `product_id`, `company_id` | `weighing` (unlinks product aliases) |
-| `MovementRegistered` | every movement, in the same transaction: `register`, `post_ticket_stock`, `reverse_ticket_stock`, `reverse`, `register_input_purchase_entries`, and `register_purchase_transfer` | `movement_id`, `company_id`, `product_id` (the first line's), `category` (the product's, as stored, e.g., `grain`), `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `occurred_at`, and `changes`: its lines, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta`. The ids come from `origin`; for a `Reversal`, `reverses_id` is its origin, and `source_ticket_id`, `input_purchase_id`, and `purchase_id` are those of the movement it reverses | `finance` (purchases, sales, and withdrawals) |
+| `MovementRegistered` | every movement, in the same transaction: `register`, `post_ticket_stock`, `reverse_ticket_stock`, `reverse`, `register_input_purchase_entries`, and `register_purchase_transfer` | `movement_id`, `company_id`, `product_id` (the first line's), `category` (the product's, as stored, e.g., `grain`), `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `reversed_kind`, `reversed_transfer_purpose`, `occurred_at`, and `changes`: its lines, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta`. The ids come from `origin`; for a `Reversal`, `reverses_id` is its origin, and `source_ticket_id`, `input_purchase_id`, and `purchase_id` are those of the movement it reverses, and `reversed_kind` and `reversed_transfer_purpose` are its `kind` and `transfer_purpose` (both `None` on any other kind) | `finance` (purchases, sales, and withdrawals) |
 | `TicketStockPosted` | a ticket's movement exists (see Tickets) | `ticket_id`, `company_id`, `movement_id` | `weighing` (marks the ticket `Posted`) |
 | `TicketStockRejected` | a ticket's movement was refused (see Tickets) | `ticket_id`, `company_id`, `code` | `weighing` (marks the ticket `Rejected`) |
 | `TicketStockReversed` | a ticket's movement was reversed (see Tickets) | `ticket_id`, `company_id`, `movement_id` (the reversal) | `weighing` (marks the ticket `Reverted`) |
 | `TicketStockReversalRejected` | a ticket's reversal was refused (see Tickets) | `ticket_id`, `company_id`, `code` | `weighing` (puts the ticket back in `Posted`) |
 | `PurchaseRejected` | a purchase's transfer was refused (see Purchases) | `purchase_id`, `company_id`, `code` | `finance` (cancels the purchase) |
+| `InputPurchaseRejected` | an input purchase's entries were refused (see Input purchases) | `input_purchase_id`, `company_id`, `code` | `finance` (cancels the input purchase) |
 
 **Consumes**
 
@@ -367,6 +396,14 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements (already in its data export), except transfers to or from another company, which stay as that company's history |
 
 `PartnerPurged` is not consumed: movements and balances keep the partner id as history.
+
+**Technical notes on the consumed events**
+
+- Audit actions of the movements they write: `inventory.movement.post_ticket_stock`, `inventory.movement.reverse_ticket_stock`, `inventory.movement.register_purchase_transfer`, and `inventory.movement.register_input_purchase_entries` (one per entry). An answer without a movement writes no `ActionPerformed`.
+- A ticket's or a purchase's quantity not above 0, or above the maximum, is a rejection with code `invalid_quantity` (`TicketStockRejected`, `PurchaseRejected`), never an error.
+- An outbound ticket's `counterparty_id`, when set, is checked with `PartnerDirectory` right after the owner: a partner missing in the company is a rejection with code `counterparty_not_found`.
+- An input purchase has no rejection event: a bad quantity or cost, or a product that doesn't exist in the company (a removed one still exists), returns an error, so the event is retried and ends failed for the operator (an open question to the user in `docs/architecture/wave-2-contract.md`).
+- An `occurred_at` in the future becomes now for tickets, purchases, and input purchases. A ticket's `harvest_id` is ignored for a product outside `Grain`.
 
 ## Tables
 

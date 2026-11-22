@@ -184,3 +184,151 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 ## 2026-11-21: Home dashboard (user)
 
 - **Decision:** the home screen shows a dashboard with stock, finance and today's scale tickets, each part shown according to the logged-in member's permissions. Sent to the Product Owner to specify.
+
+## 2026-11-21: Customizable dashboard and branches (user)
+
+- **Decision:** the home dashboard is customizable: a grid where the user picks the information shown, adds cards and several kinds of charts, and computes values with formulas over the shown data (e.g. total sacks of corn x 2.5). The user also asked for an entity to have several CNPJs (branches) so that, when paying for grain or fixing the sack price, they choose which CNPJ issues the invoice and makes the payment. Both sent to the Product Owner to specify; whether "entity" means the user's company, the partner, or both is the first question.
+
+## 2026-11-21: Branches belong to the partner (user)
+
+- **Decision:** in the branches feature, the "entity" with several CNPJs is the partner/producer: when paying for grain or fixing the sack price, the user chooses which of the partner's CNPJs receives the payment and appears on the invoice.
+- **Rejected:** (a) the user's own company having branches that issue notes and pay; (c) both.
+
+## 2026-11-21: Wave 2 into main (user)
+
+- **Decision:** merge the wave 2 trial integration (agent/w10 2b7aafcf: #6 weighing, #9 finance) into main locally. No push (question 0 still open).
+
+## 2026-11-22: Push, licenses, frontend API gaps, screens, dashboard, partner CNPJs (user)
+
+- **Push:** push main to GitHub, provided the tests pass and no secret is in the history. Frontend API gaps (agent/w3 9770e433) merged into main before the push.
+- **Licenses:** CDLA-Permissive-2.0 for `webpki-roots` only and 0BSD for `quoted_printable` only are accepted (closes board question 1).
+- **`compras.csv`:** the purchase `rejection_code` stays out of the export until the U4 texts are written.
+- **U1:** `?ids=` returns removed partners, products and harvests with `deleted_at`, so history shows "(excluído)". Rejected: products/harvests only; none.
+- **U2:** the audit API resolves the actor's current name when reading (`actor_name`), no new stored personal data. Rejected: store the name per record; no change.
+- **U3:** no freight trip date for now; the list keeps filtering by `created_at`.
+- **U4:** texts approved as proposed, except "any other" becomes "A compra foi cancelada por uma regra do estoque. Confira o saldo do produtor." The user asks to confirm that cancellation for lack of grain applies only to purchases: a withdrawal above the balance stays allowed with a warning (a producer's negative balance is normal).
+- **Q25 (design):** cost on a manual non-grain entry is required, 0 allowed.
+- **Q31 (design):** the owner may purge a ticket not in stock with typed confirmation; the purge must write an audit record (who, when, the ticket's data).
+- **Home dashboard #27:** questions 1–20 answered with the recommended options.
+- **Partner CNPJs #28:** questions 2 and 4–16 answered with the recommended options. Q3: several CNPJs of the same root and the same CPF with different state registrations are allowed, but not CPFs of different people in one partner. Rejected: any CNPJ or CPF mixed.
+- **Fixation:** yes, a purchase contract "a fixar" with partial fixations, for producers. Changes the decided rules of #10; sent to the Product Owner to specify.
+
+## 2026-11-22: Security and infrastructure, board questions 3–10 (user)
+
+- **3:** the response time of `POST /auth/codes` may reveal an account; accepted (sign-up already reveals it). Rejected: equalize.
+- **4:** partner search by part of the name stays without an index; install `pg_trgm` in production only when it gets slow.
+- **5:** integration key name: at most 100 characters.
+- **6:** store `email_verified_at` / `phone_verified_at`; member registration accepts only verified contacts. Rejected: confirm both contacts at sign-up.
+- **7:** `POST /me/purge` requires a confirmation code, like the company purge.
+- **8:** the audit of a request to an unknown route stores a fixed marker instead of the raw path.
+- **9:** 405 text "Requisição inválida.", code `method_not_allowed`, final.
+- **10:** permissions left out of the catalog are kept, never deleted.
+- Question 2 (who issued the production Postgres TLS certificate) is informational and stays open.
+
+## 2026-11-22: LGPD, audit and inventory, board questions 11–25 (user, recommended options)
+
+- **11:** inventory rule error texts in wave-1-contract.md section 9 approved.
+- **12:** average cost in cents per kg, L or unit, half up, display only (as built).
+- **13:** slice #0 and wave 1 go to production together, in one deploy.
+- **14:** notification deliveries are kept 90 days.
+- **15:** audit of a purged user: true anonymization, each late record gets a new UUID with no link. Rejected: one replacement id (pseudonymization).
+- **17:** audit readers who are not owners see personal fields (contact, document, IP, browser) masked; actor names stay visible (U2).
+- **18:** purging a user also clears IP and browser of their anonymous sign-up/login requests linked by request_id.
+- **19:** audit lists default to the last 90 days when no date range is given. Rejected: count capped at "10.000+".
+- **20:** audit anonymization rule approved as implemented (purged id replaced in entity_id and exact-id strings in before/after; modules list every user/partner id in subject_ids; ids in free text and request params left as they are).
+- **21:** stock balances hide zero balances and removed products/harvests by default.
+- **22:** product names unique ignoring case and accents.
+- **23:** a transfer between companies is visible in the destination company's audit too.
+- **24:** the Evolution API URL may use http only for internal network hosts; https otherwise. The actual production URL is still to be given.
+- **25:** purging a partner is blocked while they own stock (nonzero balance).
+
+## 2026-11-22: Weighing and finance, board questions 26–42 (user, recommended options)
+
+- **26:** tickets flagged `third_party` before #8 are skipped by #6 (never in stock). Rejected: 422 until #8.
+- **27:** the 30 weighing/finance error texts in wave-2-contract.md section 10 approved.
+- **28:** an input purchase inventory can't register gets a rejection event; finance cancels the purchase and its payable title, or marks it Reverted if already settled.
+- **29:** ticket rejection texts approved: "A quantidade do ticket é inválida." and "O cliente do ticket não está cadastrado nesta empresa."
+- **30:** a scale ticket has at most one active freight (unique partial index).
+- **31:** purchase registration priced by the lousa goes inside the finance settings lock. Rejected: accept the race.
+- **32:** registering a lousa may answer 409 when a producer sale of the same product arrives at the same moment; accepted, the user repeats it.
+- **33:** `GET /finance/settings` requires a finance permission.
+- **34:** descriptions of manual transactions (register, remove, account transfer) are personal data, anonymized like a title's description.
+- **35:** the settlement transaction keeps copying the title's description, treated as personal data.
+- **36:** member and integration-key registration refuse permissions of modules that don't apply to the company kind.
+- **37:** once set, a sale's buyer can't go back to null; a producer sale from a Transfer always has its buyer.
+- **38:** only the Exit producer sale can be canceled; the Transfer one can't.
+- **39:** a purchase or sale that rounds to R$ 0,00 is Priced with no title (confirmed).
+- **40:** `drying_cleaning_fee_per_sack` can't go back to null once defined; 0 is used instead.
+- **41:** reversing a settlement in a removed account is refused with a clear rule ("Restaure a conta antes de estornar esta baixa."). Rejected: allow it.
+- **42:** updating a freight whose title has settlements answers `title_has_settlements`; a freight whose ticket was reversed answers not found (intended).
+
+## 2026-11-22: Remaining decisions, blocks I and I-2 (user, recommended options)
+
+- **Producer negative balance:** keep the current rule: a producer can't withdraw more than they own; the outbound ticket is Rejected with `insufficient_stock` and the producer buys the difference. This supersedes the user's earlier remark (U4) that a withdrawal above the balance stays allowed. Rejected: allow a negative balance with a warning.
+- **Ticket purge audit (Q31):** driver names and plates not linked to a partner are written already anonymized in the purge's audit record.
+- **#28 Q17:** the same CPF/CNPJ can't be in two partners. **Q18:** text "Todos os CPF/CNPJ do parceiro precisam ser do mesmo CPF ou da mesma raiz de CNPJ." approved.
+- **`compras.csv`:** includes the purchase `rejection_code`.
+- **PO docs:** agent/w6 merged into main (docs only).
+- **Verified contacts:** existing users' contacts start unverified until a code is confirmed. Text "Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar ou entrar uma vez com ele." approved.
+- **Own account purge:** waits 24 hours, cancelable, like the company purge; `DELETE /me` needs no code; the code message texts go to the designer and come back for approval.
+- **Texts:** "O nome pode ter até 100 caracteres.", "O parceiro ainda tem saldo em estoque." approved.
+- **Audit list:** with only one date, the other stays open.
+- **Product names:** existing duplicates stay; only new names are checked; punctuation is ignored too ("Diesel S-10" = "Diesel S10").
+- **Inter-company transfers:** only new ones appear in the destination's audit.
+- **Already anonymized records of a purged user:** each gets its own UUID.
+- **Item 41:** text becomes "Esta baixa é de uma conta excluída e não pode ser estornada." (no account restore). **Item 33:** owner or any finance permission. **Item 36:** stored permissions of another company kind are kept and ignored; resending them is accepted. **Item 37:** the Transfer producer sale's buyer is fixed. **Item 34:** names typed in manual descriptions are not anonymized on partner purge (masked for non-owners, gone on company purge); accepted.
+- **Texts approved:** "Esta permissão não se aplica a este tipo de empresa.", "Informe o comprador.", "Esta venda veio de uma transferência para o produtor e não pode ser cancelada. Estorne a transferência no estoque.", "Informe a taxa. Use 0 para não cobrar."; the input purchase rejection uses only the cancellation text.
+- **Inventory (Dev A):** filter name `include_hidden` ok; invalid ids text "Requisição inválida."; missing cost "Informe o custo total. Use 0 se não houver."; cost is required on an adjustment increase too.
+- Still open: the production Evolution API URL; board question 2 (Postgres TLS certificate).
+
+## 2026-11-22: Product name comparison ignores spaces (user)
+
+- Product names are compared ignoring case, accents, punctuation and spaces, so "Diesel S-10" = "Diesel S10" (and "Milho Verde" = "MilhoVerde"). No data rewrite: the stored `normalized_name` keeps punctuation replaced by space; the comparison drops the spaces. Context: Dev A found the written rule (punctuation becomes a space) does not match the S-10 example. Rejected: remove punctuation without a space (needs a migration rewriting existing `normalized_name`).
+
+## 2026-11-22: Purchase to be fixed #29, block J (user, recommended options)
+
+- **F1:** grain becomes the company's on delivery: each delivery is an unpriced purchase and the grain enters the company's stock; fixations price deliveries oldest first, as on the sale side. Rejected: ownership only at each fixation (current); a per-contract choice.
+- **F2:** fixation price = the lousa of the moment + the contract's premium, not typed. Rejected: negotiated typed price; editable default.
+- **F3:** one payable title per fixation, installments typed in the fixation.
+- **F4:** fixing more than delivered is refused.
+- **F5:** the contract has a fixation deadline; once past, an employee fixes the rest at the day's lousa, and the system lists overdue contracts. Rejected: no deadline; automatic fixation; grain back to the producer's balance.
+- **F6:** a fixation can be undone while its title has no settlement.
+- **F7:** a contract can be canceled only if no delivered grain is unfixed.
+- **F8:** the company may sell unfixed grain (it owns it); the producer gets unfixed grain back only by reversing the purchase.
+- **F9:** the producer's invoice model is defined with the accountant and doesn't block finance.
+- **F10:** payment terms as in sales, counted from each fixation.
+- **F11:** existing to-be-fixed contracts keep the current rule.
+- **F12:** each fixation picks the producer's CPF/CNPJ; default the contract's, else the main one.
+- **F13:** contract price used in margin = average of fixations.
+- **F14:** only deliveries of the contract's harvest count.
+- **F15:** screen texts come from the designer after F1–F5.
+
+## 2026-11-22: Review questions on partner purge (user, recommended options)
+
+- **Reversal of a movement of a purged partner:** refused with `owner_not_found`, like a new movement for an owner that no longer exists. Rejected: accept it as history (the balance would return to a purged partner, which item 25 prevents). Raised by the Code Reviewer.
+- **Partner purge stock check window:** accepted and documented: the stock check (inventory) and the purge (party) run in separate transactions, so a movement landing in between (milliseconds) is not caught; the purge is a manual owner-only action. Rejected: a cross-module lock. Raised by QA [Security] (low) and QA Backend.
+
+## 2026-11-22: Tax calculator #26, block K (user, recommended options)
+
+- **T2:** from 2027, the accountant types each company's IBS (state and municipality) and CBS rates in the system until the calculator carries them.
+- **T3:** presumed credit on rural producer purchases / checking IBS/CBS of received notes is deferred to its own backlog item.
+- **T4:** never call the Receita's online calculator as a fallback.
+- **T5:** a `Mei` company's notes are refused with a message until a MEI client appears.
+- **T6:** the fiscal profile gets the option "Simples paying IBS/CBS in the regular regime", set by the owner with the accountant.
+- **T7:** the month's Simples rate line is typed by the owner or the accountant with the fiscal permission; without it the note is refused (no first-bracket fallback).
+- **T8:** stays a question for the accountant (whether Simples NF-e carries IBS/CBS in 2026).
+- **T9:** texts approved: `simples_rates_missing` "Faltam as alíquotas do Simples Nacional deste mês. Peça-as ao seu contador."; `tax_calculator_unavailable` "O cálculo dos tributos está indisponível. Tente de novo em instantes."; `tax_calculation_refused` carries the calculator's message for the item.
+- Still open: T1 (do companies charge storage with an NFS-e?), T8 (accountant), the production Evolution API URL, the Postgres TLS certificate.
+
+## 2026-11-22: Block L (user, recommended options)
+
+- **Manual reversal of a movement of a purged partner:** refused with the same partner 404 a new manual movement for a missing owner already returns (no new text). Rejected: a new `owner_not_found` rule text.
+- **`owner_not_found` on the weighing screen** (ticket reversal refused): "O parceiro deste movimento não está mais cadastrado."
+- **#29 G1:** reversing a delivery that has fixations makes the purchase Reverted and the user redoes the fixation. Rejected: keep fixations; deduct from titles from the last installment.
+- **#29 G2:** a pending delivery with a fixed part can't be changed; undo the fixation first.
+- **#29 G3:** the fixation deadline is required, never before the delivery start, editable.
+- **#29 G4:** fixing after the deadline uses the day's lousa + the contract's premium.
+- **#29 interpretations confirmed:** F7 is the contract close rule; the contract's fixation rule is chosen at registration and never changes; the average price is weighted by quantity, on the sale side too.
+- **#26:** new fiscal permissions for typing rates (until then only the owner types them); texts "A emissão de notas para MEI ainda não está disponível no sistema." and "Faltam as alíquotas de IBS e CBS desta data. Peça-as ao seu contador." approved; a tax rule without IBS/CBS classification is refused before calling the calculator; rates from 2027 are stored by the date they take effect.
+- **For the accountant** (with T1 and T8): a single rate table per company only works if the place of operation is the seller's; does SimplesExcess use the Simples calculator; where does `cAtivSN` go.
+- **Scope (Maestro):** #28 Q17/Q18 apply when #28 is built; the verified-contact rule of member registration applies when that route is built.

@@ -96,6 +96,8 @@ Implementations in `infra/gateways/`, built by `app`:
 | `EvolutionGateway` | WhatsApp through the Evolution API, with the instance connected by Baileys (WhatsApp Web): `POST {EVOLUTION_API_URL}/message/sendText/{EVOLUTION_INSTANCE}`, with the header `apikey: {EVOLUTION_INSTANCE_TOKEN}` (the instance's own token, never the global key) and the body `{ "number": "<the phone's digits, without +>", "text": "<body>" }`; the provider's message id is the response's `key.id` |
 | `LogGateway` | writes the message to the log instead of sending it; used for every channel when `APP_ENV=development` |
 
+`EVOLUTION_API_URL` must be `https`, except for a host on the internal network, which may be `http` (decided 2026-11-22, board question 24): a host name without dots (e.g., an EasyPanel service, `http://evolution:8080`), `localhost`, or an address in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, or `192.168.0.0/16`. Anything else fails the start. The production URL is still to be given (Pending 2).
+
 `SmtpGateway` and `EvolutionGateway` give up after 10 seconds: a timeout is a failed send (`UseCaseError::Gateway`), and the outbox tries again later.
 
 ## Ports
@@ -124,6 +126,7 @@ None: `PERMISSIONS` is empty, and the module has no routes.
 | send_company_purge_canceled | `System` only | `SendCompanyPurgeCanceledUseCase`, called by the `CompanyPurgeCanceled` subscriber |
 | send_company_export_ready | `System` only | `SendCompanyExportReadyUseCase`, called by the `CompanyExportReady` subscriber |
 | purge_user | `System` only | `PurgeUserDeliveriesUseCase`, called by the `UserPurged` subscriber; deletes the user's deliveries |
+| purge_old | `System` only | `PurgeOldDeliveriesUseCase`, run daily by `app`: deletes the deliveries whose `sent_at` is more than 90 days ago (decided 2026-11-22, board question 14: they hold the destination e-mail or phone), in batches, with one `ActionPerformed` per run (`notification.delivery.purge_old`, `System`, only the count in `after`). Existing deliveries older than 90 days are deleted at its first run, as decided |
 | get / list / register / update / remove / purge | — | not exposed |
 
 Every delivery saved records an `ActionPerformed` (`notification.delivery.register`), with `personal_fields` `["/destination"]` and the recipient in `subject_ids`. It is built from the `System` caller without a company, even for a message about a company, so it never reaches the company's audit, where `change_record:read` would show the member's e-mail or phone without `member_contact:read`.
@@ -157,3 +160,5 @@ All tables live in the `notification` schema (see Migrations in `backend/CLAUDE.
 ## Pending (do not implement until defined)
 
 1. **SMS:** not used for now. Adding it means a `Channel::Sms` variant, its templates, and a gateway.
+2. **Production Evolution API URL:** decided which URLs are accepted (see Gateways); the URL itself is still to be given by the user for the EasyPanel configuration.
+3. **`UserPurgeCode` template:** the code for purging one's own account (see User purge confirmation in `crates/auth/CLAUDE.md`) needs a template by e-mail and WhatsApp, like `CompanyPurgeCode`; its texts come from `ux-ui-designer` and the user approves them. Until then, the template isn't built, and neither is the user purge flow that sends it.

@@ -130,6 +130,7 @@ impl RequestRecordRepository for FakeAudit {
                     .is_none_or(|method| record.method() == method)
             })
             .filter(|record| filter.status.is_none_or(|status| record.status() == status))
+            .filter(|record| filter.request_id.is_none_or(|id| record.request_id() == id))
             .cloned()
             .collect();
         items.sort_by_key(|record| std::cmp::Reverse((record.occurred_at(), record.id())));

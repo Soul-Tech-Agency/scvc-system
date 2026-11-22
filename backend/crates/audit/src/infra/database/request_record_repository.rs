@@ -37,7 +37,8 @@ WHERE company_id = $1
   AND ($4::uuid IS NULL OR actor_id = $4)
   AND ($5::text IS NULL OR route = $5)
   AND ($6::text IS NULL OR method = $6)
-  AND ($7::smallint IS NULL OR status = $7)"
+  AND ($7::smallint IS NULL OR status = $7)
+  AND ($8::uuid IS NULL OR request_id = $8)"
     };
 }
 
@@ -59,7 +60,7 @@ const LIST: &str = concat!(
     " FROM audit.request_records ",
     filter!(),
     " \
-             ORDER BY occurred_at DESC, id DESC LIMIT $8 OFFSET $9"
+             ORDER BY occurred_at DESC, id DESC LIMIT $9 OFFSET $10"
 );
 const COUNT: &str = concat!("SELECT count(*) FROM audit.request_records ", filter!());
 const ANONYMIZABLE: &str = concat!(
@@ -185,6 +186,7 @@ impl RequestRecordRepository for PgRequestRecordRepository {
             .bind(filter.route.as_deref())
             .bind(filter.method.as_deref())
             .bind(filter.status)
+            .bind(filter.request_id)
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&self.pool)
@@ -201,6 +203,7 @@ impl RequestRecordRepository for PgRequestRecordRepository {
             .bind(filter.route.as_deref())
             .bind(filter.method.as_deref())
             .bind(filter.status)
+            .bind(filter.request_id)
             .fetch_one(&self.pool)
             .await?;
         Ok(Page { items, total })

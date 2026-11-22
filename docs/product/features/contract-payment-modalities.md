@@ -1,6 +1,6 @@
 # Contracts: pricing, payment modalities, harvest, lousa, and links between contracts
 
-**Status:** ready · **Modules:** `finance` (reads `inventory` through `HarvestCatalog`, `ProductCatalog`, `StockDirectory`) · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready (#29, decided 2026-11-22, changes the purchase contract a fixar for contracts created from then on; the purchase-fixation rules below hold only for the contracts created before, `PerPurchase`) · **Modules:** `finance` (reads `inventory` through `HarvestCatalog`, `ProductCatalog`, `StockDirectory`) · **Company kinds:** `Farm`, `GrainMerchant`
 
 Rules: [finance, Contract](../../../backend/crates/finance/CLAUDE.md#contract), [Fixation](../../../backend/crates/finance/CLAUDE.md#fixation), [ContractLink](../../../backend/crates/finance/CLAUDE.md#contractlink), [BoardPrice](../../../backend/crates/finance/CLAUDE.md#boardprice), [Stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md) (Pricing, Titles, and the examples).
 
@@ -23,7 +23,7 @@ The user described how grain is traded:
 | Harvest | every contract is for one harvest; only purchases and sales of that harvest are allocated to it | Contract |
 | Pricing and payment | independent: the pricing is `Fixed` (the contract's price) or `ToBeFixed` (a fixar); the payment modality is a prazo, por fixação, or sobre rodas; only por fixação needs `ToBeFixed` | Contract |
 | A prazo | days after each delivery, or one fixed date, chosen by the contract | Contract, Titles |
-| Purchase por fixação | the grain stays the producer's until he fixes; each fixation is a purchase at the lousa in effect at that moment, plus the contract's adicional, never typed | Stock and pricing, Registering a purchase |
+| Purchase por fixação | contracts created before #29 (`PerPurchase`): the grain stays the producer's until he fixes; each fixation is a purchase at the lousa in effect at that moment, plus the contract's adicional, never typed. Superseded by #29 for contracts created from then on: the grain is the company's on delivery, and partial fixations (still the lousa plus the adicional, never typed) price the deliveries | Stock and pricing, Registering a purchase; [purchase-to-be-fixed](purchase-to-be-fixed.md) |
 | Sale por fixação | one receivable per fixation; a fixation's price is the buyer's, typed | Fixation, Titles |
 | Spot purchase | the lousa comes from the registry; only the adicional is typed | Purchase, BoardPrice |
 | Sale price | the buyer's price, typed (a sale to a producer who buys to withdraw keeps the lousa plus the markup) | Stock and pricing, Pricing |
@@ -33,6 +33,8 @@ The user described how grain is traded:
 | Margin | shown partial, and marked so, while a side isn't fully priced | ContractLink |
 
 ## How each combination works
+
+The purchase column of the `ToBeFixed` rows is for contracts created before #29 (`PerPurchase`); from #29 on, each delivery is a `Pending` purchase and each fixation prices deliveries with its own payable, due by the same modality counted from the fixation ([purchase-to-be-fixed](purchase-to-be-fixed.md)).
 
 | Pricing | Payment modality | A purchase contract | A sale contract |
 |---|---|---|---|
@@ -56,6 +58,8 @@ The user described how grain is traded:
 - **AC-1** Given a contract without a harvest, or with a harvest of another crop, then it is refused (`harvest_crop_mismatch` for the crop) ([Contract](../../../backend/crates/finance/CLAUDE.md#contract)).
 - **AC-2** Given a purchase of Soja 2024/25, when it is allocated to a contract of Soja 2025/26, then 422 `contract_harvest_mismatch`.
 - **AC-3** Given a contract `Fixed` with payment `OnFixation`, then 422 `invalid` on `payment_modality`; a `Term` contract needs exactly one of `payment_term_days` and `payment_due_on`.
+AC-4, AC-8, and AC-10 hold for purchase contracts created before #29 (`PerPurchase`); for the ones created from then on, see [purchase-to-be-fixed](purchase-to-be-fixed.md) AC-9, AC-10, and AC-14.
+
 - **AC-4** Given soybean lousa entries of R$ 120,00 from 08:00 and R$ 121,50 from 14:00 on 10/03/2026, and a `ToBeFixed` purchase contract with an adicional of R$ 1,00, when a fixation of 200 sacas is registered at 11:00, then it is a purchase of 200 sacas at R$ 121,00 (R$ 24.200,00), keeping the 08:00 entry ([Stock and pricing, Examples](../../../backend/crates/finance/docs/stock-and-pricing.md#examples)).
 - **AC-5** Given the same purchase, when a new lousa entry is posted later, then the purchase keeps R$ 121,00.
 - **AC-6** Given no lousa entry in effect, then 422 `board_price_missing`; a lousa entry can't take effect in the future.
@@ -80,7 +84,7 @@ The user described how grain is traded:
 ## Confirmed by the user
 
 - The lousa can change more than once in the same day: several entries per day, each from a moment.
-- A purchase fixation is priced at the lousa in effect plus the contract's adicional, never typed; a sale fixation takes the buyer's price, typed.
+- A purchase fixation is priced at the lousa in effect plus the contract's adicional, never typed (confirmed again for partial fixations, #29 F2, 2026-11-22); a sale fixation takes the buyer's price, typed.
 - A sale contract a fixar paid a prazo counts the days from each fixation, unless the contract has a fixed date.
 
 ## Still open

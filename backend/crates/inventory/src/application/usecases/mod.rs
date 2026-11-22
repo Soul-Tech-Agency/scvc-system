@@ -32,6 +32,10 @@ pub(crate) fn accepted<T>(outcome: Outcome<T>) -> Result<T, UseCaseError> {
         Refusal::HarvestNameInUse => rules::harvest_name_in_use().into(),
         Refusal::HarvestNotFound => UseCaseError::NotFound("harvest"),
         Refusal::NotReversible => rules::movement_not_reversible().into(),
+        Refusal::AlreadyProcessed => UseCaseError::Conflict {
+            code: "already_processed",
+            message: "Evento já processado.".into(),
+        },
     })
 }
 

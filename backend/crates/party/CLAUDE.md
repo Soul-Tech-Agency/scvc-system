@@ -23,6 +23,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Parceiro | `Partner` |
 | Tipo de parceiro | `PartnerType` (shared_kernel) |
 | Documento (CPF ou CNPJ) | `Document` (shared_kernel) |
+| CNPJ/CPF e inscrição de um parceiro ("CNPJs e inscrições"; "CNPJ/CPF da nota" nas operações) | `PartnerEstablishment` |
+| CNPJ/CPF principal | `PartnerEstablishment.main` |
 | Troca de e-mail ou telefone | `ContactChange` |
 | Pedido para apagar a empresa | `CompanyPurgeRequest` |
 
@@ -40,6 +42,8 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 | phone | `Phone` | required; unique among users |
 | document | `Document` | required; CPF or CNPJ; unique among users |
 | confirmed_at | `Option<DateTime<Utc>>` | set when the user confirms the sign-up code (event `UserConfirmed`); `None` while unconfirmed |
+| email_verified_at | `Option<DateTime<Utc>>` | when the current e-mail was last proved to be the user's; `None` while never proved (see Verified contacts) |
+| phone_verified_at | `Option<DateTime<Utc>>` | the same for the current phone |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -112,20 +116,35 @@ A person or company the company does business with. Belongs to a company.
 | company_id | `Uuid` | |
 | name | `String` | required, cannot be empty |
 | normalized_name | `String` | derived from `name`, used only for searching: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed |
-| phone | `Phone` | required |
-| document | `Document` | required; CPF or CNPJ; unique within the company |
+| phone | `Phone` | required; one per partner, not per establishment |
 | types | `Vec<PartnerType>` | at least one type; no duplicates |
-| state_registration | `Option<String>` | the inscrição estadual: digits only, or `ISENTO`; needed on the notes the company issues to the partner, when he has one |
-| address | `Option<Address>` (shared_kernel) | needed on the notes the company issues to the partner |
+| establishments | `Vec<PartnerEstablishment>` | at least one, exactly one of them `main` (see A partner's several CNPJs); the partner's `document`, `state_registration`, and `address` are his main establishment's |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+### PartnerEstablishment
+
+One of a partner's documents with its own note data (see A partner's several CNPJs). Exists only inside a `Partner`, saved with it.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new`; what operations in other modules reference |
+| partner_id | `Uuid` | |
+| document | `Document` | required; CPF or CNPJ; the same root as the partner's other establishments (see A partner's several CNPJs) |
+| state_registration | `Option<String>` | the inscrição estadual: digits only, or `ISENTO`; needed on the notes the company issues to it, when it has one |
+| legal_name | `String` | the razão social or the person's name on the note; required, cannot be empty; defaults to the partner's `name` |
+| address | `Option<Address>` (shared_kernel) | needed on the notes the company issues to it |
+| main | `bool` | exactly one per partner among those not removed |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set when it is removed |
 
 ### Value objects
 
 - `Role`: `Owner` or `Restricted`. Stored as `owner` / `restricted`.
 - `CompanyPurgeStatus`: `AwaitingCode`, `Scheduled`, `Canceled`, or `Exporting`. Stored as `awaiting_code` / `scheduled` / `canceled` / `exporting`.
 - `Permission`: from `shared_kernel`; only permissions in the catalog `app` builds can be granted.
-- A stored permission no longer in the catalog is ignored on load (a warning is logged) and never deleted: saving a member writes only the permissions in the catalog.
+- A permission of a module that doesn't serve the company's kind (e.g., `scale:*` or `ticket:*` in a `Farm`) is refused when granted, in member `register` and `update` (decided 2026-11-22, board question 36: `DomainError::Rule` with code `permission_not_for_company_kind`, "Esta permissão não se aplica a este tipo de empresa.", approved). The catalog `app` builds tells, for each permission, the `COMPANY_KINDS` of its module. Such permissions already stored are kept and ignored, like permissions out of the catalog, and an `update` that resends them is accepted (decided 2026-11-22); only permissions newly granted are checked.
+- A stored permission no longer in the catalog is ignored on load (a warning is logged) and never deleted (confirmed by the user 2026-11-22, board question 10): saving a member writes only the permissions in the catalog and keeps the stored rows of the ones outside it, so a permission that comes back to the catalog is in effect again.
 - `CompanyKind`: from `shared_kernel`, because every module declares the kinds it serves; stored as `farm` or `grain_merchant`.
 - `PartnerType`: fixed enum from `shared_kernel`, because `weighing` uses it too; stored as `customer`, `producer`, `carrier`, `grain_merchant`, or `driver`. Companies cannot create their own types. A partner can have several types.
 
@@ -155,11 +174,15 @@ Actions on one's own user don't depend on company permissions.
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | anyone (sign-up) | unique email, phone, and document, each checked on its own: a taken one gets `DomainError::Rule` with code `email_in_use` ("Este e-mail já está cadastrado. Entre com o código que enviaremos para ele."), `phone_in_use` ("Este telefone já está cadastrado. Entre com o código que enviaremos para ele por WhatsApp."), or `document_in_use` ("Este CPF já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o suporte.", with "CNPJ" instead of "CPF" for a CNPJ); the response never shows which e-mail or phone belongs to that document; rate-limited per IP like `/auth/*` (see Middleware in `app/CLAUDE.md`); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
-| get | the user themselves | |
+| get | the user themselves | with their purge request `Scheduled`, if any (`purge_at`), for the frontend's banner |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
 | remove | the user themselves | blocked if they are the only owner of any company, including a removed company not yet purged: `DomainError::Rule` with code `sole_owner` ("Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta.", with every such company's name when there are several); also removes their memberships; publishes `UserRemoved` |
-| purge | the user themselves | same block as `remove`; deletes the user and their memberships; publishes `UserPurged` |
+| request_purge | the user themselves | `RequestUserPurgeUseCase`, `POST /me/purge` (202); see Purging one's own account |
+| cancel_purge | the user themselves | `CancelUserPurgeUseCase`, `POST /me/purge/cancel`; see Purging one's own account |
+| confirm_purge | `System` only | `ConfirmUserPurgeUseCase`, called by the `UserPurgeConfirmed` subscriber; schedules the purge |
+| start_scheduled_purges | `System` only | `StartScheduledUserPurgesUseCase`, run every minute by `app` |
+| purge | `System` only | `PurgeUserUseCase`, run by `start_scheduled_purges` 24 hours after the code (see Purging one's own account); same block as `remove`; deletes the user, their memberships, and their purge request; publishes `UserPurged` |
 | confirm | `System` only | `ConfirmUserUseCase`, called by the `UserConfirmed` subscriber; sets `confirmed_at` |
 | request_contact_change | the user themselves | `RequestContactChangeUseCase`; see Contact change |
 | apply_contact_change | `System` only | `ApplyContactChangeUseCase`, called by the `ContactChangeConfirmed` subscriber; see Contact change |
@@ -184,7 +207,7 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. A contact that matches no user, or only a removed or unconfirmed one, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro."). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
+| register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. Only a verified contact is accepted (see Verified contacts). A contact that matches no user, only a removed or unconfirmed one, or a user whose matching contact isn't verified, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar ou entrar uma vez com ele.", approved 2026-11-22). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
 | get / list | owner or `member:read` | each member's name and e-mail; the phone only to the owner, to a member holding `member_contact:read` (a `Restricted` member has it only when granted), and to the member themselves for their own phone |
 | update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules; cannot leave the company without an owner (`DomainError::Rule` with code `last_owner`, "A empresa precisa ter pelo menos um dono.") |
 | remove | owner or `member:delete` | cannot leave the company without an owner (`last_owner`, as in `update`); any member can remove their own membership (leave the company), as long as they aren't the last owner |
@@ -194,11 +217,11 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `partner:create` | document unique within the company (`DomainError::Rule` with code `document_in_use`, "Já existe um parceiro com este CPF ou CNPJ."); at least one type, no duplicates; the state registration and the address are optional |
-| get / list | owner or `partner:read` | `list` filters: `type`, and `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation) |
-| update | owner or `partner:update` | same rules as `register` |
+| register | owner or `partner:create` | with the document, state registration, address, and legal name of his main establishment (see A partner's several CNPJs for uniqueness, `document_in_use`); at least one type, no duplicates; the state registration and the address are optional |
+| get / list | owner or `partner:read` | `list` filters (the name search has no index: decided 2026-11-22, board question 4, `pg_trgm` is installed in production only when it gets slow, through the Database Architect): `type`; `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation); and `ids`, a comma-separated list of at most 100 UUIDs (more, or a value that isn't a UUID, is `DomainError::Invalid` with field `ids`; parsed by the kernel's shared helper). Decided (2026-11-22, U1): with `ids`, removed partners are returned too, with `deleted_at` set, so history screens show the name with "(excluído)"; without `ids`, `list` keeps ignoring removed partners. A purged partner is gone and is simply absent |
+| update | owner or `partner:update` | same rules as `register`; also adds, changes, removes, and marks main the partner's establishments (see A partner's several CNPJs) |
 | remove | owner or `partner:delete` | |
-| purge | owner only | publishes `PartnerPurged` |
+| purge | owner only | blocked while the partner owns stock in the company, any balance other than 0, read through the `StockDirectory` port (decided 2026-11-22, board question 25: `DomainError::Rule` with code `partner_has_stock`, "O parceiro ainda tem saldo em estoque.", approved); deletes his establishments too; publishes `PartnerPurged`. Accepted (decided 2026-11-22, partner purge review): the stock check (in `inventory`) and the purge run in separate transactions, so a movement landing in between is not caught; the purge is a manual owner-only action, and no cross-module lock is used |
 
 ## Routes
 
@@ -207,12 +230,41 @@ Users and companies don't follow the standard routes, because they act on the lo
 | Usecases | Routes |
 |---|---|
 | user register (sign-up) | `POST /users` |
-| user get, update, remove, purge (the user themselves) | `GET /me`, `PATCH /me`, `DELETE /me`, `POST /me/purge` |
+| user get, update, remove, request_purge, cancel_purge (the user themselves) | `GET /me`, `PATCH /me`, `DELETE /me`, `POST /me/purge` (202; the purge waits for the code and 24 hours), `POST /me/purge/cancel` |
 | user request_contact_change (the user themselves) | `POST /me/contact-changes` (202) |
 | company register, list (the user's companies) | `POST /companies`, `GET /companies` |
 | company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
 | company request_purge, cancel_purge (the active company) | `POST /company/purge` (202), `POST /company/purge/cancel` |
 | company request_purge, cancel_purge (a removed company the user owns) | `POST /companies/{id}/purge` (202), `POST /companies/{id}/purge/cancel` |
+
+## A partner's several CNPJs
+
+Decided (2026-11-21 and 2026-11-22; spec in `docs/product/features/branches.md`, at the repository root): a partner can have several documents, each an establishment (`PartnerEstablishment`) with its own state registration, legal name, and address. When paying for grain or fixing the saca's price, the user chooses which of the partner's establishments receives the payment and appears on the note. This is about partners only: the company's own CNPJs stay separate companies (see Transfer between companies in `crates/inventory/CLAUDE.md`).
+
+- **One partner, several establishments:** the partner keeps one name, one phone, and his types (and so one stock, one set of contracts, one scale link); each establishment has its document, state registration, legal name, and address. Users read "CNPJs e inscrições" on the partner screen and "CNPJ/CPF da nota" on operations.
+- **Which documents:** every establishment of a partner has the same root as the others (the kernel's `Document::root()`): CNPJs of the same root (matriz and filiais), or the same CPF with different state registrations (a producer with one inscrição per farm). CPFs of different people, or a CPF together with a CNPJ, are never in one partner: `DomainError::Rule` with code `document_root_mismatch` ("Todos os CPF/CNPJ do parceiro precisam ser do mesmo CPF ou da mesma raiz de CNPJ.", approved 2026-11-22, Q18).
+- **Uniqueness:** an establishment is a document plus a state registration (no state registration counts as one value): the pair is unique among the establishments not removed of the company, and a document belongs to one partner only: a document already used by an establishment not removed of another partner can't be added, whatever the state registration (decided 2026-11-22, Q17). Both are `DomainError::Rule` with code `document_in_use`, "Já existe um parceiro com este CPF ou CNPJ.".
+- **Main:** exactly one establishment not removed is `main`; it is the default wherever one is chosen. Marking another one main unmarks the previous one in the same change. `list` and `search` show and find every document of the partner.
+- **Removing:** an establishment is removed softly (`deleted_at`): it stays on the records that used it and can't be chosen again. The main one can't be removed (`DomainError::Rule` with code `establishment_is_main`, "Escolha outro CNPJ principal antes de remover este."). Removed with the partner's `remove`; deleted with his `purge`.
+- **Phone and bank data:** no phone per establishment; no bank data in this feature (the system records which establishment is paid, not how).
+- **Who:** adding, changing, removing, and marking main need `partner:update` (or owner).
+- **Existing partners** (only adds data): the release that brings establishments gives every existing partner one main establishment with the document, state registration, and address he has today and his `name` as legal name; past operations are read as naming it. No record changes value or status (see Changing what is already in production in `backend/CLAUDE.md`).
+- **Audit:** adding, changing, removing, or marking main an establishment is part of the partner's `ActionPerformed` (`party.partner.update`), with the partner before and after with his establishments; each establishment's document and legal name are in `personal_fields`, and so are its state registration and address when the document is a CPF; the partner in `subject_ids`.
+- **Other modules:** where the establishment is chosen (purchases, sales, contracts, fixations, titles), the note's recipient and tax profile, and the stock (one per partner, unchanged) are in the spec's acceptance criteria, to be written into `finance` and `fiscal` with their slice.
+
+## The member's own membership
+
+Decided (2026-11-22, home dashboard Q8): a logged-in user reads their own membership in the active company (role, permissions, and the company's kind) without `member:read`, so the frontend shows only the menus, buttons, and dashboard metrics they may use. It reveals nothing they don't already hold. A need for `party` and `auth` (the data is `find_membership`'s); the route and where it lives are the Architect's and the backend's choice. Integration keys don't use it.
+
+## Verified contacts
+
+Decided (2026-11-22, board question 6): member registration accepts only a contact the user has proved is theirs, so nobody becomes a member of a company through an e-mail or phone typed at someone else's sign-up.
+
+- `ContactVerified` from `auth` (a confirmed `SignUp`, `Login`, `CompanyPurge`, or `UserPurge` code; see Verified contacts in `crates/auth/CLAUDE.md`) sets `email_verified_at` or `phone_verified_at` (by its `channel`) to the event's `occurred_at`, only when the event's `destination` is still the user's current contact of that channel; otherwise it records only the inbox entry.
+- Applying a contact change (see Contact change) sets the new contact's `*_verified_at` to the confirmation's time, in the same transaction.
+- An unverified contact still logs in and receives codes and notices as today; it only can't be used to add the user as a member.
+- **Existing users** (only adds data): both columns are added as `NULL`, nothing is deleted or changed. Existing users' contacts start unverified (`NULL`) and are verified by the next code confirmed through them (decided 2026-11-22).
+- Audit: setting a `*_verified_at` records `party.user.verify_contact`, with `channel` and the time (no contact value), and the user in `subject_ids`.
 
 ## Contact change
 
@@ -230,6 +282,19 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
 - A pending change doesn't reserve the contact: sign-up and other users' changes check only the users' contacts.
 - Pending changes are deleted with the user's purge.
 - Audit: `party.contact_change.register` (after: `channel` and `destination`, with `/destination` as a personal field), `party.contact_change.remove` when it is dropped, and `party.user.change_contact` (the user before and after, with its personal fields), all with the user in `subject_ids`.
+
+## Purging one's own account
+
+Decided (2026-11-22, board question 7 and its follow-up): a user's purge needs a code and waits 24 hours, cancelable, like the company purge. `DELETE /me` (remove) needs no code.
+
+1. **Request** (`POST /me/purge`), with the `channel` for the code (`email` or `whatsapp`). The `sole_owner` block of `remove` is checked. It saves a `UserPurgeRequest` as `AwaitingCode`, replacing the user's previous one awaiting a code (with one `Scheduled`, it is `DomainError::Rule` with code `purge_already_scheduled`, "Sua conta já está marcada para ser apagada.", provisional text), and publishes `UserPurgeRequested` (`purge_request_id`, `user_id`, `channel`, and the user's own e-mail or phone as `destination`). It answers 202 with the request.
+2. **Confirmation:** `auth` sends a `UserPurge` code and the user confirms it there (see User purge confirmation in `crates/auth/CLAUDE.md`), which publishes `UserPurgeConfirmed`. `ConfirmUserPurgeUseCase` schedules the request if it is still `AwaitingCode` and of that user: `Scheduled`, with `purge_at` 24 hours later. Otherwise, it records only the inbox entry.
+3. **The 24 hours:** the account works as usual. User `get` returns the scheduled request, so the frontend shows a banner with the date and time and a button to cancel. The user cancels it (`POST /me/purge/cancel`): `Canceled`. A request still `AwaitingCode` can be canceled too.
+4. **Purge:** `StartScheduledUserPurgesUseCase` takes the `Scheduled` requests whose `purge_at` has passed. If the user is by then the only owner of a company (`sole_owner`), the request becomes `Canceled`; otherwise `PurgeUserUseCase` deletes the user, their memberships, and the request, and publishes `UserPurged`.
+
+- `UserPurgeRequest`: `id`, `user_id` (at most one `AwaitingCode` or `Scheduled` per user), `channel`, `status` (`AwaitingCode`, `Scheduled`, or `Canceled`; stored as `awaiting_code` / `scheduled` / `canceled`), `purge_at` (set when `Scheduled`), `created_at`; table `party.user_purge_requests`, deleted with the user.
+- Each step records an `ActionPerformed`: `party.user_purge_request.register`, `.confirm`, `.cancel`, and `party.user.purge`, with the user in `subject_ids`.
+- Whether the user is told by message when the purge is scheduled or canceled is Pending 2; the code message's texts come from the designer (see Pending 3 in `crates/notification/CLAUDE.md`).
 
 ## Purging a company
 
@@ -250,6 +315,14 @@ The platform doesn't keep a purged company's data: the owner who asks gets a .zi
 - Operations that change members (add, change role, remove, purge) load the `Company` with its members, apply the change through the entity's methods, which enforce the owner rule, and save with version control (see Concurrency in `backend/CLAUDE.md`).
 - Removing or purging a user checks all of the user's companies before writing anything, and writes everything in a single transaction.
 
+## Ports
+
+Reads this module needs from other modules (see Queries between modules in `backend/CLAUDE.md`).
+
+| Port | Methods | `app` implements it with |
+|---|---|---|
+| `StockDirectory` | `owner_has_stock(company_id, partner_id)`: whether the partner owns any balance other than 0 | `inventory::owner_has_stock` |
+
 ## Public queries
 
 Read-only queries this module offers to other modules and to `app` (see Queries between modules in `backend/CLAUDE.md`).
@@ -257,13 +330,15 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | Query | Returns | Used by |
 |---|---|---|
 | `find_partners(company_id, ids)` | `Vec<PartnerSummary>` (`id`, `name`, `types`) of the partners that exist and are not removed | `weighing`, `inventory`, and `finance`, through their `PartnerDirectory` ports |
-| `find_partner_details(company_id, ids)` | `Vec<PartnerDetails>` (`id`, `name`, `document`, `state_registration`, `address`) of the partners that exist and are not removed | `fiscal`, through its `PartnerDirectory` port |
+| `find_partner_details(company_id, ids)` | `Vec<PartnerDetails>` (`id`, `name`, `document`, `state_registration`, `address`) of the partners that exist and are not removed; the document, state registration, and address are the main establishment's | `fiscal`, through its `PartnerDirectory` port |
+| establishments by id (need, with A partner's several CNPJs) | each establishment's `id`, `partner_id`, `document`, `state_registration`, `legal_name`, `address`, `main`, and `deleted_at`, removed ones included (operations keep naming them) | `finance` and `fiscal`, through their ports, with the slice that chooses establishments |
+| actors' names (need, U2) | the current name of users who are or were members of the company (removed memberships included, purged users absent) | `audit`, through its name directory (see The actor's name in `crates/audit/CLAUDE.md`) |
 | `find_membership(company_id, user_id)` | the member's role and permissions and the company's `kind`, or `None` if the user is not a member or the company is removed | `app`, to build the `Actor`, and `inventory` and `weighing`, through their `MembershipDirectory` ports |
 | `find_member_contacts(company_id)` | `Vec<MemberContact>` (`user_id`, `name`, `email`, `phone`, `owner`) of the company's members, users not removed; empty if the company is removed | `notification`, through its `RecipientDirectory` port |
 | `find_companies(ids)` | `Vec<CompanySummary>` (`id`, `name`, `document`, `kind`) of the companies that exist and are not removed | `app`, for the kind of an integration key's company, and `inventory` and `fiscal`, through their `CompanyDirectory` ports |
 | `find_user_by_contact(contact)` | `Option<UserSummary>` (`id`, `email`, `phone`, `confirmed`) of a user that is not removed, found by e-mail or phone | `auth`, through its `UserDirectory` port |
 | `find_user_contacts(ids)` | `Vec<UserContact>` (`user_id`, `name`, `email`, `phone`) of the users that exist and are not removed | `notification`, through its `RecipientDirectory` port, for messages about a company already removed |
-| `export_company(company_id)` | the company's files for its data export, in `empresa/`: `empresa.csv` (name, document, kind, created at), `membros.csv` (user id, name, e-mail, phone, role, permissions), and `parceiros.csv` (id, name, document, phone, types, state registration, address), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `empresa/`: `empresa.csv` (name, document, kind, created at), `membros.csv` (user id, name, e-mail, phone, role, permissions), `parceiros.csv` (id, name, document, phone, types, state registration, address: the main establishment's), and `cnpjs_dos_parceiros.csv` (id, partner id, document, state registration, legal name, address, main, removed at), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -277,6 +352,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions and codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
 | `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
 | `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
+| `UserPurgeRequested` | after user `request_purge` | `purge_request_id`, `user_id`, `channel`, `destination` (the user's e-mail or phone) | `auth` (sends the confirmation code) |
 | `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |
 | `CompanyPurgeScheduled` | after `confirm_purge` | `company_id`, `company_name`, `requested_by`, `purge_at` | `notification` (tells the owners) |
 | `CompanyPurgeCanceled` | after `cancel_purge` of a scheduled request, or when `start_scheduled_purges` cancels it | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `notification` (tells the owners) |
@@ -291,6 +367,8 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserConfirmed` | `auth` | sets the user's `confirmed_at` |
 | `ContactChangeConfirmed` | `auth` | applies the pending contact change (see Contact change) |
 | `CompanyPurgeConfirmed` | `auth` | schedules the purge (see Purging a company) |
+| `UserPurgeConfirmed` | `auth` | schedules the user's purge (see Purging one's own account) |
+| `ContactVerified` | `auth` | marks the contact verified (see Verified contacts) |
 | `CompanyExportReady` | `data_export` | purges the company (see Purging a company) |
 
 ## Tables
@@ -312,3 +390,4 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 ## Pending (do not implement until defined)
 
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
+2. **Notice of one's own purge:** whether the user gets a message (e-mail and WhatsApp) when their purge is scheduled and when it is canceled, as the owners do for a company, and the text of `purge_already_scheduled` ("Sua conta já está marcada para ser apagada.", provisional). Until decided, no notice is sent and the provisional text stands.
