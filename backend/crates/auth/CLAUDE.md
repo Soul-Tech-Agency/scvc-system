@@ -18,6 +18,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Entrar | `LoginCodePurpose::Login` |
 | Confirmar novo e-mail ou telefone | `LoginCodePurpose::ContactChange` |
 | Confirmar o pedido para apagar a empresa | `LoginCodePurpose::CompanyPurge` |
+| Confirmar a exclusão definitiva da própria conta | `LoginCodePurpose::UserPurge` |
+| Contato verificado | `ContactVerified` |
 | Sessão | `Session` |
 | Sair | end the current session |
 | Sair de todos os dispositivos | end all sessions |
@@ -28,8 +30,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 1. The user types an e-mail or a phone (`POST /auth/codes`). `auth` looks the user up in `party` through the `UserDirectory` port, after normalizing the contact with the kernel's `Email` or `Phone`.
 2. If the user exists, `auth` creates a 6-digit code and publishes `LoginCodeRequested`, and `notification` sends it: by e-mail when the user typed an e-mail, by WhatsApp when they typed a phone. For a user who isn't confirmed yet, it is a `SignUp` code; otherwise, a `Login` code.
-3. The response is always `202` with the same body, whether the contact exists or not, so nobody can find out who is registered.
-4. The user sends the contact and the code (`POST /auth/sessions`). If they match, `auth` marks the code as used, creates a session, and sets the session cookie. A `SignUp` code also publishes `UserConfirmed`, and `party` confirms the account.
+3. The response is always `202` with the same body, whether the contact exists or not, so nobody can find out who is registered by its content. Its response time may still differ when the contact exists (a code is created and an event published): accepted by the user (2026-11-22, board question 3), since sign-up already reveals a registered e-mail, phone, or document; the times are not equalized.
+4. The user sends the contact and the code (`POST /auth/sessions`). If they match, `auth` marks the code as used, creates a session, and sets the session cookie. A `SignUp` code also publishes `UserConfirmed`, and `party` confirms the account. Every confirmed `SignUp` or `Login` code also publishes `ContactVerified` (see Verified contacts).
 5. On every request, `app` authenticates through `auth`'s public queries (see Public queries).
 
 ## Sign-up
@@ -39,6 +41,14 @@ Business terms (as users say them, in Portuguese) and their names in code.
 3. Confirming the code confirms the account and logs the user in (step 4 above).
 4. Asking for a new code (`POST /auth/codes`) for an unconfirmed user sends a new `SignUp` code.
 5. A user who doesn't confirm within 24 hours is purged by `party`, which frees the e-mail, phone, and document.
+
+## Verified contacts
+
+Decided (2026-11-22, board question 6): `party` keeps when each of a user's contacts was last proved to be theirs (`email_verified_at`, `phone_verified_at`; see Verified contacts in `crates/party/CLAUDE.md`), because member registration accepts only verified contacts. Sign-up doesn't confirm both contacts (rejected).
+
+- A contact is verified when the user confirms a code sent to it: a `SignUp` code (the channel chosen at sign-up), a `Login` code (the contact they typed to log in), or a `CompanyPurge` or `UserPurge` code (their own e-mail or phone). In the same transaction that marks the code used, `auth` publishes `ContactVerified` (`user_id`, `channel`, `destination`).
+- A `ContactChange` code verifies the new contact through `ContactChangeConfirmed`, which `party` applies (no `ContactVerified`).
+- So a user verifies the contact they didn't use at sign-up by logging in with it once.
 
 ## Contact change
 
@@ -62,6 +72,17 @@ An owner's request to purge a company takes effect only after the owner confirms
 
 - The confirmation records one `ActionPerformed` (`auth.login_code.confirm_company_purge`), with the user in `subject_ids`; the code never goes there.
 
+## User purge confirmation
+
+Decided (2026-11-22, board question 7): purging one's own account (`POST /me/purge`) takes effect only after the user confirms a code, like the company purge. `party` asks for it (see User in `crates/party/CLAUDE.md`); `auth` owns the code.
+
+1. `party` publishes `UserPurgeRequested` (`user_id`, `channel`, and the user's own e-mail or phone as `destination`).
+2. `SendUserPurgeCodeUseCase` creates a `UserPurge` code for that user, destination, and channel and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply.
+3. The logged-in user sends the code (`ConfirmUserPurgeUseCase`, `POST /auth/user-purge-confirmations`, with `&Caller`). It accepts only an unused, unexpired `UserPurge` code of that user; anything else gets `invalid_code`, and wrong attempts count as in a login. If it matches, in one transaction, it marks the code used and publishes `UserPurgeConfirmed` (`user_id`). `party` then purges the user (whether at once or after a waiting period is Pending 2).
+4. A `UserPurge` code never opens a session, and `POST /auth/codes` never creates one.
+
+- The confirmation records one `ActionPerformed` (`auth.login_code.confirm_user_purge`), with the user in `subject_ids`; the code never goes there.
+
 ## Entities
 
 ### LoginCode
@@ -70,7 +91,7 @@ An owner's request to purge a company takes effect only after the owner confirms
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | user_id | `Uuid` | |
-| purpose | `LoginCodePurpose` | `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` |
+| purpose | `LoginCodePurpose` | `SignUp`, `Login`, `ContactChange`, `CompanyPurge`, or `UserPurge` |
 | purge_request_id | `Option<Uuid>` | only for `CompanyPurge`: the `party` purge request it confirms |
 | channel | `Channel` (shared_kernel) | `Email` or `WhatsApp` |
 | destination | `String` | the e-mail or phone it was sent to (for `ContactChange`, the new one); personal data |
@@ -101,7 +122,7 @@ The credential of a program that calls the API with no person behind it, such as
 |---|---|---|
 | id | `Uuid` | generated in `new`; also the public part of the key |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company among keys not revoked (e.g., "Automação da balança") |
+| name | `String` | required; at most 100 characters (decided 2026-11-22, board question 5: `DomainError::Invalid` on `name`, "O nome pode ter até 100 caracteres.", provisional text); unique within the company among keys not revoked (e.g., "Automação da balança"). The limit is checked on `register` and `update`; `restore` accepts a longer name already stored, and no database `CHECK` is added over existing rows |
 | secret_hash | `String` | SHA-256 of the secret; the secret itself is never stored |
 | last_four | `String` | the last 4 characters of the secret, to tell keys apart on screen |
 | permissions | `Vec<Permission>` (shared_kernel) | at least one; each must exist in the catalog; see the rules below |
@@ -151,6 +172,8 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | confirm_contact_change | the user themselves | `ConfirmContactChangeUseCase`, `POST /auth/contact-changes` with the new contact and the code; see Contact change |
 | send_company_purge_code | `System` only | `SendCompanyPurgeCodeUseCase`, called by the `CompanyPurgeRequested` subscriber; see Company purge confirmation |
 | confirm_company_purge | the user themselves | `ConfirmCompanyPurgeUseCase`, `POST /auth/company-purge-confirmations` with the request's id and the code; see Company purge confirmation |
+| send_user_purge_code | `System` only | `SendUserPurgeCodeUseCase`, called by the `UserPurgeRequested` subscriber; see User purge confirmation |
+| confirm_user_purge | the user themselves | `ConfirmUserPurgeUseCase`, `POST /auth/user-purge-confirmations` with the code; see User purge confirmation |
 | get / list / update / remove / purge | — | not exposed |
 
 ### Session
@@ -200,6 +223,8 @@ Used by `app`'s middleware to authenticate every request.
 | `UserConfirmed` | a `SignUp` code is confirmed | `user_id` | `party` (confirms the account) |
 | `ContactChangeConfirmed` | a `ContactChange` code is confirmed | `user_id`, `channel`, `destination` | `party` (changes the contact) |
 | `CompanyPurgeConfirmed` | a `CompanyPurge` code is confirmed | `purge_request_id`, `user_id` | `party` (schedules the purge) |
+| `UserPurgeConfirmed` | a `UserPurge` code is confirmed | `user_id` | `party` (purges the user) |
+| `ContactVerified` | a `SignUp`, `Login`, `CompanyPurge`, or `UserPurge` code is confirmed | `user_id`, `channel`, `destination` | `party` (marks the contact verified) |
 
 **Consumes**
 
@@ -208,6 +233,7 @@ Used by `app`'s middleware to authenticate every request.
 | `UserRegistered` | `party` | sends a `SignUp` code through the chosen channel |
 | `ContactChangeRequested` | `party` | sends a `ContactChange` code to the new contact (see Contact change) |
 | `CompanyPurgeRequested` | `party` | sends a `CompanyPurge` code to the owner (see Company purge confirmation) |
+| `UserPurgeRequested` | `party` | sends a `UserPurge` code to the user (see User purge confirmation) |
 | `UserRemoved` | `party` | ends all of the user's sessions |
 | `UserPurged` | `party` | deletes the user's sessions and codes |
 | `CompanyRemoved` | `party` | revokes the company's integration keys |
@@ -219,7 +245,7 @@ All tables live in the `auth` schema (see Migrations in `backend/CLAUDE.md`) and
 
 | Table | Description |
 |---|---|
-| `auth.login_codes` | codes; indexes on `(user_id, created_at)` and `(destination, created_at)` for the limits; a `CHECK` that `purge_request_id` is set only, and always, for `company_purge` |
+| `auth.login_codes` | codes; indexes on `(user_id, created_at)` and `(destination, created_at)` for the limits; a `CHECK` that `purge_request_id` is set only, and always, for `company_purge` (the `purpose` values only grow: `user_purge` is added) |
 | `auth.sessions` | sessions; unique `token_hash` |
 | `auth.integration_keys` | keys; unique `(company_id, name)` among keys not revoked |
 | `auth.inbox` | events already processed |
@@ -227,3 +253,4 @@ All tables live in the `auth` schema (see Migrations in `backend/CLAUDE.md`) and
 ## Pending (do not implement until defined)
 
 1. **Account recovery:** decided: a user who lost access to both their e-mail and their phone contacts the platform's support, which gives the account back after checking an identity document that proves it is them. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
+2. **User purge timing:** decided that it needs a code (see User purge confirmation); open: whether the purge runs as soon as the code is confirmed or after a waiting period the user can cancel (as the company's 24 hours), whether `DELETE /me` (remove) needs a code too, and the texts of the code message (a `UserPurgeCode` template in `notification`, by e-mail and WhatsApp). Until decided, nothing of User purge confirmation is implemented and `POST /me/purge` keeps its current behavior.

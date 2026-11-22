@@ -30,7 +30,7 @@ One request that reached the API. Fed by the `RequestHandled` event.
 | actor_kind | `ActorKind` | `User`, `Integration`, or `Anonymous` |
 | actor_id | `Option<Uuid>` | the user's or integration key's id; `None` for `Anonymous` |
 | method | `String` | the HTTP method |
-| route | `String` | the route template (e.g., `/partners/{id}`), or the raw path when no route matched |
+| route | `String` | the route template (e.g., `/partners/{id}`), or the fixed marker `[unmatched]` when no route matched (decided 2026-11-22, board question 8: never the raw path, which may hold personal data); records registered before keep what they hold (see Records are never edited or deleted) |
 | params | `serde_json::Value` | the route parameters and the query string; `app` already records the values of `search` and `document` as `[anonymized]` |
 | status | `i16` | the HTTP status |
 | duration_ms | `i32` | |

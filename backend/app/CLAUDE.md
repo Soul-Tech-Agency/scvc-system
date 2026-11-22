@@ -75,7 +75,7 @@ The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from t
 
 ### RequestHandled
 
-- The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the raw path when no route matched), route parameters and query string, status, duration, IP, and user agent. It is the outermost layer after the request id, so it also sees requests rejected with 401, 403, 404, and 429.
+- The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the fixed marker `[unmatched]` when no route matched, never the raw path, which may hold an e-mail or a CPF: decided 2026-11-22, board question 8), route parameters and query string, status, duration, IP, and user agent. It is the outermost layer after the request id, so it also sees requests rejected with 401, 403, 404, and 429.
 - For `GET`, the event is written before the response goes out, and if the write fails, the request fails with 500. For the other methods, it is written after the response is built, and a failure is only logged, because the change is already recorded by its `ActionPerformed`.
 - The actor and company come from the response extensions, where the Caller and Actor layer copies them; a request rejected before that layer is recorded as anonymous.
 - Request bodies, cookies, codes, tokens, and keys are never recorded.
