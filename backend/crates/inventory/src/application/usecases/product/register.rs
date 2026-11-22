@@ -136,7 +136,7 @@ pub(crate) mod tests {
             .handle(&owner(company_id), request("diésel  s10"))
             .await;
         let other = usecase
-            .handle(&owner(company_id), request("Diesel-S10!"))
+            .handle(&owner(company_id), request("Diesel S-10"))
             .await;
 
         assert_eq!(rule_code(&same), Some("name_in_use"));

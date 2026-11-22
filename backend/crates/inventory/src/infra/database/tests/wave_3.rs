@@ -20,10 +20,11 @@ fn named(company_id: Uuid, name: &str) -> Product {
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
-async fn a_new_product_name_is_compared_ignoring_case_accents_and_punctuation(pool: PgPool) {
+async fn a_new_product_name_is_compared_ignoring_case_accents_punctuation_and_spaces(pool: PgPool) {
     let repository = PgProductRepository::new(pool.clone());
     let company_id = Uuid::now_v7();
     let first = saved_product(&pool, named(company_id, "Óleo Diesel")).await;
+    saved_product(&pool, named(company_id, "Diesel S10")).await;
     let mut other = saved_product(&pool, named(company_id, "Gasolina")).await;
 
     let same = named(company_id, "oleo  DIESEL");
@@ -32,11 +33,17 @@ async fn a_new_product_name_is_compared_ignoring_case_accents_and_punctuation(po
     let punctuation_result = repository
         .register(&punctuation, &action(punctuation.id()))
         .await;
+    let hyphen = named(company_id, "Diesel S-10");
+    let hyphen_result = repository.register(&hyphen, &action(hyphen.id())).await;
+    let joined = named(company_id, "ÓleoDiesel");
+    let joined_result = repository.register(&joined, &action(joined.id())).await;
     other.rename("ÓLEO diesel").unwrap();
     let rename_result = repository.update(&other, &action(other.id())).await;
 
     assert_eq!(refusal(same_result), Some(Refusal::ProductNameInUse));
     assert_eq!(refusal(punctuation_result), Some(Refusal::ProductNameInUse));
+    assert_eq!(refusal(hyphen_result), Some(Refusal::ProductNameInUse));
+    assert_eq!(refusal(joined_result), Some(Refusal::ProductNameInUse));
     assert_eq!(refusal(rename_result), Some(Refusal::ProductNameInUse));
     assert!(
         repository
