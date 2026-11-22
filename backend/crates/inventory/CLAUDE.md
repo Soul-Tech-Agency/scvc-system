@@ -57,8 +57,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company among products not removed, ignoring case, accents, and punctuation: compared through `normalized_name` (decided 2026-11-22, board question 22), so "Diesel S10", "diesel s10", and "Diesel S-10" can't coexist (`DomainError::Rule` with code `name_in_use`). Only new names are checked: `register`, and `update` when the name changes. Duplicates registered before the rule stay as they are, so no unique index is created; the check runs under a per-company advisory lock, as harvests' |
-| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed, as `party`'s partner `normalized_name` |
+| name | `String` | required; unique within the company among products not removed, ignoring case, accents, punctuation, and spaces: compared through `normalized_name` with its spaces dropped (decided 2026-11-22, board question 22), so "Diesel S10", "diesel s10", "Diesel S-10", and "Diesel S 10" can't coexist (`DomainError::Rule` with code `name_in_use`). Only new names are checked: `register`, and `update` when the name changes. Duplicates registered before the rule stay as they are, so no unique index is created; the check runs under a per-company advisory lock, as harvests' |
+| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation replaced by a space, spaces trimmed and collapsed, as `party`'s partner `normalized_name`. The stored value keeps its spaces; only the uniqueness comparison drops them, so existing rows are not rewritten |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
 | unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
 | created_at | `DateTime<Utc>` | set in `new` |
