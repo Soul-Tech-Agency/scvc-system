@@ -16,6 +16,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
@@ -83,6 +84,22 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .chain(finance::PERMISSIONS)
         .copied()
         .collect()
+}
+
+fn permission_kinds() -> PermissionKinds {
+    let modules: [(&'static [&'static str], &'static [CompanyKind]); 6] = [
+        (party::PERMISSIONS, party::COMPANY_KINDS),
+        (auth::PERMISSIONS, auth::COMPANY_KINDS),
+        (audit::PERMISSIONS, audit::COMPANY_KINDS),
+        (inventory::PERMISSIONS, inventory::COMPANY_KINDS),
+        (weighing::PERMISSIONS, weighing::COMPANY_KINDS),
+        (finance::PERMISSIONS, finance::COMPANY_KINDS),
+    ];
+    PermissionKinds::new(
+        modules
+            .into_iter()
+            .flat_map(|(permissions, kinds)| permissions.iter().map(move |value| (*value, kinds))),
+    )
 }
 
 async fn serve() -> ExitCode {
@@ -312,6 +329,7 @@ fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
 
 fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
     let catalog = permission_catalog();
+    let kinds = permission_kinds();
     let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
 
     Router::new()
@@ -319,12 +337,13 @@ fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
             party::router(
                 pool.clone(),
                 catalog.clone(),
+                kinds.clone(),
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
             ),
             party::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
-            auth::router(pool.clone(), users, catalog, auth_config.clone()),
+            auth::router(pool.clone(), users, catalog, kinds, auth_config.clone()),
             auth::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
@@ -667,6 +686,7 @@ mod tests {
 
         let expected = [
             "party.UserConfirmed",
+            "party.ContactVerified",
             "auth.UserRegistered",
             "auth.UserRemoved",
             "auth.UserPurged",

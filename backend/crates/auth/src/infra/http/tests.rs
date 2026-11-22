@@ -7,6 +7,8 @@ use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
 use shared_kernel::events::LoginCodeRequested;
+use shared_kernel::http::ActiveCompanyKind;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
 use utoipa::OpenApi;
@@ -52,6 +54,7 @@ impl Setup {
             self.sessions.clone(),
             self.keys.clone(),
             CATALOG.into(),
+            PermissionKinds::new([]),
             AuthConfig::new(vec![9; 32], false).unwrap(),
         ))
         .oneshot(request)
@@ -355,6 +358,9 @@ async fn lists_sessions_marking_the_current_one() {
 
 fn with_actor(mut request: Request<Body>, actor: Actor) -> Request<Body> {
     request.extensions_mut().insert(actor);
+    request
+        .extensions_mut()
+        .insert(ActiveCompanyKind(CompanyKind::GrainMerchant));
     request
 }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use shared_kernel::events::EventSubscriber;
-use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use sqlx::migrate::Migrator;
 use sqlx::{Acquire, PgPool, Postgres};
 
@@ -46,9 +46,10 @@ pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<
 pub fn router(
     pool: PgPool,
     permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
     stock: Arc<dyn StockDirectory>,
 ) -> Router {
-    infra::http::router(pool, permission_catalog, stock)
+    infra::http::router(pool, permission_catalog, permission_kinds, stock)
 }
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {

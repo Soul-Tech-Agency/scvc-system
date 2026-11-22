@@ -136,6 +136,7 @@ Each adapter implements a module's port by calling another module's public query
 | `finance::ProductCatalog` (with `removed`) | `InventoryProductCatalog` | `inventory::find_products_including_removed` |
 | `weighing::HarvestCatalog` and `finance::HarvestCatalog` | `InventoryHarvestCatalog` | `inventory::find_harvests` |
 | `finance::StockDirectory` | `InventoryStockDirectory` | `inventory::find_balances` |
+| `party::StockDirectory` | `InventoryStockDirectory` | `inventory::owner_has_stock` |
 | `inventory::CompanyDirectory` and `fiscal::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` |
 | `finance::TicketDirectory` and `fiscal::TicketDirectory` | `WeighingTicketDirectory` | `weighing::find_tickets` |
 | `fiscal::FinanceDirectory` | `FinanceOperationDirectory` | `finance::find_sales` and `finance::find_operation_ids` |

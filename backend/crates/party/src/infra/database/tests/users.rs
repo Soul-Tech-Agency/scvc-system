@@ -1,6 +1,6 @@
 use chrono::{Duration, Utc};
 use shared_kernel::events::InboxEntry;
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -476,4 +476,84 @@ async fn update_never_brings_back_a_removed_user(pool: PgPool) {
         Err(shared_kernel::RepositoryError::Conflict(_))
     ));
     assert!(users.find_by_id(user.id()).await.unwrap().is_none());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn verify_contact_saves_the_time_once_per_inbox_entry(pool: PgPool) {
+    create_outbox(&pool).await;
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
+    let mut user = user_with("ana@example.com", "+5514999999999", "52998224725");
+    repository
+        .register(&user, &action(user.id()), &[])
+        .await
+        .unwrap();
+    let at = Utc::now() - Duration::minutes(1);
+    assert!(user.verify_contact(Channel::WhatsApp, "+5514999999999", at));
+    let entry = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.ContactVerified",
+    };
+
+    assert!(
+        repository
+            .verify_contact(&user, Channel::WhatsApp, &entry, &action(user.id()))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repository
+            .verify_contact(&user, Channel::WhatsApp, &entry, &action(user.id()))
+            .await
+            .unwrap()
+    );
+
+    let found = repository.find_by_id(user.id()).await.unwrap().unwrap();
+    assert_eq!(
+        found.phone_verified_at().map(|t| t.timestamp_micros()),
+        Some(at.timestamp_micros())
+    );
+    assert_eq!(found.email_verified_at(), None);
+    assert_eq!(outbox_types(&pool).await.len(), 2);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn verify_contact_skips_a_contact_changed_meanwhile(pool: PgPool) {
+    create_outbox(&pool).await;
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
+    let stored = user_with("ana@example.com", "+5514999999999", "52998224725");
+    repository
+        .register(&stored, &action(stored.id()), &[])
+        .await
+        .unwrap();
+    let mut stale = User::restore(
+        stored.id(),
+        stored.name().to_string(),
+        Email::new("old@example.com").unwrap(),
+        stored.phone().clone(),
+        stored.document().clone(),
+        stored.confirmed_at(),
+        None,
+        None,
+        stored.created_at(),
+        None,
+    )
+    .unwrap();
+    assert!(stale.verify_contact(Channel::Email, "old@example.com", Utc::now()));
+    let entry = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.ContactVerified",
+    };
+
+    assert!(
+        repository
+            .verify_contact(&stale, Channel::Email, &entry, &action(stored.id()))
+            .await
+            .unwrap()
+    );
+
+    let found = repository.find_by_id(stored.id()).await.unwrap().unwrap();
+    assert_eq!(found.email_verified_at(), None);
+    assert_eq!(outbox_types(&pool).await.len(), 1);
 }

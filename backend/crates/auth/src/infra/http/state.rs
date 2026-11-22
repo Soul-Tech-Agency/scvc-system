@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use shared_kernel::value_objects::PermissionKinds;
 use sqlx::PgPool;
 
 use crate::application::config::AuthConfig;
@@ -39,6 +40,7 @@ impl UseCases {
         pool: PgPool,
         users: Arc<dyn UserDirectory>,
         permission_catalog: Arc<[&'static str]>,
+        permission_kinds: PermissionKinds,
         config: AuthConfig,
     ) -> Self {
         Self::with(
@@ -47,6 +49,7 @@ impl UseCases {
             Arc::new(PgSessionRepository::new(pool.clone())),
             Arc::new(PgIntegrationKeyRepository::new(pool)),
             permission_catalog,
+            permission_kinds,
             config,
         )
     }
@@ -57,6 +60,7 @@ impl UseCases {
         sessions: Arc<dyn SessionRepository>,
         keys: Arc<dyn IntegrationKeyRepository>,
         permission_catalog: Arc<[&'static str]>,
+        permission_kinds: PermissionKinds,
         config: AuthConfig,
     ) -> Self {
         Self {
@@ -72,12 +76,14 @@ impl UseCases {
             register_integration_key: RegisterIntegrationKeyUseCase::new(
                 keys.clone(),
                 permission_catalog.clone(),
+                permission_kinds.clone(),
             ),
             list_integration_keys: ListIntegrationKeysUseCase::new(keys.clone()),
             get_integration_key: GetIntegrationKeyUseCase::new(keys.clone()),
             update_integration_key: UpdateIntegrationKeyUseCase::new(
                 keys.clone(),
                 permission_catalog,
+                permission_kinds,
             ),
             remove_integration_key: RemoveIntegrationKeyUseCase::new(keys),
         }
