@@ -1,6 +1,6 @@
 # Contracts: pricing, payment modalities, harvest, lousa, and links between contracts
 
-**Status:** ready · **Modules:** `finance` (reads `inventory` through `HarvestCatalog`, `ProductCatalog`, `StockDirectory`) · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready (a purchase contract a fixar with partial fixations will change it: #29) · **Modules:** `finance` (reads `inventory` through `HarvestCatalog`, `ProductCatalog`, `StockDirectory`) · **Company kinds:** `Farm`, `GrainMerchant`
 
 Rules: [finance, Contract](../../../backend/crates/finance/CLAUDE.md#contract), [Fixation](../../../backend/crates/finance/CLAUDE.md#fixation), [ContractLink](../../../backend/crates/finance/CLAUDE.md#contractlink), [BoardPrice](../../../backend/crates/finance/CLAUDE.md#boardprice), [Stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md) (Pricing, Titles, and the examples).
 
@@ -86,3 +86,4 @@ The user described how grain is traded:
 ## Still open
 
 1. **A sale a fixar and its note:** the grain of a `ToBeFixed` sale contract leaves before it is priced, but `fiscal` issues a note only for a priced sale. To define with the accountant (an estimated price, then a complementary note?); see [fiscal, Pending 3](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined). It doesn't block building contracts, but such a sale can't get its note until then.
+2. **Purchase contract a fixar with partial fixations (2026-11-22):** the user wants it, for producers. It changes the decisions above on purchase fixations ("Purchase por fixação", the confirmed "never typed" rule, AC-4, AC-8, AC-10). Specified, with open questions, in [purchase-to-be-fixed](purchase-to-be-fixed.md) (#29); until decided, the rules above stand.

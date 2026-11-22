@@ -11,6 +11,7 @@ pub(crate) struct ProductFilter {
     pub(crate) category: Option<String>,
     pub(crate) subcategory: Option<String>,
     pub(crate) search: Option<String>,
+    pub(crate) ids: Option<Vec<Uuid>>,
 }
 
 #[async_trait]

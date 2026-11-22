@@ -1,4 +1,5 @@
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::error::DomainError;
 
@@ -74,9 +75,61 @@ impl PageMeta {
     }
 }
 
+pub fn parse_ids(value: Option<&str>) -> Result<Option<Vec<Uuid>>, DomainError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let invalid = || DomainError::invalid("ids", "Requisição inválida.");
+    let parts: Vec<&str> = value.split(',').map(str::trim).collect();
+    if parts.len() > MAX_PER_PAGE as usize {
+        return Err(invalid());
+    }
+    parts
+        .into_iter()
+        .map(|part| Uuid::parse_str(part).map_err(|_| invalid()))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn invalid_ids(value: &str) -> bool {
+        matches!(
+            parse_ids(Some(value)),
+            Err(DomainError::Invalid { field: "ids", .. })
+        )
+    }
+
+    #[test]
+    fn parses_a_comma_separated_list_of_ids() {
+        let a = Uuid::now_v7();
+        let b = Uuid::now_v7();
+
+        assert_eq!(parse_ids(None).ok(), Some(None));
+        assert_eq!(parse_ids(Some(&a.to_string())).ok(), Some(Some(vec![a])));
+        assert_eq!(
+            parse_ids(Some(&format!("{a}, {b}"))).ok(),
+            Some(Some(vec![a, b]))
+        );
+    }
+
+    #[test]
+    fn rejects_more_than_100_ids_or_a_value_that_isnt_an_id() {
+        let ids = |n: usize| {
+            (0..n)
+                .map(|_| Uuid::now_v7().to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+
+        assert!(parse_ids(Some(&ids(100))).is_ok());
+        assert!(invalid_ids(&ids(101)));
+        assert!(invalid_ids("abc"));
+        assert!(invalid_ids(""));
+        assert!(invalid_ids(&format!("{},", Uuid::now_v7())));
+    }
 
     #[test]
     fn defaults_to_first_page_of_twenty() {

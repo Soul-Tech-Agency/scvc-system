@@ -57,7 +57,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company |
+| name | `String` | required; unique within the company among products not removed, ignoring case and accents: compared through `normalized_name` (decided 2026-11-22, board question 22), so "Diesel S10" and "diesel s10" can't coexist (`DomainError::Rule` with code `name_in_use`) |
+| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), spaces trimmed and collapsed, as `party`'s partner `normalized_name` (whether punctuation is removed too is Pending 2). The stored column also serves `list`'s `search` and drops punctuation, so `register` and `update` take the products with the same `normalized_name` and compare their names ignoring only case, accents, and spaces, keeping punctuation until Pending 2 is decided; `update` checks only a name that changes this way, under `pg_advisory_xact_lock(hashtextextended('inventory.product_name:' || company_id || ':' || normalized_name, 0))` |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
 | unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -189,7 +190,7 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 
 Products outside `Grain` (fuel, fertilizer, seeds, parts...) are valued at the weighted average cost (custo médio): each balance keeps its `value` in cents next to its `quantity`, and the average cost is `value / quantity`. Grain isn't valued here: its prices are in `finance`.
 
-- A positive line of an `Entry` adds its `cost` to the value: its item's cost, for an input purchase's entry (see Input purchases); the cost the user types, for a manual one (e.g., the opening stock; it can be 0). An `Adjustment` increase does the same, with the cost the user types.
+- A positive line of an `Entry` adds its `cost` to the value: its item's cost, for an input purchase's entry (see Input purchases); the cost the user types, for a manual one (e.g., the opening stock): required, 0 allowed (decided 2026-11-22, design Q25); a manual `Entry` of a product outside `Grain` without it is `DomainError::Invalid` with field `cost`. An `Adjustment` increase does the same, with the cost the user types.
 - A negative line (an `Exit`, a `Loss`, an `Adjustment` decrease, a `Transfer`'s origin) takes `round(value × moved quantity / quantity)` out of its balance (half up, computed in `i128`); that is the line's `cost`, and a `Transfer`'s destination line adds the same amount to its balance.
 - A `Reversal`'s lines carry the reversed lines' costs with their signs flipped: the reversal of an `Entry` takes the entry's cost out, and that of an `Exit` puts its cost back.
 - When a balance's quantity reaches 0, its value becomes 0, so rounding leftovers don't pile up. The value is never negative: a reversal that would take out more than there is leaves it at 0.
@@ -238,6 +239,7 @@ A `Transfer` whose destination line is in another company moves stock from the a
 - Only a user can do it, with `movement:create` (or as owner) in both companies: in the active one through `actor.require`, and in the destination through the `MembershipDirectory` port. Otherwise, and for integrations and `System`, it returns `UseCaseError::Forbidden`.
 - The destination line's product is read from this module's own tables with the destination's `company_id`, after the membership check: a product of the destination company, not removed, with the same category, sub-item, and unit as the origin line's. So is its harvest, for grain: a harvest of the destination company with the same crop, or `None`. Its owner, when set, must exist in the destination company (`PartnerDirectory` with the destination's `company_id`).
 - The movement is visible in both companies: movement `get` and `list` return the movements with a line in the active company. These reads, and the checks above, are the only ones in this module outside the active company.
+- Its change record is visible in both companies' audits too (decided 2026-11-22, board question 23; see Records of two companies in `crates/audit/CLAUDE.md`).
 - When the grain is weighed at both ends, the origin's outbound ticket and the destination's inbound ticket already record the exit and the entry (see Tickets). A transfer between companies is for moves without tickets.
 
 ## Tickets
@@ -254,6 +256,22 @@ A `Transfer` whose destination line is in another company moves stock from the a
 3. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. Reversing an `Entry` takes the quantity back out of the owner's balance: if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.
+
+## Rule error texts
+
+Approved by the user (2026-11-22, board question 11):
+
+| Code | Text |
+|---|---|
+| `insufficient_stock` | Saldo insuficiente. |
+| `harvest_overlap` | Já existe uma safra desta cultura neste período. |
+| `harvest_has_stock` | A safra ainda tem saldo em estoque. |
+| `harvest_in_use` | A safra já foi usada em movimentos e não pode ser apagada. |
+| `product_has_stock` | O produto ainda tem saldo em estoque. |
+| `product_in_use` | O produto já foi usado em movimentos e não pode ser apagado. |
+| `movement_not_reversible` | Este movimento não pode ser estornado. |
+| `companies_not_same_owner` | Só é possível transferir entre empresas do mesmo dono (mesmo CPF ou raiz de CNPJ). |
+| `name_in_use` | Já existe um produto com este nome. (product) / Já existe uma safra com este nome. (harvest) |
 
 ## This module's permissions
 
@@ -273,7 +291,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `product:create` | name unique within the company; see the invariants in Product |
-| get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, and `search` (by name) |
+| get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, `search` (by name), and `ids` (see The `ids` filter) |
 | update | owner or `product:update` | only the name can change; `category` (with its sub-item) and `unit` cannot |
 | remove | owner or `product:delete` | blocked while any of its balances is not zero |
 | purge | owner only | only for products that are in no movement line; publishes `ProductPurged` |
@@ -283,7 +301,7 @@ stock_balance:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `harvest:create` | name unique within the company; see the invariant in Harvest |
-| get / list | owner or `harvest:read` | `list` is ordered by `starts_on DESC, id DESC`; filters: `crop`, and a date (the harvests that contain it) |
+| get / list | owner or `harvest:read` | `list` is ordered by `starts_on DESC, id DESC`; filters: `crop`, a date (the harvests that contain it), and `ids` (see The `ids` filter) |
 | update | owner or `harvest:update` | the name and the dates, with the same rules; `crop` cannot change |
 | remove | owner or `harvest:delete` | blocked while any of its balances is not zero (`harvest_has_stock`) |
 | purge | owner only | only for a harvest no movement ever used, in a line or as `used_in_harvest_id` (`harvest_in_use`) |
@@ -302,11 +320,16 @@ stock_balance:read
 | register_purchase_transfer | `System` only | `RegisterPurchaseTransferUseCase`, called by the `PurchaseRegistered` subscriber; see Purchases |
 | update / remove / purge | — | not exposed: the ledger is never changed (see Movement) |
 
+### The `ids` filter
+
+Decided (2026-11-22, U1): product and harvest `list` take `ids`, a comma-separated list of at most 100 UUIDs (more, or a value that isn't a UUID, is `DomainError::Invalid` with field `ids`), and return only those records of the active company, combined with the other filters. With `ids`, removed products and harvests are returned too, with `deleted_at` set, so history screens show their name with "(excluído)"; without `ids`, `list` keeps ignoring removed records. A purged record is gone and is simply absent. The parsing is the kernel's shared helper (`docs/architecture/frontend-api-gaps.md`, section 2.1, at the repository root).
+
 ### StockBalance
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, and the product's `category` and `subcategory` |
+| list | owner or `stock_balance:read` | each balance with its `value` and `average_cost`: cents per kg, L, or unit (the product's `MeasurementUnit`), `value × 1000 / quantity` for kg and L and `value / quantity` for units, rounded half up, for display only; the stock keeps using `value` and `quantity` (decided 2026-11-22, board question 12). By default it hides balances with quantity 0 and balances of removed products or harvests; the filter `include_hidden=true` shows them too (decided 2026-11-22, board question 21). Filters: `product_id`, `owner_id`, `own_stock` (only the company's own stock; together with `owner_id` it is `DomainError::Invalid` with field `own_stock`), `harvest_id`, and the product's `category` and `subcategory` |
+| summary | owner or `stock_balance:read` | `SummarizeStockUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For each `Grain` product, all harvests and sem safra together: the total quantity, the company's own (`owner_id` `None`), and the partners' (every other owner), in grams. Totals only: no owner. Products with all balances zero, and removed products and harvests, don't appear (board question 21, as `list`'s default). Integration keys holding `stock_balance:read` may call it |
 | get / register / update / remove / purge | — | not exposed |
 
 ## Concurrency
@@ -342,6 +365,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `find_products_including_removed(company_id, ids)` | `Vec<(ProductSummary, bool)>`: the same summaries for the products that exist, removed or not, with `true` when removed | `finance`, through its `ProductCatalog` port (names for titles of movements whose product was removed since) |
 | `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
 | `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
+| `owner_has_stock(company_id, owner_id)` | whether the partner owns a balance with quantity other than 0 in the company | `party`, through its `StockDirectory` port, before purging a partner (board question 25) |
 | `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
@@ -400,3 +424,4 @@ A `CHECK` constraint passes when its expression evaluates to `NULL`. So, in the 
    - Its base (how much grain each producer kept, and for how long) comes from the movements' lines and `occurred_at`, which never change.
    - What keeps the way open: movements stay immutable, with their real dates; `TransferPurpose` values are only ever added; and `finance` changes nothing for a transfer purpose it doesn't handle (step 6 of Applying a movement in `crates/finance/docs/stock-and-pricing.md`).
    - In the backlog: `docs/product/backlog.md` (at the repository root).
+2. **Existing duplicate product names** (board question 22): products registered before the rule whose names differ only in case or accents (e.g., "Milho" and "milho") can't get a unique index as they are. Open: what happens to them (the migration fails and the duplicates are renamed by hand through `update` first; or the newer one gets a suffix; or they stay and only new names are checked), and whether `normalized_name` also drops punctuation ("Diesel S-10" equal to "Diesel S10"). Nothing is in production, so only development and test data are affected today. Until decided, the rule applies to `register` and `update` and no unique index is created over existing rows.

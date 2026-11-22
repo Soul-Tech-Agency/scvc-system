@@ -49,7 +49,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 - `Email`, `Phone`, `Document`, and `Address` implement `Debug` by hand and never print their values (`Document` prints only its kind), and so do the events with personal data or secrets (`UserRegistered` prints only `user_id` and `confirmation_channel`; `LoginCodeRequested` leaves out `destination` and `code`), so logging them can't leak personal data.
 - `Permission`: `resource:action`, where the action is `create`, `read`, `update`, or `delete`. `Permission::new(value, catalog: &[&str])` also requires it to be in the catalog `app` builds from every module's `PERMISSIONS`.
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
-- `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` (`sign_up` / `login` / `contact_change` / `company_purge`).
+- `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, `CompanyPurge`, or `UserPurge` (`sign_up` / `login` / `contact_change` / `company_purge` / `user_purge`; `UserPurge` decided 2026-11-22, see User purge confirmation in `crates/auth/CLAUDE.md`, not built while auth Pending 2 is open).
 - `TicketStockKind`: `Entry` or `Exit` (`entry` / `exit`).
 - `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer).
 - `MovementKind`: `Entry`, `Exit`, `Transfer`, `Adjustment`, `Loss`, or `Reversal` (`entry` / `exit` / `transfer` / `adjustment` / `loss` / `reversal`). Used by `inventory` (its movements) and `finance` (reading `MovementRegistered`).
@@ -180,6 +180,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `RepositoryError::Conflict` | 409 | `conflict` | Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente. |
 | `RepositoryError::Unexpected` | 500 | `internal` | Erro interno. Tente novamente. |
 | input rejected by an extractor | 400 | `bad_request` | Requisição inválida. |
+| a route that exists, called with another HTTP method (`app`'s fallback) | 405 | `method_not_allowed` | Requisição inválida. (final, confirmed by the user 2026-11-22, board question 9) |
 | no active company (`Actor` extractor) | 400 | `company_required` | Selecione uma empresa. |
 
 ## HTTP extractors (feature `http`)
@@ -220,6 +221,12 @@ impl PageMeta {
 ```
 
 `page` defaults to 1 and `per_page` to 20; `page` below 1 or `per_page` outside 1–100 is `DomainError::Invalid`.
+
+```rust
+pub fn parse_ids(value: Option<&str>) -> Result<Option<Vec<Uuid>>, DomainError>;
+```
+
+`parse_ids` reads a list route's `ids` filter (`docs/architecture/frontend-api-gaps.md`, section 2.1, at the repository root): the query value as text (`ids: Option<String>`), a comma-separated list of UUIDs, spaces around each trimmed. `None` when absent; more than 100 values, or any value that isn't a UUID (an empty one included), is `DomainError::Invalid` with field `ids` and the message "Requisição inválida.". The repository filters with `id = ANY($n::UUID[])`.
 
 ## Events
 
@@ -314,6 +321,9 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 |---|---|---|---|
 | `UserRegistered` | `user_id`, `email`, `phone`, `confirmation_channel: Channel` | `party` | `auth` |
 | `UserConfirmed` | `user_id` | `auth` | `party` |
+| `ContactVerified` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
+| `UserPurgeRequested` | `user_id`, `channel: Channel`, `destination` | `party` | `auth` |
+| `UserPurgeConfirmed` | `user_id` | `auth` | `party` |
 | `UserRemoved` | `user_id` | `party` | `auth` |
 | `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit`, `data_export` |
 | `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |

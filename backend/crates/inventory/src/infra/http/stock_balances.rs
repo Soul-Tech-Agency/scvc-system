@@ -22,6 +22,7 @@ pub(crate) struct ListStockBalancesQuery {
     category: Option<String>,
     subcategory: Option<String>,
     own_stock: Option<bool>,
+    include_hidden: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -84,6 +85,7 @@ pub(crate) async fn list(
                 category: query.category,
                 subcategory: query.subcategory,
                 own_stock: query.own_stock.unwrap_or(false),
+                include_hidden: query.include_hidden.unwrap_or(false),
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )

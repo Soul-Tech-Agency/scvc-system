@@ -12,6 +12,7 @@ use crate::enterprise::value_objects::Crop;
 pub(crate) struct HarvestFilter {
     pub(crate) crop: Option<Crop>,
     pub(crate) date: Option<NaiveDate>,
+    pub(crate) ids: Option<Vec<Uuid>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -41,6 +41,8 @@ pub(crate) struct ListProductsQuery {
     category: Option<String>,
     subcategory: Option<String>,
     search: Option<String>,
+    #[param(example = "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002")]
+    ids: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -151,6 +153,7 @@ pub(crate) async fn list(
                 category: query.category,
                 subcategory: query.subcategory,
                 search: query.search,
+                ids: query.ids,
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )

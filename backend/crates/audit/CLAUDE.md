@@ -30,7 +30,7 @@ One request that reached the API. Fed by the `RequestHandled` event.
 | actor_kind | `ActorKind` | `User`, `Integration`, or `Anonymous` |
 | actor_id | `Option<Uuid>` | the user's or integration key's id; `None` for `Anonymous` |
 | method | `String` | the HTTP method |
-| route | `String` | the route template (e.g., `/partners/{id}`), or the raw path when no route matched |
+| route | `String` | the route template (e.g., `/partners/{id}`), or the fixed marker `[unmatched]` when no route matched (decided 2026-11-22, board question 8: never the raw path, which may hold personal data); records registered before keep what they hold (see Records are never edited or deleted) |
 | params | `serde_json::Value` | the route parameters and the query string; `app` already records the values of `search` and `document` as `[anonymized]` |
 | status | `i16` | the HTTP status |
 | duration_ms | `i32` | |
@@ -76,17 +76,20 @@ Personal data is anonymized, never deleted, when its owner is purged. Anonymized
 
 | Event | Source | What happens |
 |---|---|---|
-| `UserPurged` | `party` | A random UUID is generated for the user. In the records where the user is the actor, `actor_id` becomes that UUID (so the user's records stay grouped, but can no longer be linked to the person), and `ip` and `user_agent` are cleared. In the change records whose `subject_ids` contain the user, the `personal_fields` in `before`/`after` are anonymized and the user's id in `subject_ids` becomes the same random UUID. |
+| `UserPurged` | `party` | A random UUID is generated for the user (it is not kept anywhere: see Records that arrive late). In the records where the user is the actor, `actor_id` becomes that UUID (so the user's records stay grouped, but can no longer be linked to the person), and `ip` and `user_agent` are cleared. Also cleared: `ip` and `user_agent` of the `Anonymous` request records of the user's sign-up and login, found by the `request_id` of the change records whose `subject_ids` contain the user (decided 2026-11-22, board question 18). In the change records whose `subject_ids` contain the user, the `personal_fields` in `before`/`after` are anonymized and the user's id in `subject_ids` becomes the same random UUID. |
 | `PartnerPurged` | `party` | In the change records whose `subject_ids` contain the partner, the `personal_fields` in `before`/`after` are anonymized and the partner's id in `subject_ids` becomes a random UUID. |
 | `CompanyPurged` | `party` | In every change record of the company, `before` and `after` are cleared (`NULL`): they hold the company's data, which went to its owner in the company's data export first (see Public queries), and the platform doesn't keep it. Who did what, on which record, and when stay. The actors' ids, IPs, and user agents stay, because those users still exist. |
 
+- **What is replaced** (approved 2026-11-22, board question 20, as built): the purged id is replaced by the random UUID in `actor_id`, in `subject_ids`, in `entity_id`, and in every string inside `before`/`after` that is exactly that id. Ids inside free text and inside a request record's `params` stay as they are. So every module puts in `subject_ids` every user or partner whose id it writes in `before`/`after` (see Audit in `backend/CLAUDE.md`).
 - Anonymization runs in Rust, not in SQL: for each path in `personal_fields`, it replaces the value with `serde_json::Value::pointer_mut` in `before` and in `after`, skipping paths that don't exist in one of them. Records with an empty `personal_fields` keep `before`/`after` untouched.
 - Anonymization sets `anonymized_at` and runs in several transactions per event: first the subject goes into `purged_subjects`; then batches of at most 500 records, one transaction each, take the records that still carry the purged id (anonymizing replaces it, so the batches resume after a failure without a cursor); a last transaction writes the inbox entry and the `ActionPerformed`.
 - Each anonymization produces one `ActionPerformed` (action `audit.records.anonymize`, actor `System`, no personal data), so the anonymization itself is on record.
 
 ### Records that arrive late
 
-Events don't arrive in order, so a record about a person can arrive after that person was purged (e.g., the record of the request that purged them). So `audit` keeps who was purged in `audit.purged_subjects`: `subject_hash` (SHA-256 of the purged user's, partner's, or company's id, so the purged ids aren't kept in plain text), `kind` (`user`, `partner`, or `company`), `replacement_id` (the random UUID that replaces a user's or partner's id), and `purged_at`.
+Events don't arrive in order, so a record about a person can arrive after that person was purged (e.g., the record of the request that purged them). So `audit` keeps who was purged in `audit.purged_subjects`: `subject_hash` (SHA-256 of the purged user's, partner's, or company's id, so the purged ids aren't kept in plain text), `kind` (`user`, `partner`, or `company`), and `purged_at`.
+
+- **True anonymization** (decided 2026-11-22, board question 15): a late record of a purged user or partner gets a new random UUID of its own in place of the purged id, with no link to the other records of that subject; no replacement id is kept for it (rejected: one replacement id for all of them, which is pseudonymization). The `replacement_id` column stops being written and read; dropping it is a later task with the user's approval (see Changing what is already in production in `backend/CLAUDE.md`).
 
 - On `UserPurged`, `PartnerPurged`, and `CompanyPurged`, the subject is recorded there first, in a transaction of its own, before the anonymization batches (see Anonymization).
 - Before registering any record, `audit` checks its `actor_id`, each id in `subject_ids`, and its `company_id` against that table, and anonymizes the new record by the same rules when any of them was purged.
@@ -107,7 +110,7 @@ change_record:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | `System` only | called by the `RequestHandled` subscriber; idempotent by event id; see Records that arrive late |
-| get / list | owner or `request_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `route`, `method`, `status`, `request_id` |
+| get / list | owner or `request_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; without `from` and `to`, the last 90 days (see Reading the audit); filters: a period, `actor_id`, `route`, `method`, `status`, `request_id`; each record with `actor_name` (see The actor's name) |
 | update / remove / purge | — | not exposed |
 
 ### ChangeRecord
@@ -115,7 +118,7 @@ change_record:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | `System` only | called by the `ActionPerformed` subscriber; idempotent by event id; see Records that arrive late |
-| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id` |
+| get / list | owner or `change_record:read` | only records of the actor's company, and the records of transfers between companies that reach it (see Records of two companies); `list` ordered by `occurred_at DESC, id DESC`; without `from` and `to`, the last 90 days (see Reading the audit); filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id`; each record with `actor_name` (see The actor's name) |
 | update / remove / purge | — | not exposed; only anonymization changes a record |
 
 Records without a company are for the platform's admins only, never for a company's members; there is no platform admin yet, so they aren't exposed by the API (see Pending). Reading the audit is audited too, like any other request.
@@ -123,6 +126,23 @@ Records without a company are for the platform's admins only, never for a compan
 Two more usecases, both `System` only:
 - `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
 - `EnsurePartitionsUseCase`: called by `app` at startup and daily; creates the missing partitions of the current month and the next two.
+
+### Reading the audit
+
+- **Masking** (decided 2026-11-22, board question 17): a reader who isn't the company's owner gets, in `get` and `list`, every value at a path of `personal_fields` in `before`/`after` (contacts, documents, names of partners and users...) and a request record's `ip` and `user_agent` replaced with `"[masked]"`; the stored record doesn't change. The owner sees them. `actor_name` stays visible to every reader (see The actor's name).
+- **Default period** (decided 2026-11-22, board question 19): a `list` without `from` and without `to` covers the last 90 days (now minus 90 days to now), so the count stays cheap and partitions are pruned; with either one given, the other stays open as today. Rejected: a count capped at "10.000+".
+
+### Records of two companies
+
+Decided (2026-11-22, board question 23): the change record of a transfer between companies (`inventory`; see Transfer between companies in `crates/inventory/CLAUDE.md`) is listed in the audit of the origin company and of the destination company. How it reaches both (one record readable from two companies, or one record per company) is the backend's choice; the masking above applies in each company by its own owner. Existing records of such transfers: Pending 2.
+
+### The actor's name
+
+Decided (2026-11-22, U2): `get` and `list` of both records return `actor_name`, resolved when reading, never stored: no new personal data is kept in a record.
+
+- For a `User` actor: the user's current name, for users who are or were members of the company and aren't purged; for an `Integration` actor: the integration key's current name, revoked keys included. Read through a port (a name directory, implemented by `app` over `party` and `auth`), with one call per page of records.
+- `null` for `System`, `Anonymous`, a purged user (whose `actor_id` was already replaced by a random UUID, see Anonymization), and any id the directory doesn't find.
+- Anyone who may read the records sees the actors' names, even without `member:read`.
 
 ## Public queries
 
@@ -165,3 +185,5 @@ Records are kept forever, for now: nothing archives or deletes them (a purged co
 ## Pending (do not implement until defined)
 
 1. **Records without a company:** decided: only the platform's admins see them (sign-up, login, a user's own profile). There is no platform admin yet: its proposal is in `docs/product/features/platform-admin.md` (at the repository root), not approved yet. Until then, these records aren't exposed.
+2. **Transfers between companies already recorded** (board question 23): change records written before the rule are in the origin company's audit only. Records are never edited, so making them visible in the destination too means a read rule over existing records, or leaving them as they are. Nothing is in production, so only development and test data are affected. Until decided, only records written from then on reach both companies.
+3. **Records anonymized at the purge itself** (board question 15): the decision gives each late record its own UUID; the records anonymized when the user is purged still share one UUID per purge (grouped, but with no link kept to the person). Should those also get one UUID each? Until decided, they stay grouped.
