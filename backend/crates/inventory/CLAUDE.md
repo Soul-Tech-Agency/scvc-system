@@ -210,6 +210,7 @@ A grain purchase is registered in `finance`, with its price and payment, which p
 
 - It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
 - A purchase registered by mistake is undone by reversing its transfer (see Reversing a movement).
+- A delivery under a purchase contract a fixar (decided 2026-11-22, #29) is such a purchase, registered without a price: the transfer is the same, and the grain is the company's from then; the producer gets it back only by reversing the transfer. Nothing changes in this module.
 
 ## Transfer purposes
 
