@@ -354,7 +354,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)`; `exists_including_removed(company_id, partner_id)`, only for reversals (see Reversing a movement and Tickets) | `party::find_partners`; `party::find_partners_including_removed` for `exists_including_removed` |
+| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)`; `exists_including_removed(company_id, partner_id)`, only for reversals (see Reversing a movement and Tickets) | `party::find_partners`; `party::find_partner_ids_including_removed` for `exists_including_removed` |
 | `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission | `party::find_membership` |
 | `CompanyDirectory` | `documents(ids)`: the document of each company that exists and isn't removed | `party::find_companies` |
 

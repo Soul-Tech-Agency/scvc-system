@@ -128,7 +128,7 @@ Each adapter implements a module's port by calling another module's public query
 
 | Port | Adapter | Calls |
 |---|---|---|
-| `weighing::PartnerDirectory`, `inventory::PartnerDirectory`, and `finance::PartnerDirectory` | `PartyPartnerDirectory` | `party::find_partners` |
+| `weighing::PartnerDirectory`, `inventory::PartnerDirectory`, and `finance::PartnerDirectory` | `PartyPartnerDirectory` | `party::find_partners`; `inventory::PartnerDirectory` also uses `party::find_partner_ids_including_removed` |
 | `inventory::MembershipDirectory` and `weighing::MembershipDirectory` | `PartyMembershipDirectory` | `party::find_membership` |
 | `notification::RecipientDirectory` | `PartyRecipientDirectory` | `party::find_member_contacts` and `party::find_user_contacts` |
 | `auth::UserDirectory` | `PartyUserDirectory` | `party::find_user_by_contact` |
