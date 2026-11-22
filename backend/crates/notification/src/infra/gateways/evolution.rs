@@ -1,11 +1,11 @@
 use std::error::Error;
 use std::fmt;
-use std::net::Ipv4Addr;
 
 use async_trait::async_trait;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use shared_kernel::UseCaseError;
+use url::Host;
 
 use super::{TIMEOUT, gateway_error};
 use crate::application::gateways::message_gateway::{Message, MessageGateway};
@@ -82,7 +82,10 @@ impl EvolutionGateway {
             .map_err(|_| "EVOLUTION_API_URL cannot be a base URL")?
             .pop_if_empty()
             .extend(["message", "sendText", instance.as_str()]);
-        let client = Client::builder().timeout(TIMEOUT).build()?;
+        let client = Client::builder()
+            .timeout(TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
         Ok(Self {
             client,
             url,
@@ -92,12 +95,10 @@ impl EvolutionGateway {
 }
 
 fn is_internal_host(url: &Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    match host.parse::<Ipv4Addr>() {
-        Ok(address) => address.is_loopback() || address.is_private(),
-        Err(_) => !host.starts_with('[') && !host.contains('.'),
+    match url.host() {
+        Some(Host::Domain(name)) => !name.contains('.'),
+        Some(Host::Ipv4(address)) => address.is_loopback() || address.is_private(),
+        Some(Host::Ipv6(_)) | None => false,
     }
 }
 
@@ -121,6 +122,12 @@ impl MessageGateway for EvolutionGateway {
             .await
             .and_then(reqwest::Response::error_for_status)
             .map_err(|error| gateway_error(SERVICE, error.without_url()))?;
+        if !response.status().is_success() {
+            return Err(gateway_error(
+                SERVICE,
+                format!("unexpected status {}", response.status().as_u16()),
+            ));
+        }
         let id = response
             .json::<SendTextResponse>()
             .await
@@ -169,6 +176,14 @@ mod tests {
     }
 
     async fn server(status: &'static str, body: &'static str) -> (String, JoinHandle<String>) {
+        responder(status, String::new(), body).await
+    }
+
+    async fn responder(
+        status: &'static str,
+        headers: String,
+        body: &'static str,
+    ) -> (String, JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
@@ -197,7 +212,7 @@ mod tests {
                 }
             }
             let response = format!(
-                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\n{headers}content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
             socket.write_all(response.as_bytes()).await.unwrap();
@@ -225,6 +240,33 @@ mod tests {
                 "number": "5514999999999",
                 "text": "123456 é o seu código de acesso ao Armazém."
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_a_failed_send_and_is_never_followed() {
+        let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let location = format!(
+            "location: http://{}/message/sendText/armazem\r\n",
+            elsewhere.local_addr().unwrap()
+        );
+        let (url, handle) = responder("302 Found", location, "").await;
+        let gateway = local(&url);
+
+        let result = gateway.send(&message()).await;
+
+        handle.await.unwrap();
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Gateway {
+                service: "evolution",
+                ..
+            })
+        ));
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), elsewhere.accept())
+                .await
+                .is_err()
         );
     }
 
