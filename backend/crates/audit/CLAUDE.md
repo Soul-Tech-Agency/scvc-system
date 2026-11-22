@@ -123,9 +123,10 @@ change_record:read
 
 Records without a company are for the platform's admins only, never for a company's members; there is no platform admin yet, so they aren't exposed by the API (see Pending). Reading the audit is audited too, like any other request.
 
-Two more usecases, both `System` only:
+More usecases, all `System` only:
 - `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
 - `EnsurePartitionsUseCase`: called by `app` at startup and daily; creates the missing partitions of the current month and the next two.
+- `UngroupPurgedUsersUseCase`: re-anonymizes, once, the records of the users purged before 2026-11-22 that are grouped under one `replacement_id` (see Anonymization), one `ActionPerformed` per user; it rewrites existing records, so `app` runs it only after the user approves the run in production.
 
 ### Reading the audit
 
@@ -171,8 +172,8 @@ All tables live in the `audit` schema (see Migrations in `backend/CLAUDE.md`) an
 | Table | Description |
 |---|---|
 | `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at, id)`, `(actor_id)`, and `(request_id)` |
-| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at, id)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
-| `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late); `CHECK` on `kind` (`user`, `partner`, `company`); `replacement_id` is `NOT NULL` for `user` and `partner` and `NULL` for `company` (`CHECK`) |
+| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; `other_company_id` (nullable) is the destination company of a transfer between companies (see Records of two companies), from `ActionPerformed.other_company_id`; indexes on `(company_id, occurred_at, id)`, `(other_company_id, occurred_at, id) WHERE other_company_id IS NOT NULL`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
+| `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late); `CHECK` on `kind` (`user`, `partner`, `company`); `replacement_id` is no longer written (`NULL` for new rows); a `CHECK` keeps it `NULL` for `company`; on a user purged before 2026-11-22 it still holds the id their records were grouped under, until `UngroupPurgedUsersUseCase` gives each record its own UUID and sets it to `NULL` |
 | `audit.inbox` | events already processed by the purge subscribers (see Events in `backend/CLAUDE.md`); registering a record doesn't use it (see Records are never edited or deleted) |
 
 - Partitioning: `PARTITION BY RANGE (occurred_at)`, one partition per calendar month in UTC, created by `EnsurePartitionsUseCase` from 2026-11 up to the current month + 2: it reads the existing partitions from the catalog, creates only the missing ones, with `lock_timeout`, and never a `DEFAULT` partition. Indexes are declared on the partitioned parents, so every partition inherits them.

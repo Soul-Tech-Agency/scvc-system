@@ -7,3 +7,4 @@ pub(crate) use purged_subject::PurgedSubject;
 pub(crate) use request_record::{RequestRecord, RequestRecordFields};
 
 pub(crate) const ANONYMIZED: &str = "[anonymized]";
+pub(crate) const MASKED: &str = "[masked]";

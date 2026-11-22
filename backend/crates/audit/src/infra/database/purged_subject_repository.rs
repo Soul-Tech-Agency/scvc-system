@@ -9,7 +9,9 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt, subject_hash};
-use crate::application::repositories::traits::purged_subject_repository::PurgedSubjectRepository;
+use crate::application::repositories::traits::purged_subject_repository::{
+    GroupedSubject, PurgedSubjectRepository,
+};
 use crate::enterprise::entities::PurgedSubject;
 use crate::enterprise::value_objects::SubjectKind;
 
@@ -17,20 +19,24 @@ use crate::enterprise::value_objects::SubjectKind;
 struct PurgedSubjectRow {
     subject_hash: String,
     kind: String,
-    replacement_id: Option<Uuid>,
     purged_at: DateTime<Utc>,
 }
 
 impl PurgedSubjectRow {
     fn into_subject(self, subject_id: Uuid) -> Result<PurgedSubject, RepositoryError> {
-        PurgedSubject::restore(
+        Ok(PurgedSubject::restore(
             subject_id,
             SubjectKind::from_str(&self.kind).map_err(corrupt)?,
-            self.replacement_id,
             self.purged_at,
-        )
-        .map_err(corrupt)
+        ))
     }
+}
+
+#[derive(FromRow)]
+struct GroupedSubjectRow {
+    subject_hash: String,
+    replacement_id: Uuid,
+    purged_at: DateTime<Utc>,
 }
 
 pub(crate) struct PgPurgedSubjectRepository {
@@ -53,7 +59,7 @@ impl PurgedSubjectRepository for PgPurgedSubjectRepository {
             ids.iter().map(|id| (subject_hash(*id), *id)).collect();
         let hashes: Vec<&String> = by_hash.keys().collect();
         sqlx::query_as::<_, PurgedSubjectRow>(
-            "SELECT subject_hash, kind, replacement_id, purged_at \
+            "SELECT subject_hash, kind, purged_at \
              FROM audit.purged_subjects WHERE subject_hash = ANY($1)",
         )
         .bind(&hashes)
@@ -79,17 +85,16 @@ impl PurgedSubjectRepository for PgPurgedSubjectRepository {
         .execute(&mut *tx)
         .await?;
         sqlx::query(
-            "INSERT INTO audit.purged_subjects (subject_hash, kind, replacement_id, purged_at) \
-             VALUES ($1, $2, $3, $4) ON CONFLICT (subject_hash) DO NOTHING",
+            "INSERT INTO audit.purged_subjects (subject_hash, kind, purged_at) \
+             VALUES ($1, $2, $3) ON CONFLICT (subject_hash) DO NOTHING",
         )
         .bind(&hash)
         .bind(subject.kind().as_str())
-        .bind(subject.replacement_id())
         .bind(subject.purged_at())
         .execute(&mut *tx)
         .await?;
         let stored = sqlx::query_as::<_, PurgedSubjectRow>(
-            "SELECT subject_hash, kind, replacement_id, purged_at \
+            "SELECT subject_hash, kind, purged_at \
              FROM audit.purged_subjects WHERE subject_hash = $1",
         )
         .bind(&hash)
@@ -112,6 +117,46 @@ impl PurgedSubjectRepository for PgPurgedSubjectRepository {
     ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn grouped(&self, limit: i64) -> Result<Vec<GroupedSubject>, RepositoryError> {
+        Ok(sqlx::query_as::<_, GroupedSubjectRow>(
+            "SELECT subject_hash, replacement_id, purged_at FROM audit.purged_subjects \
+             WHERE kind = 'user' AND replacement_id IS NOT NULL \
+             ORDER BY purged_at, subject_hash LIMIT $1",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| GroupedSubject {
+            subject_hash: row.subject_hash,
+            replacement_id: row.replacement_id,
+            purged_at: row.purged_at,
+        })
+        .collect())
+    }
+
+    async fn ungroup(
+        &self,
+        subject: &GroupedSubject,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let result = sqlx::query(
+            "UPDATE audit.purged_subjects SET replacement_id = NULL \
+             WHERE subject_hash = $1 AND replacement_id = $2",
+        )
+        .bind(&subject.subject_hash)
+        .bind(subject.replacement_id)
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() == 0 {
             return Ok(false);
         }
         outbox::enqueue(&mut tx, action, &[]).await?;

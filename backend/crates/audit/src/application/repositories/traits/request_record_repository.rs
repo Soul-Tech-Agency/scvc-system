@@ -49,4 +49,12 @@ pub(crate) trait RequestRecordRepository: Send + Sync {
         subject: &PurgedSubject,
         records: &[RequestRecord],
     ) -> Result<u64, RepositoryError>;
+
+    async fn sign_in_requests(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<RequestRecord>, RepositoryError>;
+
+    async fn save_cleared(&self, records: &[RequestRecord]) -> Result<u64, RepositoryError>;
 }

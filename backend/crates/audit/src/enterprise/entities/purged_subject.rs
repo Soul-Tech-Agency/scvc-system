@@ -1,5 +1,4 @@
 use chrono::{DateTime, SubsecRound, Utc};
-use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::SubjectKind;
@@ -8,41 +7,20 @@ use crate::enterprise::value_objects::SubjectKind;
 pub(crate) struct PurgedSubject {
     subject_id: Uuid,
     kind: SubjectKind,
-    replacement_id: Option<Uuid>,
     purged_at: DateTime<Utc>,
 }
 
 impl PurgedSubject {
-    pub(crate) fn new(
-        kind: SubjectKind,
-        subject_id: Uuid,
-        now: DateTime<Utc>,
-    ) -> Result<Self, DomainError> {
-        let replacement_id = match kind {
-            SubjectKind::Company => None,
-            SubjectKind::User | SubjectKind::Partner => Some(Uuid::now_v7()),
-        };
-        Self::restore(subject_id, kind, replacement_id, now.trunc_subsecs(6))
+    pub(crate) fn new(kind: SubjectKind, subject_id: Uuid, now: DateTime<Utc>) -> Self {
+        Self::restore(subject_id, kind, now.trunc_subsecs(6))
     }
 
-    pub(crate) fn restore(
-        subject_id: Uuid,
-        kind: SubjectKind,
-        replacement_id: Option<Uuid>,
-        purged_at: DateTime<Utc>,
-    ) -> Result<Self, DomainError> {
-        if (kind == SubjectKind::Company) != replacement_id.is_none() {
-            return Err(DomainError::invalid(
-                "replacement_id",
-                "Só usuários e parceiros têm um id substituto.",
-            ));
-        }
-        Ok(Self {
+    pub(crate) fn restore(subject_id: Uuid, kind: SubjectKind, purged_at: DateTime<Utc>) -> Self {
+        Self {
             subject_id,
             kind,
-            replacement_id,
             purged_at,
-        })
+        }
     }
 
     pub(crate) fn subject_id(&self) -> Uuid {
@@ -51,10 +29,6 @@ impl PurgedSubject {
 
     pub(crate) fn kind(&self) -> SubjectKind {
         self.kind
-    }
-
-    pub(crate) fn replacement_id(&self) -> Option<Uuid> {
-        self.replacement_id
     }
 
     pub(crate) fn purged_at(&self) -> DateTime<Utc> {
@@ -67,36 +41,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn users_and_partners_get_a_replacement_id() {
+    fn keeps_the_subject_its_kind_and_when_without_a_replacement() {
         let id = Uuid::now_v7();
+        let now = Utc::now();
 
-        for kind in [SubjectKind::User, SubjectKind::Partner] {
-            let subject = PurgedSubject::new(kind, id, Utc::now()).unwrap();
+        for kind in [
+            SubjectKind::User,
+            SubjectKind::Partner,
+            SubjectKind::Company,
+        ] {
+            let subject = PurgedSubject::new(kind, id, now);
             assert_eq!(subject.subject_id(), id);
             assert_eq!(subject.kind(), kind);
-            assert!(
-                subject
-                    .replacement_id()
-                    .is_some_and(|replacement| replacement != id)
-            );
+            assert_eq!(subject.purged_at(), now.trunc_subsecs(6));
         }
-    }
-
-    #[test]
-    fn a_company_has_no_replacement_id() {
-        let subject = PurgedSubject::new(SubjectKind::Company, Uuid::now_v7(), Utc::now()).unwrap();
-
-        assert!(subject.replacement_id().is_none());
-    }
-
-    #[test]
-    fn restore_ties_the_replacement_to_the_kind() {
-        let id = Uuid::now_v7();
-
-        assert!(PurgedSubject::restore(id, SubjectKind::User, None, Utc::now()).is_err());
-        assert!(
-            PurgedSubject::restore(id, SubjectKind::Company, Some(Uuid::now_v7()), Utc::now())
-                .is_err()
-        );
     }
 }

@@ -62,6 +62,7 @@ impl RegisterChangeRecordUseCase {
             after: event.after,
             personal_fields: event.personal_fields,
             subject_ids: event.subject_ids,
+            other_company_id: event.other_company_id,
             occurred_at: request.occurred_at,
             anonymized_at: None,
         })?;
@@ -122,6 +123,7 @@ mod tests {
                 after: Some(json!({ "name": "Ana", "types": ["producer"] })),
                 personal_fields: vec!["/name".into()],
                 subject_ids,
+                other_company_id: None,
             },
         }
     }
@@ -196,10 +198,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn keeps_the_other_company_of_a_transfer_between_companies() {
+        let fake = FakeAudit::new();
+        let destination = Uuid::now_v7();
+        let mut request = request(CallerKind::User(Uuid::now_v7()), vec![]);
+        request.event.other_company_id = Some(destination);
+
+        let response = usecase(&fake)
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.other_company_id(), Some(destination));
+        assert_eq!(
+            fake.state().changes[0].other_company_id(),
+            Some(destination)
+        );
+    }
+
+    #[tokio::test]
     async fn a_late_change_about_a_purged_partner_arrives_anonymized() {
         let fake = FakeAudit::new();
         let partner_id = Uuid::now_v7();
-        let subject = PurgedSubject::new(SubjectKind::Partner, partner_id, Utc::now()).unwrap();
+        let subject = PurgedSubject::new(SubjectKind::Partner, partner_id, Utc::now());
         fake.state().purged.push(subject.clone());
 
         usecase(&fake)
@@ -212,7 +233,8 @@ mod tests {
 
         let state = fake.state();
         let stored = &state.changes[0];
-        assert_eq!(stored.subject_ids(), &[subject.replacement_id().unwrap()]);
+        assert_eq!(stored.subject_ids().len(), 1);
+        assert_ne!(stored.subject_ids()[0], partner_id);
         assert_eq!(
             stored.after(),
             Some(&json!({ "name": "[anonymized]", "types": ["producer"] }))
@@ -221,26 +243,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_late_change_by_a_purged_user_gets_the_same_replacement() {
+    async fn a_late_change_by_a_purged_user_gets_a_new_replacement_of_its_own() {
         let fake = FakeAudit::new();
         let user_id = Uuid::now_v7();
-        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap();
+        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now());
         fake.state().purged.push(subject.clone());
 
-        usecase(&fake)
-            .handle(
-                &Caller::system(None),
-                request(CallerKind::User(user_id), vec![user_id]),
-            )
-            .await
-            .unwrap();
+        let usecase = usecase(&fake);
+        for _ in 0..2 {
+            usecase
+                .handle(
+                    &Caller::system(None),
+                    request(CallerKind::User(user_id), vec![user_id]),
+                )
+                .await
+                .unwrap();
+        }
 
         let state = fake.state();
-        assert_eq!(state.changes[0].actor_id(), subject.replacement_id());
-        assert_eq!(
-            state.changes[0].subject_ids(),
-            &[subject.replacement_id().unwrap()]
-        );
+        let first = state.changes[0].actor_id().unwrap();
+        assert_ne!(first, user_id);
+        assert_eq!(state.changes[0].subject_ids(), &[first]);
+        assert_ne!(state.changes[1].actor_id(), Some(first));
+        assert_ne!(state.changes[1].actor_id(), Some(user_id));
     }
 
     #[tokio::test]
@@ -251,8 +276,7 @@ mod tests {
             SubjectKind::Company,
             request.event.company_id.unwrap(),
             Utc::now(),
-        )
-        .unwrap();
+        );
         fake.state().purged.push(company);
 
         usecase(&fake)
@@ -269,7 +293,7 @@ mod tests {
     async fn a_purge_that_lands_during_the_check_is_applied_on_the_retry() {
         let fake = FakeAudit::new();
         let partner_id = Uuid::now_v7();
-        let subject = PurgedSubject::new(SubjectKind::Partner, partner_id, Utc::now()).unwrap();
+        let subject = PurgedSubject::new(SubjectKind::Partner, partner_id, Utc::now());
         fake.state().purge_between_check_and_insert = Some(subject.clone());
 
         usecase(&fake)
@@ -280,10 +304,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            fake.state().changes[0].subject_ids(),
-            &[subject.replacement_id().unwrap()]
-        );
+        assert_ne!(fake.state().changes[0].subject_ids(), &[partner_id]);
     }
 
     #[tokio::test]

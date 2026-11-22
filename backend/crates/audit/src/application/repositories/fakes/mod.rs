@@ -9,17 +9,18 @@ use uuid::Uuid;
 
 use super::traits::change_record_repository::{ChangeRecordFilter, ChangeRecordRepository};
 use super::traits::partition_repository::{PartitionRepository, PartitionedTable};
-use super::traits::purged_subject_repository::PurgedSubjectRepository;
+use super::traits::purged_subject_repository::{GroupedSubject, PurgedSubjectRepository};
 use super::traits::request_record_repository::{RequestRecordFilter, RequestRecordRepository};
 use super::traits::{LateCheck, RegisterOutcome};
 use crate::enterprise::entities::{ChangeRecord, PurgedSubject, RequestRecord};
-use crate::enterprise::value_objects::SubjectKind;
+use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 #[derive(Default)]
 pub(crate) struct FakeState {
     pub(crate) requests: Vec<RequestRecord>,
     pub(crate) changes: Vec<ChangeRecord>,
     pub(crate) purged: Vec<PurgedSubject>,
+    pub(crate) grouped: Vec<GroupedSubject>,
     pub(crate) inbox: HashSet<(Uuid, &'static str)>,
     pub(crate) actions: Vec<ActionPerformed>,
     pub(crate) partitions: Vec<String>,
@@ -56,6 +57,10 @@ impl FakeAudit {
             .count();
         purged == check.purged
     }
+}
+
+fn reaches(record: &ChangeRecord, company_id: Uuid) -> bool {
+    record.company_id() == Some(company_id) || record.other_company_id() == Some(company_id)
 }
 
 fn page<T: Clone>(mut items: Vec<T>, page: &PageRequest) -> Page<T> {
@@ -157,6 +162,39 @@ impl RequestRecordRepository for FakeAudit {
         _subject: &PurgedSubject,
         records: &[RequestRecord],
     ) -> Result<u64, RepositoryError> {
+        Ok(self.replace_requests(records))
+    }
+
+    async fn sign_in_requests(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<RequestRecord>, RepositoryError> {
+        let state = self.state();
+        let request_ids: HashSet<Uuid> = state
+            .changes
+            .iter()
+            .filter(|record| record.subject_ids().contains(&user_id))
+            .filter_map(ChangeRecord::request_id)
+            .collect();
+        Ok(state
+            .requests
+            .iter()
+            .filter(|record| record.actor_kind() == ActorKind::Anonymous)
+            .filter(|record| record.ip().is_some() || record.user_agent().is_some())
+            .filter(|record| request_ids.contains(&record.request_id()))
+            .take(usize::try_from(limit).unwrap())
+            .cloned()
+            .collect())
+    }
+
+    async fn save_cleared(&self, records: &[RequestRecord]) -> Result<u64, RepositoryError> {
+        Ok(self.replace_requests(records))
+    }
+}
+
+impl FakeAudit {
+    fn replace_requests(&self, records: &[RequestRecord]) -> u64 {
         let mut state = self.state();
         let mut saved = 0;
         for record in records {
@@ -169,7 +207,7 @@ impl RequestRecordRepository for FakeAudit {
                 saved += 1;
             }
         }
-        Ok(saved)
+        saved
     }
 }
 
@@ -202,7 +240,7 @@ impl ChangeRecordRepository for FakeAudit {
             .state()
             .changes
             .iter()
-            .find(|record| record.id() == id && record.company_id() == Some(company_id))
+            .find(|record| record.id() == id && reaches(record, company_id))
             .cloned())
     }
 
@@ -216,7 +254,7 @@ impl ChangeRecordRepository for FakeAudit {
             .state()
             .changes
             .iter()
-            .filter(|record| record.company_id() == Some(company_id))
+            .filter(|record| reaches(record, company_id))
             .filter(|record| filter.from.is_none_or(|from| record.occurred_at() >= from))
             .filter(|record| filter.to.is_none_or(|to| record.occurred_at() < to))
             .filter(|record| {
@@ -266,7 +304,7 @@ impl ChangeRecordRepository for FakeAudit {
             })
             .take(usize::try_from(limit).unwrap())
         {
-            if record.anonymize(subject, now) {
+            if record.anonymize(subject, Uuid::now_v7(), now) {
                 changed += 1;
             }
         }
@@ -313,6 +351,31 @@ impl PurgedSubjectRepository for FakeAudit {
     ) -> Result<bool, RepositoryError> {
         let mut state = self.state();
         if !state.inbox.insert((inbox.event_id, inbox.subscriber)) {
+            return Ok(false);
+        }
+        state.actions.push(action.clone());
+        Ok(true)
+    }
+
+    async fn grouped(&self, limit: i64) -> Result<Vec<GroupedSubject>, RepositoryError> {
+        Ok(self
+            .state()
+            .grouped
+            .iter()
+            .take(usize::try_from(limit).unwrap())
+            .cloned()
+            .collect())
+    }
+
+    async fn ungroup(
+        &self,
+        subject: &GroupedSubject,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut state = self.state();
+        let before = state.grouped.len();
+        state.grouped.retain(|stored| stored != subject);
+        if state.grouped.len() == before {
             return Ok(false);
         }
         state.actions.push(action.clone());
