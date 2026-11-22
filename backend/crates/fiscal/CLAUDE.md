@@ -28,6 +28,9 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Regime tributário (CRT) | `TaxRegime` |
 | Classificação de IBS/CBS (CST e cClassTrib) | the IBS/CBS classification in `TaxRule.taxes` |
 | Calculadora de tributos da reforma (Receita Federal) | the tax calculator (see IBS and CBS calculation) |
+| Alíquotas de CBS, IBS estadual e IBS municipal (a partir de 2027) | `IbsCbsRates` |
+| Alíquotas do Simples Nacional do mês (linha do PGDAS-D) | `SimplesRates` |
+| Simples optante pelo regime regular do IBS/CBS | `FiscalProfile.ibs_cbs_regular` |
 | Certificado digital A1 | the profile's certificate |
 | Homologação / produção | `NfeEnvironment::Homologation` / `Production` |
 | Nota rejeitada / denegada | `IssueStatus::Rejected` / `Denied` |
@@ -49,11 +52,23 @@ Business terms (as users say them, in Portuguese) and their names in code.
 Decided by the user on 2026-11-21 (backlog #26, [tax-reform-calculator](../../../docs/product/features/tax-reform-calculator.md)); the technical study is `docs/architecture/tax-calculator-feasibility.md`.
 
 - The IBS and CBS of an issued note are computed by the Receita Federal's official calculator (Calculadora de Tributos da Reforma Tributária, MIT), never typed and never computed by this module's own code. The values go on the note as the calculator returns them, with its rounding, and are never recomputed.
-- Both calculators are in scope: `calculadora-rtc-regime-regular` and `calculadora-rtc-simples-nacional`; each note is computed under its issuer's regime (`FiscalProfile.tax_regime`; the exact mapping is Pending 4).
+- Both calculators are in scope: `calculadora-rtc-regime-regular` and `calculadora-rtc-simples-nacional`; each note is computed under its issuer's profile, read in the same flow, never the buyer's (block K decided by the user on 2026-11-22: T5, T6):
+
+| `tax_regime` | `ibs_cbs_regular` | Calculator |
+|---|---|---|
+| `Normal` | (not read) | regime regular |
+| `Simples` | `false` | Simples Nacional, with the month's `SimplesRates` |
+| `Simples` | `true` | regime regular; the note keeps its CRT |
+| `SimplesExcess` | either | as `Simples` (study §11), to confirm: Pending 4 |
+| `Mei` | (not read) | none: the note is refused, `DomainError::Rule` code `mei_not_supported` (message: Pending 7), until a MEI client appears |
+
+- **Nominal rates from 2027** (T2): from a note dated 2027-01-01, the regime regular calculator receives the CBS, state IBS, and municipal IBS rates of the company's `IbsCbsRates` valid on the note's date (`issued_on`), typed in the system by the accountant until the calculator carries them. A note dated up to 2026-12-31 sends none (the calculator holds the 2026 test rates and refuses rates from the caller). Without rates valid on the note's date, the note is refused: `DomainError::Rule` code `ibs_cbs_rates_missing` (message: Pending 7).
+- **Simples rates** (T7): the Simples Nacional calculator receives the `SimplesRates` of the note's month (`issued_on`). Without them, the note is refused: `DomainError::Rule` code `simples_rates_missing`, "Faltam as alíquotas do Simples Nacional deste mês. Peça-as ao seu contador.". The calculator's preloaded first-bracket rates are never used.
+- **Failures** (T4, T9): the note is refused, never issued without IBS/CBS values. An item the calculator refuses: `DomainError::Rule` code `tax_calculation_refused`, whose message is the calculator's message for that item. The calculator unavailable: `DomainError::Rule` code `tax_calculator_unavailable`, "O cálculo dos tributos está indisponível. Tente de novo em instantes.". The Receita's online calculator is never called, not even as a fallback.
 - The calculator runs as a separate Java service on the platform's server, outside the Rust binary, and is called only through a gateway (see Gateways in `backend/CLAUDE.md`), like `NfeGateway`: no type of it appears outside `infra/gateways/`, and the call is never inside a database transaction. Its interface is set by the technical study.
 - The calculator doesn't classify: the note sends, per item, the CST and `cClassTrib` of the note's rule (`TaxRule.taxes`), which the accountant fills, plus the date, the place, the NCM, and the item's value. ICMS, PIS, and COFINS stay as the rule says.
 - Only the sale's NF-e is calculated for now (`FiscalOperation::Sale`); the other notes in the backlog come with their own features.
-- What is still open before this can be built: Pending 4 to 7.
+- What is still open before this can be built: Pending 4 to 7 (narrowed by block K).
 
 ## Homologation first
 
@@ -73,6 +88,7 @@ The company as the issuer of notes. One per company.
 | trade_name | `Option<String>` | nome fantasia |
 | state_registration | `String` | required (IE) |
 | tax_regime | `TaxRegime` | required |
+| ibs_cbs_regular | `bool` | default `false`: a Simples company that pays IBS and CBS in the regular regime (decided 2026-11-22, T6), set by the owner with the accountant; read only when `tax_regime` is `Simples` or `SimplesExcess` (see IBS and CBS calculation) |
 | address | `Address` (shared_kernel) | required |
 | environment | `NfeEnvironment` | starts as `Homologation` |
 | series | `i32` | default 1 |
@@ -86,6 +102,34 @@ The company as the issuer of notes. One per company.
 - The file and the password are stored encrypted with AES-256-GCM, with the key in `CERTIFICATE_KEY` (see `app/CLAUDE.md`): the only credential kept in the database. They are decrypted only to call the gateway, and never go to a response, a log, an audit record, an event, or the company's data export.
 - The profile's `get` shows only the certificate's `owner` and `expires_at`.
 - The owners are warned before it expires (see Certificate expiry warning).
+
+### IbsCbsRates
+
+The nominal IBS and CBS rates a company's notes send to the regime regular calculator from 2027, until the calculator carries them (decided 2026-11-22, T2). Typed by the accountant from the official publication; never filled by the system.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | |
+| valid_from | `NaiveDate` | the first date the rates apply; the primary key with `company_id`; a note uses the row with the latest `valid_from` at or before its `issued_on` |
+| cbs | `Decimal` | CBS, in percentage points; 0 to 100, at most 4 places (`NUMERIC(7,4)`) |
+| ibs_state | `Decimal` | state IBS; as `cbs` |
+| ibs_city | `Decimal` | municipal IBS; as `cbs` |
+| created_at | `DateTime<Utc>` | set in `new` |
+| updated_at | `DateTime<Utc>` | |
+
+### SimplesRates
+
+A Simples company's effective-rate line of one month, from its PGDAS-D, which the Simples Nacional calculator needs (it doesn't compute the effective rate) (decided 2026-11-22, T7).
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | |
+| period | `NaiveDate` | the first day of the month (período de apuração); the primary key with `company_id` |
+| rates | per annex | `pCBSSN` and `pIBSSN` for annexes I to V, with and without ISS redistribution for III to V, as the calculator's `aliquotasEfetivas`; each a `Decimal` in percentage points, 0 to 100 |
+| sublimit_exceeded | `bool` | `impedimentoSublimite` |
+| fator_r | `bool` | `fatorR` |
+| created_at | `DateTime<Utc>` | set in `new` |
+| updated_at | `DateTime<Utc>` | |
 
 ### ProductTax
 
@@ -144,7 +188,7 @@ The taxes of one kind of operation, for one kind of customer, in or out of the s
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
 - One rule per scope (`operation`, `profile_id`, `destination`, `ncm`) among the rules not removed; another one is `RepositoryError::Conflict`.
-- Tax values are always data from the accountant: never invent a CFOP, a CST, a `cClassTrib`, or a rate in code, and never create a rule with values on the company's behalf. The one exception is the IBS and CBS values (rates, reductions, bases, and amounts), which come from the Receita Federal's calculator (see IBS and CBS calculation); their classification is still the accountant's.
+- Tax values are always data from the accountant: never invent a CFOP, a CST, a `cClassTrib`, or a rate in code, and never create a rule with values on the company's behalf. The one exception is the IBS and CBS values (rates, reductions, bases, and amounts), which come from the Receita Federal's calculator (see IBS and CBS calculation); their classification is still the accountant's, and so are the rates the calculator receives from 2027 (`IbsCbsRates`) and a Simples company's monthly line (`SimplesRates`), typed apart from the rules.
 
 ### Invoice
 
@@ -217,11 +261,11 @@ The note's `indIEDest` comes from the recipient's state registration, not from t
 
 `IssueInvoiceUseCase` receives a `finance` sale:
 
-1. Checks: the profile is complete, with a valid certificate (`fiscal_profile_incomplete`); the sale exists and is `Priced` (`FinanceDirectory`); it has no issued note `Processing` or `Authorized` (`sale_already_invoiced`); the buyer has a name, a document, and an address, plus a state registration if he has one (`PartnerDirectory`, `recipient_incomplete`); the product has a `ProductTax` (`product_without_ncm`); and there is a rule for it (see Choosing a note's tax rule, `tax_rule_missing`).
+1. Checks: the profile is complete, with a valid certificate (`fiscal_profile_incomplete`); the sale exists and is `Priced` (`FinanceDirectory`); it has no issued note `Processing` or `Authorized` (`sale_already_invoiced`); the buyer has a name, a document, and an address, plus a state registration if he has one (`PartnerDirectory`, `recipient_incomplete`); the product has a `ProductTax` (`product_without_ncm`); there is a rule for it (see Choosing a note's tax rule, `tax_rule_missing`); and the profile's `tax_regime` isn't `Mei` (`mei_not_supported`).
 2. Builds the `NfeDocument`:
    - emitter: the profile, with the company's document (CNPJ or CPF);
    - recipient: the buyer, with `indIEDest`;
-   - one item per sale item: the product's name, NCM, and unit; the rule's CFOP; the quantity in kg; the unit price, the price per saca divided by 60; the item's value; the rule's taxes, with the IBS and CBS values from the calculator (see IBS and CBS calculation);
+   - one item per sale item: the product's name, NCM, and unit; the rule's CFOP; the quantity in kg; the unit price, the price per saca divided by 60; the item's value; the rule's taxes, with the IBS and CBS values from the calculator, called outside any transaction; a missing rate line, a refused item, or the calculator unavailable stops the note here, before a number is taken (`ibs_cbs_rates_missing`, `simples_rates_missing`, `tax_calculation_refused`, `tax_calculator_unavailable`; see IBS and CBS calculation);
    - transport: when the sale has a freight, `modFrete` by its terms (`Cif`: by the issuer, `Fob`: by the recipient), the carrier, and the ticket's plates (`TicketDirectory`); otherwise, no freight;
    - payment: the installments of the sale's receivable;
    - additional information: the rule's text plus the user's.
@@ -258,7 +302,11 @@ The fiscal profile and the certificate are owner only.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| profile get / update | owner only | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate |
+| profile get / update | owner only | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate; `ibs_cbs_regular` included |
+| ibs cbs rates register / update | owner only, until Pending 5 names the accountant's permission | see IbsCbsRates; `update` changes the rates, not `valid_from`; a repeated `valid_from` is `RepositoryError::Conflict` |
+| ibs cbs rates list | owner only, as above | ordered by `valid_from DESC` |
+| simples rates register / update | owner only, until Pending 5 names the accountant's permission | see SimplesRates; `update` changes the line, not `period`; a repeated `period` is `RepositoryError::Conflict` |
+| simples rates list | owner only, as above | ordered by `period DESC` |
 | profile set certificate | owner only | see Certificate |
 | profile set environment | owner only | see Homologation first |
 | product tax get / list | owner or `product_tax:read` | |
@@ -299,7 +347,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Query | Returns | Used by |
 |---|---|---|
-| `export_company(company_id)` | the company's files for its data export, in `fiscal/`: `perfil_fiscal.csv` (never the certificate), `perfis_fiscais_de_clientes.csv`, `perfis_fiscais_dos_parceiros.csv`, `regras_fiscais.csv`, `dados_fiscais_dos_produtos.csv`, `notas.csv`, `respostas_da_sefaz.csv`, in the format of `crates/data_export/CLAUDE.md`; and every note's files as stored: `notas/emitidas/<access_key>.xml` (the authorized XML), `<access_key>.pdf` (the DANFE), and `<access_key>-cancelamento.xml`, and `notas/recebidas/<access_key or id>.xml` and `.pdf`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `fiscal/`: `perfil_fiscal.csv` (never the certificate), `perfis_fiscais_de_clientes.csv`, `perfis_fiscais_dos_parceiros.csv`, `regras_fiscais.csv`, `aliquotas_ibs_cbs.csv`, `aliquotas_simples_nacional.csv`, `dados_fiscais_dos_produtos.csv`, `notas.csv`, `respostas_da_sefaz.csv`, in the format of `crates/data_export/CLAUDE.md`; and every note's files as stored: `notas/emitidas/<access_key>.xml` (the authorized XML), `<access_key>.pdf` (the DANFE), and `<access_key>-cancelamento.xml`, and `notas/recebidas/<access_key or id>.xml` and `.pdf`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -321,7 +369,9 @@ All tables live in the `fiscal` schema (see Migrations in `backend/CLAUDE.md`) a
 
 | Table | Description |
 |---|---|
-| `fiscal.profiles` | one row per company; `trade_name` is the only nullable column |
+| `fiscal.profiles` | one row per company; `trade_name` is the only nullable column; `ibs_cbs_regular` `BOOLEAN NOT NULL DEFAULT false` |
+| `fiscal.ibs_cbs_rates` | primary key `(company_id, valid_from)` |
+| `fiscal.simples_rates` | primary key `(company_id, period)` |
 | `fiscal.certificates` | the certificate of each profile that has one, 1:1 (primary key `company_id`): the encrypted file and password, the owner, the expiry, and `last_warned_days` (`SMALLINT`, its only nullable column) |
 | `fiscal.product_taxes` | primary key `(company_id, product_id)` |
 | `fiscal.customer_tax_profiles` | the companies' customer tax profiles; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
@@ -340,8 +390,8 @@ All tables live in the `fiscal` schema (see Migrations in `backend/CLAUDE.md`) a
 1. **Tax data:** the exact fields of `TaxRule.taxes` (including CST for the normal regime and CSOSN for Simples Nacional) and their values for each profile and operation (CFOP, ICMS on corn including deferral, PIS, COFINS, and the IBS/CBS CST and `cClassTrib`), defined with the accountant during the homologation tests. IBS and CBS rates are not rule data (see IBS and CBS calculation). The rest of the tax rules is decided (see Choosing a note's tax rule).
 2. **More notes:** decided: in scope. The correction letter (CC-e), voiding unused numbers (inutilização), contingency, the return of stored grain on a withdrawal, and transfers between companies of different owners are features to specify, in `docs/product/backlog.md` (at the repository root); their CFOPs and taxes depend on the accountant.
 3. **Note of a sale a fixar:** the grain of a sale under a `ToBeFixed` sale contract leaves before its price is fixed, but a note is issued only for a `Priced` sale. How that note is issued (e.g., at an estimated price, then a complementary note once fixed) is defined with the accountant.
-4. **Simples Nacional calculation:** which calculator each `TaxRegime` uses (`Simples`, `SimplesExcess`, `Mei`, and a Simples company that collects IBS/CBS outside the Simples), and where the Simples calculator's inputs come from (activity, annex, Fator R, revenue), which `FiscalProfile` doesn't hold; defined with the accountant and the technical study.
-5. **IBS and CBS rates from 2027:** from 2027 the calculator needs the nominal rates (CBS, state IBS, municipal IBS) from the caller until it carries them; who provides them (the accountant, per company, or a table kept by the platform) and from which date each applies.
+4. **Simples Nacional calculation** (`Mei`, the regular IBS/CBS option, and the month's rate line with the Fator R and the revenue inside it decided 2026-11-22, T5 to T7: see IBS and CBS calculation): still open, with the accountant: whether `SimplesExcess` goes to the Simples calculator with `impedimentoSublimite` (study §11); where the Simples activity code (`cAtivSN`, from which the calculator derives the annex) comes from (the study proposes `TaxRule.taxes`, with Pending 1); and whether a Simples company's NF-e carries IBS/CBS values already in 2026 or only from 2027 (#26 T8).
+5. **IBS and CBS rates from 2027** (who provides them decided 2026-11-22, T2: see IbsCbsRates): still open: which permission lets a member other than the owner (the accountant) type `IbsCbsRates` and `SimplesRates` (the user's "fiscal permission"; until then, owner only); and, if Pending 6 picks the recipient's place, the rates of places other than the company's own, which one row per date doesn't hold.
 6. **Place of the operation:** which UF and municipality the calculation uses for a sale (the issuer's or the recipient's address), defined with the accountant.
-7. **When the calculation fails:** the error codes and pt-BR messages when the rule has no IBS/CBS classification, when the calculator refuses an item, or when it is unavailable (the rule holds no IBS/CBS values to fall back on; whether the note is refused, or the Receita's online calculator is used as a fallback, is the user's decision), and whether the note stores the calculator's version and result.
+7. **When the calculation fails** (refusal, no online fallback, and the texts of `tax_calculation_refused`, `tax_calculator_unavailable`, and `simples_rates_missing` decided 2026-11-22, T4 and T9: see IBS and CBS calculation): still open: the pt-BR messages of `mei_not_supported` and `ibs_cbs_rates_missing`; the code and message when the rule has no IBS/CBS classification; and whether the note stores the calculator's version and result.
 8. **The producer's note for grain bought a fixar** (decided 2026-11-22, #29 F9: defined later with the accountant; doesn't block `finance`): under a purchase contract a fixar the grain is delivered (a `Pending` purchase) before it is priced by one or more fixations. When the producer issues his note (at delivery with an estimated value and a complementary note at each fixation, one note per fixation, or one at the end), whether a kept note links to the purchase or to the fixation, and what the warning of a note from another CPF/CNPJ (#28 AC-17) compares when a fixation names another establishment than the delivery. Until then a note is kept and linked as today (see Keeping a note issued elsewhere). The sale-side mirror is item 3.
