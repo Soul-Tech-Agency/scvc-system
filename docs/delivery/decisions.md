@@ -366,3 +366,27 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 
 - **Decision:** when a user's own purge is scheduled, a message "your account will be deleted on {date}, cancel here" goes to every contact on file (e-mail and WhatsApp), including the previous contact when it changed recently. Texts come from the designer for user approval; then the PO writes the rule and removes party Pending 2. Options rejected: notice only on contact change; block purge for some hours after a contact change; accept the risk.
 - **Scope:** a follow-up slice after wave 3 integration; wave 3 ships with item 7 as built (no notice yet).
+
+## 2026-11-22 — Negative stock: grain owners may go negative, item stock may not (reverses the earlier "producer negative balance" entry)
+
+- **Decision (user correction):** the owner of a grain stock balance may go negative; stock of items (fuel, parts, inputs, etc.) may never go negative.
+- **Reverses:** the 2026-11-22 entry "Producer negative balance: keep the current rule..." (outbound ticket Rejected with `insufficient_stock`, producer buys the difference).
+- **Canonical documents:** `backend/crates/inventory/CLAUDE.md` (balance rule), `weighing/CLAUDE.md`, `finance/CLAUDE.md`; the Product Owner writes them after the open questions are answered.
+
+## 2026-11-23 — Negative grain balance #32: N1–N14 (user, all recommended options)
+
+- **N1:** grain = the existing product category `Grain`; seeds stay items (never negative). Rejected: Grain + Seed; a new per-product flag.
+- **N2:** any owner's grain balance may go negative, the company's own included. Rejected: partners only.
+- **N3:** every grain movement except a purchase may go negative; manual movements ask for confirmation on screen. Rejected: outbound tickets only; tickets and manual exits only.
+- **N4:** an outbound ticket no harvest covers takes the whole quantity from the most recent harvest started on or before its date (or no harvest); one line. Rejected: split across harvests; always no harvest.
+- **N5:** a purchase may not exceed the producer's balance (as today).
+- **N6:** reversals that would go negative are allowed.
+- **N7:** "producer buys the difference" is no longer required; the Sale transfer to a producer stays as an optional tool. Rejected: automatic sale; removing the flow.
+- **N8:** drying/cleaning fee on the whole withdrawn quantity, as today. Open sub-question: is the fee charged when grain enters or when it leaves (current behavior kept).
+- **N9:** no block, warnings only (screen confirmation, ticket note, "Saldos negativos" filter). Rejected for now: per-producer limit, notification, company-total check.
+- **N10:** dashboard #27 shows net sums plus a "Produtores devendo" figure.
+- **N11:** tickets already Rejected with `insufficient_stock` stay; the user reposts them.
+- **N12:** purging a partner with a negative balance is blocked: "O parceiro ainda tem saldo em estoque, positivo ou negativo."
+- **N13:** only the balance constraint is widened; no row changed or deleted (no narrowing approval needed).
+- **N14:** added to the accountant's questions (with T1, T8): does the excess of a withdrawal over the deposit need a note?
+- **Canonical documents:** [spec #32](../product/features/negative-grain-balance.md); inventory, weighing, finance CLAUDE.md and finance `docs/stock-and-pricing.md`, written by the Product Owner.
