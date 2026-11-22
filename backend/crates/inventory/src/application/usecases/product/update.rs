@@ -8,6 +8,7 @@ use super::snapshot;
 use crate::application::repositories::ProductRepository;
 use crate::application::usecases::accepted;
 use crate::enterprise::entities::Product;
+use crate::enterprise::value_objects::name_key;
 use crate::enterprise::value_objects::rules::product_name_in_use;
 
 pub(crate) struct UpdateProductRequest {
@@ -41,13 +42,15 @@ impl UpdateProductUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("product"))?;
         let before = snapshot(&product);
+        let old_key = name_key(product.name());
         if let Some(name) = request.name {
             product.rename(&name)?;
         }
-        if self
-            .product_repository
-            .exists_name(actor.company_id(), product.name(), Some(product.id()))
-            .await?
+        if name_key(product.name()) != old_key
+            && self
+                .product_repository
+                .exists_name(actor.company_id(), product.name(), Some(product.id()))
+                .await?
         {
             return Err(product_name_in_use().into());
         }
@@ -124,5 +127,32 @@ mod tests {
 
         assert_eq!(rule_code(&taken), Some("name_in_use"));
         assert!(is_forbidden(&forbidden));
+    }
+
+    #[tokio::test]
+    async fn checks_only_a_new_name_ignoring_case_and_accents() {
+        let fake = FakeInventory::new();
+        let product = diesel(Uuid::now_v7());
+        let company_id = product.company_id();
+        let twin =
+            Product::new(company_id, "diesel s10", product.category(), product.unit()).unwrap();
+        fake.add_product(product.clone());
+        fake.add_product(twin.clone());
+        fake.add_product(soybean(company_id));
+        let usecase = UpdateProductUseCase::new(fake.clone());
+        let rename = |id, name: &str| UpdateProductRequest {
+            id,
+            name: Some(name.into()),
+        };
+
+        let same_name = usecase
+            .handle(&owner(company_id), rename(product.id(), "DIESEL S10"))
+            .await;
+        let taken = usecase
+            .handle(&owner(company_id), rename(twin.id(), "SÓJA"))
+            .await;
+
+        assert!(same_name.is_ok());
+        assert_eq!(rule_code(&taken), Some("name_in_use"));
     }
 }

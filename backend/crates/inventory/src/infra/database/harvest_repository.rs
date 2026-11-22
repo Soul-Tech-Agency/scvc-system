@@ -75,7 +75,9 @@ macro_rules! harvest_filter {
     () => {
         "
 FROM inventory.harvests
-WHERE company_id = $1 AND deleted_at IS NULL
+WHERE company_id = $1
+  AND ($4::UUID[] IS NULL OR id = ANY($4))
+  AND (deleted_at IS NULL OR $4::UUID[] IS NOT NULL)
   AND ($2::TEXT IS NULL OR crop = $2)
   AND ($3::DATE IS NULL OR (starts_on <= $3 AND ends_on >= $3))"
     };
@@ -84,7 +86,7 @@ WHERE company_id = $1 AND deleted_at IS NULL
 const LIST: &str = concat!(
     "SELECT id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at",
     harvest_filter!(),
-    " ORDER BY starts_on DESC, id DESC LIMIT $4 OFFSET $5"
+    " ORDER BY starts_on DESC, id DESC LIMIT $5 OFFSET $6"
 );
 
 const COUNT: &str = concat!("SELECT count(*)", harvest_filter!());
@@ -275,6 +277,7 @@ impl HarvestRepository for PgHarvestRepository {
             .bind(company_id)
             .bind(crop)
             .bind(filter.date)
+            .bind(filter.ids.as_deref())
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&self.pool)
@@ -283,6 +286,7 @@ impl HarvestRepository for PgHarvestRepository {
             .bind(company_id)
             .bind(crop)
             .bind(filter.date)
+            .bind(filter.ids.as_deref())
             .fetch_one(&self.pool)
             .await?;
         Ok(Page {

@@ -120,6 +120,7 @@ async fn lists_by_crop_and_date_newest_first(pool: PgPool) {
             &HarvestFilter {
                 crop: None,
                 date: Some(date("2026-06-01")),
+                ids: None,
             },
             &page,
         )
