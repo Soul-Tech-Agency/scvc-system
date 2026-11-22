@@ -33,7 +33,11 @@ pub(crate) fn subscribers(
         )),
         Arc::new(
             ticket_stock_reversal_requested::TicketStockReversalRequestedSubscriber::new(
-                ReverseTicketStockUseCase::new(movements.clone(), products.clone()),
+                ReverseTicketStockUseCase::new(
+                    movements.clone(),
+                    products.clone(),
+                    partners.clone(),
+                ),
             ),
         ),
         Arc::new(purchase_registered::PurchaseRegisteredSubscriber::new(

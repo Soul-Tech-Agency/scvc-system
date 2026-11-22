@@ -35,6 +35,10 @@ impl FakeDirectory {
         self.state().partners.insert((company_id, partner_id));
     }
 
+    pub(crate) fn remove_partner(&self, company_id: Uuid, partner_id: Uuid) {
+        self.state().partners.remove(&(company_id, partner_id));
+    }
+
     pub(crate) fn allow(&self, company_id: Uuid, user_id: Uuid, permission: &str) {
         self.state()
             .grants

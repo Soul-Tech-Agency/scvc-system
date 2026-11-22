@@ -9,6 +9,8 @@ use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::partner_directory::PartnerDirectory;
+
 use super::{registered, require_system, snapshot, subject_ids};
 use crate::application::repositories::{
     MovementEvents, MovementRepository, Outcome, ProductRepository, Refusal, WriteExtra,
@@ -30,16 +32,19 @@ pub(crate) struct ReverseTicketStockResponse {
 pub(crate) struct ReverseTicketStockUseCase {
     movement_repository: Arc<dyn MovementRepository>,
     product_repository: Arc<dyn ProductRepository>,
+    partners: Arc<dyn PartnerDirectory>,
 }
 
 impl ReverseTicketStockUseCase {
     pub(crate) fn new(
         movement_repository: Arc<dyn MovementRepository>,
         product_repository: Arc<dyn ProductRepository>,
+        partners: Arc<dyn PartnerDirectory>,
     ) -> Self {
         Self {
             movement_repository,
             product_repository,
+            partners,
         }
     }
 
@@ -81,6 +86,11 @@ impl ReverseTicketStockUseCase {
         else {
             return self.reject(actor, &event, "product_not_found", inbox).await;
         };
+        for owner_id in movement.lines().iter().filter_map(|l| l.owner_id) {
+            if !self.partners.exists(company_id, owner_id).await? {
+                return self.reject(actor, &event, "owner_not_found", inbox).await;
+            }
+        }
 
         let reversal = movement.reversal(Utc::now());
         let base = ActionPerformed::new(
@@ -260,21 +270,25 @@ mod tests {
     }
 
     async fn reverse(f: &Fixture, ticket_id: Uuid, movement_id: Uuid) -> Option<Movement> {
-        ReverseTicketStockUseCase::new(f.inventory.clone(), f.inventory.clone())
-            .handle(
-                &Actor::system(None, f.company_id),
-                ReverseTicketStockRequest {
-                    event: TicketStockReversalRequested {
-                        ticket_id,
-                        company_id: f.company_id,
-                        movement_id,
-                    },
-                    inbox: inbox(),
+        ReverseTicketStockUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
+        .handle(
+            &Actor::system(None, f.company_id),
+            ReverseTicketStockRequest {
+                event: TicketStockReversalRequested {
+                    ticket_id,
+                    company_id: f.company_id,
+                    movement_id,
                 },
-            )
-            .await
-            .unwrap()
-            .data
+                inbox: inbox(),
+            },
+        )
+        .await
+        .unwrap()
+        .data
     }
 
     fn last<E: shared_kernel::events::Event>(f: &Fixture) -> Option<E> {
@@ -341,5 +355,22 @@ mod tests {
         assert_eq!(wrong_code, "movement_not_found");
         assert!(consumed.is_none());
         assert_eq!(consumed_code, "insufficient_stock");
+    }
+
+    #[tokio::test]
+    async fn a_movement_whose_owner_no_longer_exists_is_rejected() {
+        let f = Fixture::new();
+        posted(&f, TicketStockKind::Entry, 1_000).await;
+        let (ticket_id, exit) = posted(&f, TicketStockKind::Exit, 1_000).await;
+        f.directory.remove_partner(f.company_id, f.partner);
+
+        let result = reverse(&f, ticket_id, exit.id()).await;
+
+        assert!(result.is_none());
+        assert_eq!(
+            last::<TicketStockReversalRejected>(&f).unwrap().code,
+            "owner_not_found"
+        );
+        assert!(last::<TicketStockReversed>(&f).is_none());
     }
 }
