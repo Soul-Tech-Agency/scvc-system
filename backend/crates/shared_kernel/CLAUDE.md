@@ -280,6 +280,7 @@ pub struct ActionPerformed {
     pub after: Option<serde_json::Value>,
     pub personal_fields: Vec<String>,
     pub subject_ids: Vec<Uuid>,
+    pub other_company_id: Option<Uuid>,
 }
 
 impl ActionPerformed {
@@ -288,6 +289,7 @@ impl ActionPerformed {
     pub fn after(self, state: serde_json::Value) -> Self;
     pub fn personal_fields<S: Into<String>>(self, paths: impl IntoIterator<Item = S>) -> Self;
     pub fn subject_ids(self, ids: impl IntoIterator<Item = Uuid>) -> Self;
+    pub fn other_company(self, company_id: Uuid) -> Self;
     pub fn envelope(&self) -> EventEnvelope;
 }
 
@@ -306,6 +308,8 @@ pub struct RequestHandled {
 ```
 
 `ActionPerformed::new` takes `request_id`, `actor`, and `company_id` from the origin; `envelope()` wraps it with its own `request_id` and `actor`.
+
+`other_company_id` (`#[serde(default)]`, left out of the JSON when `None`) is the second company whose audit also lists the change: only a transfer between companies sets it, to the destination (see Records of two companies in `crates/audit/CLAUDE.md`).
 
 ### Catalog
 
