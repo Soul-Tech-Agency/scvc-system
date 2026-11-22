@@ -541,6 +541,146 @@ async fn a_user_purge_anonymizes_the_audit_and_deletes_the_deliveries(pool: PgPo
     assert_eq!(purged, vec!["user".to_string()]);
 }
 
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn an_own_purge_is_confirmed_canceled_and_a_throttled_new_request_has_no_working_code(
+    pool: PgPool,
+) {
+    let world = world(pool).await;
+    let (bia, session) = world
+        .sign_up(
+            "Bia Lima",
+            "bia@example.com",
+            "+5514999990002",
+            "111.444.777-35",
+        )
+        .await;
+    let (status, _, first) = world
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{first}");
+    assert_eq!(first["data"]["status"], "awaiting_code");
+    assert_eq!(first["data"]["purge_at"], Value::Null);
+    world.drain().await;
+    let code = world.code_for("+5514999990002");
+
+    let (status, _, second) = world
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{second}");
+    world.drain().await;
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": second["data"]["id"], "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid_code");
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": first["data"]["id"], "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
+    let open: Vec<String> = sqlx::query_scalar("SELECT status FROM party.user_purge_requests")
+        .fetch_all(&world.pool)
+        .await
+        .unwrap();
+    assert_eq!(open, vec!["awaiting_code".to_string()]);
+
+    sqlx::query("DELETE FROM auth.login_codes")
+        .execute(&world.pool)
+        .await
+        .unwrap();
+    let (status, _, third) = world
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{third}");
+    world.drain().await;
+    let code = world.code_for("+5514999990002");
+    let (status, _, confirmed) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": third["data"]["id"], "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{confirmed}");
+    assert_eq!(confirmed["data"]["purge_request_id"], third["data"]["id"]);
+    assert!(confirmed["data"]["confirmed_at"].is_string());
+    world.drain().await;
+    let (_, _, me) = world.send("GET", "/me", Some(&session), None, None).await;
+    assert_eq!(me["data"]["purge_request"]["status"], "scheduled");
+    let hours: f64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM purge_at - now()) / 3600)::float8 FROM party.user_purge_requests",
+    )
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert!((23.0..=24.0).contains(&hours), "{hours}");
+
+    let (status, _, canceled) = world
+        .send("POST", "/me/purge/cancel", Some(&session), None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{canceled}");
+    assert_eq!(canceled["data"]["status"], "canceled");
+    let (status, _, body) = world
+        .send("POST", "/me/purge/cancel", Some(&session), None, None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "not_found");
+    let (_, _, me) = world.send("GET", "/me", Some(&session), None, None).await;
+    assert_eq!(me["data"]["purge_request"], Value::Null);
+    sqlx::query("UPDATE party.user_purge_requests SET purge_at = now() - interval '1 minute'")
+        .execute(&world.pool)
+        .await
+        .ok();
+    let started =
+        party::start_scheduled_user_purges_usecase(world.pool.clone(), crate::permission_catalog())
+            .handle(
+                &shared_kernel::Caller::system(None),
+                party::StartScheduledUserPurgesRequest,
+            )
+            .await
+            .unwrap();
+    assert_eq!((started.purged, started.canceled), (0, 0));
+    let exists: i64 = sqlx::query_scalar("SELECT count(*) FROM party.users WHERE id = $1")
+        .bind(bia)
+        .fetch_one(&world.pool)
+        .await
+        .unwrap();
+    assert_eq!(exists, 1);
+}
+
 async fn ok(
     world: &World,
     method: &str,

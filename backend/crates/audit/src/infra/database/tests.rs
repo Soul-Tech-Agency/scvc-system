@@ -1533,6 +1533,38 @@ async fn ungrouping_handles_every_grouped_user_and_partner(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn ungrouping_goes_past_one_round_of_users_and_partners(pool: PgPool) {
+    setup(&pool).await;
+    for (kind, count) in [("user", 130), ("partner", 120)] {
+        sqlx::query(
+            "INSERT INTO audit.purged_subjects (subject_hash, kind, replacement_id, purged_at) \
+             SELECT md5(random()::text || n::text), $1, gen_random_uuid(), now() - n * interval '1 second' \
+             FROM generate_series(1, $2) AS n",
+        )
+        .bind(kind)
+        .bind(count)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let usecase = crate::ungroup_purged_users_usecase(pool.clone());
+
+    let first = usecase.handle(&Caller::system(None)).await.unwrap();
+    let second = usecase.handle(&Caller::system(None)).await.unwrap();
+
+    assert_eq!((first.users, first.partners, first.skipped), (130, 120, 0));
+    assert_eq!(second, crate::UngroupPurgedUsersResponse::default());
+    let grouped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit.purged_subjects WHERE replacement_id IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(grouped, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn the_truncation_migration_keeps_only_the_month_of_each_anonymization(pool: PgPool) {
     setup(&pool).await;
     let requests = PgRequestRecordRepository::new(pool.clone());

@@ -304,6 +304,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_request_throttled_at_the_destination_has_no_working_code() {
+        let (setup, sent) = setup().await;
+        let newer = Uuid::now_v7();
+
+        let resent = SendUserPurgeCodeUseCase::new(setup.codes.clone(), config())
+            .handle(
+                &Caller::system(None),
+                SendUserPurgeCodeRequest {
+                    purge_request_id: newer,
+                    user_id: setup.user_id,
+                    channel: Channel::Email,
+                    destination: "ana@example.com".into(),
+                    inbox: InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "auth.UserPurgeRequested",
+                    },
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(!resent.sent);
+        assert!(sent_codes(&setup.codes.events.lock().unwrap()).is_empty());
+        assert!(is_invalid_code(
+            &confirm(&setup, &user(setup.user_id), newer, &sent.code).await
+        ));
+    }
+
+    #[tokio::test]
     async fn rejects_the_code_of_another_user() {
         let (setup, sent) = setup().await;
 

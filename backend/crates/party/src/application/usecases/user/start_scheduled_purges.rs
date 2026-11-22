@@ -254,6 +254,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_purge_canceled_before_the_run_leaves_the_user_untouched() {
+        use super::super::cancel_purge::{CancelUserPurgeRequest, CancelUserPurgeUseCase};
+
+        let fake = FakeParty::new();
+        let user = user();
+        fake.add_user(user.clone());
+        fake.add_purge_request(scheduled(user.id(), Utc::now() - Duration::minutes(1)));
+        CancelUserPurgeUseCase::new(fake.clone())
+            .handle(&user_caller(user.id()), CancelUserPurgeRequest)
+            .await
+            .unwrap();
+
+        let response = run(&fake).await;
+
+        assert_eq!(
+            response,
+            StartScheduledUserPurgesResponse {
+                purged: 0,
+                canceled: 0
+            }
+        );
+        assert!(fake.user(user.id()).is_some());
+        assert!(
+            fake.events()
+                .iter()
+                .all(|event| event.decode::<UserPurged>().is_err())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancel_after_the_purge_finds_no_request() {
+        use super::super::cancel_purge::{CancelUserPurgeRequest, CancelUserPurgeUseCase};
+
+        let fake = FakeParty::new();
+        let user = user();
+        fake.add_user(user.clone());
+        fake.add_purge_request(scheduled(user.id(), Utc::now() - Duration::minutes(1)));
+        run(&fake).await;
+
+        let result = CancelUserPurgeUseCase::new(fake.clone())
+            .handle(&user_caller(user.id()), CancelUserPurgeRequest)
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound(_))));
+    }
+
+    #[tokio::test]
     async fn rejects_a_caller_that_is_not_the_system() {
         let result = usecase(&FakeParty::new())
             .handle(

@@ -682,6 +682,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_catalog_permission_has_company_kinds_and_a_missing_one_fails_closed() {
+        use shared_kernel::value_objects::Permission;
+
+        let catalog = permission_catalog();
+        let kinds = permission_kinds();
+        let listed: Vec<&str> = catalog.iter().copied().collect();
+
+        for value in &listed {
+            let permission = Permission::new(value, &listed).unwrap();
+            assert!(
+                kinds.applies_to(&permission, CompanyKind::Farm)
+                    || kinds.applies_to(&permission, CompanyKind::GrainMerchant),
+                "{value} applies to no company kind"
+            );
+        }
+        for value in weighing::PERMISSIONS {
+            let permission = Permission::new(value, &listed).unwrap();
+            assert_eq!(
+                kinds.applies_to(&permission, CompanyKind::Farm),
+                weighing::COMPANY_KINDS.contains(&CompanyKind::Farm)
+            );
+        }
+        let outside = PermissionKinds::new([]);
+        let first = Permission::new(listed[0], &listed).unwrap();
+        assert!(!outside.applies_to(&first, CompanyKind::Farm));
+        assert!(!outside.applies_to(&first, CompanyKind::GrainMerchant));
+    }
+
     #[tokio::test]
     async fn every_modules_subscribers_are_registered_once() {
         let pool = sqlx::postgres::PgPoolOptions::new()
