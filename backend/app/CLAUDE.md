@@ -169,7 +169,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Job | Runs | Calls |
 |---|---|---|
 | Audit partitions | at startup and daily | `audit`'s `EnsurePartitionsUseCase`: the partitions of the current month and the next two |
-| Audit ungroup | at startup only, after the audit partitions and before the dispatcher and the jobs start (lock key `0x5343_5643_0015`) | `audit`'s `UngroupPurgedUsersUseCase`: the records of users and partners purged before 2026-11-22 still grouped under one id, and every stored `anonymized_at` truncated to the month (approved by the user 2026-11-22; idempotent, so a later startup finds nothing to do). A failure is logged and the server still starts (decided 2026-11-22); the next startup retries |
+| Audit ungroup | at startup only, after the audit partitions and before the dispatcher and the jobs start (lock key `0x5343_5643_0015`) | `audit`'s `UngroupPurgedUsersUseCase`: the records of users and partners purged before 2026-11-22 still grouped under one id (approved by the user 2026-11-22; idempotent, so a later startup finds nothing to do). A failure is logged and the server still starts (decided 2026-11-22); the next startup retries |
 | Notification retention | daily (lock key `0x5343_5643_0014`) | `notification`'s `PurgeOldDeliveriesUseCase`: deliveries sent more than 90 days ago |
 | Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions; then the kernel's `outbox::expire_sensitive`, in its own transaction: every sensitive event whose `expires_at` has passed, with a subscriber or not |

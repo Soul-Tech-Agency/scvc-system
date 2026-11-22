@@ -174,11 +174,4 @@ impl PurgedSubjectRepository for PgPurgedSubjectRepository {
         tx.commit().await?;
         Ok(true)
     }
-
-    async fn record_action(&self, action: &ActionPerformed) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await?;
-        Ok(())
-    }
 }

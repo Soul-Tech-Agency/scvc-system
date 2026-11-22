@@ -242,25 +242,6 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn request_fields_of(record: &RequestRecord) -> RequestRecordFields {
-        RequestRecordFields {
-            id: record.id,
-            request_id: record.request_id,
-            company_id: record.company_id,
-            actor_kind: record.actor_kind,
-            actor_id: record.actor_id,
-            method: record.method.clone(),
-            route: record.route.clone(),
-            params: record.params.clone(),
-            status: record.status,
-            duration_ms: record.duration_ms,
-            ip: record.ip.clone(),
-            user_agent: record.user_agent.clone(),
-            occurred_at: record.occurred_at,
-            anonymized_at: record.anonymized_at,
-        }
-    }
-
     pub(crate) fn record_by(user_id: Uuid) -> RequestRecord {
         RequestRecord::new(fields(ActorKind::User, Some(user_id))).unwrap()
     }

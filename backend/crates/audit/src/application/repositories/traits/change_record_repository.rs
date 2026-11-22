@@ -50,6 +50,4 @@ pub(crate) trait ChangeRecordRepository: Send + Sync {
         limit: i64,
         now: DateTime<Utc>,
     ) -> Result<AnonymizedBatch, RepositoryError>;
-
-    async fn truncate_anonymized_at(&self, limit: i64) -> Result<u64, RepositoryError>;
 }

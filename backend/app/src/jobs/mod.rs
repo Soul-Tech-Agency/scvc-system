@@ -341,7 +341,7 @@ mod qa_tests {
         assert_eq!(first, second);
         assert_eq!(
             second,
-            "ungrouped 0 users and 0 partners, 0 request records, 0 change records; skipped 0; kept only the month in 0 request records and 0 change records"
+            "ungrouped 0 users and 0 partners, 0 request records, 0 change records; skipped 0"
         );
     }
 

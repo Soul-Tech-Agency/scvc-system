@@ -1457,3 +1457,142 @@ async fn records_grouped_under_one_replacement_get_one_new_id_each_once(pool: Pg
     .unwrap();
     assert_eq!(events, 1);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_truncation_migration_keeps_only_the_month_of_each_anonymization(pool: PgPool) {
+    setup(&pool).await;
+    let requests = PgRequestRecordRepository::new(pool.clone());
+    let changes = PgChangeRecordRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let exact = Utc.with_ymd_and_hms(2026, 11, 22, 15, 42, 7).unwrap();
+    let month = Utc.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap();
+    let anonymized_request = RequestRecord::restore(RequestRecordFields {
+        company_id: Some(company_id),
+        anonymized_at: Some(exact),
+        ..request_record::tests::fields(ActorKind::User, Some(Uuid::now_v7()))
+    })
+    .unwrap();
+    let plain_request = request_by(company_id, Uuid::now_v7());
+    let anonymized_change = ChangeRecord::restore(ChangeRecordFields {
+        anonymized_at: Some(exact),
+        ..change_record::tests::change_fields_of(&change_about(company_id, Uuid::now_v7(), &[]))
+    })
+    .unwrap();
+    let plain_change = change_about(company_id, Uuid::now_v7(), &[]);
+    for record in [&anonymized_request, &plain_request] {
+        requests.register(record, NONE).await.unwrap();
+    }
+    for record in [&anonymized_change, &plain_change] {
+        changes.register(record, NONE).await.unwrap();
+    }
+    let migration =
+        include_str!("../../../migrations/20261124025000_truncate_anonymized_at.up.sql");
+
+    for _ in 0..2 {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(migration).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let stored_request = requests
+        .find(company_id, anonymized_request.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let stored_change = changes
+        .find(company_id, anonymized_change.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored_request.anonymized_at(), Some(month));
+    assert_eq!(stored_change.anonymized_at(), Some(month));
+    assert_eq!(
+        requests
+            .find(company_id, plain_request.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .anonymized_at(),
+        None
+    );
+    assert_eq!(
+        changes
+            .find(company_id, plain_change.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .anonymized_at(),
+        None
+    );
+}
+
+async fn purged(
+    pool: &PgPool,
+    hash: &str,
+    kind: &str,
+    replacement: Option<Uuid>,
+    minutes_ago: i64,
+) {
+    sqlx::query(
+        "INSERT INTO audit.purged_subjects (subject_hash, kind, replacement_id, purged_at) \
+         VALUES ($1, $2, $3, now() - make_interval(mins => $4::int))",
+    )
+    .bind(hash)
+    .bind(kind)
+    .bind(replacement)
+    .bind(minutes_ago as i32)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn grouped_returns_users_and_partners_in_order_after_the_cursor(pool: PgPool) {
+    let repository = PgPurgedSubjectRepository::new(pool.clone());
+    let user = Uuid::now_v7();
+    let partner = Uuid::now_v7();
+    purged(&pool, "hash-user", "user", Some(user), 10).await;
+    purged(&pool, "hash-partner", "partner", Some(partner), 5).await;
+    purged(&pool, "hash-company", "company", None, 1).await;
+    purged(&pool, "hash-new-user", "user", None, 1).await;
+
+    let all = repository.grouped(None, 10).await.unwrap();
+    let after_first = repository.grouped(all.first(), 10).await.unwrap();
+
+    assert_eq!(all.len(), 2);
+    assert_eq!(
+        (all[0].kind, all[0].replacement_id),
+        (SubjectKind::User, user)
+    );
+    assert_eq!(
+        (all[1].kind, all[1].replacement_id),
+        (SubjectKind::Partner, partner)
+    );
+    assert_eq!(after_first, vec![all[1].clone()]);
+    assert!(repository.grouped(all.last(), 10).await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_record_naming_its_own_company_as_the_other_is_listed_and_counted_once(pool: PgPool) {
+    setup(&pool).await;
+    let changes = PgChangeRecordRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let odd = ChangeRecord::new(ChangeRecordFields {
+        company_id: Some(company_id),
+        other_company_id: Some(company_id),
+        ..change_record::tests::fields(ActorKind::User, Some(Uuid::now_v7()))
+    })
+    .unwrap();
+    changes.register(&odd, NONE).await.unwrap();
+
+    let listed = changes
+        .list(company_id, &ChangeRecordFilter::default(), &page())
+        .await
+        .unwrap();
+
+    assert_eq!(listed.total, 1);
+    assert_eq!(listed.items, vec![odd]);
+}

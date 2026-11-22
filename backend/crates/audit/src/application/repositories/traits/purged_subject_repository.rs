@@ -40,6 +40,4 @@ pub(crate) trait PurgedSubjectRepository: Send + Sync {
         subject: &GroupedSubject,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError>;
-
-    async fn record_action(&self, action: &ActionPerformed) -> Result<(), RepositoryError>;
 }

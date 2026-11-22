@@ -57,15 +57,6 @@ SET ip = NULL, user_agent = NULL,
 FROM UNNEST($1::uuid[], $2::timestamptz[], $3::timestamptz[]) AS u(id, occurred_at, anonymized_at)
 WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_kind = 'anonymous'";
 
-const TRUNCATE_ANONYMIZED_AT: &str = "
-UPDATE audit.request_records r
-SET anonymized_at = date_trunc('month', r.anonymized_at, 'UTC')
-FROM (SELECT id, occurred_at FROM audit.request_records
-      WHERE anonymized_at IS NOT NULL
-        AND anonymized_at <> date_trunc('month', anonymized_at, 'UTC')
-      LIMIT $1) AS t
-WHERE r.id = t.id AND r.occurred_at = t.occurred_at";
-
 const FIND: &str = concat!(
     "SELECT ",
     columns!(),
@@ -299,16 +290,6 @@ impl RequestRecordRepository for PgRequestRecordRepository {
             .bind(&anonymized)
             .execute(&self.pool)
             .await?;
-        Ok(result.rows_affected())
-    }
-
-    async fn truncate_anonymized_at(&self, limit: i64) -> Result<u64, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let result = sqlx::query(TRUNCATE_ANONYMIZED_AT)
-            .bind(limit)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
         Ok(result.rows_affected())
     }
 }

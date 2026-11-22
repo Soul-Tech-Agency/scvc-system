@@ -6,7 +6,7 @@ use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::super::require_system;
-use super::{BATCH_SIZE, Rewritten, anonymize_changes, anonymize_requests, clear_sign_in_requests};
+use super::{Rewritten, anonymize_changes, anonymize_requests, clear_sign_in_requests};
 use crate::application::repositories::traits::change_record_repository::ChangeRecordRepository;
 use crate::application::repositories::traits::purged_subject_repository::{
     GroupedSubject, PurgedSubjectRepository,
@@ -24,8 +24,6 @@ pub struct UngroupPurgedUsersResponse {
     pub request_records: u64,
     pub change_records: u64,
     pub skipped: u64,
-    pub truncated_request_records: u64,
-    pub truncated_change_records: u64,
 }
 
 pub struct UngroupPurgedUsersUseCase {
@@ -67,52 +65,7 @@ impl UngroupPurgedUsersUseCase {
             }
             last = Some(next);
         }
-        self.truncate_anonymized_at(caller, &mut response).await?;
         Ok(response)
-    }
-
-    async fn truncate_anonymized_at(
-        &self,
-        caller: &Caller,
-        response: &mut UngroupPurgedUsersResponse,
-    ) -> Result<(), UseCaseError> {
-        loop {
-            let saved = self
-                .request_record_repository
-                .truncate_anonymized_at(BATCH_SIZE)
-                .await?;
-            if saved == 0 {
-                break;
-            }
-            response.truncated_request_records += saved;
-        }
-        loop {
-            let saved = self
-                .change_record_repository
-                .truncate_anonymized_at(BATCH_SIZE)
-                .await?;
-            if saved == 0 {
-                break;
-            }
-            response.truncated_change_records += saved;
-        }
-        if response.truncated_request_records + response.truncated_change_records == 0 {
-            return Ok(());
-        }
-        let action = ActionPerformed::new(
-            caller,
-            "audit.records.truncate_anonymized_at",
-            "audit_record",
-            Uuid::now_v7(),
-        )
-        .after(json!({
-            "request_records": response.truncated_request_records,
-            "change_records": response.truncated_change_records,
-        }));
-        self.purged_subject_repository
-            .record_action(&action)
-            .await?;
-        Ok(())
     }
 
     async fn ungroup(
@@ -171,7 +124,7 @@ impl UngroupPurgedUsersUseCase {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
+    use chrono::Utc;
     use shared_kernel::CallerKind;
 
     use super::*;
@@ -179,9 +132,7 @@ mod tests {
     use crate::application::usecases::support::{is_forbidden, user_caller};
     use crate::enterprise::entities::change_record::tests::{change_fields_of, record_about};
     use crate::enterprise::entities::request_record::tests::{fields, record_by};
-    use crate::enterprise::entities::{
-        ChangeRecord, ChangeRecordFields, RequestRecord, RequestRecordFields,
-    };
+    use crate::enterprise::entities::{ChangeRecord, ChangeRecordFields, RequestRecord};
     use crate::enterprise::value_objects::ActorKind;
 
     fn usecase(fake: &Arc<FakeAudit>) -> UngroupPurgedUsersUseCase {
@@ -397,43 +348,6 @@ mod tests {
         assert_eq!(state.requests[0], request);
         assert_eq!(state.actions[0].after.as_ref().unwrap()["kind"], "partner");
         assert!(state.grouped.is_empty());
-    }
-
-    #[tokio::test]
-    async fn keeps_only_the_month_of_each_anonymization_time_once() {
-        let fake = FakeAudit::new();
-        let exact = Utc.with_ymd_and_hms(2026, 11, 22, 15, 42, 7).unwrap();
-        let month = Utc.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap();
-        let request = RequestRecord::restore(RequestRecordFields {
-            anonymized_at: Some(exact),
-            ..fields(ActorKind::Anonymous, None)
-        })
-        .unwrap();
-        let change = ChangeRecord::restore(ChangeRecordFields {
-            anonymized_at: Some(exact),
-            ..change_fields_of(&record_about(&[], Uuid::now_v7()))
-        })
-        .unwrap();
-        let untouched = record_about(&[], Uuid::now_v7());
-        fake.state().requests.push(request);
-        fake.state().changes.extend([change, untouched.clone()]);
-        let usecase = usecase(&fake);
-
-        let first = usecase.handle(&Caller::system(None)).await.unwrap();
-        let again = usecase.handle(&Caller::system(None)).await.unwrap();
-
-        assert_eq!(first.truncated_request_records, 1);
-        assert_eq!(first.truncated_change_records, 1);
-        assert_eq!(again, UngroupPurgedUsersResponse::default());
-        let state = fake.state();
-        assert_eq!(state.requests[0].anonymized_at(), Some(month));
-        assert_eq!(state.changes[0].anonymized_at(), Some(month));
-        assert_eq!(state.changes[1], untouched);
-        assert_eq!(state.actions.len(), 1);
-        assert_eq!(
-            state.actions[0].action,
-            "audit.records.truncate_anonymized_at"
-        );
     }
 
     #[tokio::test]
