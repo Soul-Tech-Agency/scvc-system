@@ -23,7 +23,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 1. If the event is already in the inbox, the usecase stops.
 2. It finds the recipients:
-   - **Code** (`LoginCodeRequested`): the user, at the event's `destination`, by the event's `channel`, with the template of the event's `purpose` (`Login`: `LoginCode`; `SignUp`: `SignUpCode`; `ContactChange`: `ContactChangeCode`; `CompanyPurge`: `CompanyPurgeCode`). If `expires_at` has passed, it stops without writing anything.
+   - **Code** (`LoginCodeRequested`): the user, at the event's `destination`, by the event's `channel`, with the template of the event's `purpose` (`Login`: `LoginCode`; `SignUp`: `SignUpCode`; `ContactChange`: `ContactChangeCode`; `CompanyPurge`: `CompanyPurgeCode`; `UserPurge`: `UserPurgeCode`). If `expires_at` has passed, it stops without writing anything.
    - **Alert** (`TicketsAwaitingStockDetected`): the scale's responsible, if they are still a member of the company, or else the company's owners, found with `RecipientDirectory.members`; by WhatsApp, at each one's phone.
    - **Certificate warning** (`CertificateExpiryDetected`): the company's owners (`members`), each one by e-mail and by WhatsApp.
    - **Member added** (`MemberAdded`): the user in the event, if still a member of the company (`members`), by e-mail and by WhatsApp.
@@ -55,7 +55,7 @@ A message sent to one recipient.
 
 ### Value objects
 
-- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, or `CompanyPurgedNotice`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice`. It renders its own texts (see Templates).
+- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `UserPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, or `CompanyPurgedNotice`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `user_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice`. It renders its own texts (see Templates).
 
 ## Templates
 
@@ -63,6 +63,7 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 
 - In `CertificateExpiring`, `{when}` is `em {days_left} dias` when `days_left` is 2 or more, `amanhã` for 1, and `hoje` for 0, and `{expires_on}` is the date of `expires_at`.
 - In `CompanyPurgeScheduled`, `{purge_on}` and `{purge_time}` are the date and time of `purge_at`. In `CompanyExportReady`, `{expires_on}` is the date of `expires_at`.
+- `UserPurgeCode`'s texts were approved by the user on 2026-11-22.
 - A row for "`Email` and `WhatsApp`" uses the same body on both; the subject is the e-mail's.
 
 | Template | Channel | Text |
@@ -75,6 +76,8 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 | `ContactChangeCode` | `WhatsApp` | `{code} é o seu código para confirmar este número na sua conta do {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
 | `CompanyPurgeCode` | `Email` | Subject: `Código para apagar a empresa: {code}`. Body: `Use o código {code} para confirmar o pedido para apagar a empresa no {app_name}. Ele vale por 10 minutos. Depois de confirmado, o pedido ainda pode ser cancelado por 24 horas. Se você não fez esse pedido, ignore esta mensagem.` |
 | `CompanyPurgeCode` | `WhatsApp` | `{code} é o seu código para confirmar o pedido para apagar a empresa no {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
+| `UserPurgeCode` | `Email` | Subject: `Código para apagar sua conta: {code}`. Body: `Use o código {code} para confirmar o pedido para apagar sua conta no {app_name}. Ele vale por 10 minutos. Depois de confirmado, sua conta será apagada em 24 horas, e até lá você pode cancelar o pedido no {app_name}. Se você não fez esse pedido, ignore esta mensagem: sua conta continua como está.` |
+| `UserPurgeCode` | `WhatsApp` | `{code} é o seu código para confirmar o pedido para apagar sua conta no {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
 | `TicketsAwaitingStock` | `WhatsApp` | With 1 ticket: `Balança {scale_name}: 1 ticket está há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no {app_name}.` With more: `Balança {scale_name}: {ticket_count} tickets estão há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no {app_name}.` |
 | `CertificateExpiring` | `Email` and `WhatsApp` | Subject: `Certificado digital vence {when}`. Body: `O certificado digital A1 da empresa {company_name} vence {when} ({expires_on}). Sem um certificado válido, não é possível emitir notas fiscais. Envie o novo certificado no {app_name}.` |
 | `MemberAdded` | `Email` and `WhatsApp` | Subject: `Você foi adicionado à empresa {company_name}`. Body: `Você foi adicionado à empresa {company_name} no {app_name}. Para acessar, entre com o seu e-mail ou telefone.` |
@@ -161,4 +164,3 @@ All tables live in the `notification` schema (see Migrations in `backend/CLAUDE.
 
 1. **SMS:** not used for now. Adding it means a `Channel::Sms` variant, its templates, and a gateway.
 2. **Production Evolution API URL:** decided which URLs are accepted (see Gateways); the URL itself is still to be given by the user for the EasyPanel configuration.
-3. **`UserPurgeCode` template:** the code for purging one's own account (see User purge confirmation in `crates/auth/CLAUDE.md`) needs a template by e-mail and WhatsApp, like `CompanyPurgeCode`; its texts come from `ux-ui-designer` and the user approves them. Until then, the template isn't built, and neither is the user purge flow that sends it.

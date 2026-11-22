@@ -5,7 +5,7 @@
 - **Purpose:** a user asks to delete their own account for good. A code sent to their own e-mail or WhatsApp confirms the request; the account is then deleted 24 hours later, and until then the user can cancel it.
 - **Users:** every logged-in user, desktop or phone.
 - **Where:** the card "Excluir conta" of `/conta` (`party/my-account.md`, which now points here), a persistent banner in both layouts (app and account) while the purge is scheduled, and the code message (e-mail and WhatsApp).
-- **Rules:** `backend/crates/party/CLAUDE.md` (Purging one's own account, user usecases), `backend/crates/auth/CLAUDE.md` (User purge confirmation), `backend/crates/notification/CLAUDE.md` (Templates; Pending 3 asks for the texts below). Decided 2026-11-22 (board question 7 and its follow-up): code, then 24 hours, cancelable, like the company purge. Settles Q8 for the screen: the card offers the purge; `DELETE /me` is not offered (Q52).
+- **Rules:** `backend/crates/party/CLAUDE.md` (Purging one's own account, user usecases), `backend/crates/auth/CLAUDE.md` (User purge confirmation), `backend/crates/notification/CLAUDE.md` (Templates, `UserPurgeCode`). Decided 2026-11-22 (board question 7 and its follow-up): code, then 24 hours, cancelable, like the company purge. Settles Q8 for the screen: the card offers the purge; `DELETE /me` is not offered (Q52).
 - **API** (rows marked **no** are gaps, Q53):
 
 | Use | Call | In `openapi.json`? |
@@ -145,9 +145,9 @@ The shared `CodeStep` (13.2): "Enviamos um código para {destino mascarado}. Val
 
 The session ends with the account: the next request gets 401 and the user goes to `/entrar` (7.2) with no toast (nothing in memory survives). A login attempt with that e-mail or phone gets the usual 202 and no code (the API never says whether a contact exists), and the contact is free for a new sign-up. Nothing to design beyond that.
 
-## Code message (template `UserPurgeCode`, notification Pending 3)
+## Code message (template `UserPurgeCode`)
 
-Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as in the other templates. **Provisional, for the user's approval** (U-1, U-2).
+Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as in the other templates. **Approved by the user on 2026-11-22** (U-1, U-2); the canonical texts are in Templates in `backend/crates/notification/CLAUDE.md`.
 
 | Channel | Text |
 |---|---|
@@ -194,7 +194,7 @@ Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as
 
 ## Texts to approve (U-1 to U-7)
 
-U-1 the e-mail (subject and body), U-2 the WhatsApp message, U-3 the card texts, U-4 the dialog texts (step 1, success toast, scheduling warning), U-5 the cancel dialog and its toast, U-6 the line about records staying in the companies "sem o seu nome", U-7 the banner. `purge_already_scheduled` stays as party Pending 2 has it.
+U-1 the e-mail (subject and body) and U-2 the WhatsApp message: approved on 2026-11-22. Still to approve: U-3 the card texts, U-4 the dialog texts (step 1, success toast, scheduling warning), U-5 the cancel dialog and its toast, U-6 the line about records staying in the companies "sem o seu nome", U-7 the banner. `purge_already_scheduled` stays as party Pending 2 has it.
 
 ## Questions
 

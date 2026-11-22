@@ -294,7 +294,7 @@ Decided (2026-11-22, board question 7 and its follow-up): a user's purge needs a
 
 - `UserPurgeRequest`: `id`, `user_id` (at most one `AwaitingCode` or `Scheduled` per user), `channel`, `status` (`AwaitingCode`, `Scheduled`, or `Canceled`; stored as `awaiting_code` / `scheduled` / `canceled`), `purge_at` (set when `Scheduled`), `created_at`; table `party.user_purge_requests`, deleted with the user.
 - Each step records an `ActionPerformed`: `party.user_purge_request.register`, `.confirm`, `.cancel`, and `party.user.purge`, with the user in `subject_ids`.
-- Whether the user is told by message when the purge is scheduled or canceled is Pending 2; the code message's texts come from the designer (see Pending 3 in `crates/notification/CLAUDE.md`).
+- Whether the user is told by message when the purge is scheduled or canceled is Pending 2; the code message is the `UserPurgeCode` template (see Templates in `crates/notification/CLAUDE.md`).
 
 ## Purging a company
 
