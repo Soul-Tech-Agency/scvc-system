@@ -200,7 +200,7 @@ Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R
 
 ## Input purchases
 
-`finance` registers purchases of supplies and publishes `InputPurchaseRegistered` (see Events). `RegisterInputPurchaseEntriesUseCase` registers one `Entry` per item, with origin `InputPurchase(input_purchase_id)`, the event's `occurred_at`, and one line in the company's own stock (`owner_id` is `None`) with the item's `quantity` and `cost`, all in one transaction. The purchase already happened, so it registers them even if a product was removed since.
+`finance` registers purchases of supplies and publishes `InputPurchaseRegistered` (see Events). `RegisterInputPurchaseEntriesUseCase` registers one `Entry` per item, with origin `InputPurchase(input_purchase_id)`, the event's `occurred_at`, and one line in the company's own stock (`owner_id` is `None`) with the item's `quantity` and `cost`, all in one transaction. The purchase already happened, so it registers them even if a product was removed since. If any item can't be registered (its product doesn't exist in the company, `product_not_found`; a quantity or cost the movement refuses, `invalid_quantity` or `invalid_cost`), it registers none and answers `InputPurchaseRejected` (`input_purchase_id`, `company_id`, `code`) with only the inbox entry and the event, as for tickets (decided 2026-11-22, board question 28).
 
 A purchase typed wrong is undone by reversing any of its entries (see Reversing a movement): all of its entries are reversed together, or none if the stock no longer has them all (`insufficient_stock`). `finance` then cancels the purchase.
 
@@ -381,6 +381,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `TicketStockReversed` | a ticket's movement was reversed (see Tickets) | `ticket_id`, `company_id`, `movement_id` (the reversal) | `weighing` (marks the ticket `Reverted`) |
 | `TicketStockReversalRejected` | a ticket's reversal was refused (see Tickets) | `ticket_id`, `company_id`, `code` | `weighing` (puts the ticket back in `Posted`) |
 | `PurchaseRejected` | a purchase's transfer was refused (see Purchases) | `purchase_id`, `company_id`, `code` | `finance` (cancels the purchase) |
+| `InputPurchaseRejected` | an input purchase's entries were refused (see Input purchases) | `input_purchase_id`, `company_id`, `code` | `finance` (cancels the input purchase) |
 
 **Consumes**
 

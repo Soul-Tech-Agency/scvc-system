@@ -137,6 +137,7 @@ Rules for a key's permissions:
 - A key can never carry `integration_key:*` permissions, so a program can't manage keys.
 - A `Restricted` member can only create or update a key whose permissions are all among their own. The owner has no such limit.
 - Owner-only operations can't be given to a key, because they aren't permissions.
+- A permission of a module that doesn't serve the key's company kind is refused, in `register` and `update` (decided 2026-11-22, board question 36: `DomainError::Rule` with code `permission_not_for_company_kind`, as in `party`; keys already holding one: see Pending 5 in `crates/party/CLAUDE.md`).
 
 ### Value objects
 
