@@ -330,6 +330,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | Query | Returns | Used by |
 |---|---|---|
 | `find_partners(company_id, ids)` | `Vec<PartnerSummary>` (`id`, `name`, `types`) of the partners that exist and are not removed | `weighing`, `inventory`, and `finance`, through their `PartnerDirectory` ports |
+| `find_partners_including_removed(company_id, ids)` | the same summaries for the partners that exist, removed or not (absent only when purged) | `inventory`, through its `PartnerDirectory` port, to refuse reversing a movement only for a purged partner (decided 2026-11-22) |
 | `find_partner_details(company_id, ids)` | `Vec<PartnerDetails>` (`id`, `name`, `document`, `state_registration`, `address`) of the partners that exist and are not removed; the document, state registration, and address are the main establishment's | `fiscal`, through its `PartnerDirectory` port |
 | establishments by id (need, with A partner's several CNPJs) | each establishment's `id`, `partner_id`, `document`, `state_registration`, `legal_name`, `address`, `main`, and `deleted_at`, removed ones included (operations keep naming them) | `finance` and `fiscal`, through their ports, with the slice that chooses establishments |
 | actors' names (need, U2) | the current name of users who are or were members of the company (removed memberships included, purged users absent) | `audit`, through its name directory (see The actor's name in `crates/audit/CLAUDE.md`) |
