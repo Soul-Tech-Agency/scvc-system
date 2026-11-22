@@ -13,6 +13,7 @@ pub use application::config::AuthConfig;
 pub use application::ports::user_directory::{Contact, DirectoryUser, UserDirectory};
 pub use application::queries::authenticate_key::{AuthenticatedKey, authenticate_key};
 pub use application::queries::authenticate_session::{AuthenticatedSession, authenticate_session};
+pub use application::queries::find_key_names::find_key_names;
 pub use application::usecases::clean_up::{CleanUpRequest, CleanUpResponse, CleanUpUseCase};
 pub use infra::http::ApiDoc;
 pub use infra::http::cookie::{SESSION_COOKIE, expired_session_cookie};
