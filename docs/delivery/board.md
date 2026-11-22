@@ -22,7 +22,7 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 
 ## Published
 
-Wave 3 integrated into local main 2343abf1 on 2026-11-22 ([log](log/2026-11-22-wave-3.md)); not pushed.
+Wave 3 integrated (2343abf1) and main 6b9b7ef9 pushed to origin on 2026-11-22 ([log](log/2026-11-22-wave-3.md)).
 
 
 main 7480814d pushed to origin on 2026-11-22 (all checks green, secret scan of the full history clean).
