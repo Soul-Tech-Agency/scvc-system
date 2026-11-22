@@ -89,6 +89,10 @@ WHERE id = $1 AND phone = $2 AND deleted_at IS NULL";
 
 const DELETE: &str = "DELETE FROM party.users WHERE id = $1";
 
+const DELETE_SCHEDULED_PURGE_REQUEST: &str = "
+DELETE FROM party.user_purge_requests
+WHERE id = $1 AND user_id = $2 AND status = 'scheduled'";
+
 const DELETE_UNCONFIRMED: &str = "DELETE FROM party.users WHERE id = $1 AND confirmed_at IS NULL";
 
 pub(crate) struct PgUserRepository {
@@ -262,10 +266,20 @@ impl UserRepository for PgUserRepository {
         &self,
         user: &User,
         companies: &[Company],
+        purge_request_id: Uuid,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let claimed = sqlx::query(DELETE_SCHEDULED_PURGE_REQUEST)
+            .bind(purge_request_id)
+            .bind(user.id())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if claimed == 0 {
+            return Ok(false);
+        }
         for company in companies {
             save_company(&mut tx, company, &self.catalog).await?;
         }
@@ -274,7 +288,8 @@ impl UserRepository for PgUserRepository {
             .execute(&mut *tx)
             .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        Ok(tx.commit().await?)
+        tx.commit().await?;
+        Ok(true)
     }
 
     async fn purge_unconfirmed(

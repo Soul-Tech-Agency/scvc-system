@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::FakeParty;
 use crate::application::repositories::UserRepository;
 use crate::enterprise::entities::{Company, User};
+use crate::enterprise::value_objects::UserPurgeStatus;
 
 #[async_trait]
 impl UserRepository for FakeParty {
@@ -139,10 +140,18 @@ impl UserRepository for FakeParty {
         &self,
         user: &User,
         companies: &[Company],
+        purge_request_id: Uuid,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<bool, RepositoryError> {
         let mut state = self.state();
+        if !state
+            .purge_requests
+            .iter()
+            .any(|r| r.id() == purge_request_id && r.status() == UserPurgeStatus::Scheduled)
+        {
+            return Ok(false);
+        }
         for company in companies {
             if let Some(stored) = state.companies.iter().find(|c| c.id() == company.id())
                 && stored.version() != company.version()
@@ -154,8 +163,9 @@ impl UserRepository for FakeParty {
             state.save_company(company)?;
         }
         state.users.retain(|u| u.id() != user.id());
+        state.purge_requests.retain(|r| r.user_id() != user.id());
         state.record(action, events);
-        Ok(())
+        Ok(true)
     }
 
     async fn purge_unconfirmed(

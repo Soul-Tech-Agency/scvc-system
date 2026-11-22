@@ -49,9 +49,10 @@ pub(crate) trait UserRepository: Send + Sync {
         &self,
         user: &User,
         companies: &[Company],
+        purge_request_id: Uuid,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<bool, RepositoryError>;
     async fn purge_unconfirmed(
         &self,
         user: &User,

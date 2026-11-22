@@ -16,6 +16,16 @@ impl Event for UserConfirmed {
     const TYPE: &'static str = "UserConfirmed";
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserPurgeConfirmed {
+    pub purge_request_id: Uuid,
+    pub user_id: Uuid,
+}
+
+impl Event for UserPurgeConfirmed {
+    const TYPE: &'static str = "UserPurgeConfirmed";
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContactVerified {
     pub user_id: Uuid,
@@ -65,6 +75,21 @@ impl fmt::Debug for LoginCodeRequested {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_purge_confirmed_payload_has_the_request_and_the_user() {
+        let purge_request_id = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+
+        assert_eq!(
+            serde_json::to_value(UserPurgeConfirmed {
+                purge_request_id,
+                user_id
+            })
+            .ok(),
+            Some(serde_json::json!({ "purge_request_id": purge_request_id, "user_id": user_id }))
+        );
+    }
 
     fn event() -> LoginCodeRequested {
         LoginCodeRequested {

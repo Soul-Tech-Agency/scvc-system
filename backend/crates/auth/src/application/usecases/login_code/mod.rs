@@ -1,5 +1,7 @@
+pub(crate) mod confirm_user_purge;
 pub(crate) mod register;
 pub(crate) mod send_sign_up_code;
+pub(crate) mod send_user_purge_code;
 
 use chrono::{Duration, Utc};
 use serde_json::json;
@@ -27,6 +29,7 @@ pub(crate) fn invalid_code() -> UseCaseError {
 pub(crate) struct CodeOrder<'a> {
     pub user_id: Uuid,
     pub purpose: LoginCodePurpose,
+    pub purge_request_id: Option<Uuid>,
     pub channel: Channel,
     pub destination: &'a str,
     pub inbox: Option<&'a InboxEntry>,
@@ -62,7 +65,7 @@ pub(crate) async fn issue_code(
     let login_code = LoginCode::new(
         order.user_id,
         order.purpose,
-        None,
+        order.purge_request_id,
         order.channel,
         order.destination.to_string(),
         hash_code(config.code_secret(), &code)?,

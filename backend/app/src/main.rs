@@ -32,7 +32,8 @@ use crate::adapters::{
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{
-    AuditPartitionsJob, AuthCleanupJob, Job, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
+    AuditPartitionsJob, AuthCleanupJob, Job, ScheduledUserPurgesJob, TicketAlertsJob,
+    TicketStockJob, UnconfirmedUsersJob,
 };
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
@@ -177,6 +178,9 @@ async fn run(
         audit_partitions,
         Arc::new(UnconfirmedUsersJob::new(
             party::purge_unconfirmed_users_usecase(pool.clone()),
+        )),
+        Arc::new(ScheduledUserPurgesJob::new(
+            party::start_scheduled_user_purges_usecase(pool.clone(), permission_catalog()),
         )),
         Arc::new(AuthCleanupJob::new(
             pool.clone(),
@@ -687,7 +691,9 @@ mod tests {
         let expected = [
             "party.UserConfirmed",
             "party.ContactVerified",
+            "party.UserPurgeConfirmed",
             "auth.UserRegistered",
+            "auth.UserPurgeRequested",
             "auth.UserRemoved",
             "auth.UserPurged",
             "auth.CompanyRemoved",

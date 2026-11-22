@@ -6,9 +6,9 @@ use axum::http::header::{CONTENT_TYPE, SET_COOKIE};
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
-use shared_kernel::events::LoginCodeRequested;
+use shared_kernel::events::{Event, InboxEntry, LoginCodeRequested, UserPurgeConfirmed};
 use shared_kernel::http::ActiveCompanyKind;
-use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
+use shared_kernel::value_objects::{Channel, CompanyKind, PermissionKinds};
 use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
 use utoipa::OpenApi;
@@ -22,6 +22,9 @@ use crate::application::repositories::fakes::integration_key_repository::FakeInt
 use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
 use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
 use crate::application::secrets::hash_secret;
+use crate::application::usecases::login_code::send_user_purge_code::{
+    SendUserPurgeCodeRequest, SendUserPurgeCodeUseCase,
+};
 
 const CATALOG: &[&str] = &[
     "ticket:create",
@@ -423,6 +426,119 @@ async fn integration_key_routes_need_an_active_company() {
     );
 }
 
+impl Setup {
+    async fn send_user_purge_code(&self, user_id: Uuid, purge_request_id: Uuid) -> String {
+        SendUserPurgeCodeUseCase::new(
+            self.codes.clone(),
+            AuthConfig::new(vec![9; 32], false).unwrap(),
+        )
+        .handle(
+            &Caller::system(None),
+            SendUserPurgeCodeRequest {
+                purge_request_id,
+                user_id,
+                channel: Channel::Email,
+                destination: "ana@example.com".into(),
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "auth.UserPurgeRequested",
+                },
+            },
+        )
+        .await
+        .unwrap();
+        self.last_code()
+    }
+}
+
+#[tokio::test]
+async fn confirming_a_user_purge_answers_200_with_the_request() {
+    let setup = Setup::new();
+    let user_id = Uuid::now_v7();
+    let purge_request_id = Uuid::now_v7();
+    let code = setup.send_user_purge_code(user_id, purge_request_id).await;
+
+    let response = setup
+        .send(json_request(
+            "POST",
+            "/auth/user-purge-confirmations",
+            json!({ "purge_request_id": purge_request_id, "code": code }),
+            Caller::new(None, CallerKind::User(user_id)),
+        ))
+        .await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(cookie(&response).is_none());
+    let body = body(response).await;
+    assert_eq!(body["data"]["purge_request_id"], json!(purge_request_id));
+    assert!(body["data"]["confirmed_at"].is_string());
+    assert!(!body.to_string().contains(&code));
+    let confirmed = setup
+        .codes
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|event| event.event_type == UserPurgeConfirmed::TYPE);
+    assert!(confirmed);
+}
+
+#[tokio::test]
+async fn confirming_a_user_purge_with_a_wrong_code_answers_invalid_code() {
+    let setup = Setup::new();
+    let user_id = Uuid::now_v7();
+    let purge_request_id = Uuid::now_v7();
+    let code = setup.send_user_purge_code(user_id, purge_request_id).await;
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+
+    let response = setup
+        .send(json_request(
+            "POST",
+            "/auth/user-purge-confirmations",
+            json!({ "purge_request_id": purge_request_id, "code": wrong }),
+            Caller::new(None, CallerKind::User(user_id)),
+        ))
+        .await;
+
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body(response).await["error"]["code"], json!("invalid_code"));
+}
+
+#[tokio::test]
+async fn confirming_a_user_purge_needs_a_session() {
+    let setup = Setup::new();
+
+    let response = setup
+        .send(json_request(
+            "POST",
+            "/auth/user-purge-confirmations",
+            json!({ "purge_request_id": Uuid::now_v7(), "code": "123456" }),
+            anonymous(),
+        ))
+        .await;
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_user_purge_code_never_opens_a_session() {
+    let setup = Setup::new();
+    let user = setup.users.add("ana@example.com", "+5514999999999", true);
+    let code = setup.send_user_purge_code(user.id, Uuid::now_v7()).await;
+
+    let response = setup
+        .send(json_request(
+            "POST",
+            "/auth/sessions",
+            json!({ "contact": "ana@example.com", "code": code }),
+            anonymous(),
+        ))
+        .await;
+
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(cookie(&response).is_none());
+}
+
 #[test]
 fn api_doc_lists_every_route() {
     let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
@@ -433,6 +549,7 @@ fn api_doc_lists_every_route() {
         "/auth/sessions",
         "/auth/sessions/current",
         "/auth/sessions/{id}",
+        "/auth/user-purge-confirmations",
         "/integration-keys",
         "/integration-keys/{id}",
     ] {

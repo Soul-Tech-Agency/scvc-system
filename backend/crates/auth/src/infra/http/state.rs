@@ -13,6 +13,7 @@ use crate::application::usecases::integration_key::list::ListIntegrationKeysUseC
 use crate::application::usecases::integration_key::register::RegisterIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::remove::RemoveIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::update::UpdateIntegrationKeyUseCase;
+use crate::application::usecases::login_code::confirm_user_purge::ConfirmUserPurgeUseCase;
 use crate::application::usecases::login_code::register::RegisterLoginCodeUseCase;
 use crate::application::usecases::session::list::ListSessionsUseCase;
 use crate::application::usecases::session::register::RegisterSessionUseCase;
@@ -24,6 +25,7 @@ use crate::infra::database::session_repository::PgSessionRepository;
 
 pub(crate) struct UseCases {
     pub(crate) register_login_code: RegisterLoginCodeUseCase,
+    pub(crate) confirm_user_purge: ConfirmUserPurgeUseCase,
     pub(crate) register_session: RegisterSessionUseCase,
     pub(crate) list_sessions: ListSessionsUseCase,
     pub(crate) remove_session: RemoveSessionUseCase,
@@ -69,6 +71,7 @@ impl UseCases {
                 codes.clone(),
                 config.clone(),
             ),
+            confirm_user_purge: ConfirmUserPurgeUseCase::new(codes.clone(), config.clone()),
             register_session: RegisterSessionUseCase::new(users, codes, sessions.clone(), config),
             list_sessions: ListSessionsUseCase::new(sessions.clone()),
             remove_session: RemoveSessionUseCase::new(sessions.clone()),

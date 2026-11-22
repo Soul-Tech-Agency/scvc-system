@@ -458,9 +458,45 @@ async fn a_user_purge_anonymizes_the_audit_and_deletes_the_deliveries(pool: PgPo
     assert!(before.0 > 0 && before.1 > 0, "{before:?}");
 
     let (status, _, body) = world
-        .send("POST", "/me/purge", Some(&session), None, None)
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
         .await;
-    assert!(status.is_success(), "{status} {body}");
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let purge_request_id = body["data"]["id"].clone();
+    world.drain().await;
+    let code = world.code_for("+5514999990002");
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": purge_request_id, "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
+    let (status, _, body) = world.send("GET", "/me", Some(&session), None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["purge_request"]["status"], "scheduled");
+    sqlx::query("UPDATE party.user_purge_requests SET purge_at = now() - interval '1 minute'")
+        .execute(&world.pool)
+        .await
+        .unwrap();
+    let started =
+        party::start_scheduled_user_purges_usecase(world.pool.clone(), crate::permission_catalog())
+            .handle(
+                &shared_kernel::Caller::system(None),
+                party::StartScheduledUserPurgesRequest,
+            )
+            .await
+            .unwrap();
+    assert_eq!(started.purged, 1);
     world.drain().await;
 
     assert!(world.deliveries(bia).await.is_empty());

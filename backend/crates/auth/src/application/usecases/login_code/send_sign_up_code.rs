@@ -53,6 +53,7 @@ impl SendSignUpCodeUseCase {
             CodeOrder {
                 user_id: request.user_id,
                 purpose: LoginCodePurpose::SignUp,
+                purge_request_id: None,
                 channel: request.channel,
                 destination,
                 inbox: Some(&request.inbox),

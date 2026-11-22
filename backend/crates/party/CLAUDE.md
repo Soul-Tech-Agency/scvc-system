@@ -382,6 +382,7 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 | `party.contact_changes` | pending contact changes; unique `(user_id, channel)` |
 | `party.companies` | companies; `kind` restricted by a `CHECK` constraint to the `CompanyKind` values |
 | `party.company_purge_requests` | purge requests; a partial unique index on `company_id` among the requests `awaiting_code`, `scheduled`, or `exporting`; `CHECK` constraints tying `purge_at` and `canceled_by` to the status; an index on `purge_at` among the `scheduled` ones, for the job |
+| `party.user_purge_requests` | users' own purge requests; deleted with the user (foreign key `ON DELETE CASCADE`); a partial unique index on `user_id` among the requests `awaiting_code` or `scheduled`; a `CHECK` tying `purge_at` to the status; an index on `purge_at` among the `scheduled` ones, for the job |
 | `party.members` | links between users and companies |
 | `party.member_permissions` | permissions of each `Restricted` member |
 | `party.partners` | partners; the `types` column is a non-empty `TEXT[]` whose values are restricted by a `CHECK` constraint to the `PartnerType` values; `state_registration` and `deleted_at` are the only nullable columns |
