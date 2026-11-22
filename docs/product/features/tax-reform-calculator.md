@@ -131,7 +131,7 @@ Those marked **provisional** depend on a pending item and can't be built before 
 - Notes other than the sale's NF-e (#15 to #20), NFS-e, and the DANFSe generator.
 - Presumed credit on producer purchases and checking the IBS/CBS of received notes: #30 (T3). Input credits and the apuração.
 - Taxes in `finance` (titles, costs, margin): the margin stays gross.
-- ICMS, PIS/COFINS, Funrural, and income taxes: unchanged, the rule's or outside the system.
+- ICMS, PIS/COFINS, Funrural, and income taxes: unchanged, the rule's or outside the system. Funrural stays outside the calculator; its withholding on producer purchases is #31 ([funrural-withholding](funrural-withholding.md)).
 - The Receita's online calculator: never, not even as a fallback (T4).
 - The calculator's first-bracket Simples rates (T7).
 - Computing the Simples effective rate or the revenue (RBT12): the PGDAS-D's, typed as the month's line.

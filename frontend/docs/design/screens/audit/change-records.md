@@ -6,7 +6,7 @@
 - **Users:** the owner (most), and members granted `change_record:read` (an accountant, a manager). Desktop first; occasional use, but each visit is an investigation: filters and a readable diff matter more than speed.
 - **Route:** `/auditoria/alteracoes` (assumed, A2), detail in a `Sheet` (`?registro=<id>`). Menu: Auditoria > Registros de alteração, owner or `change_record:read`. Both company kinds.
 - **API:** `GET /change-records?page&per_page&from&to&actor_id&action&entity&entity_id&request_id`, `GET /change-records/{id}`.
-- `ChangeRecordData`: `id`, `request_id` (nullable), `company_id`, `actor_kind` (`user`, `integration`, `system`, `anonymous`), `actor_id` (nullable), `action` (`<module>.<entity>.<usecase>`), `entity`, `entity_id`, `before` (nullable JSON), `after` (nullable JSON), `personal_fields[]` (JSON Pointer paths), `subject_ids[]`, `occurred_at`, `anonymized_at` (nullable).
+- `ChangeRecordData`: `id`, `request_id` (nullable), `company_id`, `actor_kind` (`user`, `integration`, `system`, `anonymous`), `actor_id` (nullable), `action` (`<module>.<entity>.<usecase>`), `entity`, `entity_id`, `before` (nullable JSON), `after` (nullable JSON), `personal_fields[]` (JSON Pointer paths), `subject_ids[]`, `occurred_at`, `anonymized` (bool; the anonymization month is stored but never returned or shown, so anonymized records stay unlinkable).
 - Reading the audit is audited too (the screen says so in its description).
 
 ## Labels (`lib/audit-labels.ts`)
@@ -17,7 +17,7 @@ The API sends codes; users never see them as the main text (7.4). The label tabl
 
 | `actor_kind` | Shown as | Icon |
 |---|---|---|
-| `user` | the member's name (from `GET /members`, see "Names"); a user who is no longer a member: "Ex-membro" + short id; an anonymized actor (`anonymized_at` set and the id unknown): "Pessoa anonimizada" | `User` |
+| `user` | the member's name (from `GET /members`, see "Names"); a user who is no longer a member: "Ex-membro" + short id; an anonymized actor (`anonymized` true and the id unknown): "Pessoa anonimizada" | `User` |
 | `integration` | "Chave {nome}" (from `GET /integration-keys`), revoked keys too; unknown: "Chave de integração" | `KeyRound` |
 | `system` | "Sistema" (automatic: the scale, finance, or a job reacting to another change) | `Cog` |
 | `anonymous` | "Sem login" (sign-up and access codes) | `UserX` |
@@ -72,7 +72,7 @@ Quem mudou o quê na empresa. Consultar esta tela também fica registrado.
 ```
 
 - **Columns:** Quando (`dd/MM/yyyy HH:mm:ss`, seconds matter here; the cell is the link to the detail), Quem (icon + name), O que (the sentence), row action "Ver detalhes" (single visible `ghost` button, no menu).
-- A record with `anonymized_at` shows a muted `Badge` "Anonimizado" (`EyeOff`) after the sentence.
+- A record with `anonymized` true shows a muted `Badge` "Anonimizado" (`EyeOff`) after the sentence.
 - **Order:** the API's (`occurred_at` desc).
 - **Filters** (URL, names as the API):
   - `actor_id`: "Quem" `Combobox` of members (`GET /members`) and integration keys (`GET /integration-keys`), grouped "Membros" / "Chaves de integração". Each group appears only if the user can read it; with neither, the filter is hidden. Records by "Sistema" or "Sem login" can't be filtered by actor (they have no `actor_id`).
@@ -89,7 +89,7 @@ Quem mudou o quê na empresa. Consultar esta tela também fica registrado.
 ```
 Alterou o parceiro João da Silva
 21/11/2026 14:07:31 · Maria Souza
-[Anonimizado em 22/11/2026]                               (when set)
+[Anonimizado]                                             (when anonymized; no date)
 
 Alterações
 | Campo        | Antes                | Depois                |

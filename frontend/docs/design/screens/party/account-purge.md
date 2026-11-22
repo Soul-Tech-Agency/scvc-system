@@ -105,9 +105,9 @@ The destination is always the user's own contact (the API decides); the screen o
 
 ### Step 2, "Confirme com o código"
 
-The shared `CodeStep` (13.2): "Enviamos um código para {destino mascarado}. Vale por 10 minutos." On the 6th digit: `POST /auth/user-purge-confirmations { purge_request_id, code }`.
+The shared `CodeStep` (13.2): "Enviamos um código para {destino mascarado}. Vale por 10 minutos." On the 6th digit: `POST /auth/user-purge-confirmations { purge_request_id, code }` (200 `{ data: { purge_request_id, confirmed_at } }` or 422 `invalid_code`).
 
-- "Reenviar código" runs `POST /me/purge { channel }` again: the API replaces the request awaiting a code, and the new request's id replaces the one in memory (only the newest code works).
+- "Reenviar código" runs `POST /me/purge { channel }` again (answers 202 with the request awaiting the code): the API replaces the request awaiting a code, and the new request's id replaces the one in memory (only the newest code works). Past the send limit (5 per hour per destination) a resend may send nothing and the old code stops working; the screen shows the hint "Se o código não chegar, aguarde alguns minutos antes de pedir outro." under "Reenviar código" (provisional, U-8).
 - "Voltar" returns to step 1 (to choose the other channel).
 - Closing the dialog leaves the request awaiting a code. Nothing happens to the account; the card shows its "no request" state (the API returns only a scheduled request) and asking again replaces it.
 - Success: the dialog closes, toast "Pedido confirmado. Sua conta será apagada em 24 horas." Scheduling follows an event, so `GET /me` is refetched every 2 s, up to 10 s, until `purge_request` appears; meanwhile the card shows "Agendando a exclusão..." (`aria-live="polite"`). If it doesn't appear in 10 s: warning `Alert` in the card "Não foi possível confirmar o agendamento agora. Atualize a página em instantes." (the confirmation was accepted; the event may be late). Focus goes to "Cancelar exclusão" once it appears.
@@ -121,7 +121,7 @@ The shared `CodeStep` (13.2): "Enviamos um código para {destino mascarado}. Val
 | Buttons | Voltar (default focus) · Cancelar exclusão |
 | Toast on success | Exclusão cancelada. Sua conta continua ativa. |
 
-`POST /me/purge/cancel`; then `GET /me` and the banner refetch. Reached from the card and from the banner.
+`POST /me/purge/cancel` (200 with the canceled request; 404 `not_found` when there is nothing to cancel); then `GET /me` and the banner refetch. Reached from the card and from the banner.
 
 ## Banner while scheduled
 
@@ -154,6 +154,25 @@ Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as
 | `Email` | Subject: `Código para apagar sua conta: {code}`. Body: `Use o código {code} para confirmar o pedido para apagar sua conta no {app_name}. Ele vale por 10 minutos. Depois de confirmado, sua conta será apagada em 24 horas, e até lá você pode cancelar o pedido no {app_name}. Se você não fez esse pedido, ignore esta mensagem: sua conta continua como está.` |
 | `WhatsApp` | `{code} é o seu código para confirmar o pedido para apagar sua conta no {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
 
+## Notices (templates `UserPurgeScheduled`, `UserPurgeCanceled`)
+
+Decided by the user on 2026-11-22: when the purge is scheduled, a notice goes to every contact on file (e-mail and WhatsApp), including the previous contact when it changed recently; the cancel notice goes to the same contacts. Same shape as `CompanyPurgeScheduled` and `CompanyPurgeCanceled`: one text for both channels, plain UTF-8; `{purge_on}` and `{purge_time}` are the date (`dd/MM/yyyy`) and time (`HH:mm`, Brasília) of `purge_at`. **All texts below are provisional, for user approval (U-9 to U-11).**
+
+**U-9, purge scheduled** (`Email` and `WhatsApp`):
+
+- Subject: `Sua conta será apagada em {purge_on}`
+- Body: `Foi pedido para apagar sua conta no {app_name}. Ela será apagada em {purge_on} às {purge_time}. Para cancelar, entre no {app_name} até lá, abra Minha conta e toque em Cancelar exclusão. Depois disso, não será possível recuperar a conta.`
+
+**U-10, purge canceled** (`Email` and `WhatsApp`):
+
+- Subject: `Pedido para apagar sua conta cancelado`
+- Body: `O pedido para apagar sua conta no {app_name} foi cancelado. Sua conta continua ativa e nada foi apagado.`
+- Without a user action (the system canceled because the user became the only owner of a company): `O pedido para apagar sua conta no {app_name} foi cancelado, porque você passou a ser o único dono de uma empresa. Sua conta continua ativa e nada foi apagado.`
+
+**U-11, final text of `purge_already_scheduled`** (replaces "Sua conta já está marcada para ser apagada."; shown in the toast of the error mapping): `Sua conta já será apagada em {purge_on}. Para manter a conta, cancele a exclusão em Minha conta.` The API's text has no placeholders today; if it can't carry the date, the short form is `Sua conta já está marcada para ser apagada. Para mantê-la, cancele a exclusão em Minha conta.`
+
+Note for the user: a previous contact receives the same text but may have no way to log in to cancel; see question below.
+
 ## Fields
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
@@ -168,10 +187,11 @@ Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as
 | 422 `sole_owner` | `Alert` destructive in step 1, the API's text ("Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta.", every name when several); the dialog stays on step 1 and "Enviar código" stays enabled. A link "Ver membros da empresa" only when the active company is the one named (as in `my-account.md`) |
 | 422 `purge_already_scheduled` | the dialog closes, toast with the API's text ("Sua conta já está marcada para ser apagada.", provisional in party Pending 2), and `GET /me` refetches so the card and banner show the date |
 | 422 `invalid_code` | under the slots (API text, Q17); cleared and refocused |
-| 422 `invalid`, field `channel` | under the radio group |
+| 400 `bad_request` (unknown `channel`) | generic error toast with the API's message; unreachable in practice because the radio group only sends `email` or `whatsapp` |
 | 429 | `Alert` in the dialog: "Muitas tentativas. Aguarde um minuto." |
 | 502 `gateway_error` (code not sent) | toast with the API's message and "Tentar de novo" (resends step 1) |
-| 404 `not_found` on confirm or cancel (request gone: canceled meanwhile, or replaced) | toast with the API's message; `GET /me` refetches; the dialog returns to step 1 |
+| 404 `not_found` on cancel (nothing to cancel: already canceled or already purged) | toast with the API's message; `GET /me` refetches and the card and banner show the real status |
+| Confirm answers 200 but the request was canceled or replaced meanwhile | Confirm never answers 404. The 200 is not proof of scheduling, so after it the screen re-reads `GET /me` (the polling of "Step 2") and shows the real status; if `purge_request` never appears, the warning "Não foi possível confirmar o agendamento agora..." covers it |
 | 409 `conflict` | `Alert` with "Recarregar" |
 
 ## States
@@ -194,7 +214,7 @@ Same shape as `CompanyPurgeCode`. Plain UTF-8 text; `{code}` and `{app_name}` as
 
 ## Texts to approve (U-1 to U-7)
 
-U-1 the e-mail (subject and body) and U-2 the WhatsApp message: approved on 2026-11-22. Still to approve: U-3 the card texts, U-4 the dialog texts (step 1, success toast, scheduling warning), U-5 the cancel dialog and its toast, U-6 the line about records staying in the companies "sem o seu nome", U-7 the banner. `purge_already_scheduled` stays as party Pending 2 has it.
+U-1 the e-mail (subject and body) and U-2 the WhatsApp message: approved on 2026-11-22. Still to approve: U-3 the card texts, U-4 the dialog texts (step 1, success toast, scheduling warning), U-5 the cancel dialog and its toast, U-6 the line about records staying in the companies "sem o seu nome", U-7 the banner. `purge_already_scheduled` stays as party Pending 2 has it. New: U-8, the resend hint in step 2 (provisional); U-9 to U-11, the scheduled and canceled notices and the final `purge_already_scheduled` text (provisional).
 
 ## Questions
 
