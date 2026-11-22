@@ -57,8 +57,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company among products not removed, ignoring case, accents, and punctuation: compared through `normalized_name` (decided 2026-11-22, board question 22), so "Diesel S10", "diesel s10", and "Diesel S-10" can't coexist (`DomainError::Rule` with code `name_in_use`). Only new names are checked: `register`, and `update` when the name changes. Duplicates registered before the rule stay as they are, so no unique index is created; the check runs under a per-company advisory lock, as harvests' |
-| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed, as `party`'s partner `normalized_name` |
+| name | `String` | required; unique within the company among products not removed, ignoring case, accents, punctuation, and spaces: compared through `normalized_name` with its spaces dropped (decided 2026-11-22, board question 22), so "Diesel S10", "diesel s10", "Diesel S-10", and "Diesel S 10" can't coexist (`DomainError::Rule` with code `name_in_use`). Only new names are checked: `register`, and `update` when the name changes. Duplicates registered before the rule stay as they are, so no unique index is created; the check runs under an advisory lock keyed by the company and the compared name (`normalized_name` with its spaces dropped), as harvests' |
+| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation replaced by a space, spaces trimmed and collapsed, as `party`'s partner `normalized_name`. The stored value keeps its spaces; only the uniqueness comparison drops them, so existing rows are not rewritten |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
 | unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -210,6 +210,7 @@ A grain purchase is registered in `finance`, with its price and payment, which p
 
 - It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
 - A purchase registered by mistake is undone by reversing its transfer (see Reversing a movement).
+- A delivery under a purchase contract a fixar (decided 2026-11-22, #29) is such a purchase, registered without a price: the transfer is the same, and the grain is the company's from then; the producer gets it back only by reversing the transfer. Nothing changes in this module.
 
 ## Transfer purposes
 
@@ -228,7 +229,7 @@ A purpose whose lines don't match its row is `DomainError::Invalid` with field `
 A `Purchase` or `Sale` transfer, or an input purchase's entry, registered by mistake is undone with `ReverseMovementUseCase` (`POST /movements/{id}/reverse`):
 
 - Only for a `Transfer` with purpose `Purchase` or `Sale`, or an `Entry` with origin `InputPurchase`, that wasn't reversed yet; otherwise `DomainError::Rule` with code `movement_not_reversible`. A `Correction` is undone with another `Correction`, and a ticket's movement through `weighing`.
-- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
+- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). Every partner owning a line (`owner_id` set) must still exist in the company, checked with `PartnerDirectory`, as for a new movement: a purged partner is `DomainError::Rule` with code `owner_not_found`, and nothing is written (decided 2026-11-22, partner purge review: accepting it would give a balance back to a purged partner, which party's purge rule prevents). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
 - `finance` then cancels the purchase, the sale, or the input purchase and removes its title; if the title already has settlements, it keeps both, marked `Reverted`. To undo a purchase already paid, remove the settlement first (estorno da baixa), then reverse the transfer.
 
 ## Transfer between companies
@@ -272,6 +273,7 @@ Approved by the user (2026-11-22, board question 11):
 | `movement_not_reversible` | Este movimento não pode ser estornado. |
 | `companies_not_same_owner` | Só é possível transferir entre empresas do mesmo dono (mesmo CPF ou raiz de CNPJ). |
 | `name_in_use` | Já existe um produto com este nome. (product) / Já existe uma safra com este nome. (harvest) |
+| `owner_not_found` | text to be approved by the user (reversing a movement of a purged partner) |
 
 ## This module's permissions
 

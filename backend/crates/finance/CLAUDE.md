@@ -24,7 +24,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Safra do contrato | `Contract.harvest_id` |
 | Preço fixo / a fixar | `Pricing::Fixed` / `Pricing::ToBeFixed` |
 | Modalidade de pagamento: a prazo / por fixação / sobre rodas | `PaymentModality::Term` / `OnFixation` / `OnDelivery` |
-| Fixação | a `Purchase` of a `ToBeFixed` purchase contract; a `Fixation` of a `ToBeFixed` sale contract |
+| Fixação | a `Fixation` of a `ToBeFixed` sale contract, or of a `ToBeFixed` purchase contract with `PurchaseFixationRule::PartialFixations`; for a purchase contract created before #29 (`PerPurchase`), a `Purchase` of the contract |
+| Regra de fixação da compra (contratos de antes / com fixações parciais) | `Contract.purchase_fixation_rule` (`PerPurchase` / `PartialFixations`) |
+| Prazo para fixar | `Contract.fixation_deadline` |
+| Entrega a fixar (grão já da empresa, sem preço) | a `Pending` `Purchase` of a `PartialFixations` contract |
 | Preço da lousa / adicional | `board_price` / `premium` |
 | Ligação entre contrato de compra e de venda | `ContractLink` |
 | Coberto / descoberto / margem | computed from a contract's `ContractLink`s (see ContractLink) |
@@ -53,7 +56,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 `finance` follows every stock movement through `inventory`'s `MovementRegistered` event. **The rules are in `docs/stock-and-pricing.md` (in this module): read it when working on purchases, sales, contracts, or fixations.** In short:
 
 - A producer's grain is just his balance in `inventory`, never split by ticket: he can sell or withdraw up to what he has.
-- A `Purchase` (the company buying a producer's grain) is registered here, in one step, with its price (the lousa in effect plus an adicional, or the producer's purchase contract) and, optionally, the installments of its payable. A fixation of a purchase contract a fixar is such a purchase: the grain becomes the company's when the producer fixes. `inventory` then moves the grain from the producer to the company's own stock with a `Purchase` transfer; if the producer no longer has it, the purchase is canceled.
+- A `Purchase` (the company buying a producer's grain) is registered here, in one step, with its price (the lousa in effect plus an adicional, or the producer's purchase contract) and, optionally, the installments of its payable. Under a purchase contract a fixar (`PartialFixations`), each delivery is such a purchase, registered without a price (`Pending`): the grain becomes the company's on delivery, and the contract's fixations price it later; under a contract a fixar created before #29 (`PerPurchase`), each fixation is a purchase, and the grain becomes the company's when the producer fixes. `inventory` then moves the grain from the producer to the company's own stock with a `Purchase` transfer; if the producer no longer has it, the purchase is canceled.
 - An exit from a producer's balance is a `Withdrawal`: he takes his own grain and pays the drying and cleaning fee per saca (`drying_cleaning_fee_per_sack`), a receivable.
 - An exit from the company's own stock is a `Sale` to the movement's buyer: priced by a typed price (the buyer's) or by the buyer's sale contract, it generates the receivable (for a sale contract a fixar, one receivable per fixation).
 - A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: the grain he buys when he wants to withdraw more than he has, at the lousa in effect at that moment (`BoardPrice`) plus `withdrawal_markup_per_sack`.
@@ -171,10 +174,12 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 | product_id | `Uuid` | a `Grain` product of the company |
 | harvest_id | `Uuid` | required: every contract is for one harvest (e.g., 500 sacas of Soja 2025/26); an `inventory` harvest of the company (`HarvestCatalog`, `NotFound` otherwise) of the product's crop (`DomainError::Rule` with code `harvest_crop_mismatch`) |
 | quantity | `i64` | grams; greater than 0 |
-| pricing | `Pricing` | `Fixed(price_per_sack)`: the contract's price; or `ToBeFixed`: a purchase contract's purchases take the lousa in effect when each one is registered, plus `premium`; a sale contract's sales take the prices of its fixations (the buyer's, typed) |
+| pricing | `Pricing` | `Fixed(price_per_sack)`: the contract's price; or `ToBeFixed`: a purchase contract's purchases take the prices of its fixations (each one the lousa in effect at the fixation plus `premium`, never typed), or, under `PerPurchase`, the lousa in effect when each purchase is registered, plus `premium`; a sale contract's sales take the prices of its fixations (the buyer's, typed) |
+| purchase_fixation_rule | `PurchaseFixationRule` | read only for a `ToBeFixed` purchase contract (decided 2026-11-22, #29 F1 and F11): `PartialFixations`, every contract registered from #29 on: each delivery is a `Pending` purchase, the grain becomes the company's on delivery, and fixations price the deliveries; `PerPurchase`, the contracts that existed before #29, which keep that rule: no fixations, each fixation is a purchase priced at registration, the grain stays the producer's until then. Set once, at `register`, never changed; no per-contract choice (rejected) |
+| fixation_deadline | `Option<NaiveDate>` | the date by which the producer fixes (decided 2026-11-22, #29 F5); only for a `ToBeFixed` purchase contract with `PartialFixations`; whether it is required, its bounds against the delivery period, and whether `update` changes it are Pending 1 |
 | premium | `Option<i64>` | only for a `ToBeFixed` purchase contract, where it is required: the adicional over the lousa, in cents per saca; greater than or equal to 0; default 0 |
 | payment_modality | `PaymentModality` | `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas); independent of the pricing, except that `OnFixation` needs `ToBeFixed` (`DomainError::Invalid` with field `payment_modality`). The due dates are in Titles in `docs/stock-and-pricing.md` |
-| payment_term_days | `Option<i32>` | greater than or equal to 0; for `Term`, the days after each purchase or sale (after each fixation, for a `ToBeFixed` sale contract), unless `payment_due_on` is set; for `OnFixation`, the days after each fixation (default 0); absent for `OnDelivery` |
+| payment_term_days | `Option<i32>` | greater than or equal to 0; for `Term`, the days after each purchase or sale (after each fixation, for a `ToBeFixed` sale contract or a `PartialFixations` purchase contract), unless `payment_due_on` is set; for `OnFixation`, the days after each fixation (default 0); absent for `OnDelivery` |
 | payment_due_on | `Option<NaiveDate>` | only for `Term`: one due date for every purchase or sale (never before the purchase, sale, or fixation it pays); a `Term` contract has exactly one of `payment_term_days` and `payment_due_on` |
 | delivery_from | `NaiveDate` | start of the delivery period |
 | delivery_until | `NaiveDate` | end of the delivery period; not before `delivery_from` |
@@ -183,7 +188,7 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales not canceled allocated to it), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
+Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales not canceled allocated to it), `fixed` (for a sale contract or a `PartialFixations` purchase contract, the sum of its fixations; for any other purchase contract, the same as `delivered`, since each purchase is priced when registered), for a `PartialFixations` purchase contract `to_fix` (`delivered` minus `fixed`, "A fixar") and `fixation_overdue` (`fixation_deadline` before today in Brasília time and `to_fix` above 0), the average fixed price (its fixations' prices weighted by their quantities), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
 
 Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
 
@@ -193,15 +198,17 @@ Only purchases and sales of the contract's harvest are allocated to it: one of a
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| contract_id | `Uuid` | an open sale contract with `ToBeFixed` pricing; a purchase contract has no fixations, because each of its purchases is priced when registered (`DomainError::Rule` with code `fixation_not_allowed`) |
-| quantity | `i64` | grams; greater than 0; the contract's fixations together can't exceed its quantity |
-| price_per_sack | `i64` | cents; greater than 0; the buyer's price, typed |
+| contract_id | `Uuid` | an open contract with `ToBeFixed` pricing: a sale contract, or a purchase contract with `PartialFixations`; a `PerPurchase` purchase contract has no fixations, because each of its purchases is priced when registered (`DomainError::Rule` with code `fixation_not_allowed`) |
+| quantity | `i64` | grams; greater than 0; a sale contract's fixations together can't exceed its quantity (`fixation_exceeds_contract`); a purchase contract's fixation can't exceed its delivered and unfixed quantity, `delivered` minus `fixed` (`DomainError::Rule` with code `fixation_exceeds_delivered`; decided 2026-11-22, #29 F4: never fixing ahead of delivery) |
+| price_per_sack | `i64` | cents; greater than 0; on a sale contract, the buyer's price, typed; on a purchase contract, the lousa in effect at the fixation plus the contract's `premium`, never typed (decided 2026-11-22, #29 F2; rejected: a typed or editable price), the lousa entry chosen as for a purchase's `purchased_on` (see BoardPrice) |
+| board_price_id | `Option<Uuid>` | only on a purchase contract's fixation: the lousa entry it used, with its price copied into `board_price`, so a later entry never changes it |
 | fixed_on | `NaiveDate` | not in the future |
 | created_at | `DateTime<Utc>` | set in `new` |
 
-A purchase contract a fixar with partial fixations is wanted (Pending 1); until it is decided, the rules here stand.
-
-A fixation generates one receivable from the buyer (a title with the fixation as origin), for the value of the sale items it prices, due by the contract's payment modality (see Titles in `docs/stock-and-pricing.md`).
+- A sale contract's fixation generates one receivable from the buyer (a title with the fixation as origin), for the value of the sale items it prices, due by the contract's payment modality (see Titles in `docs/stock-and-pricing.md`).
+- A purchase contract's fixation (decided 2026-11-22, #29) prices the contract's `Pending` purchases, oldest first, at once (it never exceeds what was delivered and is unfixed), and generates one payable to the producer (F3), a title with the fixation as origin, for the value of the purchase items it prices: with the installments typed in the fixation (their total must equal that value, `installments_total_mismatch`), or without them one installment due by the contract's payment modality, counted from the fixation (F10; see Titles in `docs/stock-and-pricing.md`).
+- Each fixation names one of the partner's establishments (#28, `docs/product/features/branches.md` at the repository root): on a purchase contract, the producer's, default the contract's, else his main one (decided 2026-11-22, #29 F12), and its payable names it; written into this doc with the #28 slice.
+- Only the contract's harvest counts: a fixation prices only purchases allocated to the contract, which are all of its harvest (see Contract, `contract_harvest_mismatch`; #29 F14).
 
 ### ContractLink
 
@@ -229,7 +236,7 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | `margin_total` | Margem total | the sum, over the links, of the value of the link's quantity at (sale price minus purchase price), with the money rules above |
 | `margin_partial` | Parcial | true while a side's price isn't known for all of the linked quantity |
 
-- A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
+- A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract with `PartialFixations`, the average price of its fixations, weighted by their quantities (decided 2026-11-22, #29 F13); a `PerPurchase` one, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
 - The margin is gross: no freight, drying, taxes, or the cost of the payment terms.
 
 ### Purchase
@@ -245,8 +252,8 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | harvest_id | `Option<Uuid>` | the `inventory` harvest the grain comes from; `None` = sem safra |
 | spot_price | `Option<SpotPrice>` | the lousa entry it used (`board_price_id`, with its price copied into `board_price`) and the adicional (`premium`, typed, 0 when there is none), in cents per saca; not together with `contract_id` |
 | contract_id | `Option<Uuid>` | a purchase contract of the producer for this product and this purchase's harvest (see Contract); not together with a spot price |
-| items | `Vec<PurchaseItem>` | one item once priced: `quantity`, `price_per_sack` (`None` while unpriced), `board_price_id` (the lousa entry, when the price came from the lousa: a spot price or a `ToBeFixed` contract), and `value` |
-| status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a payable (a title with this purchase as origin) |
+| items | `Vec<PurchaseItem>` | the priced portions: `quantity`, `price_per_sack` (`None` while unpriced), `fixation_id` (the fixation that priced it, under a `PartialFixations` contract), `board_price_id` (the lousa entry, when the price came from the lousa: a spot price, a `PerPurchase` contract, or a fixation), and `value`; one item, except under a `PartialFixations` contract (see Items in `docs/stock-and-pricing.md`) |
+| status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a payable (a title with this purchase as origin), except a purchase of a `PartialFixations` contract, whose value is in the payables of the fixations that priced it |
 | rejection_code | `Option<String>` | the `code` of the `PurchaseRejected` that canceled or reverted it (`insufficient_stock`, `invalid_quantity`, `product_not_found`, `owner_not_found`, `harvest_not_found`, ...); `None` otherwise, and for purchases canceled before it was kept |
 
 The text the screen shows for each `rejection_code` (approved 2026-11-22, U4):
@@ -381,6 +388,7 @@ The freight of a trip.
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.
 - `ContractKind`: `Purchase` or `Sale`. Stored as `purchase` / `sale`.
 - `Pricing`: `Fixed(price_per_sack)` or `ToBeFixed`. Stored as two columns: `pricing` (`fixed` / `to_be_fixed`) and `price_per_sack` (`NULL` for `to_be_fixed`).
+- `PurchaseFixationRule`: `PerPurchase` or `PartialFixations` (see Contract). Stored as `per_purchase` / `partial_fixations`.
 - `PaymentModality`: `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas). Stored as `term` / `on_fixation` / `on_delivery`.
 - `CommercialStatus`: `Pending`, `Priced`, `Canceled`, or `Reverted`. Stored as `pending` / `priced` / `canceled` / `reverted`.
 - `InputPurchaseStatus`: `Registered`, `Canceled`, or `Reverted`. Stored as `registered` / `canceled` / `reverted`.
@@ -420,6 +428,8 @@ Approved by the user (2026-11-22, board question 27):
 | `category_in_use` | A categoria está em uso. |
 | `harvest_crop_mismatch` | A safra não é da cultura do produto. |
 | `withdrawal_not_open` | Esta retirada foi cancelada ou desfeita e não pode mudar. |
+
+The texts of `fixation_exceeds_delivered` and `contract_has_unfixed_grain` (#29) come from `ux-ui-designer` (#29 F15) and are approved by the user before they are written here.
 
 ## This module's permissions
 
@@ -488,13 +498,13 @@ finance_report:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain` |
-| contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id`, `product_id`, `harvest_id`, `payment_modality`, open or closed |
+| contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id`, `product_id`, `harvest_id`, `payment_modality`, open or closed, and `fixation_overdue` (the purchase contracts past their fixation deadline with grain to fix, for an employee to fix the rest at the day's lousa by hand; no job fixes it: decided 2026-11-22, #29 F5, rejected: automatic fixation, grain back to the producer's balance, no deadline) |
 | contract update | owner or `contract:update` | the notes, the delivery period, and the payment term (`payment_term_days` or `payment_due_on`, for purchases and sales from then on); the quantity, if not below what is delivered, fixed, or linked; the pricing, the `premium`, the payment modality, and the harvest only before any allocation or fixation |
-| contract close | owner or `contract:update` | `CloseContractUseCase`: sets `closed_at` |
+| contract close | owner or `contract:update` | `CloseContractUseCase`: sets `closed_at`; a `PartialFixations` purchase contract only with no delivered grain unfixed (`to_fix` 0; `DomainError::Rule` with code `contract_has_unfixed_grain`; decided 2026-11-22, #29 F7: the producer who gives up has his delivered grain fixed first, or its purchases reversed) |
 | contract remove | owner or `contract:delete` | only without allocations and fixations; also removes its links |
-| fixation register | owner or `fixation:create` | see Fixation (`fixation_exceeds_contract`); then prices what waits for it and generates its receivable (see `docs/stock-and-pricing.md`). A purchase contract's fixation is a purchase register |
+| fixation register | owner or `fixation:create` | see Fixation (`fixation_exceeds_contract`, `fixation_exceeds_delivered`, `installments_total_mismatch`); then prices what waits for it and generates its receivable or payable (see `docs/stock-and-pricing.md`), in one transaction with its `ActionPerformed` (`finance.fixation.register`, the partner in `subject_ids`). A `PerPurchase` purchase contract's fixation is a purchase register (`fixation_not_allowed`) |
 | fixation get / list | owner or `fixation:read` | filter: `contract_id` |
-| fixation remove | owner or `fixation:delete` | only while no sale item uses it (`fixation_in_use`); a hard delete, with its receivable |
+| fixation remove | owner or `fixation:delete` | a sale contract's: only while no sale item uses it (`fixation_in_use`); a purchase contract's: only while its payable has no settlement (`title_has_settlements`; decided 2026-11-22, #29 F6), and the purchase items it priced are unpriced again (their purchases back to `Pending`); a hard delete, with its title; `ActionPerformed` `finance.fixation.remove` |
 | contract link register | owner or `contract_link:create` | see ContractLink |
 | contract link get / list | owner or `contract_link:read` | filters: `sale_contract_id`, `purchase_contract_id` |
 | contract link update | owner or `contract_link:update` | only the quantity, with the same limits |
@@ -504,7 +514,7 @@ finance_report:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md`; a harvest of another crop than the product's is `DomainError::Rule` with code `harvest_crop_mismatch` ("A safra não é da cultura do produto.") |
+| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md` (under a `PartialFixations` contract, a delivery, `Pending`); a harvest of another crop than the product's is `DomainError::Rule` with code `harvest_crop_mismatch` ("A safra não é da cultura do produto.") |
 | purchase get / list | owner or `purchase:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
 | purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, or undoes either; only while `Pending` (`purchase_not_pending`) |
 | sale get / list | owner or `sale:read` | filters: `buyer_id`, `product_id`, `harvest_id`, status, a period |
@@ -532,7 +542,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 | board price register | owner or `board_price:create` | see BoardPrice; then prices the sales waiting for a lousa in effect at their moment (see `docs/stock-and-pricing.md`) |
 | board price get / list | owner or `board_price:read` | filters: `product_id`, a period by `effective_at`, and `in_effect_at` (a moment: for each product, only the entry in effect then); ordered by `effective_at DESC, id DESC` |
 | board price update | — | not exposed: a new price is a new entry |
-| board price remove | owner or `board_price:delete` | only an entry no purchase or sale used (`board_price_in_use`); a hard delete |
+| board price remove | owner or `board_price:delete` | only an entry no purchase, sale, or fixation used (`board_price_in_use`); a hard delete |
 | settings get | owner or any permission of this module (decided and confirmed 2026-11-22, board question 33; an integration key without a `finance` permission gets `Forbidden`) | the first read still creates the row (`finance.settings.seed`) |
 | settings update | owner only | setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals |
 
@@ -573,7 +583,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 |---|---|---|
 | `find_sales(company_id, ids)` | `Vec<SaleSummary>`: `id`, `buyer_id`, `product_id`, `quantity`, `sold_on`, `ticket_id`, the priced items (`quantity`, `price_per_sack`, `value`), `value`, the installments of its receivable (for a sale priced by fixations, one per item: its fixation's due date and the item's value), and, when a freight exists for its ticket, the freight's `terms` and `carrier_id` | `fiscal`, through its `FinanceDirectory` port |
 | `find_operation_ids(company_id, kind, ids)` | the ids, among `ids`, of the purchases, sales, input purchases, or freights (`kind`) that exist | `fiscal`, through its `FinanceDirectory` port |
-| `export_company(company_id)` | the company's files for its data export, in `financeiro/`: `contas.csv`, `lancamentos.csv`, `categorias.csv`, `titulos.csv`, `parcelas.csv`, `baixas.csv`, `contratos.csv`, `fixacoes.csv`, `ligacoes_entre_contratos.csv`, `compras.csv` (with the purchase's `rejection_code`, decided 2026-11-22), `itens_das_compras.csv`, `vendas.csv`, `itens_das_vendas.csv`, `retiradas.csv`, `compras_de_insumos.csv`, `itens_das_compras_de_insumos.csv`, `lousas.csv`, `fretes.csv`, `configuracoes.csv`, in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `financeiro/`: `contas.csv`, `lancamentos.csv`, `categorias.csv`, `titulos.csv`, `parcelas.csv`, `baixas.csv`, `contratos.csv`, `fixacoes.csv` (sale and purchase fixations), `ligacoes_entre_contratos.csv`, `compras.csv` (with the purchase's `rejection_code`, decided 2026-11-22), `itens_das_compras.csv`, `vendas.csv`, `itens_das_vendas.csv`, `retiradas.csv`, `compras_de_insumos.csv`, `itens_das_compras_de_insumos.csv`, `lousas.csv`, `fretes.csv`, `configuracoes.csv`, in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -607,12 +617,12 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 | `finance.titles` | titles; with `version`, written with `WHERE version = $v` by every change to its installments or settlements; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed; `next_due_on` (the earliest `due_on` not fully settled, `NULL` when all are), kept in the same transaction as installments and settlements; indexes on `(company_id, next_due_on, id)` (the list's order, `next_due_on` nulls last) and `(company_id, partner_id)` |
 | `finance.installments` | installments; primary key `(title_id, number)`, unique `(company_id, title_id, number)`; `settled` stored, `CHECK (settled BETWEEN 0 AND amount)` |
 | `finance.settlements` | settlements; foreign key `(company_id, title_id, installment_number)` to `installments`, `DEFERRABLE INITIALLY DEFERRED` because a title's write deletes and inserts its installments again; `CHECK`s `amount > 0`, `interest >= 0`, `discount >= 0`, `amount + interest - discount > 0`; indexes on `(company_id, settled_on DESC, id DESC)`, `(title_id)`, `(account_id)` |
-| `finance.contracts` | contracts; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
-| `finance.fixations` | fixations |
+| `finance.contracts` | contracts; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality`; `purchase_fixation_rule` and `fixation_deadline` (see below) |
+| `finance.fixations` | fixations; `board_price_id` and `board_price` (nullable: only a purchase contract's fixation has them) |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
 | `finance.purchases` | purchases; `rejection_code` (nullable), written by the `PurchaseRejected` subscriber in the same transaction as the cancellation; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, producer_id)` |
 | `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
-| `finance.purchase_items` | the items of each purchase |
+| `finance.purchase_items` | the items of each purchase; `fixation_id` (nullable: only an item priced by a purchase contract's fixation), indexed |
 | `finance.sales` | sales; unique `movement_id`; `source` (`exit` / `transfer`, the movement it came from) and the movement's `occurred_at`, so a sale to a producer waiting for a lousa is found and priced at its moment; indexes on `(company_id, sold_on DESC, id DESC)` and `(company_id, buyer_id)` |
 | `finance.sale_items` | the items of each sale |
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
@@ -628,15 +638,20 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 
 - `finance.sales` also keeps `source` (`exit` or `transfer`, the movement that created it) and `occurred_at` (the movement's moment, whose lousa prices a sale to a producer), with an index on `(company_id, product_id, occurred_at)` among the `pending` sales from a `transfer`. Both are read-only in the API (`source`, `occurred_at`): a `pending` sale with `source = transfer` waits for a lousa in effect at `occurred_at`.
 - `contracts`, `fixations`, and `contract_links` are created by the migration of contracts (backlog #10), not before; until then `purchases.contract_id`, `sales.contract_id`, and `sale_items.fixation_id` are always `NULL` and have no foreign key.
+- How the contracts that existed before #29 are told apart (#29 F11; only adds data, no existing row changes): the migration adds `finance.contracts.purchase_fixation_rule TEXT NOT NULL DEFAULT 'per_purchase'` with a `CHECK` on its two values, so every existing row reads `per_purchase`, then sets the column's default to `partial_fixations`; `register` always writes it (`partial_fixations`). `fixation_deadline DATE` is nullable (the existing rows have none). `finance.fixations.board_price_id`, `board_price`, and `finance.purchase_items.fixation_id` are nullable new columns. No migration rewrites a contract, a purchase, a fixation, or a title.
 - Everything one usecase or one movement causes is written by one `OperationWriter::commit`, in one transaction; it refuses entity writes without an `ActionPerformed`.
 - Creating the company's categories or settings on the first read records `finance.category.seed` or `finance.settings.seed`, only when rows were inserted.
 - `ApplyMovementUseCase` reads `reversed_kind` and `reversed_transfer_purpose` from a reversal's `MovementRegistered`: the reversal of an `Exit` or of a `Sale` or `Purchase` transfer whose operation isn't applied yet returns an error, to be retried; any other reversal changes nothing.
 - Account `remove` and `purge` take `FOR UPDATE` on the account before checking it; every write of a transaction takes `FOR SHARE` on its account(s), by id. A title `purge` takes `FOR SHARE` on the accounts of its settlements' transactions, by id, before the title's `FOR UPDATE`.
-- `OperationWriter::commit` locks in this order: the inbox entry (its unique key); the company's `finance.settings` row `FOR UPDATE`, when the change carries the settings it read; the board prices a purchase or a sale uses, `FOR SHARE` by id; the entities (purchases, sales, withdrawals, input purchases with `FOR SHARE` on their category, freights), each `UPDATE` guarded by its version; the accounts of the settlements' transactions, `FOR SHARE` by id, with the category of each manual transaction; the titles, updated and removed ones first in id order and then the new ones, each after `FOR SHARE` on its category.
+- `OperationWriter::commit` locks in this order: the inbox entry (its unique key); the company's `finance.settings` row `FOR UPDATE`, when the change carries the settings it read; the board prices a purchase, a sale, or a fixation uses, `FOR SHARE` by id; the entities (purchases, sales, withdrawals, input purchases with `FOR SHARE` on their category, freights), each `UPDATE` guarded by its version; the accounts of the settlements' transactions, `FOR SHARE` by id, with the category of each manual transaction; the titles, updated and removed ones first in id order and then the new ones, each after `FOR SHARE` on its category.
 - `finance.purchases`, `finance.sales`, `finance.withdrawals`, and `finance.freights` have a `version`, written with `WHERE version = $v` (and, for a purchase, a sale, or a withdrawal, its expected status) by every update.
-- Pricing is serialized per company on its `finance.settings` row. A change priced from the settings (settings update, board price register, a purchase registered or updated with a price from the lousa (decided 2026-11-22, board question 31), a withdrawal or a sale to a producer from a movement) carries the settings it read; `commit` takes `FOR UPDATE` on that row before any other lock but the inbox entry, and answers `RepositoryError::Conflict` when the row changed. Inside the same transaction it then re-checks what the change assumed, with a conflict when it no longer holds: a settings update that sets the fee leaves no `Pending` withdrawal; a new board price leaves no sale waiting for a lousa at or after its moment; a new sale to a producer used the lousa in effect at its moment (none when it waits). A movement's conflict fails its event, which is delivered again. A board price register that meets a sale to a producer of the same product arriving at the same moment answers 409 `conflict`, and the user repeats it (accepted 2026-11-22, board question 32).
+- Pricing is serialized per company on its `finance.settings` row. A change priced from the settings (settings update, board price register, a purchase registered or updated with a price from the lousa (decided 2026-11-22, board question 31), a purchase contract's fixation, a withdrawal or a sale to a producer from a movement) carries the settings it read; `commit` takes `FOR UPDATE` on that row before any other lock but the inbox entry, and answers `RepositoryError::Conflict` when the row changed. Inside the same transaction it then re-checks what the change assumed, with a conflict when it no longer holds: a settings update that sets the fee leaves no `Pending` withdrawal; a new board price leaves no sale waiting for a lousa at or after its moment; a new sale to a producer used the lousa in effect at its moment (none when it waits). A movement's conflict fails its event, which is delivered again. A board price register that meets a sale to a producer of the same product arriving at the same moment answers 409 `conflict`, and the user repeats it (accepted 2026-11-22, board question 32).
 - Freight `value` is rounded to the cent with `rust_decimal`'s `MidpointAwayFromZero`, then converted with `i64::try_from`. Decimals are checked against their column (at most 3 places, within `NUMERIC(12,3)`) before the database, as `DomainError::Invalid`.
 
 ## Pending (do not implement until defined)
 
-1. **Purchase contract a fixar with partial fixations:** decided (2026-11-22) that a purchase contract a fixar takes partial fixations, for producers. Open: when the delivered grain becomes the company's, the fixation's price (the lousa plus the adicional, or negotiated), titles per fixation, fixing ahead of delivery, the unfixed grain at the contract's end, undoing a fixation, canceling, withdrawals and sales of grain waiting to be fixed, and contracts created before. Questions in `docs/product/features/purchase-to-be-fixed.md` (at the repository root). Until decided, Contract, Fixation, ContractLink, and `docs/stock-and-pricing.md` stand as written: a purchase contract has no fixations (`fixation_not_allowed`).
+1. **Purchase contract a fixar, follow-ups of #29** (F1–F15 decided 2026-11-22; questions G1–G4 in `docs/product/features/purchase-to-be-fixed.md`, at the repository root):
+   - G1: the reversal of a delivery (a `Purchase` transfer) that fixations already priced, in whole or in part: its fixations would exceed what was delivered (against F4), and their payables have typed installments (F3). Until decided, `ApplyMovementUseCase` handles only the reversal of a `PartialFixations` purchase with no item priced (it is canceled, with no title).
+   - G2: `purchase update` (contract, spot price, or undoing them) on a `Pending` purchase with an item priced by a fixation.
+   - G3: `fixation_deadline`: required or optional on a new purchase contract a fixar, its bounds against `delivery_from` and `delivery_until`, and whether `contract update` changes it.
+   - G4: the price an employee fixes at past the deadline: the day's lousa plus the contract's `premium` (F2), or the lousa alone (F5's wording).
