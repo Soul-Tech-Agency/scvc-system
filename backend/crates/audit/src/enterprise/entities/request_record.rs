@@ -4,7 +4,7 @@ use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::PurgedSubject;
+use super::{MASKED, PurgedSubject};
 use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 #[derive(Clone, PartialEq)]
@@ -121,14 +121,16 @@ impl RequestRecord {
 
     pub(crate) fn apply_purged(&mut self, purged: &[PurgedSubject], now: DateTime<Utc>) {
         for subject in purged {
-            self.anonymize(subject, now);
+            self.anonymize(subject, Uuid::now_v7(), now);
         }
     }
 
-    pub(crate) fn anonymize(&mut self, subject: &PurgedSubject, now: DateTime<Utc>) -> bool {
-        let Some(replacement) = subject.replacement_id() else {
-            return false;
-        };
+    pub(crate) fn anonymize(
+        &mut self,
+        subject: &PurgedSubject,
+        replacement: Uuid,
+        now: DateTime<Utc>,
+    ) -> bool {
         if subject.kind() != SubjectKind::User || self.actor_id != Some(subject.subject_id()) {
             return false;
         }
@@ -137,6 +139,25 @@ impl RequestRecord {
         self.user_agent = None;
         self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
         true
+    }
+
+    pub(crate) fn clear_client(&mut self, now: DateTime<Utc>) -> bool {
+        if self.actor_kind != ActorKind::Anonymous
+            || (self.ip.is_none() && self.user_agent.is_none())
+        {
+            return false;
+        }
+        self.ip = None;
+        self.user_agent = None;
+        self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
+        true
+    }
+
+    pub(crate) fn masked(&self) -> Self {
+        let mut masked = self.clone();
+        masked.ip = masked.ip.map(|_| MASKED.to_string());
+        masked.user_agent = masked.user_agent.map(|_| MASKED.to_string());
+        masked
     }
 
     pub(crate) fn id(&self) -> Uuid {
@@ -298,11 +319,12 @@ pub(crate) mod tests {
     fn anonymizing_the_actor_replaces_the_id_and_clears_ip_and_user_agent() {
         let user_id = Uuid::now_v7();
         let mut record = record_by(user_id);
-        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap();
+        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now());
+        let replacement = Uuid::now_v7();
 
-        assert!(record.anonymize(&subject, Utc::now()));
+        assert!(record.anonymize(&subject, replacement, Utc::now()));
 
-        assert_eq!(record.actor_id(), subject.replacement_id());
+        assert_eq!(record.actor_id(), Some(replacement));
         assert!(record.ip().is_none());
         assert!(record.user_agent().is_none());
         assert!(record.anonymized_at().is_some());
@@ -313,18 +335,17 @@ pub(crate) mod tests {
     fn anonymizing_keeps_the_first_time() {
         let user_id = Uuid::now_v7();
         let mut record = record_by(user_id);
-        let first = PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap();
-        record.anonymize(&first, Utc::now());
+        let first = PurgedSubject::new(SubjectKind::User, user_id, Utc::now());
+        let replacement = Uuid::now_v7();
+        record.anonymize(&first, replacement, Utc::now());
         let at = record.anonymized_at();
-        let again = PurgedSubject::restore(
-            first.replacement_id().unwrap(),
-            SubjectKind::User,
-            Some(Uuid::now_v7()),
-            Utc::now(),
-        )
-        .unwrap();
+        let again = PurgedSubject::new(SubjectKind::User, replacement, Utc::now());
 
-        record.anonymize(&again, Utc::now() + chrono::Duration::hours(1));
+        record.anonymize(
+            &again,
+            Uuid::now_v7(),
+            Utc::now() + chrono::Duration::hours(1),
+        );
 
         assert_eq!(record.anonymized_at(), at);
     }
@@ -334,20 +355,61 @@ pub(crate) mod tests {
         let user_id = Uuid::now_v7();
         let mut record = record_by(user_id);
         let purged = [
-            PurgedSubject::new(SubjectKind::User, Uuid::now_v7(), Utc::now()).unwrap(),
-            PurgedSubject::new(SubjectKind::Partner, user_id, Utc::now()).unwrap(),
+            PurgedSubject::new(SubjectKind::User, Uuid::now_v7(), Utc::now()),
+            PurgedSubject::new(SubjectKind::Partner, user_id, Utc::now()),
             PurgedSubject::new(
                 SubjectKind::Company,
                 record.company_id().unwrap(),
                 Utc::now(),
-            )
-            .unwrap(),
+            ),
         ];
         let before = record.clone();
 
         record.apply_purged(&purged, Utc::now());
 
         assert!(record == before);
+    }
+
+    #[test]
+    fn late_records_get_a_new_replacement_each() {
+        let user_id = Uuid::now_v7();
+        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now());
+        let mut first = record_by(user_id);
+        let mut second = record_by(user_id);
+
+        first.apply_purged(std::slice::from_ref(&subject), Utc::now());
+        second.apply_purged(std::slice::from_ref(&subject), Utc::now());
+
+        assert_ne!(first.actor_id(), Some(user_id));
+        assert_ne!(second.actor_id(), Some(user_id));
+        assert_ne!(first.actor_id(), second.actor_id());
+    }
+
+    #[test]
+    fn clearing_the_client_only_touches_anonymous_records_with_a_client() {
+        let mut anonymous = RequestRecord::new(fields(ActorKind::Anonymous, None)).unwrap();
+        let mut by_user = record_by(Uuid::now_v7());
+
+        assert!(anonymous.clear_client(Utc::now()));
+        assert!(!anonymous.clear_client(Utc::now()));
+        assert!(!by_user.clear_client(Utc::now()));
+
+        assert!(anonymous.ip().is_none());
+        assert!(anonymous.user_agent().is_none());
+        assert!(anonymous.anonymized_at().is_some());
+        assert!(by_user.ip().is_some());
+    }
+
+    #[test]
+    fn masked_hides_the_ip_and_the_user_agent_only() {
+        let record = record_by(Uuid::now_v7());
+
+        let masked = record.masked();
+
+        assert_eq!(masked.ip(), Some("[masked]"));
+        assert_eq!(masked.user_agent(), Some("[masked]"));
+        assert_eq!(masked.actor_id(), record.actor_id());
+        assert_ne!(record.ip(), Some("[masked]"));
     }
 
     #[test]

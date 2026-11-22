@@ -3,6 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::super::actor_names;
+use crate::application::ports::actor_directory::ActorDirectory;
+
 use crate::application::repositories::traits::change_record_repository::ChangeRecordRepository;
 use crate::enterprise::entities::ChangeRecord;
 
@@ -12,16 +15,22 @@ pub(crate) struct GetChangeRecordRequest {
 
 pub(crate) struct GetChangeRecordResponse {
     pub(crate) data: ChangeRecord,
+    pub(crate) actor_name: Option<String>,
 }
 
 pub(crate) struct GetChangeRecordUseCase {
     change_record_repository: Arc<dyn ChangeRecordRepository>,
+    actor_directory: Arc<dyn ActorDirectory>,
 }
 
 impl GetChangeRecordUseCase {
-    pub(crate) fn new(change_record_repository: Arc<dyn ChangeRecordRepository>) -> Self {
+    pub(crate) fn new(
+        change_record_repository: Arc<dyn ChangeRecordRepository>,
+        actor_directory: Arc<dyn ActorDirectory>,
+    ) -> Self {
         Self {
             change_record_repository,
+            actor_directory,
         }
     }
 
@@ -38,13 +47,28 @@ impl GetChangeRecordUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("change_record"))?;
 
-        Ok(GetChangeRecordResponse { data: record })
+        let actor_name = actor_names(
+            self.actor_directory.as_ref(),
+            actor.company_id(),
+            [(record.actor_kind(), record.actor_id())],
+        )
+        .await?
+        .into_values()
+        .next();
+        let data = if actor.is_owner() {
+            record
+        } else {
+            record.masked()
+        };
+
+        Ok(GetChangeRecordResponse { data, actor_name })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::FakeActorDirectory;
     use crate::application::repositories::fakes::FakeAudit;
     use crate::application::usecases::support::{is_forbidden, is_not_found, owner, restricted};
     use crate::enterprise::entities::ChangeRecordFields;
@@ -66,7 +90,7 @@ mod tests {
         let record = record(Some(company_id));
         fake.state().changes.push(record.clone());
 
-        let response = GetChangeRecordUseCase::new(fake)
+        let response = GetChangeRecordUseCase::new(fake, FakeActorDirectory::new())
             .handle(
                 &restricted(company_id, &["change_record:read"]),
                 GetChangeRecordRequest { id: record.id() },
@@ -86,7 +110,7 @@ mod tests {
         fake.state()
             .changes
             .extend([other.clone(), without.clone()]);
-        let usecase = GetChangeRecordUseCase::new(fake);
+        let usecase = GetChangeRecordUseCase::new(fake, FakeActorDirectory::new());
 
         for id in [other.id(), without.id()] {
             let result = usecase
@@ -100,7 +124,7 @@ mod tests {
     async fn requires_the_read_permission() {
         let company_id = Uuid::now_v7();
 
-        let result = GetChangeRecordUseCase::new(FakeAudit::new())
+        let result = GetChangeRecordUseCase::new(FakeAudit::new(), FakeActorDirectory::new())
             .handle(
                 &restricted(company_id, &["request_record:read"]),
                 GetChangeRecordRequest { id: Uuid::now_v7() },
@@ -108,5 +132,66 @@ mod tests {
             .await;
 
         assert!(is_forbidden(&result));
+    }
+
+    #[tokio::test]
+    async fn names_the_actor_and_masks_for_a_reader_who_is_not_the_owner() {
+        let fake = FakeAudit::new();
+        let directory = FakeActorDirectory::new();
+        let company_id = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+        directory.add_user(company_id, user_id, "Ana Souza");
+        let record = ChangeRecord::new(ChangeRecordFields {
+            company_id: Some(company_id),
+            ..fields(ActorKind::User, Some(user_id))
+        })
+        .unwrap();
+        fake.state().changes.push(record.clone());
+        let usecase = GetChangeRecordUseCase::new(fake, directory);
+
+        let restricted = usecase
+            .handle(
+                &restricted(company_id, &["change_record:read"]),
+                GetChangeRecordRequest { id: record.id() },
+            )
+            .await
+            .unwrap();
+        let owner = usecase
+            .handle(
+                &owner(company_id),
+                GetChangeRecordRequest { id: record.id() },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(restricted.actor_name.as_deref(), Some("Ana Souza"));
+        assert_eq!(restricted.data.before().unwrap()["phone"], "[masked]");
+        assert_eq!(restricted.data.actor_id(), Some(user_id));
+        assert_eq!(owner.data, record);
+        assert_eq!(owner.actor_name.as_deref(), Some("Ana Souza"));
+    }
+
+    #[tokio::test]
+    async fn the_system_and_unknown_actors_have_no_name() {
+        let fake = FakeAudit::new();
+        let company_id = Uuid::now_v7();
+        let system = record(Some(company_id));
+        let unknown = ChangeRecord::new(ChangeRecordFields {
+            company_id: Some(company_id),
+            ..fields(ActorKind::User, Some(Uuid::now_v7()))
+        })
+        .unwrap();
+        fake.state()
+            .changes
+            .extend([system.clone(), unknown.clone()]);
+        let usecase = GetChangeRecordUseCase::new(fake, FakeActorDirectory::new());
+
+        for id in [system.id(), unknown.id()] {
+            let response = usecase
+                .handle(&owner(company_id), GetChangeRecordRequest { id })
+                .await
+                .unwrap();
+            assert_eq!(response.actor_name, None);
+        }
     }
 }

@@ -12,6 +12,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use utoipa::{OpenApi, ToSchema};
 
+use crate::application::ports::actor_directory::ActorDirectory;
 use crate::application::repositories::traits::change_record_repository::ChangeRecordRepository;
 use crate::application::repositories::traits::request_record_repository::RequestRecordRepository;
 use crate::application::usecases::{change_record, request_record};
@@ -62,26 +63,33 @@ impl UseCases {
     pub(crate) fn with(
         requests: Arc<dyn RequestRecordRepository>,
         changes: Arc<dyn ChangeRecordRepository>,
+        directory: Arc<dyn ActorDirectory>,
     ) -> Self {
         Self {
             list_request_records: request_record::list::ListRequestRecordsUseCase::new(
                 requests.clone(),
+                directory.clone(),
             ),
-            get_request_record: request_record::get::GetRequestRecordUseCase::new(requests),
+            get_request_record: request_record::get::GetRequestRecordUseCase::new(
+                requests,
+                directory.clone(),
+            ),
             list_change_records: change_record::list::ListChangeRecordsUseCase::new(
                 changes.clone(),
+                directory.clone(),
             ),
-            get_change_record: change_record::get::GetChangeRecordUseCase::new(changes),
+            get_change_record: change_record::get::GetChangeRecordUseCase::new(changes, directory),
         }
     }
 }
 
 pub(crate) type State = axum::extract::State<Arc<UseCases>>;
 
-pub(crate) fn router(pool: PgPool) -> Router {
+pub(crate) fn router(pool: PgPool, directory: Arc<dyn ActorDirectory>) -> Router {
     routes(UseCases::with(
         Arc::new(PgRequestRecordRepository::new(pool.clone())),
         Arc::new(PgChangeRecordRepository::new(pool)),
+        directory,
     ))
 }
 

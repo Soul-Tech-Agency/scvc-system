@@ -14,6 +14,9 @@ pub use application::gateways::message_gateway::{Message, MessageGateway};
 pub use application::ports::recipient_directory::{
     MemberRecipient, RecipientDirectory, UserRecipient,
 };
+pub use application::usecases::delivery::purge_old::{
+    PurgeOldDeliveriesRequest, PurgeOldDeliveriesResponse, PurgeOldDeliveriesUseCase,
+};
 pub use enterprise::value_objects::Template;
 pub use infra::gateways::{
     ChannelRouter, EvolutionConfig, EvolutionGateway, LogGateway, SmtpConfig, SmtpGateway,
@@ -37,4 +40,8 @@ pub fn subscribers(
     config: NotificationConfig,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     infra::events::subscribers(pool, gateway, recipients, config)
+}
+
+pub fn purge_old_deliveries_usecase(pool: PgPool) -> PurgeOldDeliveriesUseCase {
+    PurgeOldDeliveriesUseCase::new(Arc::new(infra::database::PgDeliveryRepository::new(pool)))
 }

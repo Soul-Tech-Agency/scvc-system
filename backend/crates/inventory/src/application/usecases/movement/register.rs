@@ -191,6 +191,15 @@ impl RegisterMovementUseCase {
         )
         .personal_fields(["/reason"])
         .subject_ids(subject_ids(&movement));
+        let base = match movement
+            .lines()
+            .iter()
+            .map(|line| line.company_id)
+            .find(|line_company| *line_company != company_id)
+        {
+            Some(destination) => base.other_company(destination),
+            None => base,
+        };
         let action = single_action(move |saved: &[Movement]| match saved.first() {
             Some(movement) => base.after(snapshot(movement)),
             None => base,
@@ -532,6 +541,7 @@ pub(crate) mod tests {
             f.inventory.actions()[0].personal_fields,
             vec!["/reason".to_string()]
         );
+        assert_eq!(f.inventory.actions()[0].other_company_id, None);
     }
 
     #[tokio::test]
@@ -777,6 +787,10 @@ pub(crate) mod tests {
 
         assert_eq!(movement.lines()[1].company_id, b.destination);
         assert_eq!(movement.transfer_purpose(), None);
+        assert_eq!(
+            b.f.inventory.actions()[0].other_company_id,
+            Some(b.destination)
+        );
         assert_eq!(
             b.f.inventory
                 .balance(b.f.at(&b.destination_diesel, None, None)),

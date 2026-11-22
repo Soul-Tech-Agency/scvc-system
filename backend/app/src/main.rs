@@ -25,14 +25,15 @@ use utoipa::OpenApi;
 use uuid::Uuid;
 
 use crate::adapters::{
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    AuditActorDirectory, InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyCompanyDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
     PartyRecipientDirectory, PartyUserDirectory, WeighingTicketDirectory,
 };
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{
-    AuditPartitionsJob, AuthCleanupJob, Job, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
+    AuditPartitionsJob, AuthCleanupJob, Job, NotificationRetentionJob, TicketAlertsJob,
+    TicketStockJob, UnconfirmedUsersJob,
 };
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
@@ -187,6 +188,9 @@ async fn run(
         ))),
         Arc::new(TicketAlertsJob::new(
             weighing::alert_awaiting_tickets_usecase(pool.clone()),
+        )),
+        Arc::new(NotificationRetentionJob::new(
+            notification::purge_old_deliveries_usecase(pool.clone()),
         )),
     ];
 
@@ -347,7 +351,10 @@ fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
             auth::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
-            audit::router(pool.clone()),
+            audit::router(
+                pool.clone(),
+                Arc::new(AuditActorDirectory::new(pool.clone())),
+            ),
             audit::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(

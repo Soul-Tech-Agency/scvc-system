@@ -537,7 +537,7 @@ mod qa_tests {
         assert!(response.headers().contains_key("x-request-id"));
         assert_eq!(error_code(response).await, "not_found");
         let event = fixture.sink.last();
-        assert_eq!(event.route, "/nothing/here");
+        assert_eq!(event.route, "[unmatched]");
         assert_eq!(
             event.params,
             serde_json::json!({ "document": "[anonymized]" })

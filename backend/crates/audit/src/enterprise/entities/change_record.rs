@@ -4,7 +4,7 @@ use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::{ANONYMIZED, PurgedSubject};
+use super::{ANONYMIZED, MASKED, PurgedSubject};
 use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 #[derive(Clone, PartialEq)]
@@ -21,6 +21,7 @@ pub(crate) struct ChangeRecord {
     after: Option<serde_json::Value>,
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
+    other_company_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -38,6 +39,7 @@ pub(crate) struct ChangeRecordFields {
     pub(crate) after: Option<serde_json::Value>,
     pub(crate) personal_fields: Vec<String>,
     pub(crate) subject_ids: Vec<Uuid>,
+    pub(crate) other_company_id: Option<Uuid>,
     pub(crate) occurred_at: DateTime<Utc>,
     pub(crate) anonymized_at: Option<DateTime<Utc>>,
 }
@@ -48,6 +50,7 @@ impl fmt::Debug for ChangeRecord {
             .field("id", &self.id)
             .field("request_id", &self.request_id)
             .field("company_id", &self.company_id)
+            .field("other_company_id", &self.other_company_id)
             .field("actor_kind", &self.actor_kind)
             .field("actor_id", &self.actor_id)
             .field("action", &self.action)
@@ -94,6 +97,7 @@ impl ChangeRecord {
             after: fields.after,
             personal_fields: fields.personal_fields,
             subject_ids: fields.subject_ids,
+            other_company_id: fields.other_company_id,
             occurred_at: fields.occurred_at,
             anonymized_at: fields.anonymized_at,
         })
@@ -114,14 +118,19 @@ impl ChangeRecord {
 
     pub(crate) fn apply_purged(&mut self, purged: &[PurgedSubject], now: DateTime<Utc>) {
         for subject in purged {
-            self.anonymize(subject, now);
+            self.anonymize(subject, Uuid::now_v7(), now);
         }
     }
 
-    pub(crate) fn anonymize(&mut self, subject: &PurgedSubject, now: DateTime<Utc>) -> bool {
+    pub(crate) fn anonymize(
+        &mut self,
+        subject: &PurgedSubject,
+        replacement: Uuid,
+        now: DateTime<Utc>,
+    ) -> bool {
         let id = subject.subject_id();
-        match (subject.kind(), subject.replacement_id()) {
-            (SubjectKind::Company, _) => {
+        match subject.kind() {
+            SubjectKind::Company => {
                 if self.company_id != Some(id) {
                     return false;
                 }
@@ -129,7 +138,7 @@ impl ChangeRecord {
                 self.after = None;
                 true
             }
-            (SubjectKind::User | SubjectKind::Partner, Some(replacement)) => {
+            SubjectKind::User | SubjectKind::Partner => {
                 let mut changed = false;
                 if subject.kind() == SubjectKind::User && self.actor_id == Some(id) {
                     self.actor_id = Some(replacement);
@@ -159,8 +168,22 @@ impl ChangeRecord {
                 }
                 changed
             }
-            (SubjectKind::User | SubjectKind::Partner, None) => false,
         }
+    }
+
+    pub(crate) fn masked(&self) -> Self {
+        let mut masked = self.clone();
+        for path in &self.personal_fields {
+            for state in [masked.before.as_mut(), masked.after.as_mut()]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(value) = state.pointer_mut(path) {
+                    *value = serde_json::Value::String(MASKED.to_string());
+                }
+            }
+        }
+        masked
     }
 
     fn anonymize_personal_fields(&mut self) {
@@ -224,6 +247,10 @@ impl ChangeRecord {
         &self.subject_ids
     }
 
+    pub(crate) fn other_company_id(&self) -> Option<Uuid> {
+        self.other_company_id
+    }
+
     pub(crate) fn occurred_at(&self) -> DateTime<Utc> {
         self.occurred_at
     }
@@ -285,8 +312,29 @@ pub(crate) mod tests {
             after: Some(json!({ "name": "Ana Souza", "types": ["producer"] })),
             personal_fields: vec!["/name".into(), "/phone".into()],
             subject_ids: Vec::new(),
+            other_company_id: None,
             occurred_at: Utc::now(),
             anonymized_at: None,
+        }
+    }
+
+    pub(crate) fn change_fields_of(record: &ChangeRecord) -> ChangeRecordFields {
+        ChangeRecordFields {
+            id: record.id,
+            request_id: record.request_id,
+            company_id: record.company_id,
+            actor_kind: record.actor_kind,
+            actor_id: record.actor_id,
+            action: record.action.clone(),
+            entity: record.entity.clone(),
+            entity_id: record.entity_id,
+            before: record.before.clone(),
+            after: record.after.clone(),
+            personal_fields: record.personal_fields.clone(),
+            subject_ids: record.subject_ids.clone(),
+            other_company_id: record.other_company_id,
+            occurred_at: record.occurred_at,
+            anonymized_at: record.anonymized_at,
         }
     }
 
@@ -299,7 +347,7 @@ pub(crate) mod tests {
     }
 
     fn purged(kind: SubjectKind, id: Uuid) -> PurgedSubject {
-        PurgedSubject::new(kind, id, Utc::now()).unwrap()
+        PurgedSubject::new(kind, id, Utc::now())
     }
 
     #[test]
@@ -348,8 +396,9 @@ pub(crate) mod tests {
         let other = Uuid::now_v7();
         let mut record = record_about(&[partner_id, other], Uuid::now_v7());
         let subject = purged(SubjectKind::Partner, partner_id);
+        let replacement = Uuid::now_v7();
 
-        assert!(record.anonymize(&subject, Utc::now()));
+        assert!(record.anonymize(&subject, replacement, Utc::now()));
 
         assert_eq!(
             record.before(),
@@ -361,10 +410,7 @@ pub(crate) mod tests {
             record.after(),
             Some(&json!({ "name": "[anonymized]", "types": ["producer"] }))
         );
-        assert_eq!(
-            record.subject_ids(),
-            &[subject.replacement_id().unwrap(), other]
-        );
+        assert_eq!(record.subject_ids(), &[replacement, other]);
         assert!(record.anonymized_at().is_some());
     }
 
@@ -380,7 +426,11 @@ pub(crate) mod tests {
         })
         .unwrap();
 
-        record.anonymize(&purged(SubjectKind::User, user_id), Utc::now());
+        record.anonymize(
+            &purged(SubjectKind::User, user_id),
+            Uuid::now_v7(),
+            Utc::now(),
+        );
 
         assert_eq!(
             record.after(),
@@ -397,10 +447,11 @@ pub(crate) mod tests {
         let mut record = record_about(&[Uuid::now_v7()], user_id);
         let before = record.before().cloned();
         let subject = purged(SubjectKind::User, user_id);
+        let replacement = Uuid::now_v7();
 
-        assert!(record.anonymize(&subject, Utc::now()));
+        assert!(record.anonymize(&subject, replacement, Utc::now()));
 
-        assert_eq!(record.actor_id(), subject.replacement_id());
+        assert_eq!(record.actor_id(), Some(replacement));
         assert_eq!(record.before().cloned(), before);
     }
 
@@ -409,11 +460,12 @@ pub(crate) mod tests {
         let user_id = Uuid::now_v7();
         let mut record = record_about(&[user_id], user_id);
         let subject = purged(SubjectKind::User, user_id);
+        let replacement = Uuid::now_v7();
 
-        record.anonymize(&subject, Utc::now());
+        record.anonymize(&subject, replacement, Utc::now());
 
-        assert_eq!(record.actor_id(), subject.replacement_id());
-        assert_eq!(record.subject_ids(), &[subject.replacement_id().unwrap()]);
+        assert_eq!(record.actor_id(), Some(replacement));
+        assert_eq!(record.subject_ids(), &[replacement]);
     }
 
     #[test]
@@ -421,7 +473,11 @@ pub(crate) mod tests {
         let id = Uuid::now_v7();
         let mut record = record_about(&[], id);
 
-        assert!(!record.anonymize(&purged(SubjectKind::Partner, id), Utc::now()));
+        assert!(!record.anonymize(
+            &purged(SubjectKind::Partner, id),
+            Uuid::now_v7(),
+            Utc::now()
+        ));
         assert_eq!(record.actor_id(), Some(id));
         assert!(record.anonymized_at().is_none());
     }
@@ -437,7 +493,11 @@ pub(crate) mod tests {
         .unwrap();
         let before = record.before().cloned();
 
-        record.anonymize(&purged(SubjectKind::User, user_id), Utc::now());
+        record.anonymize(
+            &purged(SubjectKind::User, user_id),
+            Uuid::now_v7(),
+            Utc::now(),
+        );
 
         assert_eq!(record.before().cloned(), before);
     }
@@ -448,7 +508,7 @@ pub(crate) mod tests {
         let mut record = record_about(&[], actor);
         let company = purged(SubjectKind::Company, record.company_id().unwrap());
 
-        assert!(record.anonymize(&company, Utc::now()));
+        assert!(record.anonymize(&company, Uuid::now_v7(), Utc::now()));
 
         assert!(record.before().is_none());
         assert!(record.after().is_none());
@@ -493,9 +553,9 @@ pub(crate) mod tests {
         })
         .unwrap();
         let subject = purged(SubjectKind::User, user_id);
-        let replacement = subject.replacement_id().unwrap();
+        let replacement = Uuid::now_v7();
 
-        assert!(record.anonymize(&subject, Utc::now()));
+        assert!(record.anonymize(&subject, replacement, Utc::now()));
 
         assert_eq!(record.entity_id(), replacement);
         assert_eq!(
@@ -530,9 +590,9 @@ pub(crate) mod tests {
         })
         .unwrap();
         let subject = purged(SubjectKind::Partner, partner_id);
-        let replacement = subject.replacement_id().unwrap();
+        let replacement = Uuid::now_v7();
 
-        assert!(record.anonymize(&subject, Utc::now()));
+        assert!(record.anonymize(&subject, replacement, Utc::now()));
 
         assert_eq!(record.entity_id(), replacement);
         assert_eq!(
@@ -547,6 +607,42 @@ pub(crate) mod tests {
         let record = record_about(&[], Uuid::now_v7());
 
         assert!(record.checked_ids().contains(&record.entity_id()));
+    }
+
+    #[test]
+    fn masked_hides_the_personal_fields_and_keeps_the_stored_record() {
+        let mut record = record_about(&[], Uuid::now_v7());
+        record.after = Some(json!({ "name": "Ana Souza", "types": ["producer"] }));
+
+        let masked = record.masked();
+
+        assert_eq!(
+            masked.before(),
+            Some(&json!({ "name": "[masked]", "phone": "[masked]", "types": ["producer"] }))
+        );
+        assert_eq!(
+            masked.after(),
+            Some(&json!({ "name": "[masked]", "types": ["producer"] }))
+        );
+        assert_eq!(masked.actor_id(), record.actor_id());
+        assert_eq!(record.before().unwrap()["name"], json!("Ana"));
+    }
+
+    #[test]
+    fn late_records_get_a_new_replacement_each() {
+        let user_id = Uuid::now_v7();
+        let subject = purged(SubjectKind::User, user_id);
+        let mut first = record_about(&[user_id], user_id);
+        let mut second = record_about(&[user_id], user_id);
+
+        first.apply_purged(std::slice::from_ref(&subject), Utc::now());
+        second.apply_purged(std::slice::from_ref(&subject), Utc::now());
+
+        let first_id = first.actor_id().unwrap();
+        assert_ne!(first_id, user_id);
+        assert_eq!(first.subject_ids(), &[first_id]);
+        assert_ne!(second.actor_id(), Some(first_id));
+        assert_ne!(second.actor_id(), Some(user_id));
     }
 
     #[test]
