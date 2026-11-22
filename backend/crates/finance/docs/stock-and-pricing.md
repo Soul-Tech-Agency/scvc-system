@@ -4,7 +4,7 @@ How `finance` follows the stock and prices purchases and sales. The entities are
 
 ## A producer's grain is one balance
 
-A producer's grain of a product is just his balance in `inventory`, not split by ticket: what matters is how much he has, and `inventory` doesn't let him sell or withdraw more than that. The tickets stay in `weighing` as history.
+A producer's grain of a product is just his balance in `inventory`, not split by ticket: what matters is how much he has. `inventory` doesn't let him sell the company more than that (see Registering a purchase), but he may withdraw more, and his balance goes negative: grain he owes, settled by his next deliveries (decided 2026-11-23, #32; see Stock and owners in `crates/inventory/CLAUDE.md`). The tickets stay in `weighing` as history.
 
 ## Registering a purchase
 
@@ -16,7 +16,7 @@ The company buys a producer's grain in one step, with `RegisterPurchaseUseCase` 
   - neither, to price it later with `purchase update`.
 - It may also have the payable's installments.
 - A delivery under a `PartialFixations` contract is the company's grain from then on: the company may sell it before it is fixed, and the producer gets it back only by reversing the purchase's transfer in `inventory` (decided 2026-11-22, #29 F8).
-- It checks with `StockDirectory` that the producer has that quantity in that harvest (`DomainError::Rule` with code `insufficient_stock`).
+- It checks with `StockDirectory` that the producer has that quantity in that harvest (`DomainError::Rule` with code `insufficient_stock`); a negative balance has none. A purchase never takes a balance negative (decided 2026-11-23, #32 N5).
 - In one transaction, it saves the `Purchase`, prices it (see Pricing), generates the payable once it is priced (see Titles), and publishes `PurchaseRegistered`. `inventory` then moves the grain with a `Purchase` transfer.
 - The installments can be given only when the purchase is priced at once (a spot price or a contract), and their total must equal the purchase's value (`DomainError::Rule` with code `installments_total_mismatch`). Without them, the payable is as in Titles.
 - If `inventory` can't move the grain (e.g., the producer no longer has it), it answers `PurchaseRejected`: the purchase becomes `Canceled` and its payable is removed, or, if the payable already has settlements, both stay, marked `Reverted`.
@@ -29,8 +29,8 @@ The company buys a producer's grain in one step, with `RegisterPurchaseUseCase` 
 2. A `Transfer` with purpose `Purchase` carries out a `Purchase` already registered here (its `purchase_id`; see Registering a purchase), and changes nothing.
 3. A sale, priced as soon as it is created:
    - an `Exit` whose change is on the company's own stock: a `Sale` with `buyer_id` = `counterparty_id`;
-   - a `Transfer` with purpose `Sale` (a negative change on the company's own stock and a positive one on a producer): a `Sale` to that producer, such as the grain he buys to withdraw more than he has.
-4. An `Exit` whose change is on a producer's balance is a withdrawal: it creates the `Withdrawal` with `fee_per_sack` = `drying_cleaning_fee_per_sack` (Settings) and values it (see Titles); without a fee set, it waits as `Pending`.
+   - a `Transfer` with purpose `Sale` (a negative change on the company's own stock and a positive one on a producer): a `Sale` to that producer: grain he agrees to buy instead of owing it (optional since #32 N7).
+4. An `Exit` whose change is on a producer's balance is a withdrawal, also when it takes his balance below 0 (#32): it creates one `Withdrawal` for the whole quantity, never a sale for the part above his balance (N7), with `fee_per_sack` = `drying_cleaning_fee_per_sack` (Settings) and values it (see Titles); without a fee set, it waits as `Pending`.
 5. A `Reversal` of a purchase's (found by the event's `purchase_id`), a sale's, or a withdrawal's movement cancels it (`Canceled`) and removes its title (the payable or the receivable). A purchase of a `PartialFixations` contract with no item priced has no title, and is only canceled; one with an item priced by a fixation, in whole or in part, becomes `Reverted` and nothing else changes: its fixations and their payables stay as they are, and the user removes the fixation (fixation remove) and registers it again (decided 2026-11-22, #29 G1; rejected: keeping the fixations ahead of delivery; taking the items' values off the fixations' payables, from the last installment back); what follows is finance Pending 1 (G5–G7). A sale priced by fixations has no title of its own: its items' values come off the receivables of their fixations, and their quantities are free again on those fixations. If a title already has settlements, or a fixation's receivable would fall below what was settled on it, the title stays as it is and the purchase, sale, or withdrawal becomes `Reverted`, for the user to settle by hand. If the purchase, sale, or withdrawal doesn't exist yet (its event wasn't applied), the usecase writes nothing and returns an error, and the outbox delivers the event again later.
 6. Any other movement (an `Entry`, an `Adjustment`, a `Loss`, a `Transfer` with purpose `Correction`, a transfer between companies, the `Reversal` of an `Entry`) changes nothing in `finance`.
 
