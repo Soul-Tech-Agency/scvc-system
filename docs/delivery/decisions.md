@@ -366,3 +366,9 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 
 - **Decision:** when a user's own purge is scheduled, a message "your account will be deleted on {date}, cancel here" goes to every contact on file (e-mail and WhatsApp), including the previous contact when it changed recently. Texts come from the designer for user approval; then the PO writes the rule and removes party Pending 2. Options rejected: notice only on contact change; block purge for some hours after a contact change; accept the risk.
 - **Scope:** a follow-up slice after wave 3 integration; wave 3 ships with item 7 as built (no notice yet).
+
+## 2026-11-22 — Negative stock: grain owners may go negative, item stock may not (reverses the earlier "producer negative balance" entry)
+
+- **Decision (user correction):** the owner of a grain stock balance may go negative; stock of items (fuel, parts, inputs, etc.) may never go negative.
+- **Reverses:** the 2026-11-22 entry "Producer negative balance: keep the current rule..." (outbound ticket Rejected with `insufficient_stock`, producer buys the difference).
+- **Canonical documents:** `backend/crates/inventory/CLAUDE.md` (balance rule), `weighing/CLAUDE.md`, `finance/CLAUDE.md`; the Product Owner writes them after the open questions are answered.
