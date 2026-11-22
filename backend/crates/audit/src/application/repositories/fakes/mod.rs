@@ -7,7 +7,9 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::traits::change_record_repository::{ChangeRecordFilter, ChangeRecordRepository};
+use super::traits::change_record_repository::{
+    AnonymizedBatch, ChangeRecordFilter, ChangeRecordRepository,
+};
 use super::traits::partition_repository::{PartitionRepository, PartitionedTable};
 use super::traits::purged_subject_repository::{GroupedSubject, PurgedSubjectRepository};
 use super::traits::request_record_repository::{RequestRecordFilter, RequestRecordRepository};
@@ -26,6 +28,7 @@ pub(crate) struct FakeState {
     pub(crate) partitions: Vec<String>,
     pub(crate) stale: u32,
     pub(crate) purge_between_check_and_insert: Option<PurgedSubject>,
+    pub(crate) stuck: HashSet<Uuid>,
 }
 
 #[derive(Default)]
@@ -198,6 +201,9 @@ impl FakeAudit {
         let mut state = self.state();
         let mut saved = 0;
         for record in records {
+            if state.stuck.contains(&record.id()) {
+                continue;
+            }
             if let Some(stored) = state
                 .requests
                 .iter_mut()
@@ -291,10 +297,11 @@ impl ChangeRecordRepository for FakeAudit {
         subject: &PurgedSubject,
         limit: i64,
         now: DateTime<Utc>,
-    ) -> Result<u64, RepositoryError> {
+    ) -> Result<AnonymizedBatch, RepositoryError> {
         let mut state = self.state();
+        let stuck = state.stuck.clone();
         let id = subject.subject_id();
-        let mut changed = 0;
+        let mut batch = AnonymizedBatch::default();
         for record in state
             .changes
             .iter_mut()
@@ -304,11 +311,15 @@ impl ChangeRecordRepository for FakeAudit {
             })
             .take(usize::try_from(limit).unwrap())
         {
-            if record.anonymize(subject, Uuid::now_v7(), now) {
-                changed += 1;
+            batch.found += 1;
+            if stuck.contains(&record.id()) {
+                continue;
+            }
+            if record.anonymize(subject, Uuid::new_v4(), now) {
+                batch.saved += 1;
             }
         }
-        Ok(changed)
+        Ok(batch)
     }
 }
 
@@ -357,14 +368,25 @@ impl PurgedSubjectRepository for FakeAudit {
         Ok(true)
     }
 
-    async fn grouped(&self, limit: i64) -> Result<Vec<GroupedSubject>, RepositoryError> {
-        Ok(self
+    async fn grouped(
+        &self,
+        after: Option<&GroupedSubject>,
+        limit: i64,
+    ) -> Result<Vec<GroupedSubject>, RepositoryError> {
+        let mut grouped: Vec<GroupedSubject> = self
             .state()
             .grouped
             .iter()
-            .take(usize::try_from(limit).unwrap())
+            .filter(|group| {
+                after.is_none_or(|after| {
+                    (group.purged_at, &group.subject_hash) > (after.purged_at, &after.subject_hash)
+                })
+            })
             .cloned()
-            .collect())
+            .collect();
+        grouped.sort_by(|a, b| (a.purged_at, &a.subject_hash).cmp(&(b.purged_at, &b.subject_hash)));
+        grouped.truncate(usize::try_from(limit).unwrap());
+        Ok(grouped)
     }
 
     async fn ungroup(

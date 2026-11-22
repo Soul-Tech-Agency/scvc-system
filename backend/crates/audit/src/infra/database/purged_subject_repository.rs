@@ -124,12 +124,19 @@ impl PurgedSubjectRepository for PgPurgedSubjectRepository {
         Ok(true)
     }
 
-    async fn grouped(&self, limit: i64) -> Result<Vec<GroupedSubject>, RepositoryError> {
+    async fn grouped(
+        &self,
+        after: Option<&GroupedSubject>,
+        limit: i64,
+    ) -> Result<Vec<GroupedSubject>, RepositoryError> {
         Ok(sqlx::query_as::<_, GroupedSubjectRow>(
             "SELECT subject_hash, replacement_id, purged_at FROM audit.purged_subjects \
              WHERE kind = 'user' AND replacement_id IS NOT NULL \
-             ORDER BY purged_at, subject_hash LIMIT $1",
+               AND ($1::timestamptz IS NULL OR (purged_at, subject_hash) > ($1, $2::text)) \
+             ORDER BY purged_at, subject_hash LIMIT $3",
         )
+        .bind(after.map(|group| group.purged_at))
+        .bind(after.map(|group| group.subject_hash.as_str()))
         .bind(limit)
         .fetch_all(&self.pool)
         .await?

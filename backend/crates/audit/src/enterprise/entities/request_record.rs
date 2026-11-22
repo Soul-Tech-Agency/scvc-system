@@ -121,7 +121,7 @@ impl RequestRecord {
 
     pub(crate) fn apply_purged(&mut self, purged: &[PurgedSubject], now: DateTime<Utc>) {
         for subject in purged {
-            self.anonymize(subject, Uuid::now_v7(), now);
+            self.anonymize(subject, Uuid::new_v4(), now);
         }
     }
 
@@ -383,6 +383,7 @@ pub(crate) mod tests {
         assert_ne!(first.actor_id(), Some(user_id));
         assert_ne!(second.actor_id(), Some(user_id));
         assert_ne!(first.actor_id(), second.actor_id());
+        assert_eq!(first.actor_id().unwrap().get_version_num(), 4);
     }
 
     #[test]

@@ -141,6 +141,7 @@ Each adapter implements a module's port by calling another module's public query
 | `finance::TicketDirectory` and `fiscal::TicketDirectory` | `WeighingTicketDirectory` | `weighing::find_tickets` |
 | `fiscal::FinanceDirectory` | `FinanceOperationDirectory` | `finance::find_sales` and `finance::find_operation_ids` |
 | `fiscal::PartnerDirectory` | `PartyPartnerDetails` | `party::find_partner_details` |
+| `audit::ActorDirectory` | `AuditActorDirectory` | `party::find_member_names` and `auth::find_key_names` |
 | `data_export::CompanyDataSource` | one per module: `PartyCompanyData`, `InventoryCompanyData`, `WeighingCompanyData`, `FinanceCompanyData`, `FiscalCompanyData`, and `AuditCompanyData` | each module's `export_company` |
 
 ```rust
@@ -168,7 +169,8 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Job | Runs | Calls |
 |---|---|---|
 | Audit partitions | at startup and daily | `audit`'s `EnsurePartitionsUseCase`: the partitions of the current month and the next two |
-| Audit ungroup | at startup only, after the audit partitions | `audit`'s `UngroupPurgedUsersUseCase`: the records of users purged before 2026-11-22 still grouped under one id (approved by the user 2026-11-22; idempotent, so a later startup finds nothing to do) |
+| Audit ungroup | at startup only, after the audit partitions (lock key `0x5343_5643_0015`) | `audit`'s `UngroupPurgedUsersUseCase`: the records of users purged before 2026-11-22 still grouped under one id (approved by the user 2026-11-22; idempotent, so a later startup finds nothing to do) |
+| Notification retention | daily (lock key `0x5343_5643_0014`) | `notification`'s `PurgeOldDeliveriesUseCase`: deliveries sent more than 90 days ago |
 | Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions; then the kernel's `outbox::expire_sensitive`, in its own transaction: every sensitive event whose `expires_at` has passed, with a subscriber or not |
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |

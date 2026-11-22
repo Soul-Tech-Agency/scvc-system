@@ -1,3 +1,2 @@
-SET LOCAL lock_timeout = '5s';
-
-CREATE INDEX deliveries_sent_at_idx ON notification.deliveries (sent_at);
+-- no-transaction
+CREATE INDEX CONCURRENTLY IF NOT EXISTS deliveries_sent_at_idx ON notification.deliveries (sent_at);

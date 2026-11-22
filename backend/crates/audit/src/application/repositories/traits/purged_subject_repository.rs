@@ -27,7 +27,11 @@ pub(crate) trait PurgedSubjectRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError>;
 
-    async fn grouped(&self, limit: i64) -> Result<Vec<GroupedSubject>, RepositoryError>;
+    async fn grouped(
+        &self,
+        after: Option<&GroupedSubject>,
+        limit: i64,
+    ) -> Result<Vec<GroupedSubject>, RepositoryError>;
 
     async fn ungroup(
         &self,

@@ -118,7 +118,7 @@ impl ChangeRecord {
 
     pub(crate) fn apply_purged(&mut self, purged: &[PurgedSubject], now: DateTime<Utc>) {
         for subject in purged {
-            self.anonymize(subject, Uuid::now_v7(), now);
+            self.anonymize(subject, Uuid::new_v4(), now);
         }
     }
 
@@ -513,6 +513,17 @@ pub(crate) mod tests {
         assert!(record.before().is_none());
         assert!(record.after().is_none());
         assert_eq!(record.actor_id(), Some(actor));
+    }
+
+    #[test]
+    fn a_late_record_gets_a_random_id_without_a_timestamp() {
+        let user_id = Uuid::now_v7();
+        let mut record = record_about(&[user_id], user_id);
+
+        record.apply_purged(&[purged(SubjectKind::User, user_id)], Utc::now());
+
+        assert_eq!(record.actor_id().unwrap().get_version_num(), 4);
+        assert_eq!(record.subject_ids()[0].get_version_num(), 4);
     }
 
     #[test]

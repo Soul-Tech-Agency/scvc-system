@@ -33,8 +33,8 @@ impl Job for AuditUngroupJob {
     async fn run(&self) -> Result<String, UseCaseError> {
         let response = self.usecase.handle(&Caller::system(None)).await?;
         Ok(format!(
-            "ungrouped {} users, {} request records, {} change records",
-            response.users, response.request_records, response.change_records
+            "ungrouped {} users, {} request records, {} change records; skipped {} users",
+            response.users, response.request_records, response.change_records, response.skipped
         ))
     }
 }
