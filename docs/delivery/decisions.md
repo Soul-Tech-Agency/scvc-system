@@ -341,3 +341,28 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **Anonymous sign-up request recorded after the user's purge:** accepted as is (not linkable).
 - **Partner reversal (Maestro reading of block L, user confirmed):** refused only for a purged partner; a removed (soft-deleted) partner's movements can be reversed.
 - **Retention job (Maestro):** keeps one ActionPerformed per run, even with 0 deleted, as the doc states.
+
+## 2026-11-22 — Own account purge code message texts (item 7)
+
+- **Decision:** the user approved the designer's `UserPurgeCode` texts as written in `frontend/docs/design/screens/party/account-purge.md` (U-1 e-mail subject and body, U-2 WhatsApp). This resolves notification Pending 3; the own-account purge flow (code + 24 hours) is unblocked.
+- **Options rejected:** rewriting the texts.
+- **Canonical documents:** `backend/crates/notification/CLAUDE.md` (Product Owner removes Pending 3 and records the template), `account-purge.md` (provisional mark removed).
+
+## 2026-11-22 — Audit anonymization follow-ups from the wave 3 reviews
+
+- **anonymized_at:** stored truncated to the month; the API exposes only whether a record is anonymized (no timestamp). Existing exact values are truncated to the month by the already approved start-up ungroup (rewrite of existing data approved; nothing deleted). Options rejected: drop the timestamp entirely; keep it as is (re-linkable, i.e. pseudonymization).
+- **Partners purged before this release:** ungrouped too, like users (one new id per record, same start-up job, updates only). Option rejected: users only.
+- **Ungroup failure at start-up:** log the error and keep serving; the next start-up retries (idempotent). Option rejected: stop the start-up.
+- **Technical (Maestro, from QA [Security]):** anonymization replacement ids are random UUIDv4, not time-ordered UUIDv7.
+- **Canonical document:** `backend/crates/audit/CLAUDE.md` (and `backend/app/CLAUDE.md` Jobs), written by Dev C in the same change because Dev C holds that file in this wave; the PO checks it afterwards.
+
+## 2026-11-22 — Own account purge: user removed while the purge is scheduled (item 7)
+
+- **Decision:** if the user removes their account (`DELETE /me`) while their purge is scheduled, the purge still runs at its time and deletes them: the code confirmation already expressed the will to delete everything. Option rejected: cancel the purge and keep the user soft-removed.
+- **Technical (Maestro, from Dev D):** a request still awaiting its code is replaced by deletion (not marked Canceled), with no audit record of its own; confirm answers 200 `{ data: { purge_request_id, confirmed_at } }`; cancel answers 200 with the canceled request, 404 `not_found` when nothing to cancel; `purge_at` = 24 h after the code confirmation time in auth. Audit `anonymized_at` month is the 1st at 00:00 UTC.
+- **Canonical document:** `backend/crates/party/CLAUDE.md` (Purging one's own account), written by Dev D in the same change.
+
+## 2026-11-22 — Notice of one's own purge (party Pending 2, from QA [Security] L1)
+
+- **Decision:** when a user's own purge is scheduled, a message "your account will be deleted on {date}, cancel here" goes to every contact on file (e-mail and WhatsApp), including the previous contact when it changed recently. Texts come from the designer for user approval; then the PO writes the rule and removes party Pending 2. Options rejected: notice only on contact change; block purge for some hours after a contact change; accept the risk.
+- **Scope:** a follow-up slice after wave 3 integration; wave 3 ships with item 7 as built (no notice yet).
