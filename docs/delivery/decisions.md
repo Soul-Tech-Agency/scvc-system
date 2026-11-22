@@ -280,3 +280,42 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **Texts approved:** "Esta permissão não se aplica a este tipo de empresa.", "Informe o comprador.", "Esta venda veio de uma transferência para o produtor e não pode ser cancelada. Estorne a transferência no estoque.", "Informe a taxa. Use 0 para não cobrar."; the input purchase rejection uses only the cancellation text.
 - **Inventory (Dev A):** filter name `include_hidden` ok; invalid ids text "Requisição inválida."; missing cost "Informe o custo total. Use 0 se não houver."; cost is required on an adjustment increase too.
 - Still open: the production Evolution API URL; board question 2 (Postgres TLS certificate).
+
+## 2026-11-22: Product name comparison ignores spaces (user)
+
+- Product names are compared ignoring case, accents, punctuation and spaces, so "Diesel S-10" = "Diesel S10" (and "Milho Verde" = "MilhoVerde"). No data rewrite: the stored `normalized_name` keeps punctuation replaced by space; the comparison drops the spaces. Context: Dev A found the written rule (punctuation becomes a space) does not match the S-10 example. Rejected: remove punctuation without a space (needs a migration rewriting existing `normalized_name`).
+
+## 2026-11-22: Purchase to be fixed #29, block J (user, recommended options)
+
+- **F1:** grain becomes the company's on delivery: each delivery is an unpriced purchase and the grain enters the company's stock; fixations price deliveries oldest first, as on the sale side. Rejected: ownership only at each fixation (current); a per-contract choice.
+- **F2:** fixation price = the lousa of the moment + the contract's premium, not typed. Rejected: negotiated typed price; editable default.
+- **F3:** one payable title per fixation, installments typed in the fixation.
+- **F4:** fixing more than delivered is refused.
+- **F5:** the contract has a fixation deadline; once past, an employee fixes the rest at the day's lousa, and the system lists overdue contracts. Rejected: no deadline; automatic fixation; grain back to the producer's balance.
+- **F6:** a fixation can be undone while its title has no settlement.
+- **F7:** a contract can be canceled only if no delivered grain is unfixed.
+- **F8:** the company may sell unfixed grain (it owns it); the producer gets unfixed grain back only by reversing the purchase.
+- **F9:** the producer's invoice model is defined with the accountant and doesn't block finance.
+- **F10:** payment terms as in sales, counted from each fixation.
+- **F11:** existing to-be-fixed contracts keep the current rule.
+- **F12:** each fixation picks the producer's CPF/CNPJ; default the contract's, else the main one.
+- **F13:** contract price used in margin = average of fixations.
+- **F14:** only deliveries of the contract's harvest count.
+- **F15:** screen texts come from the designer after F1–F5.
+
+## 2026-11-22: Review questions on partner purge (user, recommended options)
+
+- **Reversal of a movement of a purged partner:** refused with `owner_not_found`, like a new movement for an owner that no longer exists. Rejected: accept it as history (the balance would return to a purged partner, which item 25 prevents). Raised by the Code Reviewer.
+- **Partner purge stock check window:** accepted and documented: the stock check (inventory) and the purge (party) run in separate transactions, so a movement landing in between (milliseconds) is not caught; the purge is a manual owner-only action. Rejected: a cross-module lock. Raised by QA [Security] (low) and QA Backend.
+
+## 2026-11-22: Tax calculator #26, block K (user, recommended options)
+
+- **T2:** from 2027, the accountant types each company's IBS (state and municipality) and CBS rates in the system until the calculator carries them.
+- **T3:** presumed credit on rural producer purchases / checking IBS/CBS of received notes is deferred to its own backlog item.
+- **T4:** never call the Receita's online calculator as a fallback.
+- **T5:** a `Mei` company's notes are refused with a message until a MEI client appears.
+- **T6:** the fiscal profile gets the option "Simples paying IBS/CBS in the regular regime", set by the owner with the accountant.
+- **T7:** the month's Simples rate line is typed by the owner or the accountant with the fiscal permission; without it the note is refused (no first-bracket fallback).
+- **T8:** stays a question for the accountant (whether Simples NF-e carries IBS/CBS in 2026).
+- **T9:** texts approved: `simples_rates_missing` "Faltam as alíquotas do Simples Nacional deste mês. Peça-as ao seu contador."; `tax_calculator_unavailable` "O cálculo dos tributos está indisponível. Tente de novo em instantes."; `tax_calculation_refused` carries the calculator's message for the item.
+- Still open: T1 (do companies charge storage with an NFS-e?), T8 (accountant), the production Evolution API URL, the Postgres TLS certificate.

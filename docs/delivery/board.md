@@ -18,11 +18,15 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 
 | Home dashboard #27, partner CNPJs #28, purchase to be fixed #29 | Product Owner (w6, account 1) | #27 decided; #28 decided except Q17–Q18; #29 specified with F1–F15; decisions of 2026-11-22 in docs | agent/w6 ae4d06b3 (not on main) | producer negative balance contradiction; #28 Q17–Q18; #29 F1–F15 | merge agent/w6 into main; designer (#27 slice A); Architect (dashboard module, my-permissions read) |
 | Design system + screens (slice #0, wave 1, wave 2) | Product Designer (design1, account 3) | specified: design system, slice #0, wave 1 (d961613e), wave 2 (0973b0ea); #10 contracts reserved | agent/design1 0973b0ea | design Q19–Q51 (design-system.md section 12); #27/#28 wait for user answers | Software Architect: API gaps (Q19, Q23–Q28, Q40–Q51); user: copy texts and Q25, Q31; then frontend-dev |
-| Wave 3: user decisions of 2026-11-22 (board 5, 8, 10, 11, 14, 15, 17–19, 21–25; U1, U2; design Q25) | Dev A (inventory + kernel ids helper), Dev C (audit, notification), Dev D (party, auth), Dev B (app; then assembly) | in progress since 00:50 | docs on agent/w6 59a1dd40 | item 6 (verified contacts) and 7 (/me/purge code) wait for PO questions; 22 unique index and 23 old transfers wait | QA Backend + Code Reviewer per slice; QA [Security] for audit/auth/party (LGPD, auth); Database Architect for migrations |
+| Wave 3: user decisions of 2026-11-22 + blocks I/I-2 | Dev A (inventory, agent/w32), Dev B (app + weighing 26/27, agent/w3), Dev C (audit, notification, agent/w33), Dev D (party, auth, agent/w36) | in progress; w3 97389fde, w32 cd712ab2, w36 641b8567 approved by QA Backend (w35 9fb63db2), Code Reviewer, QA [Security] (0 critical/high/medium, 1 low, 4 info), Database Architect; deltas: w32 spaces in name comparison, w36 app/CLAUDE.md adapter row, items 36/6 in progress; w33 not committed | docs on main 6357f110 | item 7 (own-account purge) waits for designer message texts; Dev C re-anonymization of grouped audit records must be shown to the Maestro before running | QA Backend + Code Reviewer per slice; QA [Security] for audit/auth/party; Database Architect for migrations; then Dev B assembles |
 
 ## Published
 
 main 7480814d pushed to origin on 2026-11-22 (all checks green, secret scan of the full history clean).
+
+## Infrastructure note (2026-11-22 02:50)
+
+The Maestri server dropped around 01:17; every session restarted empty. Relaunched nodes opened new empty worktrees w37–w42; the developers were re-briefed to continue in their original worktrees (w32, w3, w33, w36). w37–w42 hold no work and can be removed by DevOps once confirmed idle.
 
 ## Infrastructure note (2026-11-21 23:15)
 

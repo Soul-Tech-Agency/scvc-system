@@ -99,7 +99,7 @@ Texts in quotes are what the user reads; approved (Q15, Q18).
 
 ## Contradictions and impacts found
 
-- **Fixation with a producer.** The user confirmed (2026-11-22) a purchase contract a fixar with partial fixations, for producers: specified in [purchase-to-be-fixed](purchase-to-be-fixed.md), whose question F12 asks which estabelecimento each purchase fixation names. This spec covers the producer's estabelecimento at the purchase and the buyer's at a sale fixation.
+- **Fixation with a producer.** The user confirmed (2026-11-22) a purchase contract a fixar with partial fixations, for producers: specified in [purchase-to-be-fixed](purchase-to-be-fixed.md), where F12 (decided 2026-11-22) has each purchase fixation name one of the producer's estabelecimentos, default the contract's, else the main one, as AC-13 does for a sale fixation. This spec covers the producer's estabelecimento at the purchase and the buyer's at a sale fixation.
 - **One document per partner** ([party, Partner](../../../backend/crates/party/CLAUDE.md#partner)), read by `fiscal` through `find_partner_details` (document, state registration, address) and by the derived tax profile: both move to the operation's estabelecimento.
 - **Partner bank data** doesn't exist in any module: "who receives the payment" can only be recorded (Q8).
 - **Tax calculator #26:** the recipient's UF and municipality come from the chosen CNPJ's address; the place of the operation is still [fiscal Pending 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
