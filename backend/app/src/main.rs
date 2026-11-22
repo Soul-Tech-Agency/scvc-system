@@ -88,9 +88,10 @@ fn permission_catalog() -> Arc<[&'static str]> {
 }
 
 fn permission_kinds() -> PermissionKinds {
-    let modules: [(&'static [&'static str], &'static [CompanyKind]); 6] = [
+    let modules: [(&'static [&'static str], &'static [CompanyKind]); 7] = [
         (party::PERMISSIONS, party::COMPANY_KINDS),
         (auth::PERMISSIONS, auth::COMPANY_KINDS),
+        (notification::PERMISSIONS, notification::COMPANY_KINDS),
         (audit::PERMISSIONS, audit::COMPANY_KINDS),
         (inventory::PERMISSIONS, inventory::COMPANY_KINDS),
         (weighing::PERMISSIONS, weighing::COMPANY_KINDS),
@@ -721,6 +722,23 @@ mod tests {
         let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len());
         assert_eq!(unique, expected.into_iter().collect());
+    }
+
+    #[test]
+    fn every_permission_in_the_catalog_has_its_company_kinds() {
+        let kinds = permission_kinds();
+
+        for value in permission_catalog().iter() {
+            let permission =
+                shared_kernel::value_objects::Permission::new(value, &permission_catalog())
+                    .unwrap();
+            assert!(
+                [CompanyKind::Farm, CompanyKind::GrainMerchant]
+                    .into_iter()
+                    .any(|kind| kinds.applies_to(&permission, kind)),
+                "{value}"
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]

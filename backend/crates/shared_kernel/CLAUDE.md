@@ -48,6 +48,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 - `Email`: kept in lowercase, trimmed, with a simple format check.
 - `Email`, `Phone`, `Document`, and `Address` implement `Debug` by hand and never print their values (`Document` prints only its kind), and so do the events with personal data or secrets (`UserRegistered` prints only `user_id` and `confirmation_channel`; `LoginCodeRequested` leaves out `destination` and `code`), so logging them can't leak personal data.
 - `Permission`: `resource:action`, where the action is `create`, `read`, `update`, or `delete`. `Permission::new(value, catalog: &[&str])` also requires it to be in the catalog `app` builds from every module's `PERMISSIONS`.
+- `PermissionKinds`: which company kinds each permission applies to, built by `app` with `PermissionKinds::new(entries)` from every module's `PERMISSIONS` and `COMPANY_KINDS` (an entry `(permission, kinds)` per permission; every permission in the catalog has one). `applies_to(permission, kind)` is `true` only when the permission has an entry that lists the kind: a permission without an entry applies to no kind (fails closed). `check_new_grants(granted, held, kind)` checks only the permissions in `granted` not already in `held`, and refuses any that doesn't apply to the kind with `DomainError::Rule` code `permission_not_for_company_kind` ("Esta permissão não se aplica a este tipo de empresa."); used by `party` (member `register` and `update`) and `auth` (integration key `register` and `update`).
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
 - `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, `CompanyPurge`, or `UserPurge` (`sign_up` / `login` / `contact_change` / `company_purge` / `user_purge`; `UserPurge` decided 2026-11-22, see User purge confirmation in `crates/auth/CLAUDE.md`).
 - `TicketStockKind`: `Entry` or `Exit` (`entry` / `exit`).
@@ -187,6 +188,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 
 - `ApiJson<T>`, `ApiQuery<T>`, and `ApiPath<T>` work like axum's `Json`, `Query`, and `Path`, but a rejection answers 400 `bad_request` with the error body.
 - `Caller` and `Actor` implement `FromRequestParts`, reading what `app`'s middleware puts in the request extensions. `Caller` is always there. `Actor` is there only when the request has an active company; without it, the extractor answers 401 `unauthenticated` for an anonymous caller and 400 `company_required` otherwise.
+- `ActiveCompanyKind(CompanyKind)`: the active company's kind, put in the request extensions by `app`'s middleware together with the `Actor`; as an extractor, it answers 500 `internal` when missing, so only handlers of routes that always have an active company use it.
 
 ## Pagination
 

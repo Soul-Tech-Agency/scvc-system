@@ -55,7 +55,7 @@ impl PermissionKinds {
         self.0
             .iter()
             .find(|(value, _)| *value == permission.as_str())
-            .is_none_or(|(_, kinds)| kinds.contains(&kind))
+            .is_some_and(|(_, kinds)| kinds.contains(&kind))
     }
 
     pub fn check_new_grants(
@@ -114,6 +114,13 @@ mod tests {
         assert!(kinds.applies_to(&permission("scale:read"), CompanyKind::GrainMerchant));
         assert!(!kinds.applies_to(&permission("scale:read"), CompanyKind::Farm));
         assert!(kinds.applies_to(&permission("partner:read"), CompanyKind::Farm));
+    }
+
+    #[test]
+    fn a_permission_without_kinds_applies_to_no_kind() {
+        let kinds = kinds();
+        assert!(!kinds.applies_to(&permission("ghost:read"), CompanyKind::Farm));
+        assert!(!kinds.applies_to(&permission("ghost:read"), CompanyKind::GrainMerchant));
     }
 
     #[test]

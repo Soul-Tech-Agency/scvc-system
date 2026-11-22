@@ -57,7 +57,11 @@ impl Setup {
             self.sessions.clone(),
             self.keys.clone(),
             CATALOG.into(),
-            PermissionKinds::new([]),
+            PermissionKinds::new(
+                CATALOG
+                    .iter()
+                    .map(|value| (*value, &[CompanyKind::Farm, CompanyKind::GrainMerchant][..])),
+            ),
             AuthConfig::new(vec![9; 32], false).unwrap(),
         ))
         .oneshot(request)
