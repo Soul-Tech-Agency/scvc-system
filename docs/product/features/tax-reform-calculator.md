@@ -1,8 +1,8 @@
 # Tax reform calculator (CBS, IBS)
 
-**Status:** specified: direction decided by the user on 2026-11-21, block K on 2026-11-22; slice A is blocked by [fiscal, Pending 1 and 4 to 7](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined) (4, 5, 7 narrowed) · **Modules:** `fiscal` (slice A); `finance`, `inventory`, `party` only in later slices · **Company kinds:** `Farm`, `GrainMerchant` · **Depends on:** #11, #12, the calculator's Java service; built right after wave 2 · **Technical study:** `docs/architecture/tax-calculator-feasibility.md` (Software Architect, branch `agent/w1`)
+**Status:** specified: direction decided by the user on 2026-11-21, blocks K and L on 2026-11-22; slice A is blocked by [fiscal, Pending 1 and 4 to 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined) (4, 5, 6 narrowed) · **Modules:** `fiscal` (slice A); `finance`, `inventory`, `party` only in later slices · **Company kinds:** `Farm`, `GrainMerchant` · **Depends on:** #11, #12, the calculator's Java service; built right after wave 2 · **Technical study:** `docs/architecture/tax-calculator-feasibility.md` (Software Architect, branch `agent/w1`)
 
-Rules: [fiscal, IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation), [FiscalProfile](../../../backend/crates/fiscal/CLAUDE.md#fiscalprofile), [IbsCbsRates](../../../backend/crates/fiscal/CLAUDE.md#ibscbsrates), [SimplesRates](../../../backend/crates/fiscal/CLAUDE.md#simplesrates), [TaxRule](../../../backend/crates/fiscal/CLAUDE.md#taxrule), [Choosing a note's tax rule](../../../backend/crates/fiscal/CLAUDE.md#choosing-a-notes-tax-rule), [Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale), [Issuing engine](../../../backend/crates/fiscal/CLAUDE.md#issuing-engine), [tax-rules](tax-rules.md). Still pending: [fiscal, Pending 1, 4, 5, 6, 7](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
+Rules: [fiscal, IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation), [FiscalProfile](../../../backend/crates/fiscal/CLAUDE.md#fiscalprofile), [IbsCbsRates](../../../backend/crates/fiscal/CLAUDE.md#ibscbsrates), [SimplesRates](../../../backend/crates/fiscal/CLAUDE.md#simplesrates), [TaxRule](../../../backend/crates/fiscal/CLAUDE.md#taxrule), [Choosing a note's tax rule](../../../backend/crates/fiscal/CLAUDE.md#choosing-a-notes-tax-rule), [Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale), [Issuing engine](../../../backend/crates/fiscal/CLAUDE.md#issuing-engine), [tax-rules](tax-rules.md). Still pending: [fiscal, Pending 1, 4, 5, 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
 
 ## Problem
 
@@ -36,7 +36,19 @@ Numbered as the technical study's questions (§9).
 | T7 | The month's Simples rate line | typed by the owner or the accountant with the fiscal permission; without it the note is refused; the calculator's first-bracket rates are never used | [SimplesRates](../../../backend/crates/fiscal/CLAUDE.md#simplesrates) |
 | T9 | Texts | `simples_rates_missing`: "Faltam as alíquotas do Simples Nacional deste mês. Peça-as ao seu contador."; `tax_calculator_unavailable`: "O cálculo dos tributos está indisponível. Tente de novo em instantes."; `tax_calculation_refused`: the calculator's message for the item | [IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation) |
 
-Still open from block K: T1 (NFS-e for storage, question 12) and T8 (Simples NF-e in 2026, question 2).
+Still open from block K: T1 (NFS-e for storage, question 12; fiscal Pending 8) and T8 (Simples NF-e in 2026, question 2).
+
+## Decisions (user, 2026-11-22, block L)
+
+All with the recommended options.
+
+| # | Topic | Decision | Where |
+|---|---|---|---|
+| L1 | Who types the rates | new fiscal permissions `ibs_cbs_rates:create/read/update` and `simples_rates:create/read/update`, for the accountant as a restricted member; the owner always can. Rejected: reusing `tax_rule:create/update` | [This module's permissions](../../../backend/crates/fiscal/CLAUDE.md#this-modules-permissions), [Usecases](../../../backend/crates/fiscal/CLAUDE.md#usecases) |
+| L2 | Rates from 2027 | kept by the date they take effect (`valid_from`), as already designed | [IbsCbsRates](../../../backend/crates/fiscal/CLAUDE.md#ibscbsrates) |
+| L3 | Texts | `mei_not_supported`: "A emissão de notas para MEI ainda não está disponível no sistema."; `ibs_cbs_rates_missing`: "Faltam as alíquotas de IBS e CBS desta data. Peça-as ao seu contador." | [IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation) |
+| L4 | A rule without IBS/CBS classification | refused before the calculator is called, code `tax_rule_without_ibs_cbs`; its text is **not approved** yet (Pending 6) | [IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation), [Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale) |
+| L5 | For the accountant | one rate table per company only if the place is the seller's (Pending 5, with the place); `SimplesExcess` and `cAtivSN` (Pending 4); T1 and T8 stay open | [Pending](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined) |
 
 ### Reform facts (from the technical study or general knowledge; **to verify** with the accountant)
 
@@ -55,7 +67,7 @@ Still open from block K: T1 (NFS-e for storage, question 12) and T8 (Simples NF-
 - When a note for a `Priced` sale is built ([Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale)), `fiscal` sends, per item, the rule's CST and `cClassTrib`, the NCM, the item's value, the date, and the place to the calculator of the issuer's regime, and puts the returned IBS/CBS values on the note as they come.
 - The calculator follows the issuer's profile ([IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation)): `Normal` and a Simples company with the regular IBS/CBS option go to the regime regular calculator; `Simples` to the Simples Nacional one, with the month's rate line; `Mei` is refused. `SimplesExcess` is still [Pending 4](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
 - From 2027 the regime regular calculator gets the company's typed nominal rates valid on the note's date.
-- New data for the owner (and, once Pending 5 names the permission, the accountant): the regular IBS/CBS option in the fiscal profile, the IBS/CBS rates from 2027, and the Simples rate line of each month.
+- New data for the owner (the rates also for the accountant, with the rate permissions, L1): the regular IBS/CBS option in the fiscal profile, the IBS/CBS rates from 2027, and the Simples rate line of each month.
 - Homologation first, as every note ([Homologation first](../../../backend/crates/fiscal/CLAUDE.md#homologation-first)); the accountant validates the classification and the values on homologation notes before production.
 - No change to `finance`, `inventory`, `weighing`, or `party`; nothing during wave 2.
 
@@ -70,7 +82,7 @@ Still open from block K: T1 (NFS-e for storage, question 12) and T8 (Simples NF-
 
 - **Owner**: sets up the fiscal profile, including the regular IBS/CBS option with the accountant; types the IBS/CBS rates from 2027 and the Simples rate line of each month; with the accountant, the rules' classification.
 - **Office clerk (`invoice:create`)**: issues the notes; never types an IBS/CBS value or rate.
-- **Accountant**: provides the CST and `cClassTrib` per scope and the data of Pending 4 and 6; types the IBS/CBS rates and the Simples rate line as a member with the permission Pending 5 names (until then, the owner types them).
+- **Accountant**: provides the CST and `cClassTrib` per scope and the data of Pending 4 and 5; types the IBS/CBS rates and the Simples rate line as a restricted member with `ibs_cbs_rates:*` and `simples_rates:*` (L1).
 
 ## User stories
 
@@ -98,11 +110,11 @@ Those marked **provisional** depend on a pending item and can't be built before 
 - **AC-11** Given a company in the Simples Nacional calculator with no `SimplesRates` for the note's month, when a note is issued, then it is refused with 422 `simples_rates_missing` and the message "Faltam as alíquotas do Simples Nacional deste mês. Peça-as ao seu contador.", no number is taken, and the calculator's first-bracket rates are not used ([SimplesRates](../../../backend/crates/fiscal/CLAUDE.md#simplesrates)).
 - **AC-12** Given a company with `tax_regime` `Simples` and `ibs_cbs_regular` `true`, when it issues the note of a sale, then the values come from the regime regular calculator and the note keeps its CRT ([FiscalProfile](../../../backend/crates/fiscal/CLAUDE.md#fiscalprofile)).
 - **AC-13** Given the fiscal profile, then only the owner changes `ibs_cbs_regular`, it starts `false` (existing profiles included), and it is ignored when `tax_regime` is `Normal` or `Mei` ([FiscalProfile](../../../backend/crates/fiscal/CLAUDE.md#fiscalprofile)).
-- **AC-14** Given an owner, when they register `IbsCbsRates` or `SimplesRates` for a date or month that already has one, then 409; a restricted member gets 403 until Pending 5 names the permission ([Usecases](../../../backend/crates/fiscal/CLAUDE.md#usecases)).
-- **AC-15 (provisional, Pending 7)** Given a company with `tax_regime` `Mei`, when a note is issued, then it is refused with 422 `mei_not_supported`, its message still to approve, and no number is taken.
-- **AC-16 (provisional, Pending 7)** Given a note dated 2027 or later for the regime regular calculator and no `IbsCbsRates` valid on its date, then it is refused with 422 `ibs_cbs_rates_missing`, its message still to approve, and no number is taken.
-- **AC-17 (provisional, Pending 7)** Given a rule without IBS/CBS classification, when a note is issued, then it is refused with a code and message to define, and no number is taken.
-- **AC-18 (provisional, Pending 6)** Given a sale to a buyer in another state or municipality, then the calculation uses the place Pending 6 decides.
+- **AC-14** Given an owner or a restricted member with `ibs_cbs_rates:create` (or `simples_rates:create`), when they register `IbsCbsRates` (or `SimplesRates`) for a date (or month) that already has one, then 409; a restricted member without the permission of the usecase (`*:create`, `*:read`, `*:update`) gets 403 ([Usecases](../../../backend/crates/fiscal/CLAUDE.md#usecases); L1).
+- **AC-15** Given a company with `tax_regime` `Mei`, when a note is issued, then it is refused with 422 `mei_not_supported` and the message "A emissão de notas para MEI ainda não está disponível no sistema.", and no number is taken ([IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation); L3).
+- **AC-16** Given a note dated 2027 or later for the regime regular calculator and no `IbsCbsRates` valid on its date, then it is refused with 422 `ibs_cbs_rates_missing` and the message "Faltam as alíquotas de IBS e CBS desta data. Peça-as ao seu contador.", and no number is taken ([IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation); L3).
+- **AC-17 (message provisional, Pending 6)** Given the note's rule without the IBS/CBS classification (CST and `cClassTrib`), when a note is issued, then it is refused with 422 `tax_rule_without_ibs_cbs` before the calculator is called, and no number is taken; its message awaits the user's approval ([IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation); L4).
+- **AC-18 (provisional, Pending 5)** Given a sale to a buyer in another state or municipality, then the calculation uses the place Pending 5 decides.
 
 ## Dependencies
 
@@ -111,7 +123,7 @@ Those marked **provisional** depend on a pending item and can't be built before 
 | #11 Fiscal | the note engine; slice A is part of building its `NfeDocument` |
 | #12 Tax rules | the rule's scope and `taxes`, which hold the classification |
 | The calculator's Java service(s) | regime regular and Simples Nacional, run on the server (D2); built, pinned, and deployed as the study says |
-| The accountant | the IBS/CBS CST and `cClassTrib` per scope (Pending 1), the data of Pending 4 and 6, the rates from 2027, and the Simples line of each month |
+| The accountant | the IBS/CBS CST and `cClassTrib` per scope (Pending 1), the data of Pending 4 and 5, the rates from 2027, and the Simples line of each month |
 | Wave 2 | in progress; nothing here starts before it ends |
 
 ## Out of scope
@@ -131,15 +143,15 @@ Those marked **provisional** depend on a pending item and can't be built before 
 
 1. **Simples Nacional, what remains** ([Pending 4](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): does `SimplesExcess` go to the Simples calculator with `impedimentoSublimite` (study §11), and where does the activity code `cAtivSN` come from? **Provisional (recommendation, not confirmed by the user):** yes for `SimplesExcess`; `cAtivSN` in the rule's `taxes` of a Simples company, next to the CSOSN, with Pending 1.
 2. **Simples in 2026 (T8)** ([Pending 4](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): does a Simples company's NF-e carry the IBS/CBS values already in 2026, or only from 2027? A question for the accountant; the calculator answers whatever date it gets.
-3. **Place of the operation** ([Pending 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): the issuer's or the recipient's UF and municipality. If it is the recipient's, the typed rates (T2) must cover other states and municipalities, which one row per date doesn't (Pending 5). **Provisional (recommendation, not confirmed by the user):** what the accountant says; the system already has both addresses with the IBGE code.
-4. **Remaining failure texts** ([Pending 7](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): the messages of `mei_not_supported` and `ibs_cbs_rates_missing`, and the code and message for a rule without IBS/CBS classification. **Provisional (recommendation, not confirmed by the user):** "A emissão de notas para MEI ainda não está disponível no sistema."; "Faltam as alíquotas de IBS e CBS desta data. Peça-as ao seu contador."; and a rule without classification refused before the calculator, with code `tax_rule_without_ibs_cbs` and "A regra fiscal {regra} não tem a classificação de IBS/CBS. Complete-a com o seu contador.".
-5. **The accountant's permission** ([Pending 5](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): T2 and T7 have the accountant type the rates "with the fiscal permission", but no such permission exists (the fiscal profile is owner only). Options: (a) new permissions per the convention, `ibs_cbs_rates:read/create/update` and `simples_rates:read/create/update`: clear, more boxes to tick; (b) reuse `tax_rule:create/update`, since the accountant already fills the rules: fewer boxes, but anyone who edits rules also types rates. **Provisional (recommendation, not confirmed by the user):** (a). Until then, owner only. Also to confirm: the rates are kept per validity date (`valid_from`), as the transition changes them each year.
+3. **Place of the operation** ([Pending 5](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): the issuer's or the recipient's UF and municipality. If it is the recipient's, the typed rates (T2) must cover other states and municipalities, which one rate table per company (one row per date) doesn't; a question for the accountant (L5). **Provisional (recommendation, not confirmed by the user):** what the accountant says; the system already has both addresses with the IBGE code.
+4. **The text of `tax_rule_without_ibs_cbs`** ([Pending 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): the code and the refusal before the calculator are decided (L4); the other texts are approved (L3). **Proposed, not approved by the user:** "A regra fiscal {regra} não tem a classificação de IBS/CBS. Complete-a com o seu contador.".
+5. **The accountant's permission:** resolved in block L (L1, L2).
 6. **The accountant's tax data** ([Pending 1](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)): the IBS/CBS CST and `cClassTrib` for each scope (e.g., corn sold to a producer, to a merchant, in or out of the state). **Provisional (recommendation, not confirmed by the user):** gathered during the homologation tests, as the rest of Pending 1.
 7. **One or two Java services:** the two calculators are separate applications (the study: each a JVM of about 300–500 MB). The user allowed "a separate Java service". **Provisional (recommendation, not confirmed by the user):** both, since both regimes are in scope; confirm the server holds them.
 
 ### Not blocking slice A
 
-8. **Store the calculator's version and result with the note**, for the audit ([Pending 7](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)). **Provisional (recommendation, not confirmed by the user):** yes (study §8).
+8. **Store the calculator's version and result with the note**, for the audit ([Pending 6](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)). **Provisional (recommendation, not confirmed by the user):** yes (study §8).
 9. **Check the `cClassTrib` against the NCM when a rule is saved**, so a wrong rule is caught before a note. **Provisional (recommendation, not confirmed by the user):** yes, in slice A or right after.
 10. **Show the IBS/CBS on screen before transmitting.** **Provisional (recommendation, not confirmed by the user):** yes, per item and in total ("Base de cálculo", "Alíquota", "Valor da CBS", "Valor do IBS"); for `ux-ui-designer`.
 11. **Who updates the calculator when the Receita publishes a release** (about two a month in 2026). **Provisional (recommendation, not confirmed by the user):** the platform team, pinned releases, with a test of the grain cases on each bump.
@@ -154,7 +166,7 @@ Those marked **provisional** depend on a pending item and can't be built before 
 
 - **Simples Nacional:** the study says the Simples calculator applies "only if a client company is in the Simples". The calculator follows the issuer's regime, so customers in the Simples don't need it; the user's own company in the Simples does (D5). Consistent with the decision, but the study's recommendation (regime regular only) is superseded.
 - **"Values come from the calculator" vs. 2027:** from 2027 the calculator needs the nominal rates from the caller (study §3, §4). D1 holds for reductions, bases, rounding, and amounts; the base rates are typed per company (T2).
-- **Rates per company vs. the place:** T2 keeps one set of rates per company, which fits only if the place of the operation is the issuer's; if Pending 6 picks the recipient's place (the reform's destination principle, to verify), rates of other places are needed (question 3).
+- **Rates per company vs. the place:** T2 keeps one set of rates per company, which fits only if the place of the operation is the issuer's; if Pending 5 picks the recipient's place (the reform's destination principle, to verify), rates of other places are needed (question 3).
 - **Two JVMs:** the study prices one JVM; with both regimes it is two (question 7).
 - **Fallback:** the study's fallback is option E (tables plus our own computation) if the server can't hold a JVM; D2 makes that moot, and the rule now forbids computing IBS/CBS in our own code. The online calculator (option B) is ruled out (T4).
 - **The study's §9 questions** are answered in block K except T1 and T8; the study itself is not updated here (it lives outside `docs/product/`).

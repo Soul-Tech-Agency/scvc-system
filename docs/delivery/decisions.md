@@ -332,3 +332,12 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **#26:** new fiscal permissions for typing rates (until then only the owner types them); texts "A emissão de notas para MEI ainda não está disponível no sistema." and "Faltam as alíquotas de IBS e CBS desta data. Peça-as ao seu contador." approved; a tax rule without IBS/CBS classification is refused before calling the calculator; rates from 2027 are stored by the date they take effect.
 - **For the accountant** (with T1 and T8): a single rate table per company only works if the place of operation is the seller's; does SimplesExcess use the Simples calculator; where does `cAtivSN` go.
 - **Scope (Maestro):** #28 Q17/Q18 apply when #28 is built; the verified-contact rule of member registration applies when that route is built.
+
+## 2026-11-22: Audit questions from Dev C (user, recommended options)
+
+- **Re-anonymization of already grouped records (explicit approval of a rewrite of existing data):** approved; `UngroupPurgedUsersUseCase` runs once, automatically, at the release's start-up; idempotent, batched, deletes nothing.
+- **Actor name in the destination company's audit of a transfer:** looked up among the members of the origin company (the record's company). Rejected: null for the destination reader.
+- **Sign-up/login IP and browser of users purged before the item 18 rule:** cleared too, where the records can be linked.
+- **Anonymous sign-up request recorded after the user's purge:** accepted as is (not linkable).
+- **Partner reversal (Maestro reading of block L, user confirmed):** refused only for a purged partner; a removed (soft-deleted) partner's movements can be reversed.
+- **Retention job (Maestro):** keeps one ActionPerformed per run, even with 0 deleted, as the doc states.
