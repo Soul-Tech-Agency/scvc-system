@@ -74,11 +74,11 @@ An owner's request to purge a company takes effect only after the owner confirms
 
 ## User purge confirmation
 
-Decided (2026-11-22, board question 7): purging one's own account (`POST /me/purge`) takes effect only after the user confirms a code, like the company purge. `party` asks for it (see User in `crates/party/CLAUDE.md`); `auth` owns the code.
+Decided (2026-11-22, board question 7 and its follow-up): purging one's own account (`POST /me/purge`) takes effect only after the user confirms a code, and then waits 24 hours, cancelable, like the company purge. `party` keeps the request (see Purging one's own account in `crates/party/CLAUDE.md`); `auth` owns the code. `DELETE /me` needs no code.
 
-1. `party` publishes `UserPurgeRequested` (`user_id`, `channel`, and the user's own e-mail or phone as `destination`).
-2. `SendUserPurgeCodeUseCase` creates a `UserPurge` code for that user, destination, and channel and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply.
-3. The logged-in user sends the code (`ConfirmUserPurgeUseCase`, `POST /auth/user-purge-confirmations`, with `&Caller`). It accepts only an unused, unexpired `UserPurge` code of that user; anything else gets `invalid_code`, and wrong attempts count as in a login. If it matches, in one transaction, it marks the code used and publishes `UserPurgeConfirmed` (`user_id`). `party` then purges the user (whether at once or after a waiting period is Pending 2).
+1. `party` publishes `UserPurgeRequested` (`purge_request_id`, `user_id`, `channel`, and the user's own e-mail or phone as `destination`).
+2. `SendUserPurgeCodeUseCase` creates a `UserPurge` code for that user, destination, and channel, keeping the request in its `purge_request_id`, and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply.
+3. The logged-in user sends the request's id and the code (`ConfirmUserPurgeUseCase`, `POST /auth/user-purge-confirmations`, with `&Caller`). It accepts only an unused, unexpired `UserPurge` code of that user for that request; anything else gets `invalid_code`, and wrong attempts count as in a login. If it matches, in one transaction, it marks the code used and publishes `UserPurgeConfirmed` (`purge_request_id`, `user_id`). `party` then schedules the purge for 24 hours later.
 4. A `UserPurge` code never opens a session, and `POST /auth/codes` never creates one.
 
 - The confirmation records one `ActionPerformed` (`auth.login_code.confirm_user_purge`), with the user in `subject_ids`; the code never goes there.
@@ -92,7 +92,7 @@ Decided (2026-11-22, board question 7): purging one's own account (`POST /me/pur
 | id | `Uuid` | generated in `new` |
 | user_id | `Uuid` | |
 | purpose | `LoginCodePurpose` | `SignUp`, `Login`, `ContactChange`, `CompanyPurge`, or `UserPurge` |
-| purge_request_id | `Option<Uuid>` | only for `CompanyPurge`: the `party` purge request it confirms |
+| purge_request_id | `Option<Uuid>` | only for `CompanyPurge` and `UserPurge`: the `party` purge request it confirms |
 | channel | `Channel` (shared_kernel) | `Email` or `WhatsApp` |
 | destination | `String` | the e-mail or phone it was sent to (for `ContactChange`, the new one); personal data |
 | code_hash | `String` | HMAC-SHA256 of the code with the secret `AUTH_CODE_SECRET`; the code itself is never stored |
@@ -122,7 +122,7 @@ The credential of a program that calls the API with no person behind it, such as
 |---|---|---|
 | id | `Uuid` | generated in `new`; also the public part of the key |
 | company_id | `Uuid` | |
-| name | `String` | required; at most 100 characters (decided 2026-11-22, board question 5: `DomainError::Invalid` on `name`, "O nome pode ter até 100 caracteres.", provisional text); unique within the company among keys not revoked (e.g., "Automação da balança"). The limit is checked on `register` and `update`; `restore` accepts a longer name already stored, and no database `CHECK` is added over existing rows |
+| name | `String` | required; at most 100 characters (decided 2026-11-22, board question 5: `DomainError::Invalid` on `name`, "O nome pode ter até 100 caracteres.", approved); unique within the company among keys not revoked (e.g., "Automação da balança"). The limit is checked on `register` and `update`; `restore` accepts a longer name already stored, and no database `CHECK` is added over existing rows |
 | secret_hash | `String` | SHA-256 of the secret; the secret itself is never stored |
 | last_four | `String` | the last 4 characters of the secret, to tell keys apart on screen |
 | permissions | `Vec<Permission>` (shared_kernel) | at least one; each must exist in the catalog; see the rules below |
@@ -137,6 +137,7 @@ Rules for a key's permissions:
 - A key can never carry `integration_key:*` permissions, so a program can't manage keys.
 - A `Restricted` member can only create or update a key whose permissions are all among their own. The owner has no such limit.
 - Owner-only operations can't be given to a key, because they aren't permissions.
+- A permission of a module that doesn't serve the key's company kind is refused, in `register` and `update` (decided 2026-11-22, board question 36: `DomainError::Rule` with code `permission_not_for_company_kind`, as in `party`; a key already holding one keeps it, ignored, and an `update` that resends it is accepted).
 
 ### Value objects
 
@@ -173,7 +174,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | send_company_purge_code | `System` only | `SendCompanyPurgeCodeUseCase`, called by the `CompanyPurgeRequested` subscriber; see Company purge confirmation |
 | confirm_company_purge | the user themselves | `ConfirmCompanyPurgeUseCase`, `POST /auth/company-purge-confirmations` with the request's id and the code; see Company purge confirmation |
 | send_user_purge_code | `System` only | `SendUserPurgeCodeUseCase`, called by the `UserPurgeRequested` subscriber; see User purge confirmation |
-| confirm_user_purge | the user themselves | `ConfirmUserPurgeUseCase`, `POST /auth/user-purge-confirmations` with the code; see User purge confirmation |
+| confirm_user_purge | the user themselves | `ConfirmUserPurgeUseCase`, `POST /auth/user-purge-confirmations` with the request's id and the code; see User purge confirmation |
 | get / list / update / remove / purge | — | not exposed |
 
 ### Session
@@ -223,7 +224,7 @@ Used by `app`'s middleware to authenticate every request.
 | `UserConfirmed` | a `SignUp` code is confirmed | `user_id` | `party` (confirms the account) |
 | `ContactChangeConfirmed` | a `ContactChange` code is confirmed | `user_id`, `channel`, `destination` | `party` (changes the contact) |
 | `CompanyPurgeConfirmed` | a `CompanyPurge` code is confirmed | `purge_request_id`, `user_id` | `party` (schedules the purge) |
-| `UserPurgeConfirmed` | a `UserPurge` code is confirmed | `user_id` | `party` (purges the user) |
+| `UserPurgeConfirmed` | a `UserPurge` code is confirmed | `purge_request_id`, `user_id` | `party` (schedules the purge) |
 | `ContactVerified` | a `SignUp`, `Login`, `CompanyPurge`, or `UserPurge` code is confirmed | `user_id`, `channel`, `destination` | `party` (marks the contact verified) |
 
 **Consumes**
@@ -245,7 +246,7 @@ All tables live in the `auth` schema (see Migrations in `backend/CLAUDE.md`) and
 
 | Table | Description |
 |---|---|
-| `auth.login_codes` | codes; indexes on `(user_id, created_at)` and `(destination, created_at)` for the limits; a `CHECK` that `purge_request_id` is set only, and always, for `company_purge` (the `purpose` values only grow: `user_purge` is added) |
+| `auth.login_codes` | codes; indexes on `(user_id, created_at)` and `(destination, created_at)` for the limits; a `CHECK` that `purge_request_id` is set only, and always, for `company_purge` and `user_purge` (the `purpose` values only grow: `user_purge` is added) |
 | `auth.sessions` | sessions; unique `token_hash` |
 | `auth.integration_keys` | keys; unique `(company_id, name)` among keys not revoked |
 | `auth.inbox` | events already processed |
@@ -253,4 +254,3 @@ All tables live in the `auth` schema (see Migrations in `backend/CLAUDE.md`) and
 ## Pending (do not implement until defined)
 
 1. **Account recovery:** decided: a user who lost access to both their e-mail and their phone contacts the platform's support, which gives the account back after checking an identity document that proves it is them. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
-2. **User purge timing:** decided that it needs a code (see User purge confirmation); open: whether the purge runs as soon as the code is confirmed or after a waiting period the user can cancel (as the company's 24 hours), whether `DELETE /me` (remove) needs a code too, and the texts of the code message (a `UserPurgeCode` template in `notification`, by e-mail and WhatsApp). Until decided, nothing of User purge confirmation is implemented and `POST /me/purge` keeps its current behavior.

@@ -161,3 +161,4 @@ All tables live in the `notification` schema (see Migrations in `backend/CLAUDE.
 
 1. **SMS:** not used for now. Adding it means a `Channel::Sms` variant, its templates, and a gateway.
 2. **Production Evolution API URL:** decided which URLs are accepted (see Gateways); the URL itself is still to be given by the user for the EasyPanel configuration.
+3. **`UserPurgeCode` template:** the code for purging one's own account (see User purge confirmation in `crates/auth/CLAUDE.md`) needs a template by e-mail and WhatsApp, like `CompanyPurgeCode`; its texts come from `ux-ui-designer` and the user approves them. Until then, the template isn't built, and neither is the user purge flow that sends it.
