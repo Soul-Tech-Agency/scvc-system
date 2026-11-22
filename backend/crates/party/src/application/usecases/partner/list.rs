@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError, parse_ids};
 
 use crate::application::repositories::{PartnerFilter, PartnerRepository};
 use crate::enterprise::entities::Partner;
@@ -10,6 +10,7 @@ use crate::enterprise::value_objects::{normalize_document_prefix, normalize_name
 pub(crate) struct ListPartnersRequest {
     pub(crate) partner_type: Option<PartnerType>,
     pub(crate) search: Option<String>,
+    pub(crate) ids: Option<String>,
     pub(crate) page: PageRequest,
 }
 
@@ -40,6 +41,7 @@ impl ListPartnersUseCase {
             name: Some(normalize_name(search)).filter(|term| !term.is_empty()),
             document_prefix: Some(normalize_document_prefix(search))
                 .filter(|term| !term.is_empty()),
+            ids: parse_ids(request.ids.as_deref())?,
         };
         let page = self
             .partner_repository
@@ -80,6 +82,7 @@ mod tests {
         ListPartnersRequest {
             partner_type,
             search: search.map(str::to_string),
+            ids: None,
             page: PageRequest::new(None, None).unwrap(),
         }
     }
@@ -202,6 +205,7 @@ mod tests {
                 ListPartnersRequest {
                     partner_type: None,
                     search: None,
+                    ids: None,
                     page: PageRequest::new(Some(2), Some(2)).unwrap(),
                 },
             )
@@ -237,6 +241,7 @@ mod tests {
                 ListPartnersRequest {
                     partner_type: None,
                     search: Some(" %_ ".into()),
+                    ids: None,
                     page: PageRequest::new(None, None).unwrap(),
                 },
             )
@@ -244,5 +249,51 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.meta.total, 1);
+    }
+
+    #[tokio::test]
+    async fn ids_returns_those_partners_removed_included() {
+        let (fake, company_id) = seeded();
+        let all = fake.state().partners.clone();
+        let ids: Vec<String> = all.iter().map(|p| p.id().to_string()).collect();
+
+        let names = names(
+            fake,
+            company_id,
+            ListPartnersRequest {
+                ids: Some(ids.join(",")),
+                ..request(None, Some("joao"))
+            },
+        )
+        .await;
+
+        assert_eq!(
+            names,
+            vec!["João Removido".to_string(), "JOÃO Pereira".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_ids_that_are_not_uuids() {
+        let usecase = ListPartnersUseCase::new(FakeParty::new());
+        let company_id = Uuid::now_v7();
+
+        let result = usecase
+            .handle(
+                &restricted(company_id, Uuid::now_v7(), &["partner:read"]),
+                ListPartnersRequest {
+                    ids: Some("abc".into()),
+                    ..request(None, None)
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "ids",
+                ..
+            }))
+        ));
     }
 }

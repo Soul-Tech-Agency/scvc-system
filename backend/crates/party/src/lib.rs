@@ -10,10 +10,11 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::migrate::Migrator;
 use sqlx::{Acquire, PgPool, Postgres};
 
+pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::{
     CompanySummary, Contact, MemberContact, Membership, PartnerDetails, PartnerSummary,
-    UserContact, UserSummary, find_companies, find_member_contacts, find_membership,
-    find_partner_details, find_partners, find_user_by_contact, find_user_contacts,
+    UserContact, UserSummary, find_companies, find_member_contacts, find_member_names,
+    find_membership, find_partner_details, find_partners, find_user_by_contact, find_user_contacts,
 };
 pub use application::usecases::user::purge_unconfirmed::{
     PurgeUnconfirmedUsersRequest, PurgeUnconfirmedUsersResponse, PurgeUnconfirmedUsersUseCase,
@@ -42,8 +43,12 @@ pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<
     Ok(())
 }
 
-pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
-    infra::http::router(pool, permission_catalog)
+pub fn router(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    stock: Arc<dyn StockDirectory>,
+) -> Router {
+    infra::http::router(pool, permission_catalog, stock)
 }
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {

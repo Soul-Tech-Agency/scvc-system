@@ -46,6 +46,17 @@ impl finance::StockDirectory for InventoryStockDirectory {
     }
 }
 
+#[async_trait]
+impl party::StockDirectory for InventoryStockDirectory {
+    async fn owner_has_stock(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        Ok(inventory::owner_has_stock(&self.pool, company_id, partner_id).await?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
