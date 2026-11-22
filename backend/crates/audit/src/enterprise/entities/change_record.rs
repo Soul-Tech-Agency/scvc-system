@@ -4,7 +4,7 @@ use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::{ANONYMIZED, MASKED, PurgedSubject};
+use super::{ANONYMIZED, MASKED, PurgedSubject, anonymized_month};
 use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 #[derive(Clone, PartialEq)]
@@ -164,7 +164,7 @@ impl ChangeRecord {
                     changed |= replace_id(state, id, replacement);
                 }
                 if changed {
-                    self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
+                    self.anonymized_at = Some(anonymized_month(self.anonymized_at.unwrap_or(now)));
                 }
                 changed
             }

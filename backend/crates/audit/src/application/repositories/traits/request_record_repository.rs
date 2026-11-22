@@ -57,4 +57,6 @@ pub(crate) trait RequestRecordRepository: Send + Sync {
     ) -> Result<Vec<RequestRecord>, RepositoryError>;
 
     async fn save_cleared(&self, records: &[RequestRecord]) -> Result<u64, RepositoryError>;
+
+    async fn truncate_anonymized_at(&self, limit: i64) -> Result<u64, RepositoryError>;
 }

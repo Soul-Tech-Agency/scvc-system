@@ -156,8 +156,7 @@ async fn run(
     tracing::info!(job = audit_partitions.name(), outcome, "job finished");
 
     let audit_ungroup = AuditUngroupJob::new(audit::ungroup_purged_users_usecase(pool.clone()));
-    let outcome = jobs::run_required(&pool, &audit_ungroup).await?;
-    tracing::info!(job = audit_ungroup.name(), outcome, "job finished");
+    jobs::run_once(&pool, &audit_ungroup).await;
 
     let modules = modules(&pool, &auth_config);
     let api = Middleware::new(

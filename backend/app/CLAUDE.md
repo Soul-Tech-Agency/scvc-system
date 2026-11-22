@@ -169,7 +169,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Job | Runs | Calls |
 |---|---|---|
 | Audit partitions | at startup and daily | `audit`'s `EnsurePartitionsUseCase`: the partitions of the current month and the next two |
-| Audit ungroup | at startup only, after the audit partitions (lock key `0x5343_5643_0015`) | `audit`'s `UngroupPurgedUsersUseCase`: the records of users purged before 2026-11-22 still grouped under one id (approved by the user 2026-11-22; idempotent, so a later startup finds nothing to do) |
+| Audit ungroup | at startup only, after the audit partitions and before the dispatcher and the jobs start (lock key `0x5343_5643_0015`) | `audit`'s `UngroupPurgedUsersUseCase`: the records of users and partners purged before 2026-11-22 still grouped under one id, and every stored `anonymized_at` truncated to the month (approved by the user 2026-11-22; idempotent, so a later startup finds nothing to do). A failure is logged and the server still starts (decided 2026-11-22); the next startup retries |
 | Notification retention | daily (lock key `0x5343_5643_0014`) | `notification`'s `PurgeOldDeliveriesUseCase`: deliveries sent more than 90 days ago |
 | Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions; then the kernel's `outbox::expire_sensitive`, in its own transaction: every sensitive event whose `expires_at` has passed, with a subscriber or not |
@@ -177,6 +177,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Ticket alerts | every hour | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
 | Notes in processing | every 5 minutes | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |
 | Certificate expiry | daily, at 08:00 Brasília time | `fiscal`'s `AlertExpiringCertificatesUseCase`: warns the owners before the A1 certificate expires |
+| Scheduled user purges | every minute (lock key `0x5343_5643_0016`) | `party`'s `StartScheduledUserPurgesUseCase`: users whose own-account purge was scheduled and is now due |
 | Scheduled company purges | every minute | `party`'s `StartScheduledCompanyPurgesUseCase`: purge requests whose 24 hours have passed |
 | Company exports | every minute | `data_export`'s `BuildCompanyExportsUseCase`: builds the .zip of the exports waiting |
 | Expired exports | daily | `data_export`'s `ExpireCompanyExportsUseCase`: deletes the files whose 30 days have passed |

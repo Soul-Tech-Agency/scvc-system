@@ -110,7 +110,8 @@ async fn lists_request_records_with_every_field_and_the_page() {
     assert_eq!(data["status"], json!(200));
     assert_eq!(data["ip"], json!("[masked]"));
     assert_eq!(data["user_agent"], json!("[masked]"));
-    assert_eq!(data["anonymized_at"], Value::Null);
+    assert_eq!(data["anonymized"], Value::Bool(false));
+    assert!(data.get("anonymized_at").is_none());
 }
 
 #[tokio::test]

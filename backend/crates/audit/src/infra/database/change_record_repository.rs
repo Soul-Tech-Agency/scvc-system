@@ -75,6 +75,15 @@ FROM UNNEST($1::uuid[], $2::timestamptz[], $3::uuid[], $4::uuid[], $5::jsonb[], 
   AS u(id, occurred_at, actor_id, entity_id, before, after, subject_ids, anonymized_at)
 WHERE c.id = u.id AND c.occurred_at = u.occurred_at";
 
+const TRUNCATE_ANONYMIZED_AT: &str = "
+UPDATE audit.change_records r
+SET anonymized_at = date_trunc('month', r.anonymized_at, 'UTC')
+FROM (SELECT id, occurred_at FROM audit.change_records
+      WHERE anonymized_at IS NOT NULL
+        AND anonymized_at <> date_trunc('month', anonymized_at, 'UTC')
+      LIMIT $1) AS t
+WHERE r.id = t.id AND r.occurred_at = t.occurred_at";
+
 const FIND: &str = concat!(
     "SELECT ",
     columns!(),
@@ -305,5 +314,15 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
             found,
             saved: result.rows_affected(),
         })
+    }
+
+    async fn truncate_anonymized_at(&self, limit: i64) -> Result<u64, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let result = sqlx::query(TRUNCATE_ANONYMIZED_AT)
+            .bind(limit)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(result.rows_affected())
     }
 }

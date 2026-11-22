@@ -14,7 +14,12 @@ use super::traits::partition_repository::{PartitionRepository, PartitionedTable}
 use super::traits::purged_subject_repository::{GroupedSubject, PurgedSubjectRepository};
 use super::traits::request_record_repository::{RequestRecordFilter, RequestRecordRepository};
 use super::traits::{LateCheck, RegisterOutcome};
-use crate::enterprise::entities::{ChangeRecord, PurgedSubject, RequestRecord};
+use crate::enterprise::entities::change_record::tests::change_fields_of;
+use crate::enterprise::entities::request_record::tests::request_fields_of;
+use crate::enterprise::entities::{
+    ChangeRecord, ChangeRecordFields, PurgedSubject, RequestRecord, RequestRecordFields,
+    anonymized_month,
+};
 use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 #[derive(Default)]
@@ -194,6 +199,26 @@ impl RequestRecordRepository for FakeAudit {
     async fn save_cleared(&self, records: &[RequestRecord]) -> Result<u64, RepositoryError> {
         Ok(self.replace_requests(records))
     }
+
+    async fn truncate_anonymized_at(&self, limit: i64) -> Result<u64, RepositoryError> {
+        let mut state = self.state();
+        let mut saved = 0;
+        for record in state.requests.iter_mut() {
+            let Some(at) = record.anonymized_at() else {
+                continue;
+            };
+            if at == anonymized_month(at) || saved == limit as u64 {
+                continue;
+            }
+            *record = RequestRecord::restore(RequestRecordFields {
+                anonymized_at: Some(anonymized_month(at)),
+                ..request_fields_of(record)
+            })
+            .unwrap();
+            saved += 1;
+        }
+        Ok(saved)
+    }
 }
 
 impl FakeAudit {
@@ -321,6 +346,26 @@ impl ChangeRecordRepository for FakeAudit {
         }
         Ok(batch)
     }
+
+    async fn truncate_anonymized_at(&self, limit: i64) -> Result<u64, RepositoryError> {
+        let mut state = self.state();
+        let mut saved = 0;
+        for record in state.changes.iter_mut() {
+            let Some(at) = record.anonymized_at() else {
+                continue;
+            };
+            if at == anonymized_month(at) || saved == limit as u64 {
+                continue;
+            }
+            *record = ChangeRecord::restore(ChangeRecordFields {
+                anonymized_at: Some(anonymized_month(at)),
+                ..change_fields_of(record)
+            })
+            .unwrap();
+            saved += 1;
+        }
+        Ok(saved)
+    }
 }
 
 #[async_trait]
@@ -402,6 +447,11 @@ impl PurgedSubjectRepository for FakeAudit {
         }
         state.actions.push(action.clone());
         Ok(true)
+    }
+
+    async fn record_action(&self, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        self.state().actions.push(action.clone());
+        Ok(())
     }
 }
 

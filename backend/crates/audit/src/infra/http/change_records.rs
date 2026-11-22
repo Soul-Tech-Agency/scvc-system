@@ -45,7 +45,7 @@ pub(crate) struct ChangeRecordData {
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
     occurred_at: DateTime<Utc>,
-    anonymized_at: Option<DateTime<Utc>>,
+    anonymized: bool,
 }
 
 impl ChangeRecordData {
@@ -65,7 +65,7 @@ impl ChangeRecordData {
             personal_fields: record.personal_fields().to_vec(),
             subject_ids: record.subject_ids().to_vec(),
             occurred_at: record.occurred_at(),
-            anonymized_at: record.anonymized_at(),
+            anonymized: record.anonymized_at().is_some(),
         }
     }
 }

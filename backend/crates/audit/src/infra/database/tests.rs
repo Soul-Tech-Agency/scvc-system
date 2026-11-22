@@ -1396,7 +1396,7 @@ async fn records_grouped_under_one_replacement_get_one_new_id_each_once(pool: Pg
             users: 1,
             request_records: 2,
             change_records: 2,
-            skipped: 0,
+            ..Default::default()
         }
     );
     let first = requests

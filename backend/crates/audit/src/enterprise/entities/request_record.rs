@@ -4,7 +4,7 @@ use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::{MASKED, PurgedSubject};
+use super::{MASKED, PurgedSubject, anonymized_month};
 use crate::enterprise::value_objects::{ActorKind, SubjectKind};
 
 #[derive(Clone, PartialEq)]
@@ -137,7 +137,7 @@ impl RequestRecord {
         self.actor_id = Some(replacement);
         self.ip = None;
         self.user_agent = None;
-        self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
+        self.anonymized_at = Some(anonymized_month(self.anonymized_at.unwrap_or(now)));
         true
     }
 
@@ -149,7 +149,7 @@ impl RequestRecord {
         }
         self.ip = None;
         self.user_agent = None;
-        self.anonymized_at.get_or_insert(now.trunc_subsecs(6));
+        self.anonymized_at = Some(anonymized_month(self.anonymized_at.unwrap_or(now)));
         true
     }
 
@@ -239,6 +239,25 @@ pub(crate) mod tests {
             user_agent: Some("Firefox".into()),
             occurred_at: Utc::now(),
             anonymized_at: None,
+        }
+    }
+
+    pub(crate) fn request_fields_of(record: &RequestRecord) -> RequestRecordFields {
+        RequestRecordFields {
+            id: record.id,
+            request_id: record.request_id,
+            company_id: record.company_id,
+            actor_kind: record.actor_kind,
+            actor_id: record.actor_id,
+            method: record.method.clone(),
+            route: record.route.clone(),
+            params: record.params.clone(),
+            status: record.status,
+            duration_ms: record.duration_ms,
+            ip: record.ip.clone(),
+            user_agent: record.user_agent.clone(),
+            occurred_at: record.occurred_at,
+            anonymized_at: record.anonymized_at,
         }
     }
 
@@ -384,6 +403,10 @@ pub(crate) mod tests {
         assert_ne!(second.actor_id(), Some(user_id));
         assert_ne!(first.actor_id(), second.actor_id());
         assert_eq!(first.actor_id().unwrap().get_version_num(), 4);
+        assert_eq!(
+            first.anonymized_at(),
+            Some(anonymized_month(first.anonymized_at().unwrap()))
+        );
     }
 
     #[test]
