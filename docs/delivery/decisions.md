@@ -241,3 +241,42 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **23:** a transfer between companies is visible in the destination company's audit too.
 - **24:** the Evolution API URL may use http only for internal network hosts; https otherwise. The actual production URL is still to be given.
 - **25:** purging a partner is blocked while they own stock (nonzero balance).
+
+## 2026-11-22: Weighing and finance, board questions 26–42 (user, recommended options)
+
+- **26:** tickets flagged `third_party` before #8 are skipped by #6 (never in stock). Rejected: 422 until #8.
+- **27:** the 30 weighing/finance error texts in wave-2-contract.md section 10 approved.
+- **28:** an input purchase inventory can't register gets a rejection event; finance cancels the purchase and its payable title, or marks it Reverted if already settled.
+- **29:** ticket rejection texts approved: "A quantidade do ticket é inválida." and "O cliente do ticket não está cadastrado nesta empresa."
+- **30:** a scale ticket has at most one active freight (unique partial index).
+- **31:** purchase registration priced by the lousa goes inside the finance settings lock. Rejected: accept the race.
+- **32:** registering a lousa may answer 409 when a producer sale of the same product arrives at the same moment; accepted, the user repeats it.
+- **33:** `GET /finance/settings` requires a finance permission.
+- **34:** descriptions of manual transactions (register, remove, account transfer) are personal data, anonymized like a title's description.
+- **35:** the settlement transaction keeps copying the title's description, treated as personal data.
+- **36:** member and integration-key registration refuse permissions of modules that don't apply to the company kind.
+- **37:** once set, a sale's buyer can't go back to null; a producer sale from a Transfer always has its buyer.
+- **38:** only the Exit producer sale can be canceled; the Transfer one can't.
+- **39:** a purchase or sale that rounds to R$ 0,00 is Priced with no title (confirmed).
+- **40:** `drying_cleaning_fee_per_sack` can't go back to null once defined; 0 is used instead.
+- **41:** reversing a settlement in a removed account is refused with a clear rule ("Restaure a conta antes de estornar esta baixa."). Rejected: allow it.
+- **42:** updating a freight whose title has settlements answers `title_has_settlements`; a freight whose ticket was reversed answers not found (intended).
+
+## 2026-11-22: Remaining decisions, blocks I and I-2 (user, recommended options)
+
+- **Producer negative balance:** keep the current rule: a producer can't withdraw more than they own; the outbound ticket is Rejected with `insufficient_stock` and the producer buys the difference. This supersedes the user's earlier remark (U4) that a withdrawal above the balance stays allowed. Rejected: allow a negative balance with a warning.
+- **Ticket purge audit (Q31):** driver names and plates not linked to a partner are written already anonymized in the purge's audit record.
+- **#28 Q17:** the same CPF/CNPJ can't be in two partners. **Q18:** text "Todos os CPF/CNPJ do parceiro precisam ser do mesmo CPF ou da mesma raiz de CNPJ." approved.
+- **`compras.csv`:** includes the purchase `rejection_code`.
+- **PO docs:** agent/w6 merged into main (docs only).
+- **Verified contacts:** existing users' contacts start unverified until a code is confirmed. Text "Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar ou entrar uma vez com ele." approved.
+- **Own account purge:** waits 24 hours, cancelable, like the company purge; `DELETE /me` needs no code; the code message texts go to the designer and come back for approval.
+- **Texts:** "O nome pode ter até 100 caracteres.", "O parceiro ainda tem saldo em estoque." approved.
+- **Audit list:** with only one date, the other stays open.
+- **Product names:** existing duplicates stay; only new names are checked; punctuation is ignored too ("Diesel S-10" = "Diesel S10").
+- **Inter-company transfers:** only new ones appear in the destination's audit.
+- **Already anonymized records of a purged user:** each gets its own UUID.
+- **Item 41:** text becomes "Esta baixa é de uma conta excluída e não pode ser estornada." (no account restore). **Item 33:** owner or any finance permission. **Item 36:** stored permissions of another company kind are kept and ignored; resending them is accepted. **Item 37:** the Transfer producer sale's buyer is fixed. **Item 34:** names typed in manual descriptions are not anonymized on partner purge (masked for non-owners, gone on company purge); accepted.
+- **Texts approved:** "Esta permissão não se aplica a este tipo de empresa.", "Informe o comprador.", "Esta venda veio de uma transferência para o produtor e não pode ser cancelada. Estorne a transferência no estoque.", "Informe a taxa. Use 0 para não cobrar."; the input purchase rejection uses only the cancellation text.
+- **Inventory (Dev A):** filter name `include_hidden` ok; invalid ids text "Requisição inválida."; missing cost "Informe o custo total. Use 0 se não houver."; cost is required on an adjustment increase too.
+- Still open: the production Evolution API URL; board question 2 (Postgres TLS certificate).
