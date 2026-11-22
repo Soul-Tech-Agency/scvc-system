@@ -981,3 +981,158 @@ async fn a_partner_who_owns_stock_is_purged_only_after_the_stock_leaves(pool: Pg
 
     ok(&world, "POST", &purge, s, company, None).await;
 }
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn each_confirmed_code_verifies_only_its_own_contact(pool: PgPool) {
+    let world = world(pool).await;
+    let (ana, _) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let verified = |world: &World| {
+        let pool = world.pool.clone();
+        async move {
+            sqlx::query_as::<_, (bool, bool)>(
+                "SELECT email_verified_at IS NOT NULL, phone_verified_at IS NOT NULL \
+                 FROM party.users WHERE id = $1",
+            )
+            .bind(ana)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(verified(&world).await, (true, false));
+
+    let (status, _, _) = world
+        .send(
+            "POST",
+            "/auth/codes",
+            None,
+            None,
+            Some(json!({ "contact": "+5514999990001" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    world.drain().await;
+    let code = world.code_for("+5514999990001");
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/sessions",
+            None,
+            None,
+            Some(json!({ "contact": "+5514999990001", "code": code })),
+        )
+        .await;
+    assert!(status.is_success(), "{status} {body}");
+    world.drain().await;
+    assert_eq!(verified(&world).await, (true, true));
+
+    let records: Vec<Value> = sqlx::query_scalar(
+        "SELECT after FROM audit.change_records WHERE action = 'party.user.verify_contact' \
+         ORDER BY occurred_at",
+    )
+    .fetch_all(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["channel"], "email");
+    assert_eq!(records[1]["channel"], "whatsapp");
+    let text = Value::Array(records).to_string();
+    assert!(!text.contains("ana@example.com"));
+    assert!(!text.contains("5514999990001"));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_key_gets_no_new_permission_of_another_company_kind(pool: PgPool) {
+    let world = world(pool).await;
+    let (_, session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let mut companies = Vec::new();
+    for (name, document, kind) in [
+        ("Fazenda Boa Vista", "11.222.333/0001-81", "farm"),
+        ("Cerealista Vale", "11.444.777/0001-61", "grain_merchant"),
+    ] {
+        let (status, _, body) = world
+            .send(
+                "POST",
+                "/companies",
+                Some(&session),
+                None,
+                Some(json!({ "name": name, "document": document, "kind": kind })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        companies.push(
+            body["data"]["id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap(),
+        );
+    }
+    let (farm, merchant) = (companies[0], companies[1]);
+    let s = session.as_str();
+
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/integration-keys",
+            Some(s),
+            Some(farm),
+            Some(json!({ "name": "Balança", "permissions": ["partner:read", "ticket:create"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "permission_not_for_company_kind");
+    assert_eq!(
+        body["error"]["message"],
+        "Esta permissão não se aplica a este tipo de empresa."
+    );
+
+    let key = id_of(
+        &ok(
+            &world,
+            "POST",
+            "/integration-keys",
+            s,
+            farm,
+            Some(json!({ "name": "Leitura", "permissions": ["partner:read"] })),
+        )
+        .await["data"]["id"],
+    );
+    let (status, _, body) = world
+        .send(
+            "PATCH",
+            &format!("/integration-keys/{key}"),
+            Some(s),
+            Some(farm),
+            Some(json!({ "permissions": ["partner:read", "scale:read"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "permission_not_for_company_kind");
+
+    ok(
+        &world,
+        "POST",
+        "/integration-keys",
+        s,
+        merchant,
+        Some(json!({ "name": "Balança", "permissions": ["partner:read", "ticket:create"] })),
+    )
+    .await;
+}

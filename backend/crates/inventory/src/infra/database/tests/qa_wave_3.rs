@@ -271,3 +271,29 @@ async fn a_partner_balance_is_shown_and_include_hidden_keeps_the_other_filters(p
     assert_eq!(own_hidden.items[0].quantity, 0);
     assert_eq!(foreign.total, 0);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_legacy_twin_differing_only_in_spaces_keeps_its_name_and_its_stored_value(pool: PgPool) {
+    let repository = PgProductRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let original = saved_product(&pool, named(company_id, "Diesel S10")).await;
+    let mut twin = legacy_twin(&pool, &original, "Diesel S-10").await;
+
+    twin.rename("DIESEL  S 10").unwrap();
+    let respaced = repository.update(&twin, &action(twin.id())).await;
+    let mut other = saved_product(&pool, named(company_id, "Gasolina")).await;
+    other.rename("dieselS10").unwrap();
+    let taken = repository.update(&other, &action(other.id())).await;
+
+    assert_eq!(done(respaced), ());
+    assert_eq!(refusal(taken), Some(Refusal::ProductNameInUse));
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT normalized_name FROM inventory.products WHERE company_id = $1 ORDER BY normalized_name COLLATE \"C\"",
+    )
+    .bind(company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, vec!["diesel s 10", "diesel s10", "gasolina"]);
+}
