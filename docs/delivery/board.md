@@ -44,20 +44,20 @@ The `auto` nodes relaunched at 17:22 took new names w25–w30 (empty branches at
 8. (decided 2026-11-22) Audit of a request to an unknown route stores the raw path (may contain e-mail or CPF): store a fixed marker instead?
 9. (decided 2026-11-22) Text of the 405 response (wrong HTTP method): temporarily "Requisição inválida." with code `method_not_allowed`; confirm or give the final text.
 10. (decided 2026-11-22) Confirm: permissions left out of the catalog are kept, never deleted (decided by the Maestro to avoid data loss).
-11. Inventory rule error texts (pt-BR): provisional texts in `docs/architecture/wave-1-contract.md` section 9; approve or rewrite.
-12. Average cost in stock balances: unit and rounding (recommended: cents per kg, L or unit, half up, display only). Built provisionally with the recommendation.
-13. Will slice #0 go to production before wave 1? (Either way, audit partitions start at 2026-11.)
-14. How long to keep notification deliveries (they hold the destination e-mail or phone)? Today: until the user is purged. Suggested: 90 days.
-15. Audit of a purged user: keep grouping their records under one replacement id (pseudonymization, still personal data under LGPD), or give late records a new UUID with no link (true anonymization)?
-17. Audit readers: `change_record:read` shows before/after with personal data of every entity (e.g. a member's phone without `member_contact:read`), and `request_record:read` shows colleagues' IP and browser. Keep it (the permission screen says "access to all data"), or mask personal fields, IP and browser for non-owners?
-18. When a user is purged, also clear IP and browser of their anonymous sign-up/login requests (linked by request_id)? Today only requests they authored are anonymized; needs a rule in the audit doc.
-19. Total in audit lists: count capped at "10.000+", or a default period (e.g. last 90 days) when no date range is given?
-20. Audit anonymization rule to write in the audit doc (already implemented): a purged id is replaced also in `entity_id` and in exact-id strings inside before/after; every module puts in `subject_ids` every user or partner whose id it writes; ids inside free text and request params are left as they are. Approve so the PO writes it?
-21. Stock balances: hide zero balances and removed products/harvests in `GET /stock-balances` by default?
-22. Product names: unique ignoring case and accents (normalized name), so "Diesel S10" and "diesel s10" can't coexist?
-23. Transfers between companies: the change record stays only in the origin company's audit; should the destination company's auditors see it too?
-24. Production Evolution API URL: the gateway now accepts only https; if EasyPanel reaches Evolution on the internal network over http (e.g. http://evolution:8080), production start fails. Which URL is used?
-25. Purging a partner doesn't check whether they still own stock in inventory; the balance keeps the id of a partner that no longer exists. Block the purge, or allow it?
+11. (decided 2026-11-22) Inventory rule error texts (pt-BR): provisional texts in `docs/architecture/wave-1-contract.md` section 9; approve or rewrite.
+12. (decided 2026-11-22) Average cost in stock balances: unit and rounding (recommended: cents per kg, L or unit, half up, display only). Built provisionally with the recommendation.
+13. (decided 2026-11-22) Will slice #0 go to production before wave 1? (Either way, audit partitions start at 2026-11.)
+14. (decided 2026-11-22) How long to keep notification deliveries (they hold the destination e-mail or phone)? Today: until the user is purged. Suggested: 90 days.
+15. (decided 2026-11-22) Audit of a purged user: keep grouping their records under one replacement id (pseudonymization, still personal data under LGPD), or give late records a new UUID with no link (true anonymization)?
+17. (decided 2026-11-22) Audit readers: `change_record:read` shows before/after with personal data of every entity (e.g. a member's phone without `member_contact:read`), and `request_record:read` shows colleagues' IP and browser. Keep it (the permission screen says "access to all data"), or mask personal fields, IP and browser for non-owners?
+18. (decided 2026-11-22) When a user is purged, also clear IP and browser of their anonymous sign-up/login requests (linked by request_id)? Today only requests they authored are anonymized; needs a rule in the audit doc.
+19. (decided 2026-11-22) Total in audit lists: count capped at "10.000+", or a default period (e.g. last 90 days) when no date range is given?
+20. (decided 2026-11-22) Audit anonymization rule to write in the audit doc (already implemented): a purged id is replaced also in `entity_id` and in exact-id strings inside before/after; every module puts in `subject_ids` every user or partner whose id it writes; ids inside free text and request params are left as they are. Approve so the PO writes it?
+21. (decided 2026-11-22) Stock balances: hide zero balances and removed products/harvests in `GET /stock-balances` by default?
+22. (decided 2026-11-22) Product names: unique ignoring case and accents (normalized name), so "Diesel S10" and "diesel s10" can't coexist?
+23. (decided 2026-11-22) Transfers between companies: the change record stays only in the origin company's audit; should the destination company's auditors see it too?
+24. (decided 2026-11-22) Production Evolution API URL: the gateway now accepts only https; if EasyPanel reaches Evolution on the internal network over http (e.g. http://evolution:8080), production start fails. Which URL is used?
+25. (decided 2026-11-22) Purging a partner doesn't check whether they still own stock in inventory; the balance keeps the id of a partner that no longer exists. Block the purge, or allow it?
 26. Scale tickets flagged third-party (`third_party: true`) before #8: (a) #6 already skips them (never in stock), or (b) #6 answers 422 until #8? Provisional: (b); the Architect recommends (a).
 27. pt-BR texts of 30 weighing/finance rule errors (28 + harvest_crop_mismatch, withdrawal_not_open): provisional texts in `docs/architecture/wave-2-contract.md` section 10; approve or rewrite.
 28. Input purchase that inventory can't register (product missing in the company, invalid quantity or cost): add a rejection event so finance cancels the purchase and its payable title (or marks it Reverted if already settled)? Provisional: the event fails and the operator handles it.

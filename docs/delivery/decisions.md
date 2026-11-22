@@ -224,3 +224,20 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **9:** 405 text "Requisição inválida.", code `method_not_allowed`, final.
 - **10:** permissions left out of the catalog are kept, never deleted.
 - Question 2 (who issued the production Postgres TLS certificate) is informational and stays open.
+
+## 2026-11-22: LGPD, audit and inventory, board questions 11–25 (user, recommended options)
+
+- **11:** inventory rule error texts in wave-1-contract.md section 9 approved.
+- **12:** average cost in cents per kg, L or unit, half up, display only (as built).
+- **13:** slice #0 and wave 1 go to production together, in one deploy.
+- **14:** notification deliveries are kept 90 days.
+- **15:** audit of a purged user: true anonymization, each late record gets a new UUID with no link. Rejected: one replacement id (pseudonymization).
+- **17:** audit readers who are not owners see personal fields (contact, document, IP, browser) masked; actor names stay visible (U2).
+- **18:** purging a user also clears IP and browser of their anonymous sign-up/login requests linked by request_id.
+- **19:** audit lists default to the last 90 days when no date range is given. Rejected: count capped at "10.000+".
+- **20:** audit anonymization rule approved as implemented (purged id replaced in entity_id and exact-id strings in before/after; modules list every user/partner id in subject_ids; ids in free text and request params left as they are).
+- **21:** stock balances hide zero balances and removed products/harvests by default.
+- **22:** product names unique ignoring case and accents.
+- **23:** a transfer between companies is visible in the destination company's audit too.
+- **24:** the Evolution API URL may use http only for internal network hosts; https otherwise. The actual production URL is still to be given.
+- **25:** purging a partner is blocked while they own stock (nonzero balance).
