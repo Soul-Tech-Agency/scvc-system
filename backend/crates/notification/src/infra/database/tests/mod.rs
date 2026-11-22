@@ -363,3 +363,64 @@ async fn the_daily_purge_deletes_deliveries_older_than_ninety_days_with_one_acti
     .unwrap();
     assert!(index.is_some());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_daily_purge_goes_past_one_batch_and_keeps_the_last_ninety_days(pool: PgPool) {
+    create_outbox(&pool).await;
+    let now = chrono::Utc::now();
+    sqlx::query(
+        "INSERT INTO notification.deliveries (id, event_id, user_id, channel, destination, template, sent_at) \
+         SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'email', 'ana@example.com', 'login_code', \
+                $1 - interval '91 days' - n * interval '1 minute' \
+         FROM generate_series(1, 2501) AS n",
+    )
+    .bind(now)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO notification.deliveries (id, event_id, user_id, channel, destination, template, sent_at) \
+         VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'whatsapp', '+5514999990001', 'login_code', \
+                 $1 - interval '90 days')",
+    )
+    .bind(now)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let usecase = crate::purge_old_deliveries_usecase(pool.clone());
+
+    let first = usecase
+        .handle(
+            &Caller::system(None),
+            crate::PurgeOldDeliveriesRequest { now },
+        )
+        .await
+        .unwrap();
+    let second = usecase
+        .handle(
+            &Caller::system(None),
+            crate::PurgeOldDeliveriesRequest { now },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(first.deliveries, 2501);
+    assert_eq!(second.deliveries, 0);
+    let left: Vec<String> = sqlx::query_scalar("SELECT channel FROM notification.deliveries")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, vec!["whatsapp".to_string()]);
+    let counts: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload->'payload'->'after' FROM outbox.events \
+         WHERE event_type = 'ActionPerformed' ORDER BY created_at, id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        counts,
+        vec![json!({ "deliveries": 2501 }), json!({ "deliveries": 0 })]
+    );
+}

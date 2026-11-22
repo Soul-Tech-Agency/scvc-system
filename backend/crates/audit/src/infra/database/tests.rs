@@ -1456,3 +1456,72 @@ async fn records_grouped_under_one_replacement_get_one_new_id_each_once(pool: Pg
     .unwrap();
     assert_eq!(events, 1);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn ungrouping_handles_every_grouped_user_and_leaves_partners_as_they_are(pool: PgPool) {
+    setup(&pool).await;
+    let requests = PgRequestRecordRepository::new(pool.clone());
+    let changes = PgChangeRecordRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let (ana, bia, partner) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    for (kind, replacement) in [("user", ana), ("user", bia), ("partner", partner)] {
+        sqlx::query(
+            "INSERT INTO audit.purged_subjects (subject_hash, kind, replacement_id, purged_at) \
+             VALUES ($1, $2, $3, now())",
+        )
+        .bind(subject_hash(Uuid::now_v7()))
+        .bind(kind)
+        .bind(replacement)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for replacement in [ana, bia] {
+        for _ in 0..3 {
+            requests
+                .register(&request_by(company_id, replacement), NONE)
+                .await
+                .unwrap();
+        }
+    }
+    let shared = change_about(company_id, ana, &[ana, bia]);
+    let about_partner = change_about(company_id, Uuid::now_v7(), &[partner]);
+    for record in [&shared, &about_partner] {
+        changes.register(record, NONE).await.unwrap();
+    }
+
+    let response = crate::ungroup_purged_users_usecase(pool.clone())
+        .handle(&Caller::system(None))
+        .await
+        .unwrap();
+
+    assert_eq!(response.users, 2);
+    assert_eq!(response.request_records, 6);
+    let actors: Vec<Option<Uuid>> =
+        sqlx::query_scalar("SELECT DISTINCT actor_id FROM audit.request_records")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(actors.len(), 6);
+    assert!(!actors.contains(&Some(ana)) && !actors.contains(&Some(bia)));
+    let stored = changes
+        .find(company_id, shared.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!stored.subject_ids().contains(&ana) && !stored.subject_ids().contains(&bia));
+    assert_eq!(stored.actor_id(), Some(stored.subject_ids()[0]));
+    assert_ne!(stored.subject_ids()[0], stored.subject_ids()[1]);
+    assert_eq!(
+        changes.find(company_id, about_partner.id()).await.unwrap(),
+        Some(about_partner)
+    );
+    let still_grouped: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM audit.purged_subjects WHERE replacement_id IS NOT NULL",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(still_grouped, vec!["partner".to_string()]);
+}
