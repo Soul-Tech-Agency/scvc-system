@@ -22,6 +22,16 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
 
 const DELETE_BY_USER: &str = "DELETE FROM notification.deliveries WHERE user_id = $1";
 
+const DELETE_SENT_BEFORE: &str = "
+DELETE FROM notification.deliveries
+WHERE id IN (
+  SELECT id FROM notification.deliveries
+  WHERE sent_at < $1
+  ORDER BY sent_at
+  LIMIT $2
+  FOR UPDATE SKIP LOCKED
+)";
+
 #[derive(FromRow)]
 struct DeliveryRow {
     id: Uuid,
@@ -127,5 +137,25 @@ impl DeliveryRepository for PgDeliveryRepository {
         outbox::enqueue(&mut tx, &action(deleted), &[]).await?;
         tx.commit().await?;
         Ok(Some(deleted))
+    }
+
+    async fn purge_sent_before(
+        &self,
+        before: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<u64, RepositoryError> {
+        Ok(sqlx::query(DELETE_SENT_BEFORE)
+            .bind(before)
+            .bind(limit)
+            .execute(&self.pool)
+            .await?
+            .rows_affected())
+    }
+
+    async fn record_action(&self, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 }

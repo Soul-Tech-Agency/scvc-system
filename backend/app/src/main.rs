@@ -31,7 +31,8 @@ use crate::adapters::{
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{
-    AuditPartitionsJob, AuthCleanupJob, Job, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
+    AuditPartitionsJob, AuthCleanupJob, Job, NotificationRetentionJob, TicketAlertsJob,
+    TicketStockJob, UnconfirmedUsersJob,
 };
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
@@ -170,6 +171,9 @@ async fn run(
         ))),
         Arc::new(TicketAlertsJob::new(
             weighing::alert_awaiting_tickets_usecase(pool.clone()),
+        )),
+        Arc::new(NotificationRetentionJob::new(
+            notification::purge_old_deliveries_usecase(pool.clone()),
         )),
     ];
 

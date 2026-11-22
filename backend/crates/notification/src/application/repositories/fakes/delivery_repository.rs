@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use uuid::Uuid;
@@ -36,6 +37,31 @@ impl FakeDeliveries {
 
 #[async_trait]
 impl DeliveryRepository for FakeDeliveries {
+    async fn purge_sent_before(
+        &self,
+        before: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<u64, RepositoryError> {
+        let mut state = self.state();
+        let mut ids: Vec<(DateTime<Utc>, Uuid)> = state
+            .deliveries
+            .iter()
+            .filter(|d| d.sent_at() < before)
+            .map(|d| (d.sent_at(), d.id()))
+            .collect();
+        ids.sort();
+        ids.truncate(usize::try_from(limit).unwrap());
+        state
+            .deliveries
+            .retain(|d| !ids.contains(&(d.sent_at(), d.id())));
+        Ok(ids.len() as u64)
+    }
+
+    async fn record_action(&self, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        self.state().actions.push(action.clone());
+        Ok(())
+    }
+
     async fn is_processed(&self, inbox: &InboxEntry) -> Result<bool, RepositoryError> {
         Ok(self.state().inbox.contains(inbox))
     }

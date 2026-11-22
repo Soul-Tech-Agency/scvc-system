@@ -307,3 +307,59 @@ mod qa_tests {
         );
     }
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_daily_purge_deletes_deliveries_older_than_ninety_days_with_one_action(pool: PgPool) {
+    create_outbox(&pool).await;
+    let repository = PgDeliveryRepository::new(pool.clone());
+    let now = chrono::Utc::now();
+    let sent = |days: i64| {
+        let mut delivery = fields(Uuid::now_v7(), Uuid::now_v7(), Channel::Email);
+        delivery.sent_at = now - chrono::Duration::days(days);
+        Delivery::new(delivery).unwrap()
+    };
+    let old = saved(&repository, sent(91)).await;
+    let older = saved(&repository, sent(400)).await;
+    let recent = saved(&repository, sent(89)).await;
+    sqlx::query("DELETE FROM outbox.events")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let response = crate::purge_old_deliveries_usecase(pool.clone())
+        .handle(
+            &Caller::system(None),
+            crate::PurgeOldDeliveriesRequest { now },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.deliveries, 2);
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM notification.deliveries")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, vec![recent.id()]);
+    assert!(!left.contains(&old.id()) && !left.contains(&older.id()));
+    let payloads: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox.events WHERE event_type = 'ActionPerformed'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(
+        payloads[0]["payload"]["action"],
+        json!("notification.delivery.purge_old")
+    );
+    assert_eq!(payloads[0]["payload"]["after"], json!({ "deliveries": 2 }));
+    let index: Option<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = 'notification' \
+         AND indexname = 'deliveries_sent_at_idx'",
+    )
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    assert!(index.is_some());
+}
