@@ -16,9 +16,12 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 | #0 PO decisions in docs | Product Owner (w6, account 1) | implemented | agent/w6 675644cb | — | user asked it to merge the branches locally and run security-qa on the whole slice; next batch: backend/CLAUDE.md PostgreSQL 15+ → 16 |
 | Tax calculator (Receita Federal CBS/IBS/IS), backlog #26 | Product Owner (w6) + Software Architect (w1) | specified, direction decided (decisions.md 2026-11-21); rules in fiscal CLAUDE.md, tax-rules.md, #26 spec; study with both calculators and gateway draft | agent/w6 4ec70f8d, agent/w1 1ce6a631 | fiscal pending 1, 4–7 (accountant: CST/cClassTrib per case, Simples inputs, 2027 rates, place of operation, failure handling); T1–T9 | after wave 2, with #11/#12: ux-ui-designer, then backend |
 
-| Home dashboard #27 + partner CNPJs #28 | Product Owner (w6, account 1) | specified, questions to the user (dashboard 1–20, CNPJs 2–16) | agent/w6 6ee7c0ee | user answers | answers back to PO; then designer (dashboard slice A) and Architect |
+| Home dashboard #27, partner CNPJs #28, purchase to be fixed #29 | Product Owner (w6, account 1) | #27 decided; #28 decided except Q17–Q18; #29 specified with F1–F15; decisions of 2026-11-22 in docs | agent/w6 ae4d06b3 (not on main) | producer negative balance contradiction; #28 Q17–Q18; #29 F1–F15 | merge agent/w6 into main; designer (#27 slice A); Architect (dashboard module, my-permissions read) |
 | Design system + screens (slice #0, wave 1, wave 2) | Product Designer (design1, account 3) | specified: design system, slice #0, wave 1 (d961613e), wave 2 (0973b0ea); #10 contracts reserved | agent/design1 0973b0ea | design Q19–Q51 (design-system.md section 12); #27/#28 wait for user answers | Software Architect: API gaps (Q19, Q23–Q28, Q40–Q51); user: copy texts and Q25, Q31; then frontend-dev |
-| Frontend API gaps, class (a) deltas (docs/architecture/frontend-api-gaps.md) | Dev A (w32), Dev C (w33), Dev D (w36); assembly Dev B (w3) | QA verified, reviewed (Code Reviewer approved the assembly delta), Database Architect approved; assembled on main: fmt, clippy, 1222 tests, 256 DB tests, openapi.json up to date | agent/w3 9770e433 | `ids` filters wait for U1, audit actor name for U2, freight trip date for U3, cancel texts for U4 | merge into main waits for the user's authorization (no push) |
+
+## Published
+
+main 7480814d pushed to origin on 2026-11-22 (all checks green, secret scan of the full history clean).
 
 ## Infrastructure note (2026-11-21 23:15)
 
@@ -30,18 +33,17 @@ The `auto` nodes relaunched at 17:22 took new names w25–w30 (empty branches at
 
 ## Questions for the user (morning)
 
-0. Push main to GitHub? (merge of slice #0, wave 1 and wave 2 into main authorized on 2026-11-21, no push)
 
-1. Allow the CDLA-Permissive-2.0 license for `webpki-roots` only (Mozilla root certificates, needed by sqlx TLS), and 0BSD for `quoted_printable` only (needed by lettre for e-mail)?
+1. (decided 2026-11-22: accepted) Allow the CDLA-Permissive-2.0 license for `webpki-roots` only (Mozilla root certificates, needed by sqlx TLS), and 0BSD for `quoted_printable` only (needed by lettre for e-mail)?
 2. Who issued the production Postgres TLS certificate? A private CA or self-signed one needs `sslrootcert`.
-3. Response time of `POST /auth/codes` can reveal an account: accept (sign-up already reveals it) or equalize?
-4. Partner search by part of the name: install `pg_trgm` in the shared production database when needed, or keep it without an index?
-5. Integration key name: maximum length (security suggests 100 characters)?
-6. (Security, high, before member registration) Sign-up does not verify e-mail and phone, and member registration finds users by contact. Confirm both contacts at sign-up, or store email_verified_at / phone_verified_at and accept only verified contacts?
-7. (Security, low, before production) `POST /me/purge` deletes the account with the session alone: require a confirmation code like the company purge?
-8. Audit of a request to an unknown route stores the raw path (may contain e-mail or CPF): store a fixed marker instead?
-9. Text of the 405 response (wrong HTTP method): temporarily "Requisição inválida." with code `method_not_allowed`; confirm or give the final text.
-10. Confirm: permissions left out of the catalog are kept, never deleted (decided by the Maestro to avoid data loss).
+3. (decided 2026-11-22) Response time of `POST /auth/codes` can reveal an account: accept (sign-up already reveals it) or equalize?
+4. (decided 2026-11-22) Partner search by part of the name: install `pg_trgm` in the shared production database when needed, or keep it without an index?
+5. (decided 2026-11-22) Integration key name: maximum length (security suggests 100 characters)?
+6. (decided 2026-11-22) (Security, high, before member registration) Sign-up does not verify e-mail and phone, and member registration finds users by contact. Confirm both contacts at sign-up, or store email_verified_at / phone_verified_at and accept only verified contacts?
+7. (decided 2026-11-22) (Security, low, before production) `POST /me/purge` deletes the account with the session alone: require a confirmation code like the company purge?
+8. (decided 2026-11-22) Audit of a request to an unknown route stores the raw path (may contain e-mail or CPF): store a fixed marker instead?
+9. (decided 2026-11-22) Text of the 405 response (wrong HTTP method): temporarily "Requisição inválida." with code `method_not_allowed`; confirm or give the final text.
+10. (decided 2026-11-22) Confirm: permissions left out of the catalog are kept, never deleted (decided by the Maestro to avoid data loss).
 11. Inventory rule error texts (pt-BR): provisional texts in `docs/architecture/wave-1-contract.md` section 9; approve or rewrite.
 12. Average cost in stock balances: unit and rounding (recommended: cents per kg, L or unit, half up, display only). Built provisionally with the recommendation.
 13. Will slice #0 go to production before wave 1? (Either way, audit partitions start at 2026-11.)
