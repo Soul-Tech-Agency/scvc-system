@@ -686,6 +686,7 @@ mod tests {
 
         let expected = [
             "party.UserConfirmed",
+            "party.ContactVerified",
             "auth.UserRegistered",
             "auth.UserRemoved",
             "auth.UserPurged",
