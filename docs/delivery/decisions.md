@@ -212,3 +212,15 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **Home dashboard #27:** questions 1–20 answered with the recommended options.
 - **Partner CNPJs #28:** questions 2 and 4–16 answered with the recommended options. Q3: several CNPJs of the same root and the same CPF with different state registrations are allowed, but not CPFs of different people in one partner. Rejected: any CNPJ or CPF mixed.
 - **Fixation:** yes, a purchase contract "a fixar" with partial fixations, for producers. Changes the decided rules of #10; sent to the Product Owner to specify.
+
+## 2026-11-22: Security and infrastructure, board questions 3–10 (user)
+
+- **3:** the response time of `POST /auth/codes` may reveal an account; accepted (sign-up already reveals it). Rejected: equalize.
+- **4:** partner search by part of the name stays without an index; install `pg_trgm` in production only when it gets slow.
+- **5:** integration key name: at most 100 characters.
+- **6:** store `email_verified_at` / `phone_verified_at`; member registration accepts only verified contacts. Rejected: confirm both contacts at sign-up.
+- **7:** `POST /me/purge` requires a confirmation code, like the company purge.
+- **8:** the audit of a request to an unknown route stores a fixed marker instead of the raw path.
+- **9:** 405 text "Requisição inválida.", code `method_not_allowed`, final.
+- **10:** permissions left out of the catalog are kept, never deleted.
+- Question 2 (who issued the production Postgres TLS certificate) is informational and stays open.
