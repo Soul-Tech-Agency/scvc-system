@@ -6,7 +6,6 @@ use uuid::Uuid;
 use super::{action, registered, saved_harvest, saved_product, single};
 use crate::application::queries::{
     BalanceKey, find_balances, find_harvests, find_products, find_products_including_removed,
-    owner_has_stock,
 };
 use crate::application::repositories::ProductRepository;
 use crate::enterprise::entities::harvest::tests::soybean_2025;
@@ -135,50 +134,5 @@ async fn find_balances_answers_every_key_with_zero_when_missing(pool: PgPool) {
             .await
             .unwrap()
             .is_empty()
-    );
-}
-
-#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
-#[ignore = "needs the local Postgres (DATABASE_URL)"]
-async fn owner_has_stock_is_true_only_for_a_balance_other_than_zero(pool: PgPool) {
-    let company_id = Uuid::now_v7();
-    let grain = saved_product(&pool, soybean(company_id)).await;
-    let holder = Uuid::now_v7();
-    let emptied = Uuid::now_v7();
-    registered(
-        &pool,
-        single(
-            MovementKind::Entry,
-            company_id,
-            grain.id(),
-            Some(holder),
-            None,
-            42,
-            0,
-        ),
-    )
-    .await;
-    sqlx::query(
-        "INSERT INTO inventory.stock_balances (company_id, product_id, owner_id, harvest_id, quantity, value) \
-         VALUES ($1, $2, $3, NULL, 0, 0)",
-    )
-    .bind(company_id)
-    .bind(grain.id())
-    .bind(emptied)
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    assert!(owner_has_stock(&pool, company_id, holder).await.unwrap());
-    assert!(!owner_has_stock(&pool, company_id, emptied).await.unwrap());
-    assert!(
-        !owner_has_stock(&pool, company_id, Uuid::now_v7())
-            .await
-            .unwrap()
-    );
-    assert!(
-        !owner_has_stock(&pool, Uuid::now_v7(), holder)
-            .await
-            .unwrap()
     );
 }

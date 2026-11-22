@@ -15,7 +15,7 @@ pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::queries::{
     BalanceKey, HarvestSummary, ProductSummary, find_balances, find_harvests, find_products,
-    find_products_including_removed, owner_has_stock,
+    find_products_including_removed,
 };
 pub use infra::http::ApiDoc;
 
