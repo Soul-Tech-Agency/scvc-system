@@ -217,7 +217,7 @@ Actions on one's own user don't depend on company permissions.
 | get / list | owner or `partner:read` | `list` filters (the name search has no index: decided 2026-11-22, board question 4, `pg_trgm` is installed in production only when it gets slow, through the Database Architect): `type`; `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation); and `ids`, a comma-separated list of at most 100 UUIDs (more, or a value that isn't a UUID, is `DomainError::Invalid` with field `ids`; parsed by the kernel's shared helper). Decided (2026-11-22, U1): with `ids`, removed partners are returned too, with `deleted_at` set, so history screens show the name with "(excluído)"; without `ids`, `list` keeps ignoring removed partners. A purged partner is gone and is simply absent |
 | update | owner or `partner:update` | same rules as `register`; also adds, changes, removes, and marks main the partner's establishments (see A partner's several CNPJs) |
 | remove | owner or `partner:delete` | |
-| purge | owner only | deletes his establishments too; publishes `PartnerPurged` |
+| purge | owner only | blocked while the partner owns stock in the company, any balance other than 0, read through the `StockDirectory` port (decided 2026-11-22, board question 25: `DomainError::Rule` with code `partner_has_stock`, "O parceiro ainda tem saldo em estoque.", provisional text); deletes his establishments too; publishes `PartnerPurged` |
 
 ## Routes
 
@@ -297,6 +297,14 @@ The platform doesn't keep a purged company's data: the owner who asks gets a .zi
 - There is no `MemberRepository` for writes. Members are saved by the `CompanyRepository`, together with the company.
 - Operations that change members (add, change role, remove, purge) load the `Company` with its members, apply the change through the entity's methods, which enforce the owner rule, and save with version control (see Concurrency in `backend/CLAUDE.md`).
 - Removing or purging a user checks all of the user's companies before writing anything, and writes everything in a single transaction.
+
+## Ports
+
+Reads this module needs from other modules (see Queries between modules in `backend/CLAUDE.md`).
+
+| Port | Methods | `app` implements it with |
+|---|---|---|
+| `StockDirectory` | `owner_has_stock(company_id, partner_id)`: whether the partner owns any balance other than 0 | `inventory::owner_has_stock` |
 
 ## Public queries
 

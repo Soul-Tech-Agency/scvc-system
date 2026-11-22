@@ -47,7 +47,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 ## Why this order
 
 - The foundation and its two small features (#1, #2) come first: nothing works without users, companies, and login.
-- Notifications and the audit (#3, #4) make the foundation usable in production.
+- Notifications and the audit (#3, #4) make the foundation usable in production. Slice #0 and wave 1 (#0 to #5) go to production together, in one deploy (decided 2026-11-22, board question 13).
 - Stock (#5) comes before the scale (#6), which posts into it; correcting tickets and avulsa weighings (#7, #8) are small and remove the first operational pain at the scale.
 - Finance (#9) and contracts (#10) follow the stock; contracts are decided, and a purchase contract a fixar with partial fixations (#29) will change them once its questions are answered.
 - Fiscal (#11, #12) can be built and tested in homologation; production waits for the accountant's values. The certificate warning (#13) is small and protects the issuing.

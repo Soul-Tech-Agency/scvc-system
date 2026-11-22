@@ -67,7 +67,7 @@ Rules in [finance, Installment](../../../backend/crates/finance/CLAUDE.md#instal
 Rules in [inventory, StockBalance](../../../backend/crates/inventory/CLAUDE.md#stockbalance), [Stock and owners](../../../backend/crates/inventory/CLAUDE.md#stock-and-owners), [Quantities](../../../backend/crates/inventory/CLAUDE.md#quantities).
 
 - **AC-19** Given balances of `Grain` products, then the metrics are, per product, the total quantity in the company, split into "Próprio" (`owner_id` `None`) and "De terceiros" (every partner), all harvests and sem safra together, in sacas with one decimal (Q2, Q4).
-- **AC-20** Given a product whose balances are all zero, or a removed product, then it doesn't appear in lists and charts (provisional; the same choice as the open board question 21 on `GET /stock-balances`); a card over that one product: Q17.
+- **AC-20** Given a product whose balances are all zero, or a removed product, then it doesn't appear in lists and charts (board question 21, decided 2026-11-22: the same default as `GET /stock-balances`); a card over that one product: Q17.
 - **AC-21** Given no grain in stock, then a card of stock shows "Nenhum grão em estoque."
 - **AC-22** Given products outside `Grain` (inputs), then they have no metric (Q2).
 
@@ -171,4 +171,3 @@ All decided by the user on 2026-11-22 with the recommended options. The numberin
 - **Architect:** a new module `dashboard` (Q20): each user's layout per company and the company default, with a version for AC-34, deleted with the membership, the user's purge, and the company's purge (AC-35), not exported. Its place and storage are the Architect's and the backend's choice.
 - **`party` / `auth`:** the read of the member's own membership (Q8), written in [party, The member's own membership](../../../backend/crates/party/CLAUDE.md#the-members-own-membership).
 - **Summary reads** (AC-43), written in each module's doc: [weighing, Ticket usecases](../../../backend/crates/weighing/CLAUDE.md#ticket-1) (`summary`), [finance, Title usecases](../../../backend/crates/finance/CLAUDE.md#title-1) (`summary`), [inventory, StockBalance usecases](../../../backend/crates/inventory/CLAUDE.md#stockbalance-1) (`summary`).
-- **Still open elsewhere:** AC-20 follows open board question 21 (products with all balances zero on `GET /stock-balances`).
