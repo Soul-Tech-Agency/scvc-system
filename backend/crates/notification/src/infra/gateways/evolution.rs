@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use shared_kernel::UseCaseError;
+use url::Host;
 
 use super::{TIMEOUT, gateway_error};
 use crate::application::gateways::message_gateway::{Message, MessageGateway};
@@ -55,8 +56,16 @@ impl EvolutionGateway {
     pub fn new(config: EvolutionConfig) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let url =
             Url::parse(&config.api_url).map_err(|_| "EVOLUTION_API_URL is not a valid URL")?;
-        if url.scheme() != "https" {
-            return Err("EVOLUTION_API_URL must use https".into());
+        let allowed = match url.scheme() {
+            "https" => true,
+            "http" => is_internal_host(&url),
+            _ => false,
+        };
+        if !allowed {
+            return Err(
+                "EVOLUTION_API_URL must use https, or http only for an internal network host"
+                    .into(),
+            );
         }
         if !url.username().is_empty() || url.password().is_some() {
             return Err("EVOLUTION_API_URL must not carry a user or password".into());
@@ -73,12 +82,23 @@ impl EvolutionGateway {
             .map_err(|_| "EVOLUTION_API_URL cannot be a base URL")?
             .pop_if_empty()
             .extend(["message", "sendText", instance.as_str()]);
-        let client = Client::builder().timeout(TIMEOUT).build()?;
+        let client = Client::builder()
+            .timeout(TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
         Ok(Self {
             client,
             url,
             instance_token,
         })
+    }
+}
+
+fn is_internal_host(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => !name.contains('.'),
+        Some(Host::Ipv4(address)) => address.is_loopback() || address.is_private(),
+        Some(Host::Ipv6(_)) | None => false,
     }
 }
 
@@ -102,6 +122,12 @@ impl MessageGateway for EvolutionGateway {
             .await
             .and_then(reqwest::Response::error_for_status)
             .map_err(|error| gateway_error(SERVICE, error.without_url()))?;
+        if !response.status().is_success() {
+            return Err(gateway_error(
+                SERVICE,
+                format!("unexpected status {}", response.status().as_u16()),
+            ));
+        }
         let id = response
             .json::<SendTextResponse>()
             .await
@@ -150,6 +176,14 @@ mod tests {
     }
 
     async fn server(status: &'static str, body: &'static str) -> (String, JoinHandle<String>) {
+        responder(status, String::new(), body).await
+    }
+
+    async fn responder(
+        status: &'static str,
+        headers: String,
+        body: &'static str,
+    ) -> (String, JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
@@ -178,7 +212,7 @@ mod tests {
                 }
             }
             let response = format!(
-                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\n{headers}content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
             socket.write_all(response.as_bytes()).await.unwrap();
@@ -206,6 +240,33 @@ mod tests {
                 "number": "5514999999999",
                 "text": "123456 é o seu código de acesso ao Armazém."
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_a_failed_send_and_is_never_followed() {
+        let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let location = format!(
+            "location: http://{}/message/sendText/armazem\r\n",
+            elsewhere.local_addr().unwrap()
+        );
+        let (url, handle) = responder("302 Found", location, "").await;
+        let gateway = local(&url);
+
+        let result = gateway.send(&message()).await;
+
+        handle.await.unwrap();
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Gateway {
+                service: "evolution",
+                ..
+            })
+        ));
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), elsewhere.accept())
+                .await
+                .is_err()
         );
     }
 
@@ -248,14 +309,46 @@ mod tests {
     }
 
     #[test]
+    fn new_accepts_http_for_an_internal_network_host() {
+        for url in [
+            "http://evolution:8080",
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://127.255.0.1",
+            "http://10.0.0.5:8080",
+            "http://172.16.0.1",
+            "http://172.31.255.254",
+            "http://192.168.1.20:8080",
+        ] {
+            assert!(
+                EvolutionGateway::new(config(url.into())).is_ok(),
+                "{url} should be accepted"
+            );
+        }
+    }
+
+    #[test]
     fn new_rejects_a_url_that_is_not_https() {
         for url in [
             "http://evolution.example.com",
+            "http://evolution.local",
+            "http://localhost.",
+            "http://172.32.0.1",
+            "http://172.15.255.255",
+            "http://192.169.0.1",
+            "http://11.0.0.1",
+            "http://8.8.8.8",
+            "http://[::1]:8080",
             "ftp://evolution.example.com",
+            "ftp://evolution",
         ] {
             let error = EvolutionGateway::new(config(url.into())).err().unwrap();
 
-            assert_eq!(error.to_string(), "EVOLUTION_API_URL must use https");
+            assert_eq!(
+                error.to_string(),
+                "EVOLUTION_API_URL must use https, or http only for an internal network host",
+                "{url} should be rejected"
+            );
         }
     }
 

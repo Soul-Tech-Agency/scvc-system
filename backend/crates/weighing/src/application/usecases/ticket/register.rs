@@ -64,12 +64,6 @@ pub(crate) struct RegisterTicketUseCase {
 }
 
 fn draft(actor: &Actor, request: RegisterTicketRequest) -> Result<TicketDraft, DomainError> {
-    if request.third_party == Some(true) {
-        return Err(DomainError::invalid(
-            "third_party",
-            "Pesagens avulsas ainda não são aceitas.",
-        ));
-    }
     let participants = request
         .participants
         .unwrap_or_default()
@@ -306,6 +300,28 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn skips_a_third_party_ticket_even_with_its_links_complete() {
+        let fake = FakeWeighing::new();
+        let company = Uuid::now_v7();
+        let scale = fake.add_scale(scale(company));
+        let usecase = RegisterTicketUseCase::new(fake.clone());
+        usecase
+            .handle(&key(company), request(scale.id(), "1"))
+            .await
+            .unwrap();
+        fake.link_product("12", Some(Uuid::now_v7()));
+        fake.link_participant(PartnerType::Producer, Some(Uuid::now_v7()), false);
+        let mut request = request(scale.id(), "900");
+        request.third_party = Some(true);
+
+        let ticket = usecase.handle(&key(company), request).await.unwrap().data;
+
+        assert!(ticket.third_party());
+        assert_eq!(ticket.stock().status, StockStatus::Skipped);
+        assert!(fake.events().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_resend_with_the_same_data_returns_the_ticket_as_it_is_now() {
         let fake = FakeWeighing::new();
         let company = Uuid::now_v7();
@@ -378,13 +394,11 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn rejects_third_party_bad_values_and_a_missing_permission() {
+    async fn rejects_bad_values_and_a_missing_permission() {
         let fake = FakeWeighing::new();
         let company = Uuid::now_v7();
         let scale = fake.add_scale(scale(company));
         let usecase = RegisterTicketUseCase::new(fake.clone());
-        let mut third_party = request(scale.id(), "1");
-        third_party.third_party = Some(true);
         let mut direction = request(scale.id(), "2");
         direction.direction = "in".into();
         let mut partner_type = request(scale.id(), "3");
@@ -392,7 +406,6 @@ pub(crate) mod tests {
         let mut false_third_party = request(scale.id(), "4");
         false_third_party.third_party = Some(false);
 
-        let third_party = usecase.handle(&key(company), third_party).await;
         let direction = usecase.handle(&key(company), direction).await;
         let partner_type = usecase.handle(&key(company), partner_type).await;
         let forbidden = usecase
@@ -402,7 +415,6 @@ pub(crate) mod tests {
             )
             .await;
 
-        assert_eq!(invalid_field(&third_party), Some("third_party"));
         assert_eq!(invalid_field(&direction), Some("direction"));
         assert_eq!(invalid_field(&partner_type), Some("partner_type"));
         assert!(is_forbidden(&forbidden));
