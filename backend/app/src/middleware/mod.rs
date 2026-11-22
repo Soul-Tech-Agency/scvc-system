@@ -28,8 +28,7 @@ pub use sources::{AuthAuthenticator, PartyCompanyAccess};
 
 use crate::config::{ClientIpHeader, Config};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ActiveCompanyKind(pub CompanyKind);
+pub use shared_kernel::http::ActiveCompanyKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionIdentity {

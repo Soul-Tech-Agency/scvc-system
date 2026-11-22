@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use shared_kernel::events::EventSubscriber;
-use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use sqlx::{Acquire, PgPool, Postgres};
 
 pub use application::config::AuthConfig;
@@ -36,9 +36,10 @@ pub fn router(
     pool: PgPool,
     users: Arc<dyn UserDirectory>,
     permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
     config: AuthConfig,
 ) -> Router {
-    infra::http::router(pool, users, permission_catalog, config)
+    infra::http::router(pool, users, permission_catalog, permission_kinds, config)
 }
 
 pub fn subscribers(pool: PgPool, config: AuthConfig) -> Vec<Arc<dyn EventSubscriber>> {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::routing::{get, post};
 use serde::{Deserialize, Deserializer};
+use shared_kernel::value_objects::PermissionKinds;
 use sqlx::PgPool;
 use utoipa::{IntoParams, OpenApi};
 
@@ -97,6 +98,7 @@ pub(crate) type State = axum::extract::State<Arc<UseCases>>;
 pub(crate) fn router(
     pool: PgPool,
     permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
     stock: Arc<dyn StockDirectory>,
 ) -> Router {
     let users = Arc::new(PgUserRepository::new(
@@ -130,6 +132,7 @@ pub(crate) fn router(
             companies.clone(),
             members.clone(),
             permission_catalog,
+            permission_kinds,
         ),
         remove_member: member::remove::RemoveMemberUseCase::new(companies.clone(), members.clone()),
         purge_member: member::purge::PurgeMemberUseCase::new(companies, members),

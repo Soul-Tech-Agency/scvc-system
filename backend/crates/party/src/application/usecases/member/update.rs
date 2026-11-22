@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::Permission;
+use shared_kernel::value_objects::{Permission, PermissionKinds};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -23,6 +23,7 @@ pub(crate) struct UpdateMemberUseCase {
     company_repository: Arc<dyn CompanyRepository>,
     member_repository: Arc<dyn MemberRepository>,
     permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
 }
 
 impl UpdateMemberUseCase {
@@ -30,11 +31,13 @@ impl UpdateMemberUseCase {
         company_repository: Arc<dyn CompanyRepository>,
         member_repository: Arc<dyn MemberRepository>,
         permission_catalog: Arc<[&'static str]>,
+        permission_kinds: PermissionKinds,
     ) -> Self {
         Self {
             company_repository,
             member_repository,
             permission_catalog,
+            permission_kinds,
         }
     }
 
@@ -63,6 +66,11 @@ impl UpdateMemberUseCase {
                 .collect::<Result<Vec<_>, _>>()?,
             None => target.permissions().to_vec(),
         };
+        self.permission_kinds.check_new_grants(
+            &permissions,
+            target.permissions(),
+            company.kind(),
+        )?;
 
         if !actor.is_owner() {
             if target.role() == Role::Owner || role == Role::Owner {
@@ -119,8 +127,23 @@ mod tests {
         CATALOG, is_forbidden, is_not_found, owner, restricted, rule_code,
     };
 
+    const GRAIN_MERCHANT_ONLY: &str = "scale:read";
+
     fn usecase(setup: &Setup) -> UpdateMemberUseCase {
-        UpdateMemberUseCase::new(setup.fake.clone(), setup.fake.clone(), CATALOG.into())
+        let kinds = PermissionKinds::new([(
+            GRAIN_MERCHANT_ONLY,
+            &[shared_kernel::value_objects::CompanyKind::GrainMerchant][..],
+        )]);
+        UpdateMemberUseCase::new(
+            setup.fake.clone(),
+            setup.fake.clone(),
+            CATALOG
+                .iter()
+                .copied()
+                .chain([GRAIN_MERCHANT_ONLY])
+                .collect(),
+            kinds,
+        )
     }
 
     fn grant(setup: &Setup, permissions: &[&str]) -> UpdateMemberRequest {
@@ -386,5 +409,60 @@ mod tests {
             .await;
 
         assert!(is_not_found(&result));
+    }
+
+    #[tokio::test]
+    async fn rejects_a_new_permission_of_another_company_kind() {
+        let setup = setup(Role::Restricted);
+
+        let result = usecase(&setup)
+            .handle(
+                &owner_actor(&setup),
+                grant(&setup, &["partner:read", GRAIN_MERCHANT_ONLY]),
+            )
+            .await;
+
+        assert_eq!(rule_code(&result), Some("permission_not_for_company_kind"));
+        assert!(setup.fake.actions().is_empty());
+        assert!(
+            setup
+                .stored()
+                .member(setup.member_id)
+                .unwrap()
+                .permissions()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn accepts_a_stored_permission_of_another_company_kind_when_resent() {
+        let setup = setup(Role::Restricted);
+        let mut company = setup.stored();
+        company
+            .change_member_access(
+                setup.member_id,
+                Role::Restricted,
+                vec![Permission::new(GRAIN_MERCHANT_ONLY, &[GRAIN_MERCHANT_ONLY]).unwrap()],
+            )
+            .unwrap();
+        setup.fake.state().companies = vec![company];
+
+        let details = usecase(&setup)
+            .handle(
+                &owner_actor(&setup),
+                grant(&setup, &[GRAIN_MERCHANT_ONLY, "partner:read"]),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let granted: Vec<&str> = details
+            .member
+            .permissions()
+            .iter()
+            .map(Permission::as_str)
+            .collect();
+        assert!(granted.contains(&GRAIN_MERCHANT_ONLY));
+        assert!(granted.contains(&"partner:read"));
     }
 }
