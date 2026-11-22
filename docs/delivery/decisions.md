@@ -241,3 +241,23 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **23:** a transfer between companies is visible in the destination company's audit too.
 - **24:** the Evolution API URL may use http only for internal network hosts; https otherwise. The actual production URL is still to be given.
 - **25:** purging a partner is blocked while they own stock (nonzero balance).
+
+## 2026-11-22: Weighing and finance, board questions 26–42 (user, recommended options)
+
+- **26:** tickets flagged `third_party` before #8 are skipped by #6 (never in stock). Rejected: 422 until #8.
+- **27:** the 30 weighing/finance error texts in wave-2-contract.md section 10 approved.
+- **28:** an input purchase inventory can't register gets a rejection event; finance cancels the purchase and its payable title, or marks it Reverted if already settled.
+- **29:** ticket rejection texts approved: "A quantidade do ticket é inválida." and "O cliente do ticket não está cadastrado nesta empresa."
+- **30:** a scale ticket has at most one active freight (unique partial index).
+- **31:** purchase registration priced by the lousa goes inside the finance settings lock. Rejected: accept the race.
+- **32:** registering a lousa may answer 409 when a producer sale of the same product arrives at the same moment; accepted, the user repeats it.
+- **33:** `GET /finance/settings` requires a finance permission.
+- **34:** descriptions of manual transactions (register, remove, account transfer) are personal data, anonymized like a title's description.
+- **35:** the settlement transaction keeps copying the title's description, treated as personal data.
+- **36:** member and integration-key registration refuse permissions of modules that don't apply to the company kind.
+- **37:** once set, a sale's buyer can't go back to null; a producer sale from a Transfer always has its buyer.
+- **38:** only the Exit producer sale can be canceled; the Transfer one can't.
+- **39:** a purchase or sale that rounds to R$ 0,00 is Priced with no title (confirmed).
+- **40:** `drying_cleaning_fee_per_sack` can't go back to null once defined; 0 is used instead.
+- **41:** reversing a settlement in a removed account is refused with a clear rule ("Restaure a conta antes de estornar esta baixa."). Rejected: allow it.
+- **42:** updating a freight whose title has settlements answers `title_has_settlements`; a freight whose ticket was reversed answers not found (intended).
