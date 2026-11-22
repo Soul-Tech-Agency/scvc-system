@@ -367,12 +367,8 @@
               "null"
             ]
           },
-          "anonymized_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
+          "anonymized": {
+            "type": "boolean"
           },
           "before": {
             "type": [
@@ -431,7 +427,8 @@
           "entity_id",
           "personal_fields",
           "subject_ids",
-          "occurred_at"
+          "occurred_at",
+          "anonymized"
         ],
         "type": "object"
       },
@@ -2946,12 +2943,8 @@
               "null"
             ]
           },
-          "anonymized_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
+          "anonymized": {
+            "type": "boolean"
           },
           "company_id": {
             "format": "uuid",
@@ -3011,7 +3004,8 @@
           "params",
           "status",
           "duration_ms",
-          "occurred_at"
+          "occurred_at",
+          "anonymized"
         ],
         "type": "object"
       },

@@ -80,16 +80,20 @@ impl AnonymizeRecordsUseCase {
         let mut request_records = 0;
         if subject.kind() == SubjectKind::User {
             request_records +=
-                anonymize_requests(self.request_record_repository.as_ref(), &subject).await?;
+                anonymize_requests(self.request_record_repository.as_ref(), &subject)
+                    .await?
+                    .records;
             request_records += clear_sign_in_requests(
                 self.request_record_repository.as_ref(),
                 subject.subject_id(),
             )
-            .await?;
+            .await?
+            .records;
         }
 
-        let change_records =
-            anonymize_changes(self.change_record_repository.as_ref(), &subject).await?;
+        let change_records = anonymize_changes(self.change_record_repository.as_ref(), &subject)
+            .await?
+            .records;
 
         let action = ActionPerformed::new(
             caller,
@@ -140,6 +144,36 @@ mod tests {
                 subscriber: "audit.UserPurged",
             },
         }
+    }
+
+    #[tokio::test]
+    async fn a_batch_that_rewrites_nothing_does_not_stop_the_event() {
+        let fake = FakeAudit::new();
+        let user_id = Uuid::now_v7();
+        let stuck_change = record_about(&[user_id], Uuid::now_v7());
+        let stuck_request = record_by(user_id);
+        fake.state()
+            .stuck
+            .extend([stuck_change.id(), stuck_request.id()]);
+        fake.state().changes.push(stuck_change.clone());
+        fake.state().requests.push(stuck_request.clone());
+        let event_id = Uuid::now_v7();
+
+        let response = usecase(&fake)
+            .handle(
+                &Caller::system(None),
+                request(SubjectKind::User, user_id, event_id),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.request_records, 0);
+        assert_eq!(response.change_records, 0);
+        let state = fake.state();
+        assert_eq!(state.changes[0], stuck_change);
+        assert_eq!(state.requests[0], stuck_request);
+        assert!(state.inbox.contains(&(event_id, "audit.UserPurged")));
+        assert_eq!(state.actions.len(), 1);
     }
 
     #[tokio::test]

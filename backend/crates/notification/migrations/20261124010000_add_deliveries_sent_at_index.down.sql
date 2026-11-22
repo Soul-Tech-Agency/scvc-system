@@ -1,3 +1,2 @@
-SET LOCAL lock_timeout = '5s';
-
-DROP INDEX IF EXISTS notification.deliveries_sent_at_idx;
+-- no-transaction
+DROP INDEX CONCURRENTLY IF EXISTS notification.deliveries_sent_at_idx;

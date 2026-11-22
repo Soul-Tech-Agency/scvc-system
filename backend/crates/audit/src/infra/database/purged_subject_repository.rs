@@ -35,6 +35,7 @@ impl PurgedSubjectRow {
 #[derive(FromRow)]
 struct GroupedSubjectRow {
     subject_hash: String,
+    kind: String,
     replacement_id: Uuid,
     purged_at: DateTime<Utc>,
 }
@@ -124,22 +125,32 @@ impl PurgedSubjectRepository for PgPurgedSubjectRepository {
         Ok(true)
     }
 
-    async fn grouped(&self, limit: i64) -> Result<Vec<GroupedSubject>, RepositoryError> {
+    async fn grouped(
+        &self,
+        after: Option<&GroupedSubject>,
+        limit: i64,
+    ) -> Result<Vec<GroupedSubject>, RepositoryError> {
         Ok(sqlx::query_as::<_, GroupedSubjectRow>(
-            "SELECT subject_hash, replacement_id, purged_at FROM audit.purged_subjects \
-             WHERE kind = 'user' AND replacement_id IS NOT NULL \
-             ORDER BY purged_at, subject_hash LIMIT $1",
+            "SELECT subject_hash, kind, replacement_id, purged_at FROM audit.purged_subjects \
+             WHERE kind IN ('user', 'partner') AND replacement_id IS NOT NULL \
+               AND ($1::timestamptz IS NULL OR (purged_at, subject_hash) > ($1, $2::text)) \
+             ORDER BY purged_at, subject_hash LIMIT $3",
         )
+        .bind(after.map(|group| group.purged_at))
+        .bind(after.map(|group| group.subject_hash.as_str()))
         .bind(limit)
         .fetch_all(&self.pool)
         .await?
         .into_iter()
-        .map(|row| GroupedSubject {
-            subject_hash: row.subject_hash,
-            replacement_id: row.replacement_id,
-            purged_at: row.purged_at,
+        .map(|row| {
+            Ok(GroupedSubject {
+                kind: SubjectKind::from_str(&row.kind).map_err(corrupt)?,
+                subject_hash: row.subject_hash,
+                replacement_id: row.replacement_id,
+                purged_at: row.purged_at,
+            })
         })
-        .collect())
+        .collect::<Result<_, RepositoryError>>()?)
     }
 
     async fn ungroup(

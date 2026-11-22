@@ -45,7 +45,7 @@ WHERE company_id = $1
 const SAVE_ANONYMIZED: &str = "
 UPDATE audit.request_records r
 SET actor_id = u.actor_id, ip = NULL, user_agent = NULL,
-    anonymized_at = COALESCE(r.anonymized_at, u.anonymized_at)
+    anonymized_at = date_trunc('month', COALESCE(r.anonymized_at, u.anonymized_at), 'UTC')
 FROM UNNEST($1::uuid[], $2::timestamptz[], $3::timestamptz[], $4::uuid[])
   AS u(id, occurred_at, anonymized_at, actor_id)
 WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_id = $5";
@@ -53,7 +53,7 @@ WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_id = $5";
 const SAVE_CLEARED: &str = "
 UPDATE audit.request_records r
 SET ip = NULL, user_agent = NULL,
-    anonymized_at = COALESCE(r.anonymized_at, u.anonymized_at)
+    anonymized_at = date_trunc('month', COALESCE(r.anonymized_at, u.anonymized_at), 'UTC')
 FROM UNNEST($1::uuid[], $2::timestamptz[], $3::timestamptz[]) AS u(id, occurred_at, anonymized_at)
 WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_kind = 'anonymous'";
 
