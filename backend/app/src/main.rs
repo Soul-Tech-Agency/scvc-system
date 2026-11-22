@@ -24,7 +24,7 @@ use utoipa::OpenApi;
 use uuid::Uuid;
 
 use crate::adapters::{
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    AuditActorDirectory, InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyCompanyDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
     PartyRecipientDirectory, PartyUserDirectory, WeighingTicketDirectory,
 };
@@ -328,7 +328,10 @@ fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
             auth::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
-            audit::router(pool.clone()),
+            audit::router(
+                pool.clone(),
+                Arc::new(AuditActorDirectory::new(pool.clone())),
+            ),
             audit::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
