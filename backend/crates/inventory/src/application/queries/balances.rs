@@ -47,3 +47,19 @@ pub async fn find_balances(
     }
     Ok(balances)
 }
+
+pub async fn owner_has_stock(
+    pool: &PgPool,
+    company_id: Uuid,
+    owner_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    let exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances \
+         WHERE company_id = $1 AND owner_id = $2 AND quantity <> 0)",
+    )
+    .bind(company_id)
+    .bind(owner_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(exists)
+}

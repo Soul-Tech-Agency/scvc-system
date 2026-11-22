@@ -19,12 +19,14 @@ use crate::enterprise::entities::integration_key::IntegrationKey;
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterIntegrationKeyBody {
+    #[schema(max_length = 100)]
     pub name: String,
     pub permissions: Vec<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct UpdateIntegrationKeyBody {
+    #[schema(max_length = 100)]
     pub name: Option<String>,
     pub permissions: Option<Vec<String>>,
 }

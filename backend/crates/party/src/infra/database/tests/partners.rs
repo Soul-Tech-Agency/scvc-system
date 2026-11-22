@@ -256,6 +256,102 @@ async fn list_filters_by_type_and_search(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn list_by_ids_returns_removed_partners_of_the_company(pool: PgPool) {
+    create_outbox(&pool).await;
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let active = saved(
+        &repository,
+        Partner::new(
+            company_id,
+            PartnerFields {
+                name: "JOÃO Pereira".into(),
+                ..fields_with_document("52998224725")
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+    let mut removed = saved(
+        &repository,
+        Partner::new(
+            company_id,
+            PartnerFields {
+                name: "Transportes Rápidos".into(),
+                types: vec![PartnerType::Carrier],
+                ..fields_with_document("11222333000181")
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+    removed.remove(Utc::now());
+    repository
+        .update(&removed, &action(removed.id()))
+        .await
+        .unwrap();
+    let ids = vec![active.id(), removed.id(), Uuid::now_v7()];
+
+    let by_ids = repository
+        .list(
+            company_id,
+            &PartnerFilter {
+                ids: Some(ids.clone()),
+                ..PartnerFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+    let carriers = repository
+        .list(
+            company_id,
+            &PartnerFilter {
+                ids: Some(ids.clone()),
+                partner_type: Some(PartnerType::Carrier),
+                ..PartnerFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+    let elsewhere = repository
+        .list(
+            Uuid::now_v7(),
+            &PartnerFilter {
+                ids: Some(ids),
+                ..PartnerFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+    let without_ids = repository
+        .list(company_id, &PartnerFilter::default(), &page())
+        .await
+        .unwrap();
+
+    assert_eq!(by_ids.total, 2);
+    assert_eq!(
+        by_ids.items.iter().map(Partner::id).collect::<Vec<_>>(),
+        vec![removed.id(), active.id()]
+    );
+    assert!(by_ids.items[0].deleted_at().is_some());
+    assert_eq!(carriers.total, 1);
+    assert_eq!(carriers.items[0].id(), removed.id());
+    assert_eq!(elsewhere.total, 0);
+    assert_eq!(
+        without_ids
+            .items
+            .iter()
+            .map(Partner::id)
+            .collect::<Vec<_>>(),
+        vec![active.id()]
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
     create_outbox(&pool).await;
     let repository = PgPartnerRepository::new(pool.clone());

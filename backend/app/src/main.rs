@@ -316,7 +316,11 @@ fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
 
     Router::new()
         .merge(restrict_to_kinds(
-            party::router(pool.clone(), catalog.clone()),
+            party::router(
+                pool.clone(),
+                catalog.clone(),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+            ),
             party::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(

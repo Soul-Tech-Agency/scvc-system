@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer};
 use sqlx::PgPool;
 use utoipa::{IntoParams, OpenApi};
 
+use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::usecases::{company, member, partner, user};
 use crate::infra::database::{
     PgCompanyRepository, PgMemberRepository, PgPartnerRepository, PgUserRepository,
@@ -93,7 +94,11 @@ pub(crate) struct UseCases {
 
 pub(crate) type State = axum::extract::State<Arc<UseCases>>;
 
-pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
+pub(crate) fn router(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    stock: Arc<dyn StockDirectory>,
+) -> Router {
     let users = Arc::new(PgUserRepository::new(
         pool.clone(),
         permission_catalog.clone(),
@@ -133,7 +138,7 @@ pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> R
         get_partner: partner::get::GetPartnerUseCase::new(partners.clone()),
         update_partner: partner::update::UpdatePartnerUseCase::new(partners.clone()),
         remove_partner: partner::remove::RemovePartnerUseCase::new(partners.clone()),
-        purge_partner: partner::purge::PurgePartnerUseCase::new(partners),
+        purge_partner: partner::purge::PurgePartnerUseCase::new(partners, stock),
     });
 
     Router::new()

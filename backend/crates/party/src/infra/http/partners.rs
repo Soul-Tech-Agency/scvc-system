@@ -92,6 +92,7 @@ pub(crate) struct ListPartnersQuery {
     #[param(rename = "type")]
     partner_type: Option<PartnerType>,
     search: Option<String>,
+    ids: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -207,6 +208,7 @@ pub(crate) async fn list(
             ListPartnersRequest {
                 partner_type: query.partner_type,
                 search: query.search,
+                ids: query.ids,
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )
@@ -326,6 +328,7 @@ pub(crate) async fn remove(
         (status = 403, description = "Somente o dono", body = ErrorBody),
         (status = 404, description = "Não encontrado", body = ErrorBody),
         (status = 409, description = "Conflito", body = ErrorBody),
+        (status = 422, description = "`partner_has_stock`", body = ErrorBody),
         (status = 500, description = "Erro interno", body = ErrorBody),
     ),
     security(("session" = []), ("integration_key" = []))
