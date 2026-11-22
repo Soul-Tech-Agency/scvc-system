@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{action, registered, saved_harvest, saved_product, single};
 use crate::application::queries::{
     BalanceKey, find_balances, find_harvests, find_products, find_products_including_removed,
+    owner_has_stock,
 };
 use crate::application::repositories::ProductRepository;
 use crate::enterprise::entities::harvest::tests::soybean_2025;
@@ -134,5 +135,48 @@ async fn find_balances_answers_every_key_with_zero_when_missing(pool: PgPool) {
             .await
             .unwrap()
             .is_empty()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn owner_has_stock_only_with_a_balance_other_than_zero_in_the_company(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let other_company = Uuid::now_v7();
+    let grain = saved_product(&pool, soybean(company_id)).await;
+    let elsewhere = saved_product(&pool, soybean(other_company)).await;
+    let holder = Uuid::now_v7();
+    let emptied = Uuid::now_v7();
+    let outsider = Uuid::now_v7();
+    for (company, product_id, owner, quantity) in [
+        (company_id, grain.id(), holder, 42),
+        (company_id, grain.id(), emptied, 10),
+        (company_id, grain.id(), emptied, -10),
+        (other_company, elsewhere.id(), outsider, 5),
+    ] {
+        let kind = if quantity > 0 {
+            MovementKind::Entry
+        } else {
+            MovementKind::Exit
+        };
+        registered(
+            &pool,
+            single(kind, company, product_id, Some(owner), None, quantity, 0),
+        )
+        .await;
+    }
+
+    assert!(owner_has_stock(&pool, company_id, holder).await.unwrap());
+    assert!(!owner_has_stock(&pool, company_id, emptied).await.unwrap());
+    assert!(!owner_has_stock(&pool, company_id, outsider).await.unwrap());
+    assert!(
+        !owner_has_stock(&pool, company_id, Uuid::now_v7())
+            .await
+            .unwrap()
+    );
+    assert!(
+        owner_has_stock(&pool, other_company, outsider)
+            .await
+            .unwrap()
     );
 }
