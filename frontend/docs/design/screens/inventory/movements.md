@@ -51,7 +51,7 @@ Movimentos                                         [+ Registrar movimento]
 +---------------------------------------------------------------------------+
 ```
 
-- **Columns:** Data (`dd/MM/yyyy HH:mm` of `occurred_at`; the cell is the link that opens the detail), Tipo (kind badge, plus " · {purpose}" for a transfer), Produto, Dono, Safra (grain only; `–` otherwise), Quantidade (signed, with unit, `.num`; grain shows sacas in a second muted line), Origem (label from the table), row actions.
+- **Columns:** Data (`dd/MM/yyyy HH:mm` of `occurred_at`; the cell is the link that opens the detail), Tipo (kind badge, plus " · {purpose}" for a transfer), Produto, Dono, Safra (grain only; `–` otherwise), Quantidade (signed, with unit, `.num`; grain shows sacas in a second muted line; the sign is the movement's, not the balance's: movements never show "saldo negativo", that lives in `balances.md`), Origem (label from the table), row actions.
 - **Transfers** show both lines in the same row, the destination as a second line prefixed by `→` (with `sr-only` "para"). A line in another company shows "Outra empresa: {nome}" when the company is in the user's `GET /companies`, else "Outra empresa"; its product, owner, and harvest are not resolved (they belong to that company).
 - **Exits and losses** with `used_in_harvest_id` show "usado em {safra}" as a muted second line under Dono.
 - **Lines of another company only:** the list returns movements with a line in the active company; the row shows only the lines the user can resolve, as above.
@@ -110,12 +110,13 @@ Dialog (`ConfirmDialog`, level 1, destructive):
 
 - Title: "Estornar este movimento?"
 - Body: summary (kind · purpose, product, signed quantity with unit, owner, harvest, date), then "O saldo volta ao que era antes deste movimento. O estorno fica registrado no histórico e não pode ser desfeito." For an input purchase's entry, add: "Todas as entradas desta compra de insumo são estornadas juntas, e a compra é cancelada no financeiro." For a purchase or sale transfer, add: "A compra ou venda ligada a ele é cancelada no financeiro." (from the module doc: `finance` cancels it).
+- For a grain movement (Compra or Venda transfer), when the reversal would take a balance below 0 (the company's own after a Compra whose grain it already sold; the producer's after a Venda whose grain he already took out), the dialog shows no extra confirmation and no block (the reversal is written, N6); the body adds a muted line, computed from `GET /stock-balances` of the lines: "O saldo de {dono} em {produto} / {safra} ficará negativo: {quantidade}." (**provisional**, same wording as the form's confirmation, with the full question left out because the dialog is already the confirmation).
 - Buttons: "Cancelar" (focus) / "Estornar" (`destructive`).
 - `POST /movements/{id}/reverse`. 200: toast "Movimento estornado.", the list and the open detail refetch, and balances queries are invalidated.
 
 | Status / code | Placement |
 |---|---|
-| 422 `insufficient_stock` | `Alert` destructive inside the dialog with the API's text; the dialog stays open; the "Estornar" button is disabled; link "Ver saldo" |
+| 422 `insufficient_stock` | `Alert` destructive inside the dialog with the API's text; the dialog stays open; the "Estornar" button is disabled; link "Ver saldo". Since #32 it happens only when the reversed line is of a product outside Grãos (e.g., an input purchase's entry whose items were already used); a grain reversal (a `Purchase` or `Sale` transfer) is always written, and the balance may go negative (AC-14) |
 | 422 `movement_not_reversible` | dialog closes, toast with the message, the detail refetches (it was reversed by someone else or is not reversible) |
 | 403 `forbidden` | toast with the message |
 | 404 `not_found` | toast, list refetches |
@@ -144,7 +145,9 @@ Dialog (`ConfirmDialog`, level 1, destructive):
 
 ## Acceptance criteria covered
 
-No feature spec. Follows `crates/inventory/CLAUDE.md`: movements never edited or deleted; lines per kind; transfers between companies visible in both; reversal only of purchase/sale transfers and input purchase entries (all entries of the purchase together); a correction is undone by another correction; ticket movements are undone in `weighing`.
+[negative-grain-balance](../../../../../docs/product/features/negative-grain-balance.md): AC-14 (grain reversals are written even when the balance goes negative; `insufficient_stock` on a reversal only outside grain), AC-9 (the confirmation lives in `movement-form.md`, not here).
+
+Follows `crates/inventory/CLAUDE.md`: movements never edited or deleted; lines per kind; transfers between companies visible in both; reversal only of purchase/sale transfers and input purchase entries (all entries of the purchase together); a correction is undone by another correction; ticket movements are undone in `weighing`.
 
 ## Questions
 
