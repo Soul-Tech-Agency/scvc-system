@@ -286,6 +286,35 @@ mod tests {
     }
 
     #[test]
+    fn http_judges_the_address_the_url_resolves_to_not_how_it_is_written() {
+        for url in [
+            "http://0x7f.1:8080",
+            "http://2130706433",
+            "http://0xA000001",
+            "http://EVOLUTION:8080",
+            "http://LOCALHOST",
+        ] {
+            assert!(
+                EvolutionGateway::new(config(url.into())).is_ok(),
+                "{url} should be accepted"
+            );
+        }
+        for url in [
+            "http://134744072",
+            "http://0.0.0.0",
+            "http://169.254.169.254",
+            "http://100.64.0.1",
+            "http://[fd00::1]",
+            "http://user:pass@evolution:8080",
+        ] {
+            assert!(
+                EvolutionGateway::new(config(url.into())).is_err(),
+                "{url} should be rejected"
+            );
+        }
+    }
+
+    #[test]
     fn new_rejects_a_url_that_is_not_https() {
         for url in [
             "http://evolution.example.com",

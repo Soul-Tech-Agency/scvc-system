@@ -132,6 +132,27 @@ mod tests {
     }
 
     #[test]
+    fn ids_take_any_uuid_format_and_refuse_blanks() {
+        let a = Uuid::now_v7();
+        let upper = a.to_string().to_uppercase();
+        let simple = a.simple().to_string();
+
+        assert_eq!(
+            parse_ids(Some(&format!(" {upper} ,{simple}"))).ok(),
+            Some(Some(vec![a, a]))
+        );
+        assert!(invalid_ids(" "));
+        assert!(invalid_ids(&format!("{a},,{a}")));
+        assert!(invalid_ids(&format!("{a};{a}")));
+        assert_eq!(
+            parse_ids(Some("x"))
+                .err()
+                .map(|e| e.to_string().contains("Requisição inválida.")),
+            Some(true)
+        );
+    }
+
+    #[test]
     fn defaults_to_first_page_of_twenty() {
         let request = PageRequest::new(None, None).ok();
 

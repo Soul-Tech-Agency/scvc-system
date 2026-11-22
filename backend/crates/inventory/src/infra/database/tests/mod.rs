@@ -3,6 +3,7 @@ mod movements;
 mod products;
 mod qa;
 mod qa_wave_2;
+mod qa_wave_3;
 mod queries;
 mod tickets;
 mod wave_3;

@@ -283,3 +283,30 @@ pub(crate) async fn purge(
         .await?;
     Ok(ProductResponse::of(&response.data))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::entities::product::tests::diesel;
+
+    #[test]
+    fn the_list_documents_ids_and_a_removed_product_carries_deleted_at() {
+        let params = serde_json::to_value(ListProductsQuery::into_params(|| None)).unwrap();
+        let ids = params
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == json!("ids"))
+            .unwrap();
+        let mut removed = diesel(Uuid::now_v7());
+        removed.remove(Utc::now());
+
+        let wire = serde_json::to_value(ProductData::from(&removed)).unwrap();
+
+        assert!(ids["schema"].to_string().contains("string"));
+        assert_eq!(ids["required"], json!(false));
+        assert_eq!(wire["deleted_at"], json!(removed.deleted_at()));
+    }
+}

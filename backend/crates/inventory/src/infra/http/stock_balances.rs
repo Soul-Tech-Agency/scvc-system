@@ -95,3 +95,24 @@ pub(crate) async fn list(
         meta: response.meta,
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn the_list_documents_include_hidden_as_an_optional_boolean() {
+        let params = serde_json::to_value(ListStockBalancesQuery::into_params(|| None)).unwrap();
+        let include_hidden = params
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == json!("include_hidden"))
+            .unwrap();
+
+        assert!(include_hidden["schema"].to_string().contains("boolean"));
+        assert_eq!(include_hidden["required"], json!(false));
+    }
+}
