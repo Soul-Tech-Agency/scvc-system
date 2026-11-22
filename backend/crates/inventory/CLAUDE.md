@@ -57,8 +57,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company among products not removed, ignoring case, accents, and punctuation: compared through `normalized_name` (decided 2026-11-22, board question 22), so "Diesel S10", "diesel s10", and "Diesel S-10" can't coexist (`DomainError::Rule` with code `name_in_use`). Only new names are checked: `register`, and `update` when the name changes. Duplicates registered before the rule stay as they are, so no unique index is created; the check runs under a per-company advisory lock, as harvests' |
-| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed, as `party`'s partner `normalized_name` |
+| name | `String` | required; unique within the company among products not removed, ignoring case, accents, punctuation, and spaces: compared through `normalized_name` with its spaces dropped (decided 2026-11-22, board question 22), so "Diesel S10", "diesel s10", "Diesel S-10", and "Diesel S 10" can't coexist (`DomainError::Rule` with code `name_in_use`). Only new names are checked: `register`, and `update` when the name changes. Duplicates registered before the rule stay as they are, so no unique index is created; the check runs under an advisory lock keyed by the company and the compared name (`normalized_name` with its spaces dropped), as harvests' |
+| normalized_name | `String` | derived from `name`, used only for uniqueness: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation replaced by a space, spaces trimmed and collapsed, as `party`'s partner `normalized_name`. The stored value keeps its spaces; only the uniqueness comparison drops them, so existing rows are not rewritten |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
 | unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -210,6 +210,7 @@ A grain purchase is registered in `finance`, with its price and payment, which p
 
 - It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
 - A purchase registered by mistake is undone by reversing its transfer (see Reversing a movement).
+- A delivery under a purchase contract a fixar (decided 2026-11-22, #29) is such a purchase, registered without a price: the transfer is the same, and the grain is the company's from then; the producer gets it back only by reversing the transfer. Nothing changes in this module.
 
 ## Transfer purposes
 
@@ -228,7 +229,7 @@ A purpose whose lines don't match its row is `DomainError::Invalid` with field `
 A `Purchase` or `Sale` transfer, or an input purchase's entry, registered by mistake is undone with `ReverseMovementUseCase` (`POST /movements/{id}/reverse`):
 
 - Only for a `Transfer` with purpose `Purchase` or `Sale`, or an `Entry` with origin `InputPurchase`, that wasn't reversed yet; otherwise `DomainError::Rule` with code `movement_not_reversible`. A `Correction` is undone with another `Correction`, and a ticket's movement through `weighing`.
-- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
+- It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases). Every partner owning a line (`owner_id` set) must still exist in the company, removed (soft-deleted) or not, checked with `PartnerDirectory::exists_including_removed`: only a purged partner is refused, and a removed partner's movements can be reversed (decided 2026-11-22, audit questions from Dev C). A purged partner is `UseCaseError::NotFound("partner")` (404 `not_found`, no text of its own), and nothing is written (decided 2026-11-22, partner purge review and block L: accepting it would give a balance back to a purged partner, which party's purge rule prevents). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
 - `finance` then cancels the purchase, the sale, or the input purchase and removes its title; if the title already has settlements, it keeps both, marked `Reverted`. To undo a purchase already paid, remove the settlement first (estorno da baixa), then reverse the transfer.
 
 ## Transfer between companies
@@ -252,7 +253,7 @@ A `Transfer` whose destination line is in another company moves stock from the a
 
 `ReverseTicketStockUseCase`:
 1. If the movement in `movement_id` was already reversed, it answers `TicketStockReversed` with that reversal's id and does nothing else.
-2. It checks that the movement is an `Entry` or `Exit` with origin `Ticket` of that ticket in the company (`movement_not_found`) and that its product isn't removed (`product_not_found`), and answers `TicketStockReversalRejected` with the code at the first failure.
+2. It checks that the movement is an `Entry` or `Exit` with origin `Ticket` of that ticket in the company (`movement_not_found`), that its product isn't removed (`product_not_found`), and that its line's owner, when set, still exists in the company, removed or not, checked with `PartnerDirectory::exists_including_removed` (`owner_not_found` only for a purged partner, decided 2026-11-22, block L and audit questions from Dev C: a purged partner's balance never comes back), and answers `TicketStockReversalRejected` with the code at the first failure.
 3. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. Reversing an `Entry` takes the quantity back out of the owner's balance: if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.
@@ -353,7 +354,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
+| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)`; `exists_including_removed(company_id, partner_id)`, only for reversals (see Reversing a movement and Tickets) | `party::find_partners`; `party::find_partners_including_removed` for `exists_including_removed` |
 | `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission | `party::find_membership` |
 | `CompanyDirectory` | `documents(ids)`: the document of each company that exists and isn't removed | `party::find_companies` |
 
