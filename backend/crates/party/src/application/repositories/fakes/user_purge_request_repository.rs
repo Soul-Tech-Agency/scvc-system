@@ -33,6 +33,7 @@ impl UserPurgeRequestRepository for FakeParty {
             .cloned()
             .collect();
         due.sort_by_key(|r| (r.purge_at(), r.id()));
+        due.truncate(100);
         Ok(due)
     }
 

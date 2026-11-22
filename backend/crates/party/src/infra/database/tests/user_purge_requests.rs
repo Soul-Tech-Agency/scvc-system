@@ -375,3 +375,27 @@ async fn the_job_purges_a_user_removed_while_the_purge_was_scheduled(pool: PgPoo
             .contains(&"UserPurged".to_string())
     );
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn find_due_takes_at_most_100_requests_per_run(pool: PgPool) {
+    sqlx::raw_sql(
+        "INSERT INTO party.users (id, name, email, phone, document, confirmed_at, created_at)
+         SELECT gen_random_uuid(), 'Usuário', 'u' || n || '@example.com', '+55149' || lpad(n::text, 8, '0'),
+                lpad(n::text, 11, '0'), now(), now()
+         FROM generate_series(1, 101) AS n;
+         INSERT INTO party.user_purge_requests (id, user_id, channel, status, purge_at, created_at)
+         SELECT gen_random_uuid(), id, 'email', 'scheduled', now() - interval '1 minute', now()
+         FROM party.users;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let due = PgUserPurgeRequestRepository::new(pool)
+        .find_due(Utc::now())
+        .await
+        .unwrap();
+
+    assert_eq!(due.len(), 100);
+}

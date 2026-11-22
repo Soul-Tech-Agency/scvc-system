@@ -6,4 +6,4 @@ ALTER TABLE notification.deliveries
     'login_code', 'sign_up_code', 'contact_change_code', 'company_purge_code',
     'tickets_awaiting_stock', 'certificate_expiring', 'member_added',
     'company_purge_scheduled', 'company_purge_canceled',
-    'company_export_ready', 'company_purged_notice'));
+    'company_export_ready', 'company_purged_notice')) NOT VALID;

@@ -53,7 +53,8 @@ const FIND_DUE: &str = "
 SELECT id, user_id, channel, status, purge_at, created_at
 FROM party.user_purge_requests
 WHERE status = 'scheduled' AND purge_at <= $1
-ORDER BY purge_at, id";
+ORDER BY purge_at, id
+LIMIT 100";
 
 const DELETE_AWAITING: &str = "
 DELETE FROM party.user_purge_requests
