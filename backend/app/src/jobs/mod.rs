@@ -2,6 +2,7 @@ mod audit_partitions;
 mod audit_ungroup;
 mod auth_cleanup;
 mod notification_retention;
+mod scheduled_user_purges;
 mod ticket_alerts;
 mod ticket_stock;
 mod unconfirmed_users;
@@ -21,6 +22,7 @@ pub use audit_partitions::AuditPartitionsJob;
 pub use audit_ungroup::AuditUngroupJob;
 pub use auth_cleanup::AuthCleanupJob;
 pub use notification_retention::NotificationRetentionJob;
+pub use scheduled_user_purges::ScheduledUserPurgesJob;
 pub use ticket_alerts::TicketAlertsJob;
 pub use ticket_stock::TicketStockJob;
 pub use unconfirmed_users::UnconfirmedUsersJob;
@@ -296,6 +298,11 @@ mod qa_tests {
             TicketAlertsJob::new(weighing::alert_awaiting_tickets_usecase(lazy_pool())).lock_key(),
             NotificationRetentionJob::new(notification::purge_old_deliveries_usecase(lazy_pool()))
                 .lock_key(),
+            ScheduledUserPurgesJob::new(party::start_scheduled_user_purges_usecase(
+                lazy_pool(),
+                crate::permission_catalog(),
+            ))
+            .lock_key(),
         ];
         let unique: std::collections::BTreeSet<i64> = keys.into_iter().collect();
         assert_eq!(unique.len(), keys.len());

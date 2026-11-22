@@ -177,6 +177,7 @@ mod tests {
             (LoginCodePurpose::SignUp, Template::SignUpCode),
             (LoginCodePurpose::ContactChange, Template::ContactChangeCode),
             (LoginCodePurpose::CompanyPurge, Template::CompanyPurgeCode),
+            (LoginCodePurpose::UserPurge, Template::UserPurgeCode),
         ] {
             let repository = FakeDeliveries::new();
             let gateway = FakeMessageGateway::new();

@@ -80,7 +80,11 @@ impl LoginCode {
     }
 
     pub fn restore(fields: LoginCodeFields) -> Result<Self, DomainError> {
-        if (fields.purpose == LoginCodePurpose::CompanyPurge) != fields.purge_request_id.is_some() {
+        let confirms_a_purge = matches!(
+            fields.purpose,
+            LoginCodePurpose::CompanyPurge | LoginCodePurpose::UserPurge
+        );
+        if confirms_a_purge != fields.purge_request_id.is_some() {
             return Err(DomainError::invalid(
                 "purge_request_id",
                 "Pedido de exclusão inválido para esta finalidade.",
@@ -244,6 +248,22 @@ mod tests {
     #[test]
     fn accepts_company_purge_code_with_purge_request() {
         assert!(code(LoginCodePurpose::CompanyPurge, Some(Uuid::now_v7())).is_ok());
+    }
+
+    #[test]
+    fn rejects_user_purge_code_without_purge_request() {
+        assert!(matches!(
+            code(LoginCodePurpose::UserPurge, None),
+            Err(DomainError::Invalid {
+                field: "purge_request_id",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn accepts_user_purge_code_with_purge_request() {
+        assert!(code(LoginCodePurpose::UserPurge, Some(Uuid::now_v7())).is_ok());
     }
 
     #[test]

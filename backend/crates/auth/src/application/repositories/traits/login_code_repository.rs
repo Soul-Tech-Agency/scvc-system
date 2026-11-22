@@ -39,4 +39,12 @@ pub trait LoginCodeRepository: Send + Sync {
     async fn record_inbox(&self, inbox: &InboxEntry) -> Result<bool, RepositoryError>;
 
     async fn add_attempt(&self, id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn confirm(
+        &self,
+        id: Uuid,
+        used_at: DateTime<Utc>,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError>;
 }

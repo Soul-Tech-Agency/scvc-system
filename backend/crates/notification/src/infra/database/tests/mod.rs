@@ -363,3 +363,18 @@ async fn the_daily_purge_deletes_deliveries_older_than_ninety_days_with_one_acti
     .unwrap();
     assert!(index.is_some());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_table_accepts_the_user_purge_code_template(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO notification.deliveries (id, event_id, user_id, channel, destination, template, sent_at)
+         VALUES ($1, $2, $3, 'email', 'ana@example.com', 'user_purge_code', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(Uuid::now_v7())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+}

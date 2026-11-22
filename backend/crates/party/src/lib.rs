@@ -20,6 +20,10 @@ pub use application::queries::{
 pub use application::usecases::user::purge_unconfirmed::{
     PurgeUnconfirmedUsersRequest, PurgeUnconfirmedUsersResponse, PurgeUnconfirmedUsersUseCase,
 };
+pub use application::usecases::user::start_scheduled_purges::{
+    StartScheduledUserPurgesRequest, StartScheduledUserPurgesResponse,
+    StartScheduledUserPurgesUseCase,
+};
 pub use infra::http::ApiDoc;
 
 pub const PERMISSIONS: &[&str] = &[
@@ -59,4 +63,11 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
 
 pub fn purge_unconfirmed_users_usecase(pool: PgPool) -> PurgeUnconfirmedUsersUseCase {
     infra::database::purge_unconfirmed_users_usecase(pool)
+}
+
+pub fn start_scheduled_user_purges_usecase(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+) -> StartScheduledUserPurgesUseCase {
+    infra::database::start_scheduled_user_purges_usecase(pool, permission_catalog)
 }

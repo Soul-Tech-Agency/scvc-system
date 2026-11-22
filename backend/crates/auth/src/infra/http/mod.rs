@@ -4,6 +4,7 @@ mod integration_keys;
 mod login_codes;
 mod sessions;
 mod state;
+mod user_purge_confirmations;
 
 use std::sync::Arc;
 
@@ -28,6 +29,7 @@ pub(crate) use state::UseCases;
         sessions::remove_all_sessions,
         sessions::remove_current_session,
         sessions::remove_session,
+        user_purge_confirmations::confirm_user_purge,
         integration_keys::register_integration_key,
         integration_keys::list_integration_keys,
         integration_keys::get_integration_key,
@@ -45,6 +47,9 @@ pub(crate) use state::UseCases;
         sessions::SessionListResponse,
         sessions::EndedSessionsData,
         sessions::EndedSessionsResponse,
+        user_purge_confirmations::ConfirmUserPurgeBody,
+        user_purge_confirmations::UserPurgeConfirmationData,
+        user_purge_confirmations::UserPurgeConfirmationResponse,
         integration_keys::RegisterIntegrationKeyBody,
         integration_keys::UpdateIntegrationKeyBody,
         integration_keys::IntegrationKeyData,
@@ -86,6 +91,10 @@ pub(crate) fn routes(usecases: UseCases) -> Router {
             delete(sessions::remove_current_session),
         )
         .route("/auth/sessions/{id}", delete(sessions::remove_session))
+        .route(
+            "/auth/user-purge-confirmations",
+            post(user_purge_confirmations::confirm_user_purge),
+        )
         .route(
             "/integration-keys",
             post(integration_keys::register_integration_key)

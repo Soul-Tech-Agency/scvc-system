@@ -130,10 +130,23 @@ mod tests {
     const GRAIN_MERCHANT_ONLY: &str = "scale:read";
 
     fn usecase(setup: &Setup) -> UpdateMemberUseCase {
-        let kinds = PermissionKinds::new([(
-            GRAIN_MERCHANT_ONLY,
-            &[shared_kernel::value_objects::CompanyKind::GrainMerchant][..],
-        )]);
+        let kinds = PermissionKinds::new(
+            CATALOG
+                .iter()
+                .map(|value| {
+                    (
+                        *value,
+                        &[
+                            shared_kernel::value_objects::CompanyKind::Farm,
+                            shared_kernel::value_objects::CompanyKind::GrainMerchant,
+                        ][..],
+                    )
+                })
+                .chain([(
+                    GRAIN_MERCHANT_ONLY,
+                    &[shared_kernel::value_objects::CompanyKind::GrainMerchant][..],
+                )]),
+        );
         UpdateMemberUseCase::new(
             setup.fake.clone(),
             setup.fake.clone(),

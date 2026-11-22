@@ -9,12 +9,14 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::State as PartyState;
+use crate::application::usecases::user::cancel_purge::CancelUserPurgeRequest;
 use crate::application::usecases::user::get::GetUserRequest;
-use crate::application::usecases::user::purge::PurgeUserRequest;
 use crate::application::usecases::user::register::RegisterUserRequest;
 use crate::application::usecases::user::remove::RemoveUserRequest;
+use crate::application::usecases::user::request_purge::RequestUserPurgeRequest;
 use crate::application::usecases::user::update::UpdateUserRequest;
-use crate::enterprise::entities::User;
+use crate::enterprise::entities::{User, UserPurgeRequest};
+use crate::enterprise::value_objects::UserPurgeStatus;
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterUserBody {
@@ -68,6 +70,67 @@ impl UserResponse {
     }
 }
 
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RequestUserPurgeBody {
+    channel: Channel,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum UserPurgeStatusData {
+    AwaitingCode,
+    Scheduled,
+    Canceled,
+}
+
+impl From<UserPurgeStatus> for UserPurgeStatusData {
+    fn from(status: UserPurgeStatus) -> Self {
+        match status {
+            UserPurgeStatus::AwaitingCode => Self::AwaitingCode,
+            UserPurgeStatus::Scheduled => Self::Scheduled,
+            UserPurgeStatus::Canceled => Self::Canceled,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct UserPurgeRequestData {
+    id: Uuid,
+    status: UserPurgeStatusData,
+    channel: Channel,
+    purge_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+impl From<UserPurgeRequest> for UserPurgeRequestData {
+    fn from(request: UserPurgeRequest) -> Self {
+        Self {
+            id: request.id(),
+            status: request.status().into(),
+            channel: request.channel(),
+            purge_at: request.purge_at(),
+            created_at: request.created_at(),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct UserPurgeRequestResponse {
+    data: UserPurgeRequestData,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MeData {
+    #[serde(flatten)]
+    user: UserData,
+    purge_request: Option<UserPurgeRequestData>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MeResponse {
+    data: MeData,
+}
+
 #[utoipa::path(
     post,
     path = "/users",
@@ -109,7 +172,7 @@ pub(crate) async fn register(
     path = "/me",
     tag = "party",
     responses(
-        (status = 200, description = "O usuário logado", body = UserResponse),
+        (status = 200, description = "O usuário logado, com o pedido para apagar a conta quando agendado", body = MeResponse),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
         (status = 404, description = "Não encontrado", body = ErrorBody),
@@ -120,9 +183,14 @@ pub(crate) async fn register(
 pub(crate) async fn get(
     State(usecases): PartyState,
     caller: Caller,
-) -> Result<ApiJson<UserResponse>, UseCaseError> {
+) -> Result<ApiJson<MeResponse>, UseCaseError> {
     let response = usecases.get_user.handle(&caller, GetUserRequest).await?;
-    Ok(UserResponse::of(response.data))
+    Ok(ApiJson(MeResponse {
+        data: MeData {
+            user: response.data.into(),
+            purge_request: response.purge_request.map(Into::into),
+        },
+    }))
 }
 
 #[utoipa::path(
@@ -184,24 +252,64 @@ pub(crate) async fn remove(
     post,
     path = "/me/purge",
     tag = "party",
+    request_body = RequestUserPurgeBody,
     responses(
-        (status = 200, description = "Conta apagada; o usuário como era antes", body = UserResponse),
+        (status = 202, description = "Pedido salvo; o código foi pedido e a conta só é apagada 24 horas depois de confirmado", body = UserPurgeRequestResponse),
+        (status = 400, description = "Requisição inválida", body = ErrorBody),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
         (status = 404, description = "Não encontrado", body = ErrorBody),
         (status = 409, description = "Conflito", body = ErrorBody),
-        (status = 422, description = "`sole_owner`", body = ErrorBody),
+        (status = 422, description = "Dados inválidos, ou `sole_owner`, `purge_already_scheduled`", body = ErrorBody),
         (status = 500, description = "Erro interno", body = ErrorBody),
     ),
     security(("session" = []))
 )]
-pub(crate) async fn purge(
+pub(crate) async fn request_purge(
     State(usecases): PartyState,
     caller: Caller,
-) -> Result<ApiJson<UserResponse>, UseCaseError> {
+    ApiJson(body): ApiJson<RequestUserPurgeBody>,
+) -> Result<(StatusCode, ApiJson<UserPurgeRequestResponse>), UseCaseError> {
     let response = usecases
-        .purge_user
-        .handle(&caller, PurgeUserRequest)
+        .request_user_purge
+        .handle(
+            &caller,
+            RequestUserPurgeRequest {
+                channel: body.channel,
+            },
+        )
         .await?;
-    Ok(UserResponse::of(response.data))
+    Ok((
+        StatusCode::ACCEPTED,
+        ApiJson(UserPurgeRequestResponse {
+            data: response.data.into(),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/me/purge/cancel",
+    tag = "party",
+    responses(
+        (status = 200, description = "Pedido cancelado", body = UserPurgeRequestResponse),
+        (status = 401, description = "Não autenticado", body = ErrorBody),
+        (status = 403, description = "Sem permissão", body = ErrorBody),
+        (status = 404, description = "Nenhum pedido aguardando o código ou agendado", body = ErrorBody),
+        (status = 409, description = "Conflito", body = ErrorBody),
+        (status = 500, description = "Erro interno", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub(crate) async fn cancel_purge(
+    State(usecases): PartyState,
+    caller: Caller,
+) -> Result<ApiJson<UserPurgeRequestResponse>, UseCaseError> {
+    let response = usecases
+        .cancel_user_purge
+        .handle(&caller, CancelUserPurgeRequest)
+        .await?;
+    Ok(ApiJson(UserPurgeRequestResponse {
+        data: response.data.into(),
+    }))
 }
