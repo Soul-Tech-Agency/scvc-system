@@ -10,6 +10,6 @@ pub mod value_objects;
 
 pub use actor::{Actor, Caller, CallerKind, Origin};
 pub use error::{DomainError, RepositoryError, UseCaseError};
-pub use pagination::{Page, PageMeta, PageRequest};
+pub use pagination::{Page, PageMeta, PageRequest, parse_ids};
 #[cfg(feature = "postgres")]
 pub use postgres::{inbox, outbox};
