@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{action, ana, bia, catalog, create_outbox, registered_company};
 use crate::application::queries::{
     Contact, find_companies, find_member_contacts, find_membership, find_partner_details,
-    find_partners, find_user_by_contact, find_user_contacts,
+    find_partner_ids_including_removed, find_partners, find_user_by_contact, find_user_contacts,
 };
 use crate::application::repositories::{CompanyRepository, PartnerRepository, UserRepository};
 use crate::enterprise::entities::company::tests::{company, with_member};
@@ -292,6 +292,51 @@ async fn partner_queries_filter_by_company_and_removal(pool: PgPool) {
     );
     assert!(
         find_partner_details(&pool, company.id(), &[partner.id()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn partner_ids_including_removed_keep_removed_partners_but_not_purged_ones(pool: PgPool) {
+    create_outbox(&pool).await;
+    let partners = PgPartnerRepository::new(pool.clone());
+    let owner = ana(&pool).await;
+    let company = company(owner.id());
+    registered_company(&pool, &company).await;
+    let partner = Partner::new(company.id(), fields()).unwrap();
+    partners
+        .register(&partner, &action(partner.id()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE party.partners SET deleted_at = now() WHERE id = $1")
+        .bind(partner.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let purged = Uuid::now_v7();
+
+    let found = find_partner_ids_including_removed(&pool, company.id(), &[partner.id(), purged])
+        .await
+        .unwrap();
+
+    assert_eq!(found, vec![partner.id()]);
+    assert!(
+        find_partners(&pool, company.id(), &[partner.id()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        find_partner_ids_including_removed(&pool, Uuid::now_v7(), &[partner.id()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        find_partner_ids_including_removed(&pool, company.id(), &[])
             .await
             .unwrap()
             .is_empty()

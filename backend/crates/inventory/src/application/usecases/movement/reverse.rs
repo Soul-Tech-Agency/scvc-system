@@ -6,6 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{registered, snapshot, subject_ids};
+use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::{
     MovementRepository, ProductRepository, WriteExtra, fixed_events, single_action,
 };
@@ -25,16 +26,19 @@ pub(crate) struct ReverseMovementResponse {
 pub(crate) struct ReverseMovementUseCase {
     movement_repository: Arc<dyn MovementRepository>,
     product_repository: Arc<dyn ProductRepository>,
+    partners: Arc<dyn PartnerDirectory>,
 }
 
 impl ReverseMovementUseCase {
     pub(crate) fn new(
         movement_repository: Arc<dyn MovementRepository>,
         product_repository: Arc<dyn ProductRepository>,
+        partners: Arc<dyn PartnerDirectory>,
     ) -> Self {
         Self {
             movement_repository,
             product_repository,
+            partners,
         }
     }
 
@@ -70,6 +74,16 @@ impl ReverseMovementUseCase {
             }
             _ => vec![movement.clone()],
         };
+        for line in group.iter().flat_map(Movement::lines) {
+            if let Some(owner_id) = line.owner_id
+                && !self
+                    .partners
+                    .exists_including_removed(line.company_id, owner_id)
+                    .await?
+            {
+                return Err(UseCaseError::NotFound("partner"));
+            }
+        }
 
         let now = Utc::now();
         let mut reversals = Vec::with_capacity(group.len());
@@ -143,7 +157,11 @@ mod tests {
     use crate::enterprise::entities::{MovementDraft, MovementLine};
 
     fn usecase(f: &Fixture) -> ReverseMovementUseCase {
-        ReverseMovementUseCase::new(f.inventory.clone(), f.inventory.clone())
+        ReverseMovementUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
     }
 
     async fn sale(f: &Fixture) -> Movement {
@@ -321,5 +339,53 @@ mod tests {
             .unwrap()
             .input_purchase_id;
         assert_eq!(input_purchase, Some(purchase));
+    }
+
+    #[tokio::test]
+    async fn reversing_a_movement_whose_owner_was_purged_is_not_found() {
+        let f = Fixture::new();
+        let sale = sale(&f).await;
+        let events = f.inventory.events().len();
+        f.directory.purge_partner(f.company_id, f.partner);
+
+        let result = usecase(&f)
+            .handle(
+                &owner(f.company_id),
+                ReverseMovementRequest { id: sale.id() },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("partner"))));
+        assert_eq!(f.inventory.events().len(), events);
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&f.diesel, Some(f.partner), None))
+                .quantity,
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn reversing_a_movement_whose_owner_was_only_removed_passes() {
+        let f = Fixture::new();
+        let sale = sale(&f).await;
+        f.directory.remove_partner(f.company_id, f.partner);
+
+        let reversal = usecase(&f)
+            .handle(
+                &owner(f.company_id),
+                ReverseMovementRequest { id: sale.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(reversal.origin(), MovementOrigin::Reversal(sale.id()));
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&f.diesel, Some(f.partner), None))
+                .quantity,
+            0
+        );
     }
 }

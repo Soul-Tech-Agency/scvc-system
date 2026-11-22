@@ -13,7 +13,8 @@ use sqlx::{Acquire, PgPool, Postgres};
 pub use application::queries::{
     CompanySummary, Contact, MemberContact, Membership, PartnerDetails, PartnerSummary,
     UserContact, UserSummary, find_companies, find_member_contacts, find_membership,
-    find_partner_details, find_partners, find_user_by_contact, find_user_contacts,
+    find_partner_details, find_partner_ids_including_removed, find_partners, find_user_by_contact,
+    find_user_contacts,
 };
 pub use application::usecases::user::purge_unconfirmed::{
     PurgeUnconfirmedUsersRequest, PurgeUnconfirmedUsersResponse, PurgeUnconfirmedUsersUseCase,
