@@ -32,7 +32,7 @@ Other marks: `third_party` true: `Badge` outline "Avulsa" (`Truck`); `corrected`
 
 | Code | Text (proposed) | Next action in the detail |
 |---|---|---|
-| `insufficient_stock` | O produtor não tem saldo suficiente deste produto para esta saída. | "Ver saldo do produtor" (`/estoque/saldos?product_id=&owner_id=`), "Registrar venda para o produtor" (movement form, transfer · Venda, prefilled), then "Relançar" |
+| `insufficient_stock` (**only a product outside Grãos** measured in kg, since #32; a grain exit beyond the balance is `posted` with a negative balance, see "Saldo negativo" below. Old rejections of grain tickets, from before #32, keep this code and text until reposted, AC-8) | O produtor não tem saldo suficiente deste produto para esta saída. | "Ver saldo do produtor" (`/estoque/saldos?product_id=&owner_id=`), then "Relançar" (after an entrada of the item is registered). No "Registrar venda para o produtor": it is no longer the fix, and a sale only applies to grain |
 | `product_not_found` | O produto vinculado a este código foi excluído. | "Alterar vínculo do produto", then "Relançar" |
 | `product_unit_not_kilogram` | O produto vinculado não é medido em quilos. | "Alterar vínculo do produto" |
 | `owner_not_found` | O produtor vinculado a este código não está mais cadastrado. | "Alterar vínculo do produtor" |
@@ -101,7 +101,11 @@ Balança da matriz · 2ª pesagem 21/11/2026 14:02
 
 Situação no estoque
   [Rejeitado] O produtor não tem saldo suficiente deste produto para esta saída.
-  [Ver saldo do produtor] [Registrar venda para o produtor] [Relançar]
+  [Ver saldo do produtor] [Relançar]
+
+  (an outbound grain ticket posted beyond the balance:)
+  [Lançado] Lançado no estoque em Soja 2025/26.
+  [!] O produtor está com saldo negativo neste produto: -12.000 kg (-200,00 sc).  [Ver saldos do produtor]
 
 Pesos
   Bruto 48.000 kg   Tara 15.000 kg   Líquido 33.000 kg
@@ -130,7 +134,8 @@ Na balança
 ```
 
 - **Header:** "Ticket {scale_code} · {Entrada|Saída}", status badge, "Avulsa"/"Corrigido" badges; the primary action for the status (Relançar / Desfazer lançamento / Vincular); "Mais ações" `DropdownMenu`: "Excluir", "Apagar definitivamente" (owner), and, reserved for #7, "Corrigir ticket".
-- **Situação no estoque** block: the badge and one line of explanation per status: `awaiting_links` lists what is missing ("Falta vincular: produto, produtor."); `requested` "Enviado ao estoque. Isso leva alguns segundos."; `posted` "Lançado no estoque em {safra}." with "Ver movimento"; `rejected` the rejection text and its next actions (table above) in an `Alert` destructive; `reversal_requested` "Desfazendo o lançamento no estoque."; `reverted` "O lançamento foi desfeito. O ticket não conta no estoque." with "Relançar"; `skipped` the reason. A ticket without a `producer` participant: `Alert` warning "Este ticket veio sem produtor e não pode entrar no estoque. Exclua-o se não for usado." (module doc: it never completes).
+- **Situação no estoque** block: the badge and one line of explanation per status: `awaiting_links` lists what is missing ("Falta vincular: produto, produtor."); `requested` "Enviado ao estoque. Isso leva alguns segundos."; `posted` "Lançado no estoque em {safra}." with "Ver movimento" (plus the negative-balance note below, when it applies); `rejected` the rejection text and its next actions (table above) in an `Alert` destructive; `reversal_requested` "Desfazendo o lançamento no estoque."; `reverted` "O lançamento foi desfeito. O ticket não conta no estoque." with "Relançar"; `skipped` the reason. A ticket without a `producer` participant: `Alert` warning "Este ticket veio sem produtor e não pode entrar no estoque. Exclua-o se não for usado." (module doc: it never completes).
+- **Saldo negativo** (#32, AC-10; **provisional text, for user approval**): in the "Situação no estoque" block, under "Lançado em {safra}.", only for a `posted` outbound ticket whose producer's balance of that product and harvest is negative **now** (not at posting time: the note disappears when later deliveries cover it). An `Alert` `warning` (not destructive: the ticket is fine), icon `TrendingDown`, text "O produtor está com saldo negativo neste produto: {quantidade}." (quantity with the minus sign, in kg and sacas, e.g., "-12.000 kg (-200,00 sc)") and the link "Ver saldos do produtor" (`/estoque/saldos?product_id=&owner_id=&harvest_id=`). Shown only with `stock_balance:read`; without it nothing is shown (never an error). Data: the harvest is the one of the ticket's movement line (`GET /movements/{stock_movement_id}`, `lines[0].harvest_id`, since the system may have chosen it and `harvest_id` on the ticket is only the user's choice), then `GET /stock-balances?product_id=&owner_id=&harvest_id=`; the balance with `quantity` < 0 triggers the note. Skeleton while it loads; on error the note is simply omitted. The list shows no such badge (the note lives in the detail only, N9). Inbound tickets never show it.
 - **Pesos:** gross, tare, net, each discount (name as sent; `measured_value` and `discount_percentage` in pt-BR decimals, `–` when null; weight), final; grain sacas of the final weight as a muted line (Q4). The discounts never change the stock (help under Final, `muted`: "O estoque usa o peso líquido.").
 - **Vínculos:** for the product and each participant, the scale's name and code (from the alias: `GET /product-aliases/{id}`, `GET /participant-aliases/{id}`), an arrow, and the system's record (product or partner name via `useEntityNames`; "Estoque próprio" when `own_stock`; `Badge` warning "Sem vínculo"). "Vincular"/"Alterar" opens the shared `AliasLinkDialog` (`scale-codes.md`), shown with `product_alias:update` or `participant_alias:update`. Only product and producer complete the links (and the customer becomes the buyer on an exit); the others are informative, with the help "Opcional para o estoque."
 - After linking from here: toast "Código vinculado. Os tickets aguardando este vínculo entram no estoque em até 1 minuto." (the job runs every minute); the detail refetches with polling every 5 s for up to 2 minutes while the ticket stays `awaiting_links` and its links are complete.
@@ -156,14 +161,14 @@ Safra
 
 - Grain product (from the linked product): the harvest `RadioGroup`; the combobox lists the harvests of the product's crop, most recent first, with the most recent preselected when the user picks "Escolher a safra" (module doc: "the frontend suggests the most recent harvest"). Non-grain or unlinked product: no harvest choice; the dialog is a plain confirmation.
 - `POST /tickets/{id}/repost` with `{ harvest_id }` (null for "pela data"). 200: toast "Ticket enviado ao estoque." The ticket becomes `requested` (or `awaiting_links`/`skipped`, with their texts in the toast: "O ticket aguarda vínculos." / "O ticket não vai ao estoque."); polling starts.
-- For an `insufficient_stock` rejection, the dialog shows the current balance of the producer (when `stock_balance:read`) so the user sees whether a sale was registered.
+- For an `insufficient_stock` rejection (items only, or an old grain rejection), the dialog shows the current balance of the producer (when `stock_balance:read`) so the user sees whether the entry was registered. A reposted old grain ticket is checked by the new rule: it is posted even if the balance does not cover it (N11), and the detail then shows the note below.
 
 ### Desfazer lançamento (`posted`)
 
 `ConfirmDialog` level 1 (5.6, asynchronous estorno):
 
 - Title: "Desfazer o lançamento do ticket {código}?"
-- Body: summary (direction, product, producer, net weight, harvest) and inbound "Os {peso} kg desta entrada saem do estoque de {produtor}.", outbound "Os {peso} kg desta saída voltam ao estoque de {produtor}.", then "O ticket fica como Desfeito e pode ser relançado depois." For an inbound ticket: "Se o produtor já retirou ou vendeu este grão, o estoque pode recusar."
+- Body: summary (direction, product, producer, net weight, harvest) and inbound "Os {peso} kg desta entrada saem do estoque de {produtor}.", outbound "Os {peso} kg desta saída voltam ao estoque de {produtor}.", then "O ticket fica como Desfeito e pode ser relançado depois." For an inbound grain ticket: "Se o produtor já retirou este grão, o saldo dele fica negativo." (#32 N6: the reversal is written, AC-14; **provisional text**); for an inbound ticket of a product outside Grãos: "Se o produtor já retirou este produto, o estoque pode recusar." (`insufficient_stock`, the refused alert below).
 - Buttons "Cancelar" / "Desfazer lançamento" (`destructive`).
 - `POST /tickets/{id}/revert`. 200: toast "Desfazendo o lançamento...", status `reversal_requested`, polling. Final: "Lançamento do ticket {código} desfeito." or the refused alert in the detail.
 
@@ -211,8 +216,10 @@ Safra
 
 ## Acceptance criteria covered
 
-No feature spec (#6 rules in `crates/weighing/CLAUDE.md`): tickets only from the automation; list order and filters; stock statuses and their transitions; `repost` only `rejected`/`reverted`, with an optional harvest (most recent suggested); `revert` only `posted`, asynchronous; remove/purge blocked while in the stock; links complete with product and producer (or own stock); linking doesn't change posted tickets; discounts don't change the stock; a ticket without producer never completes; alerts after 24 hours.
+[negative-grain-balance](../../../../../docs/product/features/negative-grain-balance.md): AC-5 to AC-8 (an outbound grain ticket is posted even beyond the balance; `insufficient_stock` only for items; old rejections stay until reposted), AC-10 (the note), N7 (no forced sale). The ticket screen never offers "Registrar venda para o produtor"; the optional sale stays in the movement form (transfer · Venda).
+
+#6 rules in `crates/weighing/CLAUDE.md`: tickets only from the automation; list order and filters; stock statuses and their transitions; `repost` only `rejected`/`reverted`, with an optional harvest (most recent suggested); `revert` only `posted`, asynchronous; remove/purge blocked while in the stock; links complete with product and producer (or own stock); linking doesn't change posted tickets; discounts don't change the stock; a ticket without producer never completes; alerts after 24 hours.
 
 ## Questions
 
-Q2 (rejection texts; proposed here), Q4 (sacas), Q19 (names by ids), Q31 (ticket purge exposure), Q32 (ticket list filters for `third_party` and `corrected` come with #7/#8), board questions 26 and 29.
+N-ticket-note (the text of the negative-balance note is provisional, #32), Q2 (rejection texts; proposed here), Q4 (sacas), Q19 (names by ids), Q31 (ticket purge exposure), Q32 (ticket list filters for `third_party` and `corrected` come with #7/#8), board questions 26 and 29.

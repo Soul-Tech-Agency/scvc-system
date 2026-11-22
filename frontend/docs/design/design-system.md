@@ -247,7 +247,7 @@ Routes are pt-BR; proposed paths below follow `frontend/CLAUDE.md` examples; scr
 
 ### 3.5 Home (`/`): reserved, not designed
 
-The home route belongs to a future customizable dashboard (being specified by the Product Owner). Until then `/` renders only a placeholder inside the shell: `PageHeader` title "Início" and an `Empty` state: icon `LayoutDashboard`, title "Seu painel vem aí", text "Em breve você poderá montar aqui o resumo da sua empresa. Use o menu para acessar as telas.", no action. The placeholder must be a replaceable component (`HomePlaceholder`) so the dashboard replaces it without touching the shell. Nothing else about the dashboard is specified here, including widgets, charts, or per-role defaults.
+The home route belongs to a future customizable dashboard (being specified by the Product Owner). Until then `/` renders only a placeholder inside the shell: `PageHeader` title "Início" and an `Empty` state: icon `LayoutDashboard`, title "Seu painel vem aí", text "Em breve você poderá montar aqui o resumo da sua empresa. Use o menu para acessar as telas.", no action. The placeholder must be a replaceable component (`HomePlaceholder`) so the dashboard replaces it without touching the shell. Nothing else about the dashboard is specified here, including widgets, charts, or per-role defaults. The only piece designed so far is the stock card's "Produtores devendo" (#32): `screens/home/dashboard.md`.
 
 ## 4. Components: what to use for what
 
@@ -371,6 +371,7 @@ Same pattern everywhere (`ConfirmDialog` wrapping `AlertDialog`):
   1. **Reversible/soft** (`remove`, which sets `deleted_at`): simple `ConfirmDialog`.
   2. **Irreversible** (`purge`, owner only): the dialog asks to type the record's name (or "APAGAR") to enable the button; description states "Esta ação não pode ser desfeita."
   3. **Company purge** (`POST /company/purge`) and **own account purge** (`POST /me/purge`): dedicated flows (code by e-mail/WhatsApp, 24 hours to cancel; `party/removed-companies.md`, `party/account-purge.md`); do not use level 2 for them.
+  4. **Warning confirmation, not destructive** (#32): the action is allowed but has a consequence the user should see first (a grain movement that leaves a balance negative, `movement-form.md`). `ConfirmDialog` with the default (not `destructive`) primary button labeled with the action ("Registrar saída"), a `warning` icon plus text, "Cancelar" focused. Used only where the API doesn't refuse; never for something the API will refuse.
 - After success: toast "Produto excluído." and the list refetches. Removing never offers "Desfazer" because the API has no restore (do not promise it).
 - Not a confirmation: ordinary saves, registers, and filters.
 
@@ -386,7 +387,7 @@ The business says **estorno** for undoing what was posted without deleting it (s
 - **Result**: the original keeps showing in the list with a `Badge` "Estornado" (muted, `Undo2` icon) and links to its reversal; the reversal appears as its own row with kind "Estorno" linking back to the original. Amounts of the reversal show with the flipped sign. Nothing is struck from the ledger.
 - **Asynchronous estornos** (ticket `revert` publishes an event and waits for `inventory`): after confirming, the row shows "Desfazendo..." (`info` badge `ReversalRequested`, spinner icon) and the list refetches every 5 s while any visible row is in a transient state (`Requested`, `ReversalRequested`), stopping when none is. The final answer is a toast if the user is still on the page; a failure shows the rejection text in the row detail (6.5).
 - **Chains**: an estorno that depends on another ("remova a baixa primeiro, depois estorne a transferência", per the inventory doc) shows the blocking rule's text in an `Alert` inside the dialog and disables the action, with a link to the thing to do first when the spec has one.
-- Error `insufficient_stock` on an estorno: shown in the dialog (the dialog stays open) with the API's text.
+- Error `insufficient_stock` on an estorno: shown in the dialog (the dialog stays open) with the API's text. Since #32 it only happens for products outside Grãos: a grain estorno is written even when the balance goes negative.
 
 ### 5.7 Detail screens
 
@@ -404,6 +405,7 @@ Shared `Money` and `Quantity` components; never format inline.
 |---|---|---|---|
 | Money | `Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })` from integer cents | `R$ 1.234,56` | right, `tabular-nums` |
 | Negative money | minus sign before `R$`, `text-destructive` | `-R$ 1.234,56` | right |
+| Negative grain quantity (#32; only grain can be negative: grain the owner owes) | minus sign before the number, `text-destructive`, kg and the sacas line both negative; in lists a `Saldo negativo` badge (`destructive` outline, `TrendingDown`) so color and sign are not the only signal; `sr-only` "menos {n} quilos" | `-12.000 kg`, `-200,00 sc` | right |
 | Price per saca | money + `/sc` | `R$ 112,50/sc` | right |
 | Weight in kg | grams / 1000, up to 3 decimals, trailing zeros trimmed only in prose; tables use a fixed number of decimals per column | `48.250 kg` or `48.250,000 kg` | right |
 | Grain in sacas | grams / 60.000, 2 decimals, `sc` | `804,17 sc` | right |
@@ -539,7 +541,8 @@ Source: `docs/architecture/slice-0-contract.md`, `wave-1-contract.md`, `wave-2-c
 | `contact_in_use` | Este e-mail ou telefone já está em uso por outra conta. | contact |
 | `purge_already_scheduled` | Já existe um pedido para apagar esta empresa. | top alert |
 | `invalid_code` | (from the auth doc; text not given) | code input |
-| `insufficient_stock` | Saldo insuficiente. | quantity |
+| `insufficient_stock` (since #32: only for products outside Grãos, seeds included; for grain, only a `Purchase` transfer from a producer, i.e., a purchase, still raises it) | Saldo insuficiente. | quantity |
+| `partner_has_stock` | O parceiro ainda tem saldo em estoque, positivo ou negativo. (decided 2026-11-23, #32 N12) | row action |
 | `harvest_overlap` | Já existe uma safra desta cultura neste período. | dates |
 | `harvest_has_stock` | A safra ainda tem saldo em estoque. | row action |
 | `harvest_in_use` | A safra já foi usada em movimentos e não pode ser apagada. | row action |
@@ -580,7 +583,7 @@ Source: `docs/architecture/slice-0-contract.md`, `wave-1-contract.md`, `wave-2-c
 | `category_in_use` | A categoria está em uso. | row action |
 | `harvest_crop_mismatch` | A safra não é da cultura do produto. | harvest |
 | `withdrawal_not_open` | Esta retirada foi cancelada ou desfeita e não pode mudar. | top alert |
-| Ticket stock rejections (shown on the ticket, from `stock_rejection`): `insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `invalid_quantity`, `counterparty_not_found` | `invalid_quantity`: A quantidade do ticket é inválida. `counterparty_not_found`: O cliente do ticket não está cadastrado nesta empresa. The others have no text yet (Q2). | ticket detail |
+| Ticket stock rejections (shown on the ticket, from `stock_rejection`; `insufficient_stock` only for products outside Grãos since #32, and old rejections of grain tickets until reposted): `insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `invalid_quantity`, `counterparty_not_found` | `invalid_quantity`: A quantidade do ticket é inválida. `counterparty_not_found`: O cliente do ticket não está cadastrado nesta empresa. The others have no text yet (Q2). | ticket detail |
 | Company scheduled purge banner | Esta empresa será apagada em {dd/MM/yyyy} às {HH:mm}. | banner |
 | Own account scheduled purge banner | Sua conta será apagada em {dd/MM/yyyy} às {HH:mm}. (**provisional**, `screens/party/account-purge.md`) | banner |
 | `invalid` (kernel) | "Informe o nome." is an example; other field messages come from the API | field |
