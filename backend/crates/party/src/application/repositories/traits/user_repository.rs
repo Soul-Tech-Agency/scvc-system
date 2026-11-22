@@ -13,6 +13,8 @@ pub(crate) trait UserRepository: Send + Sync {
     async fn exists_phone(&self, phone: &Phone) -> Result<bool, RepositoryError>;
     async fn exists_document(&self, document: &Document) -> Result<bool, RepositoryError>;
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, RepositoryError>;
+    async fn find_by_id_including_removed(&self, id: Uuid)
+    -> Result<Option<User>, RepositoryError>;
     async fn find_unconfirmed_before(
         &self,
         cutoff: DateTime<Utc>,

@@ -55,7 +55,7 @@ impl PurgeUserUseCase {
         let user_id = purge_request.user_id();
         let user = self
             .user_repository
-            .find_by_id(user_id)
+            .find_by_id_including_removed(user_id)
             .await?
             .ok_or(UseCaseError::NotFound("user"))?;
         let mut companies = self.company_repository.find_by_user(user_id).await?;
@@ -158,6 +158,25 @@ mod tests {
         assert_eq!(action.action, "party.user.purge");
         assert_eq!(action.subject_ids, vec![user.id()]);
         assert!(action.after.is_none());
+    }
+
+    #[tokio::test]
+    async fn purges_a_user_removed_while_the_purge_was_scheduled() {
+        let fake = FakeParty::new();
+        let mut user = user();
+        user.remove(Utc::now());
+        fake.add_user(user.clone());
+        let request = due(&fake, user.id());
+
+        let response = purge(&fake, &request).await.unwrap();
+
+        assert_eq!(response.data, user);
+        assert!(fake.user(user.id()).is_none());
+        assert!(fake.purge_request(request.id()).is_none());
+        assert_eq!(
+            fake.events()[0].decode::<UserPurged>().unwrap().user_id,
+            user.id()
+        );
     }
 
     #[tokio::test]

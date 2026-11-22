@@ -40,6 +40,13 @@ impl UserRepository for FakeParty {
         Ok(self.user(id).filter(|u| u.deleted_at().is_none()))
     }
 
+    async fn find_by_id_including_removed(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<User>, RepositoryError> {
+        Ok(self.user(id))
+    }
+
     async fn find_unconfirmed_before(
         &self,
         cutoff: DateTime<Utc>,

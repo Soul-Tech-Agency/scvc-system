@@ -328,3 +328,50 @@ async fn record_inbox_writes_once(pool: PgPool) {
     assert!(repository.record_inbox(&entry).await.unwrap());
     assert!(!repository.record_inbox(&entry).await.unwrap());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_job_purges_a_user_removed_while_the_purge_was_scheduled(pool: PgPool) {
+    create_outbox(&pool).await;
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
+    let mut user = ana(&pool).await;
+    let request = super::scheduled_purge(&pool, user.id()).await;
+    user.remove(Utc::now());
+    users.update(&user, &action(user.id())).await.unwrap();
+    assert!(
+        users
+            .find_by_id_including_removed(user.id())
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    let response = crate::start_scheduled_user_purges_usecase(pool.clone(), super::catalog())
+        .handle(
+            &shared_kernel::Caller::system(None),
+            crate::StartScheduledUserPurgesRequest,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.purged, 1);
+    assert!(
+        users
+            .find_by_id_including_removed(user.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        PgUserPurgeRequestRepository::new(pool.clone())
+            .find_by_id(request.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        outbox_types(&pool)
+            .await
+            .contains(&"UserPurged".to_string())
+    );
+}

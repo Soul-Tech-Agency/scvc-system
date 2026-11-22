@@ -484,6 +484,11 @@ async fn a_user_purge_anonymizes_the_audit_and_deletes_the_deliveries(pool: PgPo
     let (status, _, body) = world.send("GET", "/me", Some(&session), None, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["purge_request"]["status"], "scheduled");
+    let (status, _, body) = world
+        .send("DELETE", "/me", Some(&session), None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
     sqlx::query("UPDATE party.user_purge_requests SET purge_at = now() - interval '1 minute'")
         .execute(&world.pool)
         .await

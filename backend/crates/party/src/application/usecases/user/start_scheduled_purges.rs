@@ -63,15 +63,12 @@ impl StartScheduledUserPurgesUseCase {
                 }
                 Err(UseCaseError::Domain(DomainError::Rule {
                     code: "sole_owner", ..
-                }))
-                | Err(UseCaseError::NotFound("user")) => {
-                    match self.cancel(caller, purge_request).await {
-                        Ok(()) => canceled += 1,
-                        Err(error) => {
-                            tracing::error!(error = %error, "failed to cancel a scheduled user purge");
-                        }
+                })) => match self.cancel(caller, purge_request).await {
+                    Ok(()) => canceled += 1,
+                    Err(error) => {
+                        tracing::error!(error = %error, "failed to cancel a scheduled user purge");
                     }
-                }
+                },
                 Err(error) => {
                     tracing::error!(
                         purge_request_id = %purge_request.id(),
@@ -211,7 +208,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancels_the_request_of_a_removed_user() {
+    async fn purges_a_user_removed_while_the_purge_was_scheduled() {
         let fake = FakeParty::new();
         let mut user = user();
         user.remove(Utc::now());
@@ -221,8 +218,15 @@ mod tests {
 
         let response = run(&fake).await;
 
-        assert_eq!(response.canceled, 1);
-        assert!(fake.user(user.id()).is_some());
+        assert_eq!(
+            response,
+            StartScheduledUserPurgesResponse {
+                purged: 1,
+                canceled: 0
+            }
+        );
+        assert!(fake.user(user.id()).is_none());
+        assert!(fake.purge_request(request.id()).is_none());
     }
 
     #[tokio::test]

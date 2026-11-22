@@ -60,6 +60,12 @@ SELECT id, name, email, phone, document, confirmed_at, email_verified_at, phone_
 FROM party.users
 WHERE id = $1 AND deleted_at IS NULL";
 
+const FIND_BY_ID_INCLUDING_REMOVED: &str = "
+SELECT id, name, email, phone, document, confirmed_at, email_verified_at, phone_verified_at,
+       created_at, deleted_at
+FROM party.users
+WHERE id = $1";
+
 const FIND_UNCONFIRMED_BEFORE: &str = "
 SELECT id, name, email, phone, document, confirmed_at, email_verified_at, phone_verified_at,
        created_at, deleted_at
@@ -130,6 +136,18 @@ impl UserRepository for PgUserRepository {
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, RepositoryError> {
         sqlx::query_as::<_, UserRow>(FIND_BY_ID)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(UserRow::into_user)
+            .transpose()
+    }
+
+    async fn find_by_id_including_removed(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<User>, RepositoryError> {
+        sqlx::query_as::<_, UserRow>(FIND_BY_ID_INCLUDING_REMOVED)
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
