@@ -25,6 +25,12 @@ impl StockBalanceRepository for FakeInventory {
                     && filter.owner_id.is_none_or(|o| a.owner_id == Some(o))
                     && filter.harvest_id.is_none_or(|h| a.harvest_id == Some(h))
                     && (!filter.own_stock || a.owner_id.is_none())
+                    && (filter.include_hidden
+                        || (b.quantity != 0
+                            && product.deleted_at().is_none()
+                            && !state.harvests.iter().any(|x| {
+                                Some(x.id()) == a.harvest_id && x.deleted_at().is_some()
+                            })))
                     && filter
                         .category
                         .as_deref()

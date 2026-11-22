@@ -42,6 +42,8 @@ pub(crate) struct ListHarvestsQuery {
     #[param(value_type = Option<enums::Crop>)]
     crop: Option<String>,
     date: Option<NaiveDate>,
+    #[param(example = "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002")]
+    ids: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -186,6 +188,7 @@ pub(crate) async fn list(
             ListHarvestsRequest {
                 crop: query.crop,
                 date: query.date,
+                ids: query.ids,
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )
