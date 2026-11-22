@@ -321,6 +321,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 |---|---|---|---|
 | `UserRegistered` | `user_id`, `email`, `phone`, `confirmation_channel: Channel` | `party` | `auth` |
 | `UserConfirmed` | `user_id` | `auth` | `party` |
+| `InputPurchaseRejected` | `input_purchase_id`, `company_id`, `code` | `inventory` | `finance` |
 | `ContactVerified` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
 | `UserPurgeRequested` | `user_id`, `channel: Channel`, `destination` | `party` | `auth` |
 | `UserPurgeConfirmed` | `user_id` | `auth` | `party` |
