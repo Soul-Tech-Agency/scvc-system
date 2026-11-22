@@ -126,7 +126,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_name_in_use_ignores_case_and_accents_but_not_punctuation() {
+    async fn a_name_in_use_ignores_case_accents_and_punctuation() {
         let fake = FakeInventory::new();
         let company_id = Uuid::now_v7();
         fake.add_product(diesel(company_id));
@@ -136,11 +136,11 @@ pub(crate) mod tests {
             .handle(&owner(company_id), request("diésel  s10"))
             .await;
         let other = usecase
-            .handle(&owner(company_id), request("Diesel S-10"))
+            .handle(&owner(company_id), request("Diesel-S10!"))
             .await;
 
         assert_eq!(rule_code(&same), Some("name_in_use"));
-        assert!(other.is_ok());
+        assert_eq!(rule_code(&other), Some("name_in_use"));
     }
 
     #[tokio::test]

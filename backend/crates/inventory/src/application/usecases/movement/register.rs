@@ -230,7 +230,7 @@ impl RegisterMovementUseCase {
             Some(value) if value < 0 => Err(invalid("cost", "O custo não pode ser negativo.")),
             Some(value) if value > MAX_AMOUNT => Err(too_large("cost").into()),
             Some(value) => Ok(value),
-            None if accepts && kind == MovementKind::Entry => Err(invalid(
+            None if accepts => Err(invalid(
                 "cost",
                 "Informe o custo total. Use 0 se não houver.",
             )),
@@ -461,13 +461,17 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_manual_entry_outside_grain_requires_its_cost_and_accepts_zero() {
+    async fn a_manual_entry_or_increase_outside_grain_requires_its_cost_and_accepts_zero() {
         let f = Fixture::new();
         let mut without = request(MovementKind::Entry, &f.diesel, 1);
         without.cost = None;
-        let mut increase = request(MovementKind::Adjustment, &f.diesel, 1);
-        increase.direction = Some(AdjustmentDirection::Increase);
-        increase.reason = Some("Contagem".into());
+        let increase = |cost| {
+            let mut increase = request(MovementKind::Adjustment, &f.diesel, 1);
+            increase.direction = Some(AdjustmentDirection::Increase);
+            increase.reason = Some("Contagem".into());
+            increase.cost = cost;
+            increase
+        };
 
         let missing = f.usecase().handle(&owner(f.company_id), without).await;
         let zero = f
@@ -477,11 +481,19 @@ pub(crate) mod tests {
                 request(MovementKind::Entry, &f.diesel, 1),
             )
             .await;
-        let adjustment = f.usecase().handle(&owner(f.company_id), increase).await;
+        let adjustment = f
+            .usecase()
+            .handle(&owner(f.company_id), increase(None))
+            .await;
+        let adjustment_zero = f
+            .usecase()
+            .handle(&owner(f.company_id), increase(Some(0)))
+            .await;
 
         assert_eq!(invalid_field(&missing), Some("cost"));
         assert_eq!(zero.unwrap().data.lines()[0].cost, 0);
-        assert!(adjustment.is_ok());
+        assert_eq!(invalid_field(&adjustment), Some("cost"));
+        assert_eq!(adjustment_zero.unwrap().data.lines()[0].cost, 0);
     }
 
     #[tokio::test]
