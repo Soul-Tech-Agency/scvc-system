@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{FakeInventory, paginate};
 use crate::application::repositories::{Outcome, ProductFilter, ProductRepository, Refusal};
 use crate::enterprise::entities::Product;
+use crate::enterprise::value_objects::name_key;
 
 fn matches(product: &Product, filter: &ProductFilter) -> bool {
     filter
@@ -51,7 +52,7 @@ impl ProductRepository for FakeInventory {
         Ok(self.state().products.iter().any(|p| {
             p.company_id() == company_id
                 && p.deleted_at().is_none()
-                && p.name() == name
+                && name_key(p.name()) == name_key(name)
                 && Some(p.id()) != except
         }))
     }
@@ -66,7 +67,11 @@ impl ProductRepository for FakeInventory {
             .state()
             .products
             .iter()
-            .filter(|p| p.company_id() == company_id && p.deleted_at().is_none())
+            .filter(|p| p.company_id() == company_id)
+            .filter(|p| match &filter.ids {
+                Some(ids) => ids.contains(&p.id()),
+                None => p.deleted_at().is_none(),
+            })
             .filter(|p| matches(p, filter))
             .cloned()
             .collect();

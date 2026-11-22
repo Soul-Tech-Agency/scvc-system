@@ -63,7 +63,8 @@ SELECT p.id, p.company_id, p.name, p.phone, p.document, p.types, p.state_registr
        a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
 FROM party.partners p
 LEFT JOIN party.partner_addresses a ON a.partner_id = p.id
-WHERE p.company_id = $1 AND p.deleted_at IS NULL
+WHERE p.company_id = $1
+  AND (CASE WHEN $7::UUID[] IS NULL THEN p.deleted_at IS NULL ELSE p.id = ANY($7) END)
   AND ($2::TEXT IS NULL OR $2 = ANY(p.types))
   AND (($3::TEXT IS NULL AND $4::TEXT IS NULL)
        OR strpos(p.normalized_name, $3) > 0
@@ -74,7 +75,8 @@ LIMIT $5 OFFSET $6";
 const COUNT: &str = "
 SELECT count(*)
 FROM party.partners p
-WHERE p.company_id = $1 AND p.deleted_at IS NULL
+WHERE p.company_id = $1
+  AND (CASE WHEN $5::UUID[] IS NULL THEN p.deleted_at IS NULL ELSE p.id = ANY($5) END)
   AND ($2::TEXT IS NULL OR $2 = ANY(p.types))
   AND (($3::TEXT IS NULL AND $4::TEXT IS NULL)
        OR strpos(p.normalized_name, $3) > 0
@@ -196,6 +198,7 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(filter.document_prefix.as_deref())
             .bind(page.limit())
             .bind(page.offset())
+            .bind(filter.ids.as_deref())
             .fetch_all(&self.pool)
             .await?;
         let total: i64 = sqlx::query_scalar(COUNT)
@@ -203,6 +206,7 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(partner_type)
             .bind(filter.name.as_deref())
             .bind(filter.document_prefix.as_deref())
+            .bind(filter.ids.as_deref())
             .fetch_one(&self.pool)
             .await?;
         Ok(Page {

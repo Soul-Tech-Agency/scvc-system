@@ -222,6 +222,12 @@ impl PageMeta {
 
 `page` defaults to 1 and `per_page` to 20; `page` below 1 or `per_page` outside 1–100 is `DomainError::Invalid`.
 
+```rust
+pub fn parse_ids(value: Option<&str>) -> Result<Option<Vec<Uuid>>, DomainError>;
+```
+
+`parse_ids` reads a list route's `ids` filter (`docs/architecture/frontend-api-gaps.md`, section 2.1, at the repository root): the query value as text (`ids: Option<String>`), a comma-separated list of UUIDs, spaces around each trimmed. `None` when absent; more than 100 values, or any value that isn't a UUID (an empty one included), is `DomainError::Invalid` with field `ids` and the message "Requisição inválida.". The repository filters with `id = ANY($n::UUID[])`.
+
 ## Events
 
 ```rust

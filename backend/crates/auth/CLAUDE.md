@@ -207,12 +207,13 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 ## Public queries
 
-Used by `app`'s middleware to authenticate every request.
+Used by `app`: the middleware authenticates every request, and the adapters read key names for other modules.
 
-| Query | Returns |
-|---|---|
-| `authenticate_session(token)` | the session's id and `user_id`, if the session exists, hasn't ended, and hasn't expired |
-| `authenticate_key(key)` | the key's id, `company_id`, and permissions, if the key exists and isn't revoked |
+| Query | Returns | Used by |
+|---|---|---|
+| `authenticate_session(token)` | the session's id and `user_id`, if the session exists, hasn't ended, and hasn't expired | `app`'s middleware |
+| `authenticate_key(key)` | the key's id, `company_id`, and permissions, if the key exists and isn't revoked | `app`'s middleware |
+| `find_key_names(company_id, key_ids)` | `HashMap<Uuid, String>`: the name of each of those integration keys of the company, revoked keys included; keys of other companies and unknown ids absent (U2) | `audit`, through its name directory (see The actor's name in `crates/audit/CLAUDE.md`) |
 
 ## Events
 

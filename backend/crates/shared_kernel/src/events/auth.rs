@@ -17,6 +17,26 @@ impl Event for UserConfirmed {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactVerified {
+    pub user_id: Uuid,
+    pub channel: Channel,
+    pub destination: String,
+}
+
+impl Event for ContactVerified {
+    const TYPE: &'static str = "ContactVerified";
+}
+
+impl fmt::Debug for ContactVerified {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ContactVerified")
+            .field("user_id", &self.user_id)
+            .field("channel", &self.channel)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginCodeRequested {
     pub user_id: Uuid,
     pub purpose: LoginCodePurpose,
@@ -55,6 +75,25 @@ mod tests {
             code: "987654".into(),
             expires_at: Utc::now(),
         }
+    }
+
+    #[test]
+    fn contact_verified_debug_hides_the_destination() {
+        let event = ContactVerified {
+            user_id: Uuid::now_v7(),
+            channel: Channel::Email,
+            destination: "ana@example.com".into(),
+        };
+
+        let output = format!("{event:?}");
+
+        assert!(!output.contains("ana@example.com"));
+        assert_eq!(
+            serde_json::to_value(&event)
+                .ok()
+                .and_then(|v| v.get("channel").cloned()),
+            Some(serde_json::json!("email"))
+        );
     }
 
     #[test]

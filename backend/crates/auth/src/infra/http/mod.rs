@@ -11,6 +11,7 @@ use axum::Router;
 use axum::routing::{delete, get, post};
 use shared_kernel::PageMeta;
 use shared_kernel::http::{ErrorBody, ErrorDetail};
+use shared_kernel::value_objects::PermissionKinds;
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
@@ -59,9 +60,16 @@ pub(crate) fn router(
     pool: PgPool,
     users: Arc<dyn UserDirectory>,
     permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
     config: AuthConfig,
 ) -> Router {
-    routes(UseCases::build(pool, users, permission_catalog, config))
+    routes(UseCases::build(
+        pool,
+        users,
+        permission_catalog,
+        permission_kinds,
+        config,
+    ))
 }
 
 pub(crate) fn routes(usecases: UseCases) -> Router {

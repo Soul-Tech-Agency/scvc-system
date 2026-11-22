@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ActiveCompanyKind, ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -19,12 +19,14 @@ use crate::enterprise::entities::integration_key::IntegrationKey;
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RegisterIntegrationKeyBody {
+    #[schema(max_length = 100)]
     pub name: String,
     pub permissions: Vec<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct UpdateIntegrationKeyBody {
+    #[schema(max_length = 100)]
     pub name: Option<String>,
     pub permissions: Option<Vec<String>>,
 }
@@ -93,13 +95,14 @@ pub(crate) struct IntegrationKeyListQuery {
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão, ou permissões que o membro não tem", body = ErrorBody),
         (status = 409, description = "Conflito", body = ErrorBody),
-        (status = 422, description = "Dados inválidos, ou `name_in_use`", body = ErrorBody),
+        (status = 422, description = "Dados inválidos, ou `name_in_use`, `permission_not_for_company_kind`", body = ErrorBody),
     ),
     security(("session" = []), ("integration_key" = []))
 )]
 pub(crate) async fn register_integration_key(
     State(usecases): State<Arc<UseCases>>,
     actor: Actor,
+    ActiveCompanyKind(company_kind): ActiveCompanyKind,
     ApiJson(body): ApiJson<RegisterIntegrationKeyBody>,
 ) -> Result<(StatusCode, ApiJson<NewIntegrationKeyResponse>), UseCaseError> {
     let response = usecases
@@ -109,6 +112,7 @@ pub(crate) async fn register_integration_key(
             RegisterIntegrationKeyRequest {
                 name: body.name,
                 permissions: body.permissions,
+                company_kind,
             },
         )
         .await?;
@@ -192,13 +196,14 @@ pub(crate) async fn get_integration_key(
         (status = 403, description = "Sem permissão, ou permissões que o membro não tem", body = ErrorBody),
         (status = 404, description = "Chave não encontrada", body = ErrorBody),
         (status = 409, description = "Conflito", body = ErrorBody),
-        (status = 422, description = "Dados inválidos, ou `name_in_use`", body = ErrorBody),
+        (status = 422, description = "Dados inválidos, ou `name_in_use`, `permission_not_for_company_kind`", body = ErrorBody),
     ),
     security(("session" = []), ("integration_key" = []))
 )]
 pub(crate) async fn update_integration_key(
     State(usecases): State<Arc<UseCases>>,
     actor: Actor,
+    ActiveCompanyKind(company_kind): ActiveCompanyKind,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateIntegrationKeyBody>,
 ) -> Result<ApiJson<IntegrationKeyResponse>, UseCaseError> {
@@ -210,6 +215,7 @@ pub(crate) async fn update_integration_key(
                 id,
                 name: body.name,
                 permissions: body.permissions,
+                company_kind,
             },
         )
         .await?;

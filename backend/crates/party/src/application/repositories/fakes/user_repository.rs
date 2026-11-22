@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use uuid::Uuid;
 
 use super::FakeParty;
@@ -98,6 +98,16 @@ impl UserRepository for FakeParty {
         }
         state.record(action, &[]);
         Ok(true)
+    }
+
+    async fn verify_contact(
+        &self,
+        user: &User,
+        _channel: Channel,
+        inbox: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        self.confirm(user, inbox, action).await
     }
 
     async fn remove(

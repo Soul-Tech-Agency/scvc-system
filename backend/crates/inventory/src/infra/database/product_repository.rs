@@ -2,13 +2,15 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{corrupt, refuse_conflict};
 use crate::application::repositories::{Outcome, ProductFilter, ProductRepository, Refusal};
 use crate::enterprise::entities::Product;
-use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory};
+use crate::enterprise::value_objects::{
+    MeasurementUnit, ProductCategory, name_key, normalize_name,
+};
 
 #[derive(FromRow)]
 pub(crate) struct ProductRow {
@@ -42,17 +44,22 @@ SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at
 FROM inventory.products
 WHERE company_id = $1 AND id = $2 AND ($3 OR deleted_at IS NULL)";
 
-const EXISTS_NAME: &str = "
-SELECT EXISTS (
-  SELECT 1 FROM inventory.products
-  WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)
-)";
+const SIMILAR_NAMES: &str = "
+SELECT name FROM inventory.products
+WHERE company_id = $1 AND normalized_name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)";
+
+const LOCK_NAME: &str = "SELECT pg_advisory_xact_lock(hashtextextended('inventory.product_name:' || $1::TEXT || ':' || $2, 0))";
+
+const STORED_NAME: &str =
+    "SELECT name FROM inventory.products WHERE id = $1 AND company_id = $2 FOR UPDATE";
 
 macro_rules! product_filter {
     () => {
         "
 FROM inventory.products
-WHERE company_id = $1 AND deleted_at IS NULL
+WHERE company_id = $1
+  AND ($5::UUID[] IS NULL OR id = ANY($5))
+  AND (deleted_at IS NULL OR $5::UUID[] IS NOT NULL)
   AND ($2::TEXT IS NULL OR category = $2)
   AND ($3::TEXT IS NULL OR subcategory = $3)
   AND ($4::TEXT IS NULL OR strpos(normalized_name, $4) > 0)"
@@ -62,7 +69,7 @@ WHERE company_id = $1 AND deleted_at IS NULL
 const LIST: &str = concat!(
     "SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at",
     product_filter!(),
-    " ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
+    " ORDER BY created_at DESC, id DESC LIMIT $6 OFFSET $7"
 );
 
 const COUNT: &str = concat!("SELECT count(*)", product_filter!());
@@ -88,6 +95,35 @@ const DELETE: &str = "DELETE FROM inventory.products WHERE id = $1 AND company_i
 
 pub(crate) struct PgProductRepository {
     pool: PgPool,
+}
+
+async fn name_taken(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    name: &str,
+    except: Option<Uuid>,
+) -> Result<bool, RepositoryError> {
+    let key = name_key(name);
+    let names: Vec<String> = sqlx::query_scalar(SIMILAR_NAMES)
+        .bind(company_id)
+        .bind(normalize_name(name))
+        .bind(except)
+        .fetch_all(&mut *conn)
+        .await?;
+    Ok(names.iter().any(|n| name_key(n) == key))
+}
+
+async fn lock_name(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    name: &str,
+) -> Result<(), RepositoryError> {
+    sqlx::query(LOCK_NAME)
+        .bind(company_id)
+        .bind(normalize_name(name))
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 impl PgProductRepository {
@@ -136,12 +172,8 @@ impl ProductRepository for PgProductRepository {
         name: &str,
         except: Option<Uuid>,
     ) -> Result<bool, RepositoryError> {
-        Ok(sqlx::query_scalar(EXISTS_NAME)
-            .bind(company_id)
-            .bind(name)
-            .bind(except)
-            .fetch_one(&self.pool)
-            .await?)
+        let mut conn = self.pool.acquire().await?;
+        name_taken(&mut conn, company_id, name, except).await
     }
 
     async fn list(
@@ -155,6 +187,7 @@ impl ProductRepository for PgProductRepository {
             .bind(filter.category.as_deref())
             .bind(filter.subcategory.as_deref())
             .bind(filter.search.as_deref())
+            .bind(filter.ids.as_deref())
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&self.pool)
@@ -164,6 +197,7 @@ impl ProductRepository for PgProductRepository {
             .bind(filter.category.as_deref())
             .bind(filter.subcategory.as_deref())
             .bind(filter.search.as_deref())
+            .bind(filter.ids.as_deref())
             .fetch_one(&self.pool)
             .await?;
         Ok(Page {
@@ -181,6 +215,10 @@ impl ProductRepository for PgProductRepository {
         action: &ActionPerformed,
     ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        lock_name(&mut tx, product.company_id(), product.name()).await?;
+        if name_taken(&mut tx, product.company_id(), product.name(), None).await? {
+            return Ok(Outcome::Refused(Refusal::ProductNameInUse));
+        }
         let written = sqlx::query(INSERT)
             .bind(product.id())
             .bind(product.company_id())
@@ -211,6 +249,24 @@ impl ProductRepository for PgProductRepository {
         action: &ActionPerformed,
     ) -> Result<Outcome<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let stored: Option<String> = sqlx::query_scalar(STORED_NAME)
+            .bind(product.id())
+            .bind(product.company_id())
+            .fetch_optional(&mut *tx)
+            .await?;
+        if stored.is_some_and(|s| name_key(&s) != name_key(product.name())) {
+            lock_name(&mut tx, product.company_id(), product.name()).await?;
+            if name_taken(
+                &mut tx,
+                product.company_id(),
+                product.name(),
+                Some(product.id()),
+            )
+            .await?
+            {
+                return Ok(Outcome::Refused(Refusal::ProductNameInUse));
+            }
+        }
         let written = sqlx::query(UPDATE)
             .bind(product.id())
             .bind(product.company_id())

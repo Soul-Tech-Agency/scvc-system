@@ -11,6 +11,7 @@ pub(crate) struct PartnerFilter {
     pub(crate) partner_type: Option<PartnerType>,
     pub(crate) name: Option<String>,
     pub(crate) document_prefix: Option<String>,
+    pub(crate) ids: Option<Vec<Uuid>>,
 }
 
 #[async_trait]

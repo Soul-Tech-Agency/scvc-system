@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use uuid::Uuid;
 
 use crate::enterprise::entities::{Company, User};
@@ -28,6 +28,13 @@ pub(crate) trait UserRepository: Send + Sync {
     async fn confirm(
         &self,
         user: &User,
+        inbox: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError>;
+    async fn verify_contact(
+        &self,
+        user: &User,
+        channel: Channel,
         inbox: &InboxEntry,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError>;

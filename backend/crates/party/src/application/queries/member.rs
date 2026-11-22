@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use shared_kernel::RepositoryError;
 use shared_kernel::value_objects::{CompanyKind, Email, Phone};
@@ -100,4 +100,26 @@ pub async fn find_member_contacts(
             })
         })
         .collect()
+}
+
+const FIND_MEMBER_NAMES: &str = "
+SELECT DISTINCT u.id, u.name
+FROM party.users u
+JOIN party.members m ON m.user_id = u.id
+WHERE m.company_id = $1 AND u.id = ANY($2)";
+
+pub async fn find_member_names(
+    pool: &PgPool,
+    company_id: Uuid,
+    user_ids: &[Uuid],
+) -> Result<HashMap<Uuid, String>, RepositoryError> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query_as::<_, (Uuid, String)>(FIND_MEMBER_NAMES)
+        .bind(company_id)
+        .bind(user_ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().collect())
 }

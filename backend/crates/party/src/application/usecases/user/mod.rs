@@ -5,6 +5,7 @@ pub(crate) mod purge_unconfirmed;
 pub(crate) mod register;
 pub(crate) mod remove;
 pub(crate) mod update;
+pub(crate) mod verify_contact;
 
 use serde_json::{Value, json};
 use shared_kernel::DomainError;
