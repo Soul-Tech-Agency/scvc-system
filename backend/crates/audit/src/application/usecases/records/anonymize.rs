@@ -7,7 +7,7 @@ use shared_kernel::{Caller, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::super::require_system;
-use super::{BATCH_SIZE, anonymize_changes, anonymize_requests, no_progress};
+use super::{anonymize_changes, anonymize_requests, clear_sign_in_requests};
 use crate::application::repositories::traits::change_record_repository::ChangeRecordRepository;
 use crate::application::repositories::traits::purged_subject_repository::PurgedSubjectRepository;
 use crate::application::repositories::traits::request_record_repository::RequestRecordRepository;
@@ -81,22 +81,11 @@ impl AnonymizeRecordsUseCase {
         if subject.kind() == SubjectKind::User {
             request_records +=
                 anonymize_requests(self.request_record_repository.as_ref(), &subject).await?;
-            loop {
-                let mut batch = self
-                    .request_record_repository
-                    .sign_in_requests(subject.subject_id(), BATCH_SIZE)
-                    .await?;
-                if batch.is_empty() {
-                    break;
-                }
-                let now = Utc::now();
-                batch.retain_mut(|record| record.clear_client(now));
-                let saved = self.request_record_repository.save_cleared(&batch).await?;
-                if saved == 0 {
-                    return Err(no_progress());
-                }
-                request_records += saved;
-            }
+            request_records += clear_sign_in_requests(
+                self.request_record_repository.as_ref(),
+                subject.subject_id(),
+            )
+            .await?;
         }
 
         let change_records =

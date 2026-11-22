@@ -55,10 +55,13 @@ impl ListRequestRecordsUseCase {
             .await?;
         let actor_names = actor_names(
             self.actor_directory.as_ref(),
-            actor.company_id(),
-            page.items
-                .iter()
-                .map(|record| (record.actor_kind(), record.actor_id())),
+            page.items.iter().map(|record| {
+                (
+                    record.company_id().unwrap_or(actor.company_id()),
+                    record.actor_kind(),
+                    record.actor_id(),
+                )
+            }),
         )
         .await?;
         let data = if actor.is_owner() {

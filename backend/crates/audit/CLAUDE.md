@@ -129,7 +129,7 @@ Records without a company are for the platform's admins only, never for a compan
 More usecases, all `System` only:
 - `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
 - `EnsurePartitionsUseCase`: called by `app` at startup and daily; creates the missing partitions of the current month and the next two.
-- `UngroupPurgedUsersUseCase`: re-anonymizes, once, the records of the users purged before 2026-11-22 that are grouped under one `replacement_id` (see Anonymization), one `ActionPerformed` per user; it rewrites existing records, so `app` runs it only after the user approves the run in production.
+- `UngroupPurgedUsersUseCase`: re-anonymizes, once, the records of the users purged before 2026-11-22 that are grouped under one `replacement_id` (see Anonymization), one `ActionPerformed` per user, and also clears the IP and browser of those users' sign-up and login requests still linked by `request_id` (see Records that arrive late); it rewrites existing records, approved by the user (2026-11-22), so `app` runs it once at startup (see Jobs in `app/CLAUDE.md`).
 
 ### Reading the audit
 
@@ -144,7 +144,7 @@ Decided (2026-11-22, board question 23): the change record of a transfer between
 
 Decided (2026-11-22, U2): `get` and `list` of both records return `actor_name`, resolved when reading, never stored: no new personal data is kept in a record.
 
-- For a `User` actor: the user's current name, for users who are or were members of the company and aren't purged; for an `Integration` actor: the integration key's current name, revoked keys included. Read through a port (a name directory, implemented by `app` over `party` and `auth`), with one call per page of records.
+- For a `User` actor: the user's current name, for users who are or were members of the company and aren't purged; for an `Integration` actor: the integration key's current name, revoked keys included. Read through a port (a name directory, implemented by `app` over `party` and `auth`), with one call per page of records for each company the records belong to (see the last item).
 - `null` for `System`, `Anonymous`, a purged user (whose `actor_id` was already replaced by a random UUID, see Anonymization), and any id the directory doesn't find.
 - Anyone who may read the records sees the actors' names, even without `member:read`.
 - For a transfer between companies read from the destination company, the user is looked up among the members (current or past) of the origin company, the record's own company (decided 2026-11-22, audit questions from Dev C; rejected: `null` for the destination reader).

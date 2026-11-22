@@ -28,22 +28,35 @@ fn default_from(
 
 async fn actor_names(
     directory: &dyn ActorDirectory,
-    company_id: Uuid,
-    actors: impl IntoIterator<Item = (ActorKind, Option<Uuid>)>,
+    actors: impl IntoIterator<Item = (Uuid, ActorKind, Option<Uuid>)>,
 ) -> Result<HashMap<Uuid, String>, UseCaseError> {
-    let mut users = Vec::new();
-    let mut keys = Vec::new();
-    for (kind, id) in actors {
-        match (kind, id) {
-            (ActorKind::User, Some(id)) if !users.contains(&id) => users.push(id),
-            (ActorKind::Integration, Some(id)) if !keys.contains(&id) => keys.push(id),
-            _ => {}
+    let mut companies: Vec<(Uuid, Vec<Uuid>, Vec<Uuid>)> = Vec::new();
+    for (company_id, kind, id) in actors {
+        let Some(id) = id else { continue };
+        if !matches!(kind, ActorKind::User | ActorKind::Integration) {
+            continue;
+        }
+        let index = match companies
+            .iter()
+            .position(|(company, _, _)| *company == company_id)
+        {
+            Some(index) => index,
+            None => {
+                companies.push((company_id, Vec::new(), Vec::new()));
+                companies.len() - 1
+            }
+        };
+        let (_, users, keys) = &mut companies[index];
+        let ids = if kind == ActorKind::User { users } else { keys };
+        if !ids.contains(&id) {
+            ids.push(id);
         }
     }
-    if users.is_empty() && keys.is_empty() {
-        return Ok(HashMap::new());
+    let mut names = HashMap::new();
+    for (company_id, users, keys) in companies {
+        names.extend(directory.names(company_id, &users, &keys).await?);
     }
-    directory.names(company_id, &users, &keys).await
+    Ok(names)
 }
 
 fn require_system(caller: &Caller) -> Result<(), UseCaseError> {

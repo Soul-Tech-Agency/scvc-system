@@ -32,8 +32,8 @@ use crate::adapters::{
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{
-    AuditPartitionsJob, AuthCleanupJob, Job, NotificationRetentionJob, TicketAlertsJob,
-    TicketStockJob, UnconfirmedUsersJob,
+    AuditPartitionsJob, AuditUngroupJob, AuthCleanupJob, Job, NotificationRetentionJob,
+    TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
 };
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
@@ -154,6 +154,10 @@ async fn run(
     ));
     let outcome = jobs::run_required(&pool, audit_partitions.as_ref()).await?;
     tracing::info!(job = audit_partitions.name(), outcome, "job finished");
+
+    let audit_ungroup = AuditUngroupJob::new(audit::ungroup_purged_users_usecase(pool.clone()));
+    let outcome = jobs::run_required(&pool, &audit_ungroup).await?;
+    tracing::info!(job = audit_ungroup.name(), outcome, "job finished");
 
     let modules = modules(&pool, &auth_config);
     let api = Middleware::new(

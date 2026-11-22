@@ -35,6 +35,26 @@ async fn anonymize_requests(
     }
 }
 
+async fn clear_sign_in_requests(
+    repository: &dyn RequestRecordRepository,
+    user_id: Uuid,
+) -> Result<u64, UseCaseError> {
+    let mut saved_total = 0;
+    loop {
+        let mut batch = repository.sign_in_requests(user_id, BATCH_SIZE).await?;
+        if batch.is_empty() {
+            return Ok(saved_total);
+        }
+        let now = Utc::now();
+        batch.retain_mut(|record| record.clear_client(now));
+        let saved = repository.save_cleared(&batch).await?;
+        if saved == 0 {
+            return Err(no_progress());
+        }
+        saved_total += saved;
+    }
+}
+
 async fn anonymize_changes(
     repository: &dyn ChangeRecordRepository,
     subject: &PurgedSubject,
