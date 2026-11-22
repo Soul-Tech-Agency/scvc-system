@@ -275,6 +275,20 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn rejects_a_purchase_from_a_producer_with_a_negative_balance() {
+        let s = setup();
+        s.ports
+            .set_stock(s.company_id, s.corn, Some(s.producer), None, -6_000_000);
+
+        let result = usecase(&s)
+            .handle(&owner(s.company_id), request(&s, 1_000, true, None))
+            .await;
+
+        assert_eq!(rule_code(&result), Some("insufficient_stock"));
+        assert!(s.fake.events().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_spot_purchase_generates_its_payable_and_asks_inventory_to_move_the_grain() {
         let s = setup();
 

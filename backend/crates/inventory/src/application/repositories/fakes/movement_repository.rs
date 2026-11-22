@@ -10,7 +10,7 @@ use crate::application::repositories::{
     MovementAction, MovementEvents, MovementFilter, MovementRepository, Outcome, Refusal,
     WriteExtra,
 };
-use crate::enterprise::entities::stock_balance::pick_harvest;
+use crate::enterprise::entities::stock_balance::pick_outbound_harvest;
 use crate::enterprise::entities::{Movement, PricingError, price_lines};
 use crate::enterprise::value_objects::MovementOrigin;
 
@@ -142,6 +142,12 @@ impl MovementRepository for FakeInventory {
         {
             return Ok(Outcome::Refused(Refusal::AlreadyProcessed));
         }
+        let grain: HashSet<Uuid> = state
+            .products
+            .iter()
+            .filter(|p| p.category().is_grain())
+            .map(|p| p.id())
+            .collect();
         if let (Some(choice), Some(first)) = (extra.harvest_choice, movements.first_mut())
             && let Some(line) = first.lines().first().cloned()
             && line.harvest_id.is_none()
@@ -168,17 +174,16 @@ impl MovementRepository for FakeInventory {
                 })
                 .map(|(a, b)| (a.harvest_id, b.quantity))
                 .collect();
-            match pick_harvest(&candidates, &quantities, -line.quantity) {
+            match pick_outbound_harvest(
+                &candidates,
+                &quantities,
+                -line.quantity,
+                grain.contains(&line.product_id),
+            ) {
                 Some(harvest_id) => first.assign_harvest(harvest_id),
                 None => return Ok(Outcome::Refused(Refusal::InsufficientStock)),
             }
         }
-        let grain: HashSet<Uuid> = state
-            .products
-            .iter()
-            .filter(|p| p.category().is_grain())
-            .map(|p| p.id())
-            .collect();
         let mut balances = state.balances.clone();
         let mut saved = Vec::with_capacity(movements.len());
         for mut movement in movements {

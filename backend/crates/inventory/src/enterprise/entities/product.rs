@@ -118,6 +118,16 @@ pub(crate) mod tests {
         .unwrap()
     }
 
+    pub(crate) fn soybean_seed(company_id: Uuid) -> Product {
+        Product::new(
+            company_id,
+            "Semente de soja",
+            ProductCategory::Seed(Crop::Soybean),
+            MeasurementUnit::Kilogram,
+        )
+        .unwrap()
+    }
+
     pub(crate) fn diesel(company_id: Uuid) -> Product {
         Product::new(
             company_id,

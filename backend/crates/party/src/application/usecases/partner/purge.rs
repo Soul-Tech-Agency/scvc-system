@@ -52,7 +52,7 @@ impl PurgePartnerUseCase {
         {
             return Err(DomainError::rule(
                 "partner_has_stock",
-                "O parceiro ainda tem saldo em estoque.",
+                "O parceiro ainda tem saldo em estoque, positivo ou negativo.",
             )
             .into());
         }
@@ -186,8 +186,8 @@ mod tests {
             result,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "partner_has_stock",
-                ..
-            }))
+                message,
+            })) if message == "O parceiro ainda tem saldo em estoque, positivo ou negativo."
         ));
         assert!(fake.partner(partner.id()).is_some());
         assert!(fake.events().is_empty());

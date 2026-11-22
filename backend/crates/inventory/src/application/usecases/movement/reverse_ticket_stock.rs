@@ -230,6 +230,7 @@ mod tests {
         PostTicketStockRequest, PostTicketStockUseCase,
     };
     use crate::application::usecases::movement::register::tests::Fixture;
+    use crate::enterprise::entities::product::tests::soybean_seed;
 
     fn inbox() -> InboxEntry {
         InboxEntry {
@@ -345,20 +346,89 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn another_ticket_or_a_consumed_entry_is_rejected() {
+    async fn another_ticket_is_rejected() {
+        let f = Fixture::new();
+        let (_, entry) = posted(&f, TicketStockKind::Entry, 1_000).await;
+
+        let wrong_ticket = reverse(&f, Uuid::now_v7(), entry.id()).await;
+        let wrong_code = last::<TicketStockReversalRejected>(&f).unwrap().code;
+
+        assert!(wrong_ticket.is_none());
+        assert_eq!(wrong_code, "movement_not_found");
+    }
+
+    #[tokio::test]
+    async fn reversing_a_consumed_grain_entry_takes_the_balance_negative() {
         let f = Fixture::new();
         let (ticket_id, entry) = posted(&f, TicketStockKind::Entry, 1_000).await;
         posted(&f, TicketStockKind::Exit, 600).await;
 
-        let wrong_ticket = reverse(&f, Uuid::now_v7(), entry.id()).await;
-        let wrong_code = last::<TicketStockReversalRejected>(&f).unwrap().code;
-        let consumed = reverse(&f, ticket_id, entry.id()).await;
-        let consumed_code = last::<TicketStockReversalRejected>(&f).unwrap().code;
+        let reversal = reverse(&f, ticket_id, entry.id()).await.unwrap();
 
-        assert!(wrong_ticket.is_none());
-        assert_eq!(wrong_code, "movement_not_found");
+        assert_eq!(
+            last::<TicketStockReversed>(&f).unwrap().movement_id,
+            reversal.id()
+        );
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&f.soybean, Some(f.partner), Some(f.harvest.id())))
+                .quantity,
+            -1_000 + 400
+        );
+    }
+
+    #[tokio::test]
+    async fn reversing_a_consumed_item_entry_is_rejected_with_insufficient_stock() {
+        let f = Fixture::new();
+        let seed = soybean_seed(f.company_id);
+        f.inventory.add_product(seed.clone());
+        let ticket_id = Uuid::now_v7();
+        let entry = PostTicketStockUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
+        .handle(
+            &Actor::system(None, f.company_id),
+            PostTicketStockRequest {
+                event: TicketStockRequested {
+                    ticket_id,
+                    company_id: f.company_id,
+                    kind: TicketStockKind::Entry,
+                    product_id: seed.id(),
+                    owner_id: Some(f.partner),
+                    counterparty_id: None,
+                    harvest_id: None,
+                    quantity_grams: 1_000,
+                    occurred_at: Utc.with_ymd_and_hms(2026, 1, 10, 15, 0, 0).unwrap(),
+                },
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "inventory.TicketStockRequested",
+                },
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .unwrap();
+        f.inventory
+            .set_balance(f.at(&seed, Some(f.partner), None), 400, 0);
+
+        let consumed = reverse(&f, ticket_id, entry.id()).await;
+
         assert!(consumed.is_none());
-        assert_eq!(consumed_code, "insufficient_stock");
+        assert_eq!(
+            last::<TicketStockReversalRejected>(&f).unwrap().code,
+            "insufficient_stock"
+        );
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&seed, Some(f.partner), None))
+                .quantity,
+            400
+        );
     }
 
     #[tokio::test]

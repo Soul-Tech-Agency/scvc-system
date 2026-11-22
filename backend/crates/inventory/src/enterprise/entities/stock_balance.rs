@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use shared_kernel::value_objects::MovementKind;
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use uuid::Uuid;
 
 use super::Movement;
@@ -80,6 +80,22 @@ pub(crate) fn pick_harvest(
         .find(|harvest| quantities.get(harvest).copied().unwrap_or(0) >= needed)
 }
 
+pub(crate) fn pick_outbound_harvest(
+    candidates: &[(Uuid, chrono::NaiveDate)],
+    quantities: &HashMap<Option<Uuid>, i64>,
+    needed: i64,
+    grain: bool,
+) -> Option<Option<Uuid>> {
+    pick_harvest(candidates, quantities, needed).or_else(|| {
+        grain.then(|| {
+            candidates
+                .iter()
+                .max_by_key(|(id, starts_on)| (*starts_on, *id))
+                .map(|(id, _)| *id)
+        })
+    })
+}
+
 pub(crate) fn address(line: &super::MovementLine) -> BalanceAddress {
     BalanceAddress {
         company_id: line.company_id,
@@ -99,6 +115,7 @@ pub(crate) struct PricedLine {
     pub(crate) address: BalanceAddress,
     pub(crate) quantity: i64,
     pub(crate) cost: i64,
+    pub(crate) guarded: bool,
 }
 
 pub(crate) fn price_lines(
@@ -110,10 +127,13 @@ pub(crate) fn price_lines(
     let mut costs = Vec::with_capacity(movement.lines().len());
     let mut priced = Vec::with_capacity(movement.lines().len());
     let reversal = movement.kind() == MovementKind::Reversal;
+    let purchase = movement.kind() == MovementKind::Transfer
+        && movement.transfer_purpose() == Some(TransferPurpose::Purchase);
     for line in movement.lines() {
         let key = address(line);
         let grain = grain_products.contains(&line.product_id);
         let state = states.entry(key).or_default();
+        let guarded = line.quantity < 0 && (!grain || purchase);
         let cost = if line.quantity > 0 {
             let cost = if grain {
                 0
@@ -133,7 +153,7 @@ pub(crate) fn price_lines(
             cost
         } else {
             let moved = -line.quantity;
-            if state.quantity < moved {
+            if guarded && state.quantity < moved {
                 return Err(PricingError::InsufficientStock);
             }
             let cost = if grain {
@@ -143,7 +163,10 @@ pub(crate) fn price_lines(
             } else {
                 decrease_cost(state.value, state.quantity, moved)
             };
-            state.quantity -= moved;
+            state.quantity = state
+                .quantity
+                .checked_sub(moved)
+                .ok_or(PricingError::TooLarge)?;
             state.value = if state.quantity == 0 {
                 0
             } else {
@@ -156,6 +179,7 @@ pub(crate) fn price_lines(
             address: key,
             quantity: line.quantity,
             cost: cost.abs(),
+            guarded,
         });
     }
     movement.set_costs(&costs);
@@ -212,6 +236,156 @@ mod tests {
         assert_eq!(pick_harvest(&candidates, &quantities, 101), None);
         assert_eq!(pick_harvest(&[], &quantities, 70), Some(None));
         assert_eq!(pick_harvest(&[], &HashMap::new(), 1), None);
+    }
+
+    #[test]
+    fn an_outbound_grain_ticket_no_harvest_covers_takes_the_latest_harvest_started() {
+        let older = Uuid::now_v7();
+        let newer = Uuid::now_v7();
+        let candidates = [
+            (newer, "2025-09-01".parse().unwrap()),
+            (older, "2024-09-01".parse().unwrap()),
+        ];
+        let quantities: HashMap<Option<Uuid>, i64> =
+            [(Some(older), 100), (Some(newer), 40), (None, 70)].into();
+
+        assert_eq!(
+            pick_outbound_harvest(&candidates, &quantities, 1_000, true),
+            Some(Some(newer))
+        );
+        assert_eq!(
+            pick_outbound_harvest(&[], &quantities, 1_000, true),
+            Some(None)
+        );
+        assert_eq!(
+            pick_outbound_harvest(&candidates, &quantities, 41, true),
+            Some(Some(older))
+        );
+        assert_eq!(
+            pick_outbound_harvest(&candidates, &quantities, 1_000, false),
+            None
+        );
+    }
+
+    #[test]
+    fn a_grain_decrease_beyond_the_balance_goes_negative_unguarded() {
+        let product_id = Uuid::now_v7();
+        let exit = line(Uuid::now_v7(), product_id, -10);
+        let key = at(&exit);
+        let mut movement =
+            Movement::new(draft(MovementKind::Exit, vec![exit]), Utc::now()).unwrap();
+        let balances: HashMap<_, _> = [(
+            key,
+            BalanceState {
+                quantity: 4,
+                value: 0,
+            },
+        )]
+        .into();
+
+        let priced = price_lines(&mut movement, &balances, &[product_id].into()).unwrap();
+
+        assert_eq!(movement.lines()[0].cost, 0);
+        assert_eq!(priced[0].cost, 0);
+        assert!(!priced[0].guarded);
+        let missing = line(Uuid::now_v7(), product_id, -1);
+        assert!(priced_ok(
+            draft(MovementKind::Loss, vec![missing]),
+            &[product_id]
+        ));
+    }
+
+    fn priced_ok(mut draft: MovementDraft, grain: &[Uuid]) -> bool {
+        draft.reason = Some("quebra".into());
+        priced(draft, &[], grain).is_ok()
+    }
+
+    #[test]
+    fn an_item_decrease_stays_guarded() {
+        let exit = line(Uuid::now_v7(), Uuid::now_v7(), -3);
+        let key = at(&exit);
+        let mut movement =
+            Movement::new(draft(MovementKind::Exit, vec![exit]), Utc::now()).unwrap();
+        let balances: HashMap<_, _> = [(
+            key,
+            BalanceState {
+                quantity: 3,
+                value: 9,
+            },
+        )]
+        .into();
+
+        let priced = price_lines(&mut movement, &balances, &HashSet::new()).unwrap();
+
+        assert!(priced[0].guarded);
+    }
+
+    #[test]
+    fn a_grain_purchase_transfer_never_takes_the_producer_below_zero() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let producer = Some(Uuid::now_v7());
+        let origin = MovementLine::new(1, company_id, product_id, producer, None, -5, 0);
+        let destination = MovementLine::new(2, company_id, product_id, None, None, 5, 0);
+        let key = at(&origin);
+        let mut purchase = draft(MovementKind::Transfer, vec![origin, destination]);
+        purchase.transfer_purpose = Some(TransferPurpose::Purchase);
+        let mut sale = purchase.clone();
+        sale.transfer_purpose = Some(TransferPurpose::Correction);
+        let short = [(
+            key,
+            BalanceState {
+                quantity: 4,
+                value: 0,
+            },
+        )];
+        let negative = [(
+            key,
+            BalanceState {
+                quantity: -4,
+                value: 0,
+            },
+        )];
+
+        assert_eq!(
+            priced(purchase.clone(), &short, &[product_id]).err(),
+            Some(PricingError::InsufficientStock)
+        );
+        assert_eq!(
+            priced(purchase, &negative, &[product_id]).err(),
+            Some(PricingError::InsufficientStock)
+        );
+        assert!(priced(sale, &short, &[product_id]).is_ok());
+    }
+
+    #[test]
+    fn a_grain_reversal_may_go_negative_but_an_item_reversal_may_not() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let entry_line = MovementLine::new(1, company_id, product_id, None, None, 10, 0);
+        let entry = Movement::new(
+            draft(MovementKind::Entry, vec![entry_line.clone()]),
+            Utc::now(),
+        )
+        .unwrap();
+        let balances: HashMap<_, _> = [(
+            at(&entry_line),
+            BalanceState {
+                quantity: 4,
+                value: 0,
+            },
+        )]
+        .into();
+
+        let grain = price_lines(
+            &mut entry.reversal(Utc::now()),
+            &balances,
+            &[product_id].into(),
+        );
+        let item = price_lines(&mut entry.reversal(Utc::now()), &balances, &HashSet::new());
+
+        assert!(grain.is_ok());
+        assert_eq!(item.err(), Some(PricingError::InsufficientStock));
     }
 
     #[test]
