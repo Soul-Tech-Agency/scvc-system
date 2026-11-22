@@ -23,7 +23,7 @@ app/
 
 1. Read the configuration from the environment; a missing or invalid required variable stops the startup with a clear message.
 2. Create the `PgPool`, run `app`'s migrations, then each module's `migrate`.
-3. Build the permission catalog: every module's `PERMISSIONS`, concatenated.
+3. Build the permission catalog: every module's `PERMISSIONS`, concatenated, each with its module's `COMPANY_KINDS`, so `party` and `auth` refuse a permission that doesn't apply to the company's kind (board question 36).
 4. Build the adapters and gateways, each module's router and subscribers, and the merged OpenAPI spec.
 5. Start the dispatcher and the jobs, then serve. On `SIGTERM`, stop accepting requests, finish the ones in progress, and stop the dispatcher and the jobs.
 

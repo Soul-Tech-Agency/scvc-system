@@ -81,7 +81,7 @@ The title a purchase generates (a payable to the producer), a sale or a fixation
 - Installments are numbered in due date order.
 - Titles are described in pt-BR, as `Compra de {product} em {dd/mm/aaaa}`, `Venda de {product} em {dd/mm/aaaa}`, `Fixação de {product} em {dd/mm/aaaa}`, or `Taxa de secagem e limpeza de {product} em {dd/mm/aaaa}`.
 - They get the system category (`GrainPurchase` for a purchase, `GrainSale` for a sale or a fixation, `DryingCleaningFee` for a withdrawal).
-- They have the purchase, sale, fixation, or withdrawal as their origin (`TitleOrigin`), and are saved in the same transaction that values it. A withdrawal valued at 0 generates no title.
+- They have the purchase, sale, fixation, or withdrawal as their origin (`TitleOrigin`), and are saved in the same transaction that values it. A withdrawal, a purchase, or a sale valued at 0 (R$ 0,00 after rounding) is `Priced` and generates no title (confirmed for purchases and sales 2026-11-22, board question 39).
 
 ## Examples
 
