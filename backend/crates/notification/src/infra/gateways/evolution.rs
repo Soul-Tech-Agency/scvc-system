@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt;
+use std::net::Ipv4Addr;
 
 use async_trait::async_trait;
 use reqwest::{Client, Url};
@@ -55,8 +56,16 @@ impl EvolutionGateway {
     pub fn new(config: EvolutionConfig) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let url =
             Url::parse(&config.api_url).map_err(|_| "EVOLUTION_API_URL is not a valid URL")?;
-        if url.scheme() != "https" {
-            return Err("EVOLUTION_API_URL must use https".into());
+        let allowed = match url.scheme() {
+            "https" => true,
+            "http" => is_internal_host(&url),
+            _ => false,
+        };
+        if !allowed {
+            return Err(
+                "EVOLUTION_API_URL must use https, or http only for an internal network host"
+                    .into(),
+            );
         }
         if !url.username().is_empty() || url.password().is_some() {
             return Err("EVOLUTION_API_URL must not carry a user or password".into());
@@ -79,6 +88,16 @@ impl EvolutionGateway {
             url,
             instance_token,
         })
+    }
+}
+
+fn is_internal_host(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    match host.parse::<Ipv4Addr>() {
+        Ok(address) => address.is_loopback() || address.is_private(),
+        Err(_) => !host.starts_with('[') && !host.contains('.'),
     }
 }
 
@@ -248,14 +267,46 @@ mod tests {
     }
 
     #[test]
+    fn new_accepts_http_for_an_internal_network_host() {
+        for url in [
+            "http://evolution:8080",
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://127.255.0.1",
+            "http://10.0.0.5:8080",
+            "http://172.16.0.1",
+            "http://172.31.255.254",
+            "http://192.168.1.20:8080",
+        ] {
+            assert!(
+                EvolutionGateway::new(config(url.into())).is_ok(),
+                "{url} should be accepted"
+            );
+        }
+    }
+
+    #[test]
     fn new_rejects_a_url_that_is_not_https() {
         for url in [
             "http://evolution.example.com",
+            "http://evolution.local",
+            "http://localhost.",
+            "http://172.32.0.1",
+            "http://172.15.255.255",
+            "http://192.169.0.1",
+            "http://11.0.0.1",
+            "http://8.8.8.8",
+            "http://[::1]:8080",
             "ftp://evolution.example.com",
+            "ftp://evolution",
         ] {
             let error = EvolutionGateway::new(config(url.into())).err().unwrap();
 
-            assert_eq!(error.to_string(), "EVOLUTION_API_URL must use https");
+            assert_eq!(
+                error.to_string(),
+                "EVOLUTION_API_URL must use https, or http only for an internal network host",
+                "{url} should be rejected"
+            );
         }
     }
 
