@@ -23,7 +23,7 @@ app/
 
 1. Read the configuration from the environment; a missing or invalid required variable stops the startup with a clear message.
 2. Create the `PgPool`, run `app`'s migrations, then each module's `migrate`.
-3. Build the permission catalog: every module's `PERMISSIONS`, concatenated.
+3. Build the permission catalog: every module's `PERMISSIONS`, concatenated, each with its module's `COMPANY_KINDS`, so `party` and `auth` refuse a permission that doesn't apply to the company's kind (board question 36).
 4. Build the adapters and gateways, each module's router and subscribers, and the merged OpenAPI spec.
 5. Start the dispatcher and the jobs, then serve. On `SIGTERM`, stop accepting requests, finish the ones in progress, and stop the dispatcher and the jobs.
 
@@ -44,7 +44,7 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | `CLIENT_IP_HEADER` | where the client's IP comes from: `x-forwarded-for` (the default, for EasyPanel's proxy) or `cf-connecting-ip` (behind Cloudflare) |
 | `AUTH_CODE_SECRET` | the HMAC secret of access codes; at least 32 random bytes |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`) |
-| `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); the token is the instance's own, never the global key |
+| `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); the token is the instance's own, never the global key; the URL is `https`, or `http` only for an internal network host (see Gateways in `crates/notification/CLAUDE.md`) |
 | `CERTIFICATE_KEY` | the AES-256 key (32 random bytes, base64) that encrypts the companies' A1 certificates in `fiscal`; losing it means uploading every certificate again |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the private S3-compatible bucket where `data_export` keeps the companies' export files |
 
@@ -75,7 +75,7 @@ The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from t
 
 ### RequestHandled
 
-- The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the raw path when no route matched), route parameters and query string, status, duration, IP, and user agent. It is the outermost layer after the request id, so it also sees requests rejected with 401, 403, 404, and 429.
+- The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the fixed marker `[unmatched]` when no route matched, never the raw path, which may hold an e-mail or a CPF: decided 2026-11-22, board question 8), route parameters and query string, status, duration, IP, and user agent. It is the outermost layer after the request id, so it also sees requests rejected with 401, 403, 404, and 429.
 - For `GET`, the event is written before the response goes out, and if the write fails, the request fails with 500. For the other methods, it is written after the response is built, and a failure is only logged, because the change is already recorded by its `ActionPerformed`.
 - The actor and company come from the response extensions, where the Caller and Actor layer copies them; a request rejected before that layer is recorded as anonymous.
 - Request bodies, cookies, codes, tokens, and keys are never recorded.

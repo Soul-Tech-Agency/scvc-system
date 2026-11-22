@@ -2,7 +2,7 @@
 
 **Status:** ready to build; production needs the accountant's values · **Modules:** `fiscal` (reads `party` through `PartnerDirectory`) · **Company kinds:** `Farm`, `GrainMerchant`
 
-Rules: [fiscal, CustomerTaxProfile](../../../backend/crates/fiscal/CLAUDE.md#customertaxprofile), [PartnerTaxProfile](../../../backend/crates/fiscal/CLAUDE.md#partnertaxprofile), [TaxRule](../../../backend/crates/fiscal/CLAUDE.md#taxrule), [Choosing a note's tax rule](../../../backend/crates/fiscal/CLAUDE.md#choosing-a-notes-tax-rule), [Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale). Still pending: [fiscal, Pending 1 (tax data)](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
+Rules: [fiscal, CustomerTaxProfile](../../../backend/crates/fiscal/CLAUDE.md#customertaxprofile), [PartnerTaxProfile](../../../backend/crates/fiscal/CLAUDE.md#partnertaxprofile), [TaxRule](../../../backend/crates/fiscal/CLAUDE.md#taxrule), [Choosing a note's tax rule](../../../backend/crates/fiscal/CLAUDE.md#choosing-a-notes-tax-rule), [Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale). IBS and CBS values: [fiscal, IBS and CBS calculation](../../../backend/crates/fiscal/CLAUDE.md#ibs-and-cbs-calculation) ([tax-reform-calculator](tax-reform-calculator.md)). Still pending: [fiscal, Pending 1 (tax data)](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined), and Pending 4 to 7 for the IBS/CBS calculation.
 
 ## Problem
 
@@ -15,6 +15,7 @@ The same sale of corn has different taxes depending on who buys it: a rural prod
 - **A rule's scope** is the operation (a sale, for now), the profile, in or out of the state, and, optionally, an NCM (e.g., corn), when the accountant says a crop differs. One rule per scope; one CFOP per rule.
 - **Choosing:** the note takes the rule of its scope with the product's NCM, or else the one for every product. With none, the note isn't issued: "Não há regra fiscal para {operação} a {perfil} {dentro do estado / fora do estado}. Cadastre-a com o seu contador."
 - **The grid:** the frontend shows each operation's rules as a grid of profiles by destination, with the empty cells, so the owner sees what is missing.
+- **IBS and CBS:** decided by the user on 2026-11-21: a rule holds only the IBS/CBS classification (CST and `cClassTrib`), filled with the accountant; the values come from the Receita Federal's calculator when the note is built. ICMS, PIS, and COFINS stay as the rule says.
 - **A CPF issuer:** a farm whose company document is a CPF issues NF-e with it; its certificate is checked against the whole CPF.
 
 ## User stories
@@ -31,7 +32,7 @@ The same sale of corn has different taxes depending on who buys it: a rural prod
 - **AC-2** Given a profile `Cooperativa` added by the owner and set on a partner, then that partner's notes use the rules of `Cooperativa`.
 - **AC-3** Given a profile used by a rule or a partner, when someone removes it, then 422 `tax_profile_in_use`.
 - **AC-4** Given a partner with a CPF and a numeric state registration, and no profile set, then their profile is `Produtor rural`; with a CNPJ and a numeric one, `Empresa contribuinte do ICMS`; with `ISENTO` or none, `Não contribuinte`.
-- **AC-5** Given a sale of corn to a rural producer in the issuer's state, with a rule for (sale, `Produtor rural`, in the state), then the note is issued with that rule's CFOP and taxes, without the user picking a rule.
+- **AC-5** Given a sale of corn to a rural producer in the issuer's state, with a rule for (sale, `Produtor rural`, in the state), then the note is issued with that rule's CFOP and taxes, without the user picking a rule; its IBS and CBS values come from the calculator, with the rule's classification ([tax-reform-calculator](tax-reform-calculator.md)).
 - **AC-6** Given rules for that scope with the corn NCM and for every product, then the one with the NCM is used.
 - **AC-7** Given no rule for the scope, then 422 `tax_rule_missing` with the message above, and no number is taken.
 - **AC-8** Given a second rule for the same scope, then 409.
@@ -40,7 +41,7 @@ The same sale of corn has different taxes depending on who buys it: a rural prod
 
 ## Out of scope
 
-- The values (CFOPs, CSTs or CSOSNs, rates): the accountant's, during the homologation tests.
-- Computing taxes beyond what the rule says.
+- The values (CFOPs, CSTs or CSOSNs, `cClassTrib`, ICMS/PIS/COFINS rates): the accountant's, during the homologation tests.
+- Computing taxes beyond what the rule says, except IBS and CBS, which the Receita's calculator computes from the rule's classification (decided 2026-11-21, [tax-reform-calculator](tax-reform-calculator.md)).
 - Operations other than the sale (see the backlog).
 - Picking or overriding the rule on a note.

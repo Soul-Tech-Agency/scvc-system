@@ -233,11 +233,11 @@ The owner is always the producer: the scale always sends a `Producer` participan
 | `AwaitingLinks` | links are missing (see Alerts) |
 | `Requested` | `TicketStockRequested` was published; waiting for `inventory` |
 | `Posted` | `inventory` recorded the movement, kept in `stock_movement_id` |
-| `Rejected` | `inventory` refused it; `stock_rejection` has the code (`insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, or `harvest_not_found`) |
+| `Rejected` | `inventory` refused it; `stock_rejection` has the code (`insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `invalid_quantity` ("A quantidade do ticket é inválida."), or `counterparty_not_found` ("O cliente do ticket não está cadastrado nesta empresa."); both texts approved 2026-11-22, board question 29) |
 | `ReversalRequested` | `revert` published `TicketStockReversalRequested`; waiting for `inventory` |
 | `Reverted` | `inventory` reversed the movement; the ticket no longer counts in the stock |
 
-- `register` sets `Skipped`; or `Requested` when the links are complete, publishing the event in the same transaction; or `AwaitingLinks`.
+- `register` sets `Skipped` (also for a ticket the automation sends with `third_party: true`, accepted since #6: decided 2026-11-22, board question 26; it never goes to the stock, rejected: 422 until #8); or `Requested` when the links are complete, publishing the event in the same transaction; or `AwaitingLinks`.
 - Linking an alias doesn't touch tickets. Every minute, `app` runs `RequestTicketStockUseCase`, which moves the tickets in `AwaitingLinks` whose links are now complete to `Requested`, oldest `second_weighing_at` first, each in its own transaction with its event and its `ActionPerformed`. So a link and a ticket that arrive at the same time never miss each other, and old tickets reach the stock in the order they were weighed.
 - `repost` puts a `Rejected` or `Reverted` ticket through the same check again: `Requested`, with a new event, `AwaitingLinks`, or `Skipped` (a ticket corrected to have no product or a net weight of 0). It clears `stock_rejection`. It can also set the ticket's `harvest_id` (or clear it, so `inventory` picks the harvest): to move a posted ticket to another harvest, `revert` it, then `repost` it with that harvest. The frontend suggests the most recent harvest, and the user can pick an earlier one.
 - `revert` undoes a `Posted` ticket: it becomes `ReversalRequested` and publishes `TicketStockReversalRequested` with its `stock_movement_id`. `inventory` answers `TicketStockReversed` (the ticket becomes `Reverted`, and `stock_movement_id` is cleared) or `TicketStockReversalRejected` (it goes back to `Posted`, with the code in `stock_rejection`: `insufficient_stock`, `product_not_found`, or `movement_not_found`).
@@ -246,6 +246,23 @@ The owner is always the producer: the scale always sends a `Producer` participan
 - Removed tickets never go to the stock: the jobs ignore them.
 - A producer who wants to withdraw more than he has gets his outbound ticket `Rejected` with `insufficient_stock`. He buys the difference (a transfer with purpose `Sale` from the company's own stock to him, which `finance` turns into a sale at the lousa plus the withdrawal markup, R$ 10,00 per saca by default), and then the ticket is reposted.
 - `inventory`'s answers change a ticket only in the status that waits for them (`Requested` or `ReversalRequested`); any other answer is ignored.
+
+## Rule error texts
+
+Approved by the user (2026-11-22, board question 27):
+
+| Code | Text |
+|---|---|
+| `ticket_not_repostable` | Só é possível relançar um ticket rejeitado ou desfeito. |
+| `ticket_not_posted` | Só é possível desfazer um ticket lançado no estoque. |
+| `ticket_in_stock` (remove, purge) | Desfaça o lançamento do ticket no estoque antes de excluí-lo. |
+| `invalid_responsible` | O responsável precisa ser membro da empresa com acesso aos tickets. |
+| `scale_has_tickets` | A balança tem tickets e não pode ser apagada. |
+| `product_not_in_kilograms` | O produto precisa ser medido em quilos. |
+| `ticket_conflict` | Este ticket já foi enviado com outros dados. |
+| `name_in_use` (scale) | Já existe uma balança com este nome. |
+
+`ticket_in_stock` on a correction keeps its own text (see Correcting a ticket).
 
 ## Correcting a ticket
 
@@ -310,7 +327,8 @@ discount_alias:read
 | revert | owner or `ticket:update` | `RevertTicketUseCase`; only for a `Posted` ticket (`DomainError::Rule` with code `ticket_not_posted`); see Stock |
 | update | owner or `ticket:update`, users only | `UpdateTicketUseCase`; see Correcting a ticket |
 | remove | owner or `ticket:delete` | blocked while `Requested`, `Posted`, or `ReversalRequested` (`DomainError::Rule` with code `ticket_in_stock`) |
-| purge | owner only | same block as `remove`; frees the `external_id` |
+| purge | owner only | same block as `remove`; frees the `external_id`. The frontend asks the owner to type a confirmation before calling it (design Q31). Its `ActionPerformed` (`weighing.ticket.purge`) keeps the whole ticket in `before` (the fields listed in Correcting a ticket, with its product, participants, discounts, and corrections), with the participants' names and the plates in `personal_fields` and the partners linked to its participants' aliases in `subject_ids`, so who purged it, when, and what it held stay in the audit |
+| summary | owner or `ticket:read` | `SummarizeTicketsUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. Today's tickets are the tickets not removed whose `second_weighing_at` falls on the current date in Brasília time: their count per `direction` and their total net weight per `direction`, also split per `inventory` product linked to the ticket's product alias (a ticket whose alias isn't linked counts in a group without product); pesagens avulsas (`third_party`) only as a count of their own, out of the weights. Also the count of every ticket not removed in `AwaitingLinks` or `Rejected`, of any day. Totals only: no participant, plate, or document. Integration keys holding `ticket:read` may call it |
 | request_stock | `System` only | `RequestTicketStockUseCase`, run every minute by `app` (see Stock) |
 | alert_awaiting | `System` only | `AlertAwaitingTicketsUseCase`, run every hour by `app` (see Alerts) |
 | apply_stock_result | `System` only | `ApplyStockResultUseCase`, called by the `TicketStockPosted`, `TicketStockRejected`, `TicketStockReversed`, and `TicketStockReversalRejected` subscribers (see Stock) |
