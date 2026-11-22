@@ -8,7 +8,7 @@ use super::snapshot;
 use crate::application::repositories::ProductRepository;
 use crate::application::usecases::accepted;
 use crate::enterprise::entities::Product;
-use crate::enterprise::value_objects::normalize_name;
+use crate::enterprise::value_objects::name_key;
 use crate::enterprise::value_objects::rules::product_name_in_use;
 
 pub(crate) struct UpdateProductRequest {
@@ -42,11 +42,11 @@ impl UpdateProductUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("product"))?;
         let before = snapshot(&product);
-        let old_name = normalize_name(product.name());
+        let old_key = name_key(product.name());
         if let Some(name) = request.name {
             product.rename(&name)?;
         }
-        if product.normalized_name() != old_name
+        if name_key(product.name()) != old_key
             && self
                 .product_repository
                 .exists_name(actor.company_id(), product.name(), Some(product.id()))
@@ -146,7 +146,7 @@ mod tests {
         };
 
         let same_name = usecase
-            .handle(&owner(company_id), rename(product.id(), "DIESEL-S10"))
+            .handle(&owner(company_id), rename(product.id(), "DIESEL S-10"))
             .await;
         let taken = usecase
             .handle(&owner(company_id), rename(twin.id(), "SÓJA"))

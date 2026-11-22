@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{corrupt, refuse_conflict};
 use crate::application::repositories::{Outcome, ProductFilter, ProductRepository, Refusal};
 use crate::enterprise::entities::Product;
-use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory, normalize_name};
+use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory, name_key};
 
 #[derive(FromRow)]
 pub(crate) struct ProductRow {
@@ -45,7 +45,7 @@ WHERE company_id = $1 AND id = $2 AND ($3 OR deleted_at IS NULL)";
 const NAME_TAKEN: &str = "
 SELECT EXISTS (
   SELECT 1 FROM inventory.products
-  WHERE company_id = $1 AND normalized_name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)
+  WHERE company_id = $1 AND replace(normalized_name, ' ', '') = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)
 )";
 
 const LOCK_NAME: &str = "SELECT pg_advisory_xact_lock(hashtextextended('inventory.product_name:' || $1::TEXT || ':' || $2, 0))";
@@ -105,7 +105,7 @@ async fn name_taken(
 ) -> Result<bool, RepositoryError> {
     Ok(sqlx::query_scalar(NAME_TAKEN)
         .bind(company_id)
-        .bind(normalize_name(name))
+        .bind(name_key(name))
         .bind(except)
         .fetch_one(&mut *conn)
         .await?)
@@ -118,7 +118,7 @@ async fn lock_name(
 ) -> Result<(), RepositoryError> {
     sqlx::query(LOCK_NAME)
         .bind(company_id)
-        .bind(normalize_name(name))
+        .bind(name_key(name))
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -252,7 +252,7 @@ impl ProductRepository for PgProductRepository {
             .bind(product.company_id())
             .fetch_optional(&mut *tx)
             .await?;
-        if stored.is_some_and(|s| normalize_name(&s) != product.normalized_name()) {
+        if stored.is_some_and(|s| name_key(&s) != name_key(product.name())) {
             lock_name(&mut tx, product.company_id(), product.name()).await?;
             if name_taken(
                 &mut tx,
