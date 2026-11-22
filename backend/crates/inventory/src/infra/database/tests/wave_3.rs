@@ -20,7 +20,7 @@ fn named(company_id: Uuid, name: &str) -> Product {
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
-async fn a_new_product_name_is_compared_ignoring_case_and_accents(pool: PgPool) {
+async fn a_new_product_name_is_compared_ignoring_case_accents_and_punctuation(pool: PgPool) {
     let repository = PgProductRepository::new(pool.clone());
     let company_id = Uuid::now_v7();
     let first = saved_product(&pool, named(company_id, "Óleo Diesel")).await;
@@ -28,7 +28,7 @@ async fn a_new_product_name_is_compared_ignoring_case_and_accents(pool: PgPool) 
 
     let same = named(company_id, "oleo  DIESEL");
     let same_result = repository.register(&same, &action(same.id())).await;
-    let punctuation = named(company_id, "Óleo-Diesel");
+    let punctuation = named(company_id, "Óleo-Diesel!");
     let punctuation_result = repository
         .register(&punctuation, &action(punctuation.id()))
         .await;
@@ -36,7 +36,7 @@ async fn a_new_product_name_is_compared_ignoring_case_and_accents(pool: PgPool) 
     let rename_result = repository.update(&other, &action(other.id())).await;
 
     assert_eq!(refusal(same_result), Some(Refusal::ProductNameInUse));
-    assert_eq!(done(punctuation_result), ());
+    assert_eq!(refusal(punctuation_result), Some(Refusal::ProductNameInUse));
     assert_eq!(refusal(rename_result), Some(Refusal::ProductNameInUse));
     assert!(
         repository

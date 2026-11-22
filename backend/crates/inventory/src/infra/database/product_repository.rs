@@ -8,9 +8,7 @@ use uuid::Uuid;
 use super::{corrupt, refuse_conflict};
 use crate::application::repositories::{Outcome, ProductFilter, ProductRepository, Refusal};
 use crate::enterprise::entities::Product;
-use crate::enterprise::value_objects::{
-    MeasurementUnit, ProductCategory, name_key, normalize_name,
-};
+use crate::enterprise::value_objects::{MeasurementUnit, ProductCategory, normalize_name};
 
 #[derive(FromRow)]
 pub(crate) struct ProductRow {
@@ -44,9 +42,11 @@ SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at
 FROM inventory.products
 WHERE company_id = $1 AND id = $2 AND ($3 OR deleted_at IS NULL)";
 
-const SIMILAR_NAMES: &str = "
-SELECT name FROM inventory.products
-WHERE company_id = $1 AND normalized_name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)";
+const NAME_TAKEN: &str = "
+SELECT EXISTS (
+  SELECT 1 FROM inventory.products
+  WHERE company_id = $1 AND normalized_name = $2 AND deleted_at IS NULL AND ($3::UUID IS NULL OR id <> $3)
+)";
 
 const LOCK_NAME: &str = "SELECT pg_advisory_xact_lock(hashtextextended('inventory.product_name:' || $1::TEXT || ':' || $2, 0))";
 
@@ -103,14 +103,12 @@ async fn name_taken(
     name: &str,
     except: Option<Uuid>,
 ) -> Result<bool, RepositoryError> {
-    let key = name_key(name);
-    let names: Vec<String> = sqlx::query_scalar(SIMILAR_NAMES)
+    Ok(sqlx::query_scalar(NAME_TAKEN)
         .bind(company_id)
         .bind(normalize_name(name))
         .bind(except)
-        .fetch_all(&mut *conn)
-        .await?;
-    Ok(names.iter().any(|n| name_key(n) == key))
+        .fetch_one(&mut *conn)
+        .await?)
 }
 
 async fn lock_name(
@@ -254,7 +252,7 @@ impl ProductRepository for PgProductRepository {
             .bind(product.company_id())
             .fetch_optional(&mut *tx)
             .await?;
-        if stored.is_some_and(|s| name_key(&s) != name_key(product.name())) {
+        if stored.is_some_and(|s| normalize_name(&s) != product.normalized_name()) {
             lock_name(&mut tx, product.company_id(), product.name()).await?;
             if name_taken(
                 &mut tx,
