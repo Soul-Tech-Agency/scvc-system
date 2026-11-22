@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use uuid::Uuid;
@@ -23,4 +24,10 @@ pub(crate) trait DeliveryRepository: Send + Sync {
         inbox: &InboxEntry,
         action: &PurgeAction<'_>,
     ) -> Result<Option<u64>, RepositoryError>;
+    async fn purge_sent_before(
+        &self,
+        before: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<u64, RepositoryError>;
+    async fn record_action(&self, action: &ActionPerformed) -> Result<(), RepositoryError>;
 }

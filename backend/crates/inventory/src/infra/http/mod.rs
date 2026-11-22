@@ -99,13 +99,15 @@ pub(crate) fn router(
             movements.clone(),
             products.clone(),
             harvests,
-            partners,
+            partners.clone(),
             memberships,
             companies,
         ),
         list_movements: movement::list::ListMovementsUseCase::new(movements.clone()),
         get_movement: movement::get::GetMovementUseCase::new(movements.clone()),
-        reverse_movement: movement::reverse::ReverseMovementUseCase::new(movements, products),
+        reverse_movement: movement::reverse::ReverseMovementUseCase::new(
+            movements, products, partners,
+        ),
         list_stock_balances: stock_balance::list::ListStockBalancesUseCase::new(balances),
     });
 

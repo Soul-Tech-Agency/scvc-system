@@ -354,7 +354,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)`; `exists_including_removed(company_id, partner_id)`, only for reversals (see Reversing a movement and Tickets) | `party::find_partners`; `party::find_partners_including_removed` for `exists_including_removed` |
+| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)`; `exists_including_removed(company_id, partner_id)`, only for reversals (see Reversing a movement and Tickets) | `party::find_partners`; `party::find_partner_ids_including_removed` for `exists_including_removed` |
 | `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission | `party::find_membership` |
 | `CompanyDirectory` | `documents(ids)`: the document of each company that exists and isn't removed | `party::find_companies` |
 
@@ -366,7 +366,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `find_products_including_removed(company_id, ids)` | `Vec<(ProductSummary, bool)>`: the same summaries for the products that exist, removed or not, with `true` when removed | `finance`, through its `ProductCatalog` port (names for titles of movements whose product was removed since) |
 | `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
 | `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
-| `owner_has_stock(company_id, owner_id)` | whether the partner owns a balance with quantity other than 0 in the company | `party`, through its `StockDirectory` port, before purging a partner (board question 25) |
+| `owner_has_stock(company_id, owner_id)` | `bool`: whether the partner owns a balance with quantity other than 0 in the company (any product or harvest, removed or not) | `party`, through its `StockDirectory` port, before purging a partner (board question 25) |
 | `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events

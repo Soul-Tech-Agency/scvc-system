@@ -24,6 +24,24 @@ SELECT id, name, types
 FROM party.partners
 WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL";
 
+const FIND_PARTNER_IDS_INCLUDING_REMOVED: &str = "
+SELECT id FROM party.partners WHERE company_id = $1 AND id = ANY($2)";
+
+pub async fn find_partner_ids_including_removed(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<Uuid>, RepositoryError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_scalar(FIND_PARTNER_IDS_INCLUDING_REMOVED)
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(pool)
+        .await?)
+}
+
 pub(crate) fn parse_types(values: &[String]) -> Result<Vec<PartnerType>, RepositoryError> {
     values
         .iter()

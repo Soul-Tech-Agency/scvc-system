@@ -2,6 +2,7 @@ mod companies;
 mod members;
 mod partners;
 mod queries;
+mod user_purge_requests;
 mod users;
 
 use std::sync::Arc;
@@ -12,10 +13,13 @@ use shared_kernel::{Caller, CallerKind};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{PgCompanyRepository, PgUserRepository};
-use crate::application::repositories::{CompanyRepository, UserRepository};
+use super::{PgCompanyRepository, PgUserPurgeRequestRepository, PgUserRepository};
+use crate::application::repositories::{
+    CompanyRepository, UserPurgeRequestRepository, UserRepository,
+};
 use crate::enterprise::entities::user::tests::user_with;
-use crate::enterprise::entities::{Company, User};
+use crate::enterprise::entities::user_purge_request::tests::scheduled;
+use crate::enterprise::entities::{Company, User, UserPurgeRequest};
 
 pub(super) fn catalog() -> Arc<[&'static str]> {
     crate::PERMISSIONS.into()
@@ -79,4 +83,13 @@ pub(super) async fn registered_company(pool: &PgPool, company: &Company) {
 
 pub(super) fn event(user_id: Uuid) -> EventEnvelope {
     EventEnvelope::new(&caller(), &shared_kernel::events::UserRemoved { user_id })
+}
+
+pub(super) async fn scheduled_purge(pool: &PgPool, user_id: Uuid) -> UserPurgeRequest {
+    let request = scheduled(user_id, Utc::now() - chrono::Duration::minutes(1));
+    PgUserPurgeRequestRepository::new(pool.clone())
+        .register(&request, None, &action(request.id()), &[])
+        .await
+        .unwrap();
+    request
 }

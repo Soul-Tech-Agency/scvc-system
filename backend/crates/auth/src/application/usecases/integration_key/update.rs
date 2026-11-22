@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -12,6 +13,7 @@ pub struct UpdateIntegrationKeyRequest {
     pub id: Uuid,
     pub name: Option<String>,
     pub permissions: Option<Vec<String>>,
+    pub company_kind: CompanyKind,
 }
 
 pub struct UpdateIntegrationKeyResponse {
@@ -21,16 +23,19 @@ pub struct UpdateIntegrationKeyResponse {
 pub struct UpdateIntegrationKeyUseCase {
     integration_key_repository: Arc<dyn IntegrationKeyRepository>,
     permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
 }
 
 impl UpdateIntegrationKeyUseCase {
     pub fn new(
         integration_key_repository: Arc<dyn IntegrationKeyRepository>,
         permission_catalog: Arc<[&'static str]>,
+        permission_kinds: PermissionKinds,
     ) -> Self {
         Self {
             integration_key_repository,
             permission_catalog,
+            permission_kinds,
         }
     }
 
@@ -50,7 +55,13 @@ impl UpdateIntegrationKeyUseCase {
         let before = key_json(&key);
 
         if let Some(permissions) = &request.permissions {
-            key.change_permissions(parse_permissions(permissions, &self.permission_catalog)?)?;
+            let permissions = parse_permissions(permissions, &self.permission_catalog)?;
+            self.permission_kinds.check_new_grants(
+                &permissions,
+                key.permissions(),
+                request.company_kind,
+            )?;
+            key.change_permissions(permissions)?;
             require_grantable(actor, key.permissions())?;
         }
         if let Some(name) = &request.name {
@@ -92,7 +103,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::integration_key_repository::FakeIntegrationKeyRepository;
     use crate::application::usecases::integration_key::test_support::{
-        catalog, key, owner, restricted,
+        catalog, key, kinds, owner, restricted,
     };
 
     fn setup() -> (
@@ -102,7 +113,7 @@ mod tests {
         let keys = Arc::new(FakeIntegrationKeyRepository::default());
         (
             keys.clone(),
-            UpdateIntegrationKeyUseCase::new(keys, catalog()),
+            UpdateIntegrationKeyUseCase::new(keys, catalog(), kinds()),
         )
     }
 
@@ -116,7 +127,65 @@ mod tests {
             name: name.map(str::to_string),
             permissions: permissions
                 .map(|values| values.iter().map(|value| value.to_string()).collect()),
+            company_kind: CompanyKind::GrainMerchant,
         }
+    }
+
+    fn in_a_farm(request: UpdateIntegrationKeyRequest) -> UpdateIntegrationKeyRequest {
+        UpdateIntegrationKeyRequest {
+            company_kind: CompanyKind::Farm,
+            ..request
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_a_new_permission_of_another_company_kind() {
+        let (keys, usecase) = setup();
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["partner:read"]);
+        keys.insert(stored.clone());
+
+        let result = usecase
+            .handle(
+                &owner(company_id),
+                in_a_farm(request(
+                    stored.id(),
+                    None,
+                    Some(&["partner:read", "ticket:create"]),
+                )),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "permission_not_for_company_kind",
+                ..
+            }))
+        ));
+        assert!(keys.actions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn accepts_a_stored_permission_of_another_company_kind_when_resent() {
+        let (keys, usecase) = setup();
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        keys.insert(stored.clone());
+
+        let response = usecase
+            .handle(
+                &owner(company_id),
+                in_a_farm(request(
+                    stored.id(),
+                    None,
+                    Some(&["ticket:create", "partner:read"]),
+                )),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.permissions().len(), 2);
     }
 
     #[tokio::test]

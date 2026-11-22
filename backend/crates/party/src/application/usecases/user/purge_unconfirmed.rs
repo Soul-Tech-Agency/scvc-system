@@ -79,6 +79,8 @@ mod tests {
             user.phone().clone(),
             user.document().clone(),
             user.confirmed_at(),
+            user.email_verified_at(),
+            user.phone_verified_at(),
             Utc::now() - Duration::hours(hours),
             user.deleted_at(),
         )

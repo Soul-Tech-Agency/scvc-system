@@ -13,6 +13,7 @@ use super::partner_directory::PartnerDirectory;
 #[derive(Default)]
 pub(crate) struct Directory {
     pub(crate) partners: HashSet<(Uuid, Uuid)>,
+    pub(crate) removed_partners: HashSet<(Uuid, Uuid)>,
     pub(crate) grants: HashSet<(Uuid, Uuid, String)>,
     pub(crate) documents: HashMap<Uuid, Document>,
 }
@@ -35,6 +36,19 @@ impl FakeDirectory {
         self.state().partners.insert((company_id, partner_id));
     }
 
+    pub(crate) fn remove_partner(&self, company_id: Uuid, partner_id: Uuid) {
+        let mut state = self.state();
+        if state.partners.remove(&(company_id, partner_id)) {
+            state.removed_partners.insert((company_id, partner_id));
+        }
+    }
+
+    pub(crate) fn purge_partner(&self, company_id: Uuid, partner_id: Uuid) {
+        let mut state = self.state();
+        state.partners.remove(&(company_id, partner_id));
+        state.removed_partners.remove(&(company_id, partner_id));
+    }
+
     pub(crate) fn allow(&self, company_id: Uuid, user_id: Uuid, permission: &str) {
         self.state()
             .grants
@@ -52,6 +66,16 @@ impl FakeDirectory {
 impl PartnerDirectory for FakeDirectory {
     async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
         Ok(self.state().partners.contains(&(company_id, partner_id)))
+    }
+
+    async fn exists_including_removed(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        let state = self.state();
+        Ok(state.partners.contains(&(company_id, partner_id))
+            || state.removed_partners.contains(&(company_id, partner_id)))
     }
 
     async fn names(

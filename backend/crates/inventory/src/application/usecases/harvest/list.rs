@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError, parse_ids};
 
 use super::register::parse_crop;
 use crate::application::repositories::{HarvestFilter, HarvestRepository};
@@ -10,6 +10,7 @@ use crate::enterprise::entities::Harvest;
 pub(crate) struct ListHarvestsRequest {
     pub(crate) crop: Option<String>,
     pub(crate) date: Option<NaiveDate>,
+    pub(crate) ids: Option<String>,
     pub(crate) page: PageRequest,
 }
 
@@ -37,6 +38,7 @@ impl ListHarvestsUseCase {
         let filter = HarvestFilter {
             crop: request.crop.as_deref().map(parse_crop).transpose()?,
             date: request.date,
+            ids: parse_ids(request.ids.as_deref())?,
         };
         let page = self
             .harvest_repository
@@ -56,7 +58,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::FakeInventory;
-    use crate::application::usecases::support::owner;
+    use crate::application::usecases::support::{invalid_field, owner};
     use crate::enterprise::entities::harvest::tests::{date, soybean_2025};
     use crate::enterprise::value_objects::Crop;
 
@@ -84,6 +86,7 @@ mod tests {
                 ListHarvestsRequest {
                     crop: None,
                     date: None,
+                    ids: None,
                     page: page(),
                 },
             )
@@ -95,6 +98,7 @@ mod tests {
                 ListHarvestsRequest {
                     crop: None,
                     date: Some(date("2026-06-01")),
+                    ids: None,
                     page: page(),
                 },
             )
@@ -106,6 +110,7 @@ mod tests {
                 ListHarvestsRequest {
                     crop: Some("soybean".into()),
                     date: None,
+                    ids: None,
                     page: page(),
                 },
             )
@@ -118,5 +123,56 @@ mod tests {
         );
         assert_eq!(by_date.data, vec![corn]);
         assert_eq!(by_crop.data, vec![soybean]);
+    }
+
+    #[tokio::test]
+    async fn ids_returns_those_harvests_removed_or_not() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let kept = soybean_2025(company_id);
+        let mut removed = Harvest::new(
+            company_id,
+            "Milho",
+            Crop::Corn,
+            date("2026-02-01"),
+            date("2026-07-31"),
+        )
+        .unwrap();
+        removed.remove(chrono::Utc::now());
+        let other = soybean_2025(Uuid::now_v7());
+        fake.add_harvest(kept.clone());
+        fake.add_harvest(removed.clone());
+        fake.add_harvest(other.clone());
+        let usecase = ListHarvestsUseCase::new(fake.clone());
+        let request = |ids: Option<String>| ListHarvestsRequest {
+            crop: None,
+            date: None,
+            ids,
+            page: PageRequest::new(None, None).unwrap(),
+        };
+
+        let all = usecase
+            .handle(&owner(company_id), request(None))
+            .await
+            .unwrap();
+        let by_ids = usecase
+            .handle(
+                &owner(company_id),
+                request(Some(format!(
+                    "{},{},{}",
+                    kept.id(),
+                    removed.id(),
+                    other.id()
+                ))),
+            )
+            .await
+            .unwrap();
+        let bad = usecase
+            .handle(&owner(company_id), request(Some("x".into())))
+            .await;
+
+        assert_eq!(all.data, vec![kept.clone()]);
+        assert_eq!(by_ids.data, vec![removed, kept]);
+        assert_eq!(invalid_field(&bad), Some("ids"));
     }
 }

@@ -355,18 +355,20 @@
           "actor_kind": {
             "$ref": "#/components/schemas/ActorKindData"
           },
+          "actor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "after": {
             "type": [
               "object",
               "null"
             ]
           },
-          "anonymized_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
+          "anonymized": {
+            "type": "boolean"
           },
           "before": {
             "type": [
@@ -425,7 +427,8 @@
           "entity_id",
           "personal_fields",
           "subject_ids",
-          "occurred_at"
+          "occurred_at",
+          "anonymized"
         ],
         "type": "object"
       },
@@ -547,6 +550,22 @@
         },
         "required": [
           "data"
+        ],
+        "type": "object"
+      },
+      "ConfirmUserPurgeBody": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "purge_request_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purge_request_id",
+          "code"
         ],
         "type": "object"
       },
@@ -1357,6 +1376,39 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/IntegrationKeyData"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "MeData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/UserData"
+          },
+          {
+            "properties": {
+              "purge_request": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UserPurgeRequestData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "MeResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MeData"
           }
         },
         "required": [
@@ -2405,6 +2457,7 @@
       "RegisterIntegrationKeyBody": {
         "properties": {
           "name": {
+            "maxLength": 100,
             "type": "string"
           },
           "permissions": {
@@ -2933,12 +2986,14 @@
           "actor_kind": {
             "$ref": "#/components/schemas/ActorKindData"
           },
-          "anonymized_at": {
-            "format": "date-time",
+          "actor_name": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "anonymized": {
+            "type": "boolean"
           },
           "company_id": {
             "format": "uuid",
@@ -2998,7 +3053,8 @@
           "params",
           "status",
           "duration_ms",
-          "occurred_at"
+          "occurred_at",
+          "anonymized"
         ],
         "type": "object"
       },
@@ -3028,6 +3084,17 @@
         },
         "required": [
           "data"
+        ],
+        "type": "object"
+      },
+      "RequestUserPurgeBody": {
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          }
+        },
+        "required": [
+          "channel"
         ],
         "type": "object"
       },
@@ -4232,6 +4299,7 @@
       "UpdateIntegrationKeyBody": {
         "properties": {
           "name": {
+            "maxLength": 100,
             "type": [
               "string",
               "null"
@@ -4529,6 +4597,85 @@
           "created_at"
         ],
         "type": "object"
+      },
+      "UserPurgeConfirmationData": {
+        "properties": {
+          "confirmed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "purge_request_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purge_request_id",
+          "confirmed_at"
+        ],
+        "type": "object"
+      },
+      "UserPurgeConfirmationResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UserPurgeConfirmationData"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "UserPurgeRequestData": {
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "purge_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserPurgeStatusData"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "channel",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "UserPurgeRequestResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UserPurgeRequestData"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "UserPurgeStatusData": {
+        "enum": [
+          "awaiting_code",
+          "scheduled",
+          "canceled"
+        ],
+        "type": "string"
       },
       "UserResponse": {
         "properties": {
@@ -5845,6 +5992,91 @@
               }
             },
             "description": "Muitas tentativas"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/user-purge-confirmations": {
+      "post": {
+        "operationId": "confirm_user_purge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmUserPurgeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPurgeConfirmationResponse"
+                }
+              }
+            },
+            "description": "Código confirmado; a conta será apagada em 24 horas"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Requisição inválida"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`invalid_code`: código errado, expirado ou de outro pedido"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Muitas tentativas"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
           }
         },
         "security": [
@@ -8786,6 +9018,15 @@
             }
           },
           {
+            "example": "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
             "in": "header",
             "name": "X-Company-Id",
@@ -10056,7 +10297,7 @@
                 }
               }
             },
-            "description": "Dados inválidos, ou `name_in_use`"
+            "description": "Dados inválidos, ou `name_in_use`, `permission_not_for_company_kind`"
           }
         },
         "security": [
@@ -10352,7 +10593,7 @@
                 }
               }
             },
-            "description": "Dados inválidos, ou `name_in_use`"
+            "description": "Dados inválidos, ou `name_in_use`, `permission_not_for_company_kind`"
           }
         },
         "security": [
@@ -10459,11 +10700,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
+                  "$ref": "#/components/schemas/MeResponse"
                 }
               }
             },
-            "description": "O usuário logado"
+            "description": "O usuário logado, com o pedido para apagar a conta quando agendado"
           },
           "401": {
             "content": {
@@ -10621,17 +10862,37 @@
     },
     "/me/purge": {
       "post": {
-        "operationId": "purge",
+        "operationId": "request_purge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestUserPurgeBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
+                  "$ref": "#/components/schemas/UserPurgeRequestResponse"
                 }
               }
             },
-            "description": "Conta apagada; o usuário como era antes"
+            "description": "Pedido salvo; o código foi pedido e a conta só é apagada 24 horas depois de confirmado"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Requisição inválida"
           },
           "401": {
             "content": {
@@ -10681,7 +10942,82 @@
                 }
               }
             },
-            "description": "`sole_owner`"
+            "description": "Dados inválidos, ou `sole_owner`, `purge_already_scheduled`"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "party"
+        ]
+      }
+    },
+    "/me/purge/cancel": {
+      "post": {
+        "operationId": "cancel_purge",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPurgeRequestResponse"
+                }
+              }
+            },
+            "description": "Pedido cancelado"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sem permissão"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Nenhum pedido aguardando o código ou agendado"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflito"
           },
           "500": {
             "content": {
@@ -12236,6 +12572,14 @@
             }
           },
           {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
             "in": "header",
             "name": "X-Company-Id",
@@ -12851,6 +13195,16 @@
             },
             "description": "Conflito"
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`partner_has_stock`"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -13290,6 +13644,15 @@
           {
             "in": "query",
             "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "example": "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002",
+            "in": "query",
+            "name": "ids",
             "required": false,
             "schema": {
               "type": "string"
@@ -16386,6 +16749,14 @@
           {
             "in": "query",
             "name": "own_stock",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_hidden",
             "required": false,
             "schema": {
               "type": "boolean"

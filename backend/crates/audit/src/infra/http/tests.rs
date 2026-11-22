@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::change_records::{self, ListChangeRecordsQuery};
 use super::request_records::{self, ListRequestRecordsQuery};
 use super::{ApiDoc, UseCases};
+use crate::application::ports::fakes::FakeActorDirectory;
 use crate::application::repositories::fakes::FakeAudit;
 use crate::application::usecases::support::{owner, restricted};
 use crate::enterprise::entities::{
@@ -19,7 +20,15 @@ use crate::enterprise::entities::{
 use crate::enterprise::value_objects::ActorKind;
 
 fn state(fake: &Arc<FakeAudit>) -> State<Arc<UseCases>> {
-    State(Arc::new(UseCases::with(fake.clone(), fake.clone())))
+    state_with(fake, FakeActorDirectory::new())
+}
+
+fn state_with(fake: &Arc<FakeAudit>, directory: Arc<FakeActorDirectory>) -> State<Arc<UseCases>> {
+    State(Arc::new(UseCases::with(
+        fake.clone(),
+        fake.clone(),
+        directory,
+    )))
 }
 
 fn json_of<T: serde::Serialize>(value: &T) -> Value {
@@ -95,11 +104,14 @@ async fn lists_request_records_with_every_field_and_the_page() {
     assert_eq!(data["id"], json!(record.id()));
     assert_eq!(data["actor_kind"], json!("user"));
     assert_eq!(data["actor_id"], json!(record.actor_id()));
+    assert_eq!(data["actor_name"], Value::Null);
     assert_eq!(data["route"], json!("/partners/{id}"));
     assert_eq!(data["params"], json!({ "id": "1" }));
     assert_eq!(data["status"], json!(200));
-    assert_eq!(data["ip"], json!("10.0.0.1"));
-    assert_eq!(data["anonymized_at"], Value::Null);
+    assert_eq!(data["ip"], json!("[masked]"));
+    assert_eq!(data["user_agent"], json!("[masked]"));
+    assert_eq!(data["anonymized"], Value::Bool(false));
+    assert!(data.get("anonymized_at").is_none());
 }
 
 #[tokio::test]
@@ -120,6 +132,70 @@ async fn gets_a_change_record_with_before_after_and_subjects() {
     assert_eq!(data["after"]["name"], json!("Ana Souza"));
     assert_eq!(data["personal_fields"], json!(["/name", "/phone"]));
     assert_eq!(data["subject_ids"], json!(record.subject_ids()));
+}
+
+#[tokio::test]
+async fn returns_the_actors_name_in_both_records() {
+    let fake = FakeAudit::new();
+    let directory = FakeActorDirectory::new();
+    let company_id = Uuid::now_v7();
+    let request = request_record(company_id);
+    let change = change_record(company_id);
+    directory.add_user(company_id, request.actor_id().unwrap(), "Ana Souza");
+    directory.add_user(company_id, change.actor_id().unwrap(), "Bruno Lima");
+    fake.state().requests.push(request.clone());
+    fake.state().changes.push(change.clone());
+
+    let requests = request_records::list(
+        state_with(&fake, directory.clone()),
+        owner(company_id),
+        ApiQuery(request_query()),
+    )
+    .await
+    .unwrap();
+    let got_request = request_records::get(
+        state_with(&fake, directory.clone()),
+        owner(company_id),
+        ApiPath(request.id()),
+    )
+    .await
+    .unwrap();
+    let changes = change_records::list(
+        state_with(&fake, directory.clone()),
+        restricted(company_id, &["change_record:read"]),
+        ApiQuery(change_query()),
+    )
+    .await
+    .unwrap();
+    let got_change = change_records::get(
+        state_with(&fake, directory),
+        owner(company_id),
+        ApiPath(change.id()),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        json_of(&requests.0)["data"][0]["actor_name"],
+        json!("Ana Souza")
+    );
+    assert_eq!(json_of(&requests.0)["data"][0]["ip"], json!("10.0.0.1"));
+    assert_eq!(
+        json_of(&got_request.0)["data"]["actor_name"],
+        json!("Ana Souza")
+    );
+    assert_eq!(
+        json_of(&changes.0)["data"][0]["actor_name"],
+        json!("Bruno Lima")
+    );
+    assert_eq!(
+        json_of(&changes.0)["data"][0]["before"]["name"],
+        json!("[masked]")
+    );
+    assert_eq!(
+        json_of(&got_change.0)["data"]["actor_name"],
+        json!("Bruno Lima")
+    );
 }
 
 #[tokio::test]

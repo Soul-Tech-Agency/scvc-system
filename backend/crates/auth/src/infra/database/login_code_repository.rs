@@ -168,6 +168,30 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         .await?;
         Ok(result.rows_affected() == 1)
     }
+
+    async fn confirm(
+        &self,
+        id: Uuid,
+        used_at: DateTime<Utc>,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let used = sqlx::query(
+            "UPDATE auth.login_codes SET used_at = $2 WHERE id = $1 AND used_at IS NULL",
+        )
+        .bind(id)
+        .bind(used_at)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if used == 0 {
+            return Ok(false);
+        }
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -498,6 +522,106 @@ mod tests {
                 .register(&other, &action(&other), &[], None, &limits)
                 .await
                 .unwrap()
+        );
+    }
+
+    fn user_purge_code(user_id: Uuid, purge_request_id: Uuid) -> LoginCode {
+        LoginCode::new(
+            user_id,
+            LoginCodePurpose::UserPurge,
+            Some(purge_request_id),
+            Channel::Email,
+            "ana@example.com".into(),
+            "hash".into(),
+            Utc::now(),
+        )
+        .unwrap()
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn stores_a_user_purge_code_with_its_request(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool);
+        let purge_request_id = Uuid::now_v7();
+        let code = user_purge_code(Uuid::now_v7(), purge_request_id);
+
+        repository
+            .register(&code, &action(&code), &[], None, &[])
+            .await
+            .unwrap();
+
+        let found = repository
+            .find_latest(code.user_id(), LoginCodePurpose::UserPurge)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.purge_request_id(), Some(purge_request_id));
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn the_table_rejects_a_user_purge_code_without_its_request(pool: PgPool) {
+        let result = sqlx::query(
+            "INSERT INTO auth.login_codes \
+               (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at) \
+             VALUES ($1, $2, 'user_purge', 'email', 'ana@example.com', 'hash', now(), now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await;
+
+        assert!(result.is_err());
+    }
+
+    #[sqlx::test(migrator = "crate::infra::database::MIGRATOR")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
+    async fn confirm_uses_the_code_once_and_publishes_its_events(pool: PgPool) {
+        create_outbox(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let purge_request_id = Uuid::now_v7();
+        let code = user_purge_code(user_id, purge_request_id);
+        repository
+            .register(&code, &action(&code), &[], None, &[])
+            .await
+            .unwrap();
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::UserPurgeConfirmed {
+                purge_request_id,
+                user_id,
+            },
+        );
+
+        assert!(
+            repository
+                .confirm(
+                    code.id(),
+                    Utc::now(),
+                    &action(&code),
+                    std::slice::from_ref(&event)
+                )
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .confirm(code.id(), Utc::now(), &action(&code), &[event])
+                .await
+                .unwrap()
+        );
+
+        let used = repository
+            .find_latest(user_id, LoginCodePurpose::UserPurge)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(used.used_at().is_some());
+        assert_eq!(
+            outbox_types(&pool).await,
+            vec!["ActionPerformed", "ActionPerformed", "UserPurgeConfirmed"]
         );
     }
 }

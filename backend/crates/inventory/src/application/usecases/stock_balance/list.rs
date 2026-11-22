@@ -13,6 +13,7 @@ pub(crate) struct ListStockBalancesRequest {
     pub(crate) category: Option<String>,
     pub(crate) subcategory: Option<String>,
     pub(crate) own_stock: bool,
+    pub(crate) include_hidden: bool,
     pub(crate) page: PageRequest,
 }
 
@@ -53,6 +54,7 @@ impl ListStockBalancesUseCase {
             category: request.category,
             subcategory: request.subcategory,
             own_stock: request.own_stock,
+            include_hidden: request.include_hidden,
         };
         let page = self
             .stock_balance_repository
@@ -71,6 +73,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::FakeInventory;
     use crate::application::usecases::support::{invalid_field, is_forbidden, owner, restricted};
+    use crate::enterprise::entities::harvest::tests::soybean_2025;
     use crate::enterprise::entities::product::tests::{diesel, soybean};
     use crate::enterprise::entities::stock_balance::BalanceAddress;
 
@@ -82,6 +85,7 @@ mod tests {
             category: category.map(str::to_string),
             subcategory: None,
             own_stock: false,
+            include_hidden: false,
             page: PageRequest::new(None, None).unwrap(),
         }
     }
@@ -201,6 +205,50 @@ mod tests {
 
         assert_eq!(response.meta.total, 1);
         assert_eq!(response.data[0].owner_id, Some(producer_id));
+    }
+
+    #[tokio::test]
+    async fn hides_zero_balances_and_removed_products_or_harvests_unless_asked() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let mut removed_product = diesel(company_id);
+        removed_product.remove(chrono::Utc::now());
+        let mut removed_harvest = soybean_2025(company_id);
+        removed_harvest.remove(chrono::Utc::now());
+        fake.add_product(soybean.clone());
+        fake.add_product(removed_product.clone());
+        fake.add_harvest(removed_harvest.clone());
+        let at = |product_id, owner_id, harvest_id| BalanceAddress {
+            company_id,
+            product_id,
+            owner_id,
+            harvest_id,
+        };
+        fake.set_balance(at(soybean.id(), None, None), 1_000, 0);
+        fake.set_balance(at(soybean.id(), Some(Uuid::now_v7()), None), 0, 0);
+        fake.set_balance(at(soybean.id(), None, Some(removed_harvest.id())), 500, 0);
+        fake.set_balance(at(removed_product.id(), None, None), 300, 0);
+        let usecase = ListStockBalancesUseCase::new(fake.clone());
+
+        let shown = usecase
+            .handle(&owner(company_id), request(None))
+            .await
+            .unwrap();
+        let all = usecase
+            .handle(
+                &owner(company_id),
+                ListStockBalancesRequest {
+                    include_hidden: true,
+                    ..request(None)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(shown.meta.total, 1);
+        assert_eq!(shown.data[0].quantity, 1_000);
+        assert_eq!(all.meta.total, 4);
     }
 
     #[tokio::test]

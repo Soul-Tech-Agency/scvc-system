@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use chrono::Utc;
 use shared_kernel::PageRequest;
+use shared_kernel::UseCaseError;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -7,13 +10,18 @@ use uuid::Uuid;
 use super::{
     balance, boxed, done, outbox_types, refusal, registered, saved_harvest, saved_product, single,
 };
+use crate::application::ports::fakes::FakeDirectory;
 use crate::application::repositories::{MovementFilter, MovementRepository};
 use crate::application::repositories::{Outcome, Refusal, WriteExtra, fixed_events};
+use crate::application::usecases::movement::reverse::{
+    ReverseMovementRequest, ReverseMovementUseCase,
+};
+use crate::application::usecases::support::owner;
 use crate::enterprise::entities::harvest::tests::soybean_2025;
 use crate::enterprise::entities::product::tests::{diesel, soybean};
 use crate::enterprise::entities::{Movement, MovementDraft, MovementLine};
 use crate::enterprise::value_objects::MovementOrigin;
-use crate::infra::database::PgMovementRepository;
+use crate::infra::database::{PgMovementRepository, PgProductRepository};
 
 fn transfer(
     purpose: Option<TransferPurpose>,
@@ -906,4 +914,60 @@ async fn own_stock_and_reversed_by_follow_each_company_of_a_transfer_between_com
     );
     assert_eq!(seen_by_destination.reversed_by(), Some(reversal.id()));
     assert_eq!(destination_balances.total, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_movement_is_not_reversed_when_its_owner_was_purged_but_is_when_only_removed(
+    pool: PgPool,
+) {
+    let repository = PgMovementRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let fuel = saved_product(&pool, diesel(company_id)).await;
+    let partner = Uuid::now_v7();
+    registered(
+        &pool,
+        single(
+            MovementKind::Entry,
+            company_id,
+            fuel.id(),
+            None,
+            None,
+            3,
+            10,
+        ),
+    )
+    .await;
+    let sale = registered(
+        &pool,
+        transfer(
+            Some(TransferPurpose::Sale),
+            MovementLine::new(1, company_id, fuel.id(), None, None, -1, 0),
+            MovementLine::new(2, company_id, fuel.id(), Some(partner), None, 1, 0),
+        ),
+    )
+    .await;
+    let directory = FakeDirectory::new();
+    let usecase = ReverseMovementUseCase::new(
+        Arc::new(PgMovementRepository::new(pool.clone())),
+        Arc::new(PgProductRepository::new(pool.clone())),
+        directory.clone(),
+    );
+
+    let purged = usecase
+        .handle(&owner(company_id), ReverseMovementRequest { id: sale.id() })
+        .await;
+    let purged_reversed = repository.is_reversed(sale.id()).await.unwrap();
+    let purged_balance = balance(&pool, company_id, fuel.id(), Some(partner), None).await;
+    directory.add_partner(company_id, partner);
+    directory.remove_partner(company_id, partner);
+    let removed = usecase
+        .handle(&owner(company_id), ReverseMovementRequest { id: sale.id() })
+        .await;
+
+    assert!(matches!(purged, Err(UseCaseError::NotFound("partner"))));
+    assert!(!purged_reversed);
+    assert_eq!(purged_balance.map(|b| b.0), Some(1));
+    assert!(removed.is_ok());
+    assert!(repository.is_reversed(sale.id()).await.unwrap());
 }

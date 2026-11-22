@@ -27,7 +27,7 @@ use crate::application::usecases::movement::reverse_ticket_stock::{
 use crate::enterprise::entities::Harvest;
 use crate::enterprise::entities::harvest::tests::{date, soybean_2025};
 use crate::enterprise::entities::product::tests::{diesel, soybean};
-use crate::enterprise::value_objects::Crop;
+use crate::enterprise::value_objects::{Crop, MovementOrigin};
 use crate::infra::database::{PgHarvestRepository, PgMovementRepository, PgProductRepository};
 
 fn inbox(subscriber: &'static str) -> InboxEntry {
@@ -301,7 +301,7 @@ async fn a_posted_ticket_is_reversed_and_answered(pool: PgPool) {
     entry.kind = TicketStockKind::Entry;
     let ticket_id = entry.ticket_id;
     let actor = Actor::system(None, company_id);
-    let posted = post_usecase(&pool, directory)
+    let posted = post_usecase(&pool, directory.clone())
         .handle(
             &actor,
             PostTicketStockRequest {
@@ -316,6 +316,7 @@ async fn a_posted_ticket_is_reversed_and_answered(pool: PgPool) {
     let reverse = ReverseTicketStockUseCase::new(
         Arc::new(PgMovementRepository::new(pool.clone())),
         Arc::new(PgProductRepository::new(pool.clone())),
+        directory,
     );
     let request = || ReverseTicketStockRequest {
         event: TicketStockReversalRequested {
@@ -353,6 +354,72 @@ async fn a_posted_ticket_is_reversed_and_answered(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(stored, reversal.id());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_ticket_is_not_reversed_when_its_owner_was_purged_but_is_when_only_removed(pool: PgPool) {
+    let company_id = Uuid::now_v7();
+    let owner = Uuid::now_v7();
+    let directory = FakeDirectory::new();
+    directory.add_partner(company_id, owner);
+    let grain = saved_product(&pool, soybean(company_id)).await;
+    let mut entry = exit_ticket(company_id, grain.id(), owner, 1_000);
+    entry.kind = TicketStockKind::Entry;
+    let ticket_id = entry.ticket_id;
+    let actor = Actor::system(None, company_id);
+    let posted = post_usecase(&pool, directory.clone())
+        .handle(
+            &actor,
+            PostTicketStockRequest {
+                event: entry,
+                inbox: inbox("inventory.TicketStockRequested"),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .unwrap();
+    directory.purge_partner(company_id, owner);
+    let before = outbox_types(&pool).await.len();
+
+    let reverse = ReverseTicketStockUseCase::new(
+        Arc::new(PgMovementRepository::new(pool.clone())),
+        Arc::new(PgProductRepository::new(pool.clone())),
+        directory.clone(),
+    );
+    let request = || ReverseTicketStockRequest {
+        event: TicketStockReversalRequested {
+            ticket_id,
+            company_id,
+            movement_id: posted.id(),
+        },
+        inbox: inbox("inventory.TicketStockReversalRequested"),
+    };
+
+    let result = reverse.handle(&actor, request()).await.unwrap();
+    let after_purged = outbox_types(&pool).await;
+    let reversals: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory.movements WHERE origin = 'reversal' AND origin_id = $1",
+    )
+    .bind(posted.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    directory.add_partner(company_id, owner);
+    directory.remove_partner(company_id, owner);
+    let removed = reverse.handle(&actor, request()).await.unwrap();
+
+    assert!(result.data.is_none());
+    assert_eq!(
+        after_purged[before..],
+        ["TicketStockReversalRejected".to_string()]
+    );
+    assert_eq!(reversals, 0);
+    assert_eq!(
+        removed.data.unwrap().origin(),
+        MovementOrigin::Reversal(posted.id())
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]

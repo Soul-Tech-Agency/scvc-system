@@ -8,12 +8,19 @@ use std::sync::Arc;
 use axum::Router;
 use axum::routing::{get, post};
 use serde::{Deserialize, Deserializer};
+use shared_kernel::value_objects::PermissionKinds;
 use sqlx::PgPool;
 use utoipa::{IntoParams, OpenApi};
 
+use crate::application::ports::stock_directory::StockDirectory;
+use crate::application::repositories::{
+    CompanyRepository, MemberRepository, PartnerRepository, UserPurgeRequestRepository,
+    UserRepository,
+};
 use crate::application::usecases::{company, member, partner, user};
 use crate::infra::database::{
-    PgCompanyRepository, PgMemberRepository, PgPartnerRepository, PgUserRepository,
+    PgCompanyRepository, PgMemberRepository, PgPartnerRepository, PgUserPurgeRequestRepository,
+    PgUserRepository,
 };
 
 #[derive(OpenApi)]
@@ -23,7 +30,8 @@ use crate::infra::database::{
         users::get,
         users::update,
         users::remove,
-        users::purge,
+        users::request_purge,
+        users::cancel_purge,
         companies::register,
         companies::list,
         companies::get,
@@ -72,7 +80,8 @@ pub(crate) struct UseCases {
     get_user: user::get::GetUserUseCase,
     update_user: user::update::UpdateUserUseCase,
     remove_user: user::remove::RemoveUserUseCase,
-    purge_user: user::purge::PurgeUserUseCase,
+    request_user_purge: user::request_purge::RequestUserPurgeUseCase,
+    cancel_user_purge: user::cancel_purge::CancelUserPurgeUseCase,
     register_company: company::register::RegisterCompanyUseCase,
     list_companies: company::list::ListCompaniesUseCase,
     get_company: company::get::GetCompanyUseCase,
@@ -93,56 +102,109 @@ pub(crate) struct UseCases {
 
 pub(crate) type State = axum::extract::State<Arc<UseCases>>;
 
-pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
-    let users = Arc::new(PgUserRepository::new(
-        pool.clone(),
-        permission_catalog.clone(),
-    ));
-    let companies = Arc::new(PgCompanyRepository::new(
-        pool.clone(),
-        permission_catalog.clone(),
-    ));
-    let members = Arc::new(PgMemberRepository::new(
-        pool.clone(),
-        permission_catalog.clone(),
-    ));
-    let partners = Arc::new(PgPartnerRepository::new(pool));
+pub(crate) fn router(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    permission_kinds: PermissionKinds,
+    stock: Arc<dyn StockDirectory>,
+) -> Router {
+    routes(UseCases::with(
+        Repositories {
+            users: Arc::new(PgUserRepository::new(
+                pool.clone(),
+                permission_catalog.clone(),
+            )),
+            companies: Arc::new(PgCompanyRepository::new(
+                pool.clone(),
+                permission_catalog.clone(),
+            )),
+            members: Arc::new(PgMemberRepository::new(
+                pool.clone(),
+                permission_catalog.clone(),
+            )),
+            partners: Arc::new(PgPartnerRepository::new(pool.clone())),
+            purge_requests: Arc::new(PgUserPurgeRequestRepository::new(pool)),
+        },
+        permission_catalog,
+        permission_kinds,
+        stock,
+    ))
+}
 
-    let usecases = Arc::new(UseCases {
-        register_user: user::register::RegisterUserUseCase::new(users.clone()),
-        get_user: user::get::GetUserUseCase::new(users.clone()),
-        update_user: user::update::UpdateUserUseCase::new(users.clone()),
-        remove_user: user::remove::RemoveUserUseCase::new(users.clone(), companies.clone()),
-        purge_user: user::purge::PurgeUserUseCase::new(users.clone(), companies.clone()),
-        register_company: company::register::RegisterCompanyUseCase::new(companies.clone(), users),
-        list_companies: company::list::ListCompaniesUseCase::new(companies.clone()),
-        get_company: company::get::GetCompanyUseCase::new(companies.clone()),
-        update_company: company::update::UpdateCompanyUseCase::new(companies.clone()),
-        remove_company: company::remove::RemoveCompanyUseCase::new(companies.clone()),
-        list_members: member::list::ListMembersUseCase::new(members.clone()),
-        get_member: member::get::GetMemberUseCase::new(members.clone()),
-        update_member: member::update::UpdateMemberUseCase::new(
-            companies.clone(),
-            members.clone(),
-            permission_catalog,
-        ),
-        remove_member: member::remove::RemoveMemberUseCase::new(companies.clone(), members.clone()),
-        purge_member: member::purge::PurgeMemberUseCase::new(companies, members),
-        register_partner: partner::register::RegisterPartnerUseCase::new(partners.clone()),
-        list_partners: partner::list::ListPartnersUseCase::new(partners.clone()),
-        get_partner: partner::get::GetPartnerUseCase::new(partners.clone()),
-        update_partner: partner::update::UpdatePartnerUseCase::new(partners.clone()),
-        remove_partner: partner::remove::RemovePartnerUseCase::new(partners.clone()),
-        purge_partner: partner::purge::PurgePartnerUseCase::new(partners),
-    });
+pub(crate) struct Repositories {
+    pub(crate) users: Arc<dyn UserRepository>,
+    pub(crate) companies: Arc<dyn CompanyRepository>,
+    pub(crate) members: Arc<dyn MemberRepository>,
+    pub(crate) partners: Arc<dyn PartnerRepository>,
+    pub(crate) purge_requests: Arc<dyn UserPurgeRequestRepository>,
+}
 
+impl UseCases {
+    pub(crate) fn with(
+        repositories: Repositories,
+        permission_catalog: Arc<[&'static str]>,
+        permission_kinds: PermissionKinds,
+        stock: Arc<dyn StockDirectory>,
+    ) -> Self {
+        let Repositories {
+            users,
+            companies,
+            members,
+            partners,
+            purge_requests,
+        } = repositories;
+        Self {
+            register_user: user::register::RegisterUserUseCase::new(users.clone()),
+            get_user: user::get::GetUserUseCase::new(users.clone(), purge_requests.clone()),
+            update_user: user::update::UpdateUserUseCase::new(users.clone()),
+            remove_user: user::remove::RemoveUserUseCase::new(users.clone(), companies.clone()),
+            request_user_purge: user::request_purge::RequestUserPurgeUseCase::new(
+                users.clone(),
+                companies.clone(),
+                purge_requests.clone(),
+            ),
+            cancel_user_purge: user::cancel_purge::CancelUserPurgeUseCase::new(purge_requests),
+            register_company: company::register::RegisterCompanyUseCase::new(
+                companies.clone(),
+                users,
+            ),
+            list_companies: company::list::ListCompaniesUseCase::new(companies.clone()),
+            get_company: company::get::GetCompanyUseCase::new(companies.clone()),
+            update_company: company::update::UpdateCompanyUseCase::new(companies.clone()),
+            remove_company: company::remove::RemoveCompanyUseCase::new(companies.clone()),
+            list_members: member::list::ListMembersUseCase::new(members.clone()),
+            get_member: member::get::GetMemberUseCase::new(members.clone()),
+            update_member: member::update::UpdateMemberUseCase::new(
+                companies.clone(),
+                members.clone(),
+                permission_catalog,
+                permission_kinds,
+            ),
+            remove_member: member::remove::RemoveMemberUseCase::new(
+                companies.clone(),
+                members.clone(),
+            ),
+            purge_member: member::purge::PurgeMemberUseCase::new(companies, members),
+            register_partner: partner::register::RegisterPartnerUseCase::new(partners.clone()),
+            list_partners: partner::list::ListPartnersUseCase::new(partners.clone()),
+            get_partner: partner::get::GetPartnerUseCase::new(partners.clone()),
+            update_partner: partner::update::UpdatePartnerUseCase::new(partners.clone()),
+            remove_partner: partner::remove::RemovePartnerUseCase::new(partners.clone()),
+            purge_partner: partner::purge::PurgePartnerUseCase::new(partners, stock),
+        }
+    }
+}
+
+pub(crate) fn routes(usecases: UseCases) -> Router {
+    let usecases = Arc::new(usecases);
     Router::new()
         .route("/users", post(users::register))
         .route(
             "/me",
             get(users::get).patch(users::update).delete(users::remove),
         )
-        .route("/me/purge", post(users::purge))
+        .route("/me/purge", post(users::request_purge))
+        .route("/me/purge/cancel", post(users::cancel_purge))
         .route("/companies", post(companies::register).get(companies::list))
         .route(
             "/company",
@@ -168,3 +230,6 @@ pub(crate) fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> R
         .route("/partners/{id}/purge", post(partners::purge))
         .with_state(usecases)
 }
+
+#[cfg(test)]
+mod tests;

@@ -97,7 +97,11 @@ impl HarvestRepository for FakeInventory {
             .state()
             .harvests
             .iter()
-            .filter(|h| h.company_id() == company_id && h.deleted_at().is_none())
+            .filter(|h| h.company_id() == company_id)
+            .filter(|h| match &filter.ids {
+                Some(ids) => ids.contains(&h.id()),
+                None => h.deleted_at().is_none(),
+            })
             .filter(|h| filter.crop.is_none_or(|c| h.crop() == c))
             .filter(|h| filter.date.is_none_or(|d| h.contains(d)))
             .cloned()

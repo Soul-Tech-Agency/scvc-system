@@ -33,6 +33,8 @@ pub(crate) struct RequestRecordData {
     company_id: Option<Uuid>,
     actor_kind: ActorKindData,
     actor_id: Option<Uuid>,
+    #[schema(nullable)]
+    actor_name: Option<String>,
     method: String,
     route: String,
     #[schema(value_type = Object)]
@@ -42,17 +44,18 @@ pub(crate) struct RequestRecordData {
     ip: Option<String>,
     user_agent: Option<String>,
     occurred_at: DateTime<Utc>,
-    anonymized_at: Option<DateTime<Utc>>,
+    anonymized: bool,
 }
 
-impl From<&RequestRecord> for RequestRecordData {
-    fn from(record: &RequestRecord) -> Self {
+impl RequestRecordData {
+    fn new(record: &RequestRecord, actor_name: Option<String>) -> Self {
         Self {
             id: record.id(),
             request_id: record.request_id(),
             company_id: record.company_id(),
             actor_kind: record.actor_kind().into(),
             actor_id: record.actor_id(),
+            actor_name,
             method: record.method().to_string(),
             route: record.route().to_string(),
             params: record.params().clone(),
@@ -61,7 +64,7 @@ impl From<&RequestRecord> for RequestRecordData {
             ip: record.ip().map(str::to_string),
             user_agent: record.user_agent().map(str::to_string),
             occurred_at: record.occurred_at(),
-            anonymized_at: record.anonymized_at(),
+            anonymized: record.anonymized_at().is_some(),
         }
     }
 }
@@ -116,7 +119,16 @@ pub(crate) async fn list(
         )
         .await?;
     Ok(ApiJson(RequestRecordListResponse {
-        data: response.data.iter().map(RequestRecordData::from).collect(),
+        data: response
+            .data
+            .iter()
+            .map(|record| {
+                let name = record
+                    .actor_id()
+                    .and_then(|id| response.actor_names.get(&id).cloned());
+                RequestRecordData::new(record, name)
+            })
+            .collect(),
         meta: response.meta,
     }))
 }
@@ -146,6 +158,6 @@ pub(crate) async fn get(
         .handle(&actor, GetRequestRecordRequest { id })
         .await?;
     Ok(ApiJson(RequestRecordResponse {
-        data: (&response.data).into(),
+        data: RequestRecordData::new(&response.data, response.actor_name),
     }))
 }

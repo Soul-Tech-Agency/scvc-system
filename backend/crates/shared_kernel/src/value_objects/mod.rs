@@ -48,7 +48,7 @@ pub use email::Email;
 pub use login_code_purpose::LoginCodePurpose;
 pub use movement_kind::MovementKind;
 pub use partner_type::PartnerType;
-pub use permission::Permission;
+pub use permission::{Permission, PermissionKinds};
 pub use phone::Phone;
 pub use ticket_stock_kind::TicketStockKind;
 pub use transfer_purpose::TransferPurpose;

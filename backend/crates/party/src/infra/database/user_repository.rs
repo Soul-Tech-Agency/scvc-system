@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -23,6 +23,8 @@ struct UserRow {
     phone: String,
     document: String,
     confirmed_at: Option<DateTime<Utc>>,
+    email_verified_at: Option<DateTime<Utc>>,
+    phone_verified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -36,6 +38,8 @@ impl UserRow {
             Phone::new(&self.phone).map_err(corrupt)?,
             Document::new(&self.document).map_err(corrupt)?,
             self.confirmed_at,
+            self.email_verified_at,
+            self.phone_verified_at,
             self.created_at,
             self.deleted_at,
         )
@@ -51,12 +55,20 @@ const EXISTS_DOCUMENT: &str =
     "SELECT EXISTS (SELECT 1 FROM party.users WHERE document = $1 AND deleted_at IS NULL)";
 
 const FIND_BY_ID: &str = "
-SELECT id, name, email, phone, document, confirmed_at, created_at, deleted_at
+SELECT id, name, email, phone, document, confirmed_at, email_verified_at, phone_verified_at,
+       created_at, deleted_at
 FROM party.users
 WHERE id = $1 AND deleted_at IS NULL";
 
+const FIND_BY_ID_INCLUDING_REMOVED: &str = "
+SELECT id, name, email, phone, document, confirmed_at, email_verified_at, phone_verified_at,
+       created_at, deleted_at
+FROM party.users
+WHERE id = $1";
+
 const FIND_UNCONFIRMED_BEFORE: &str = "
-SELECT id, name, email, phone, document, confirmed_at, created_at, deleted_at
+SELECT id, name, email, phone, document, confirmed_at, email_verified_at, phone_verified_at,
+       created_at, deleted_at
 FROM party.users
 WHERE confirmed_at IS NULL AND created_at < $1
 ORDER BY created_at, id";
@@ -73,7 +85,19 @@ const CONFIRM: &str = "
 UPDATE party.users SET confirmed_at = $2
 WHERE id = $1 AND confirmed_at IS NULL";
 
+const VERIFY_EMAIL: &str = "
+UPDATE party.users SET email_verified_at = $3
+WHERE id = $1 AND email = $2 AND deleted_at IS NULL";
+
+const VERIFY_PHONE: &str = "
+UPDATE party.users SET phone_verified_at = $3
+WHERE id = $1 AND phone = $2 AND deleted_at IS NULL";
+
 const DELETE: &str = "DELETE FROM party.users WHERE id = $1";
+
+const DELETE_SCHEDULED_PURGE_REQUEST: &str = "
+DELETE FROM party.user_purge_requests
+WHERE id = $1 AND user_id = $2 AND status = 'scheduled'";
 
 const DELETE_UNCONFIRMED: &str = "DELETE FROM party.users WHERE id = $1 AND confirmed_at IS NULL";
 
@@ -112,6 +136,18 @@ impl UserRepository for PgUserRepository {
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, RepositoryError> {
         sqlx::query_as::<_, UserRow>(FIND_BY_ID)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(UserRow::into_user)
+            .transpose()
+    }
+
+    async fn find_by_id_including_removed(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<User>, RepositoryError> {
+        sqlx::query_as::<_, UserRow>(FIND_BY_ID_INCLUDING_REMOVED)
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
@@ -191,6 +227,43 @@ impl UserRepository for PgUserRepository {
         Ok(true)
     }
 
+    async fn verify_contact(
+        &self,
+        user: &User,
+        channel: Channel,
+        entry: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        let (query, destination, verified_at) = match channel {
+            Channel::Email => (
+                VERIFY_EMAIL,
+                user.email().as_str(),
+                user.email_verified_at(),
+            ),
+            Channel::WhatsApp => (
+                VERIFY_PHONE,
+                user.phone().as_str(),
+                user.phone_verified_at(),
+            ),
+        };
+        let verified = sqlx::query(query)
+            .bind(user.id())
+            .bind(destination)
+            .bind(verified_at)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if verified > 0 {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
     async fn remove(
         &self,
         user: &User,
@@ -211,10 +284,20 @@ impl UserRepository for PgUserRepository {
         &self,
         user: &User,
         companies: &[Company],
+        purge_request_id: Uuid,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let claimed = sqlx::query(DELETE_SCHEDULED_PURGE_REQUEST)
+            .bind(purge_request_id)
+            .bind(user.id())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if claimed == 0 {
+            return Ok(false);
+        }
         for company in companies {
             save_company(&mut tx, company, &self.catalog).await?;
         }
@@ -223,7 +306,8 @@ impl UserRepository for PgUserRepository {
             .execute(&mut *tx)
             .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        Ok(tx.commit().await?)
+        tx.commit().await?;
+        Ok(true)
     }
 
     async fn purge_unconfirmed(

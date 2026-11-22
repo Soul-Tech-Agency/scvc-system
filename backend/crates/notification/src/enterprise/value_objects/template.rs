@@ -10,6 +10,7 @@ pub enum Template {
     SignUpCode,
     ContactChangeCode,
     CompanyPurgeCode,
+    UserPurgeCode,
     TicketsAwaitingStock,
     CertificateExpiring,
     MemberAdded,
@@ -19,11 +20,12 @@ pub enum Template {
     CompanyPurgedNotice,
 }
 
-const ALL: [(Template, &str); 11] = [
+const ALL: [(Template, &str); 12] = [
     (Template::LoginCode, "login_code"),
     (Template::SignUpCode, "sign_up_code"),
     (Template::ContactChangeCode, "contact_change_code"),
     (Template::CompanyPurgeCode, "company_purge_code"),
+    (Template::UserPurgeCode, "user_purge_code"),
     (Template::TicketsAwaitingStock, "tickets_awaiting_stock"),
     (Template::CertificateExpiring, "certificate_expiring"),
     (Template::MemberAdded, "member_added"),
@@ -46,6 +48,7 @@ impl Template {
             LoginCodePurpose::SignUp => Self::SignUpCode,
             LoginCodePurpose::ContactChange => Self::ContactChangeCode,
             LoginCodePurpose::CompanyPurge => Self::CompanyPurgeCode,
+            LoginCodePurpose::UserPurge => Self::UserPurgeCode,
         }
     }
 }
@@ -201,6 +204,18 @@ fn code_texts(
                 "{code} é o seu código para confirmar o pedido para apagar a empresa no {app_name}. Vale por 10 minutos. Não compartilhe este código."
             ),
         ),
+        (LoginCodePurpose::UserPurge, Channel::Email) => (
+            Some(format!("Código para apagar sua conta: {code}")),
+            format!(
+                "Use o código {code} para confirmar o pedido para apagar sua conta no {app_name}. Ele vale por 10 minutos. Depois de confirmado, sua conta será apagada em 24 horas, e até lá você pode cancelar o pedido no {app_name}. Se você não fez esse pedido, ignore esta mensagem: sua conta continua como está."
+            ),
+        ),
+        (LoginCodePurpose::UserPurge, Channel::WhatsApp) => (
+            None,
+            format!(
+                "{code} é o seu código para confirmar o pedido para apagar sua conta no {app_name}. Vale por 10 minutos. Não compartilhe este código."
+            ),
+        ),
     }
 }
 
@@ -252,6 +267,10 @@ mod tests {
         assert_eq!(
             Template::for_code(LoginCodePurpose::CompanyPurge),
             Template::CompanyPurgeCode
+        );
+        assert_eq!(
+            Template::for_code(LoginCodePurpose::UserPurge),
+            Template::UserPurgeCode
         );
     }
 
@@ -315,6 +334,26 @@ mod tests {
         assert_eq!(
             whatsapp.body,
             "123456 é o seu código para confirmar este número na sua conta do Armazém. Vale por 10 minutos. Não compartilhe este código."
+        );
+    }
+
+    #[test]
+    fn user_purge_code_texts() {
+        let email = code(LoginCodePurpose::UserPurge).render(Channel::Email, "Armazém");
+        let whatsapp = code(LoginCodePurpose::UserPurge).render(Channel::WhatsApp, "Armazém");
+
+        assert_eq!(
+            email.subject.as_deref(),
+            Some("Código para apagar sua conta: 123456")
+        );
+        assert_eq!(
+            email.body,
+            "Use o código 123456 para confirmar o pedido para apagar sua conta no Armazém. Ele vale por 10 minutos. Depois de confirmado, sua conta será apagada em 24 horas, e até lá você pode cancelar o pedido no Armazém. Se você não fez esse pedido, ignore esta mensagem: sua conta continua como está."
+        );
+        assert_eq!(whatsapp.subject, None);
+        assert_eq!(
+            whatsapp.body,
+            "123456 é o seu código para confirmar o pedido para apagar sua conta no Armazém. Vale por 10 minutos. Não compartilhe este código."
         );
     }
 

@@ -22,6 +22,7 @@ pub(crate) struct ListStockBalancesQuery {
     category: Option<String>,
     subcategory: Option<String>,
     own_stock: Option<bool>,
+    include_hidden: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -84,6 +85,7 @@ pub(crate) async fn list(
                 category: query.category,
                 subcategory: query.subcategory,
                 own_stock: query.own_stock.unwrap_or(false),
+                include_hidden: query.include_hidden.unwrap_or(false),
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )
@@ -92,4 +94,25 @@ pub(crate) async fn list(
         data: response.data.iter().map(StockBalanceData::from).collect(),
         meta: response.meta,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn the_list_documents_include_hidden_as_an_optional_boolean() {
+        let params = serde_json::to_value(ListStockBalancesQuery::into_params(|| None)).unwrap();
+        let include_hidden = params
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == json!("include_hidden"))
+            .unwrap();
+
+        assert!(include_hidden["schema"].to_string().contains("boolean"));
+        assert_eq!(include_hidden["required"], json!(false));
+    }
 }

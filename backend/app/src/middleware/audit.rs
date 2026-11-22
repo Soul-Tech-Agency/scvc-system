@@ -17,6 +17,7 @@ use crate::config::ClientIpHeader;
 
 const ANONYMIZED: &str = "[anonymized]";
 const ANONYMIZED_PARAMS: [&str; 2] = ["search", "document"];
+const UNMATCHED: &str = "[unmatched]";
 
 #[async_trait]
 pub trait AuditSink: Send + Sync {
@@ -70,7 +71,7 @@ pub async fn record(
     let method = parts.method.clone();
     let route = matched
         .map(|path| path.as_str().to_string())
-        .unwrap_or_else(|| parts.uri.path().to_string());
+        .unwrap_or_else(|| UNMATCHED.to_string());
     let params = params(path_params.ok().as_ref(), &parts.uri);
 
     let response = next.run(Request::from_parts(parts, body)).await;
@@ -298,17 +299,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn records_unmatched_requests_with_the_raw_path_as_anonymous() {
+    async fn records_unmatched_requests_with_the_marker_as_anonymous() {
         let sink = Arc::new(FakeSink::default());
 
         let response = app(sink.clone(), None)
-            .oneshot(request("GET", "/unknown/path"))
+            .oneshot(request("GET", "/unknown/ana@example.com"))
             .await
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         let event = recorded(&sink);
-        assert_eq!(event.route, "/unknown/path");
+        assert_eq!(event.route, "[unmatched]");
         assert_eq!(event.status, 404);
         assert_eq!(event.actor, CallerKind::Anonymous);
         assert_eq!(event.company_id, None);

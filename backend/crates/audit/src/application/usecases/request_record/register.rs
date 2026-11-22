@@ -182,7 +182,7 @@ mod tests {
     async fn a_late_request_of_a_purged_user_arrives_anonymized() {
         let fake = FakeAudit::new();
         let user_id = Uuid::now_v7();
-        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap();
+        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now());
         fake.state().purged.push(subject.clone());
 
         usecase(&fake)
@@ -192,7 +192,7 @@ mod tests {
 
         let state = fake.state();
         let stored = &state.requests[0];
-        assert_eq!(stored.actor_id(), subject.replacement_id());
+        assert!(stored.actor_id().is_some_and(|id| id != user_id));
         assert!(stored.ip().is_none());
         assert!(stored.user_agent().is_none());
         assert!(stored.anonymized_at().is_some());
@@ -202,7 +202,7 @@ mod tests {
     async fn a_purge_that_lands_during_the_check_is_applied_on_the_retry() {
         let fake = FakeAudit::new();
         let user_id = Uuid::now_v7();
-        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now()).unwrap();
+        let subject = PurgedSubject::new(SubjectKind::User, user_id, Utc::now());
         fake.state().purge_between_check_and_insert = Some(subject.clone());
 
         usecase(&fake)
@@ -210,10 +210,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            fake.state().requests[0].actor_id(),
-            subject.replacement_id()
-        );
+        assert_ne!(fake.state().requests[0].actor_id(), Some(user_id));
     }
 
     #[tokio::test]

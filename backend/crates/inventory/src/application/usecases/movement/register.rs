@@ -191,6 +191,15 @@ impl RegisterMovementUseCase {
         )
         .personal_fields(["/reason"])
         .subject_ids(subject_ids(&movement));
+        let base = match movement
+            .lines()
+            .iter()
+            .map(|line| line.company_id)
+            .find(|line_company| *line_company != company_id)
+        {
+            Some(destination) => base.other_company(destination),
+            None => base,
+        };
         let action = single_action(move |saved: &[Movement]| match saved.first() {
             Some(movement) => base.after(snapshot(movement)),
             None => base,
@@ -230,6 +239,10 @@ impl RegisterMovementUseCase {
             Some(value) if value < 0 => Err(invalid("cost", "O custo não pode ser negativo.")),
             Some(value) if value > MAX_AMOUNT => Err(too_large("cost").into()),
             Some(value) => Ok(value),
+            None if accepts => Err(invalid(
+                "cost",
+                "Informe o custo total. Use 0 se não houver.",
+            )),
             None => Ok(0),
         }
     }
@@ -447,13 +460,49 @@ pub(crate) mod tests {
             owner_id: None,
             harvest_id: None,
             quantity,
-            cost: None,
+            cost: (kind == MovementKind::Entry && !product.category().is_grain()).then_some(0),
             direction: None,
             counterparty_id: None,
             used_in_harvest_id: None,
             transfer_purpose: None,
             destination: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_manual_entry_or_increase_outside_grain_requires_its_cost_and_accepts_zero() {
+        let f = Fixture::new();
+        let mut without = request(MovementKind::Entry, &f.diesel, 1);
+        without.cost = None;
+        let increase = |cost| {
+            let mut increase = request(MovementKind::Adjustment, &f.diesel, 1);
+            increase.direction = Some(AdjustmentDirection::Increase);
+            increase.reason = Some("Contagem".into());
+            increase.cost = cost;
+            increase
+        };
+
+        let missing = f.usecase().handle(&owner(f.company_id), without).await;
+        let zero = f
+            .usecase()
+            .handle(
+                &owner(f.company_id),
+                request(MovementKind::Entry, &f.diesel, 1),
+            )
+            .await;
+        let adjustment = f
+            .usecase()
+            .handle(&owner(f.company_id), increase(None))
+            .await;
+        let adjustment_zero = f
+            .usecase()
+            .handle(&owner(f.company_id), increase(Some(0)))
+            .await;
+
+        assert_eq!(invalid_field(&missing), Some("cost"));
+        assert_eq!(zero.unwrap().data.lines()[0].cost, 0);
+        assert_eq!(invalid_field(&adjustment), Some("cost"));
+        assert_eq!(adjustment_zero.unwrap().data.lines()[0].cost, 0);
     }
 
     #[tokio::test]
@@ -492,6 +541,7 @@ pub(crate) mod tests {
             f.inventory.actions()[0].personal_fields,
             vec!["/reason".to_string()]
         );
+        assert_eq!(f.inventory.actions()[0].other_company_id, None);
     }
 
     #[tokio::test]
@@ -737,6 +787,10 @@ pub(crate) mod tests {
 
         assert_eq!(movement.lines()[1].company_id, b.destination);
         assert_eq!(movement.transfer_purpose(), None);
+        assert_eq!(
+            b.f.inventory.actions()[0].other_company_id,
+            Some(b.destination)
+        );
         assert_eq!(
             b.f.inventory
                 .balance(b.f.at(&b.destination_diesel, None, None)),

@@ -458,9 +458,50 @@ async fn a_user_purge_anonymizes_the_audit_and_deletes_the_deliveries(pool: PgPo
     assert!(before.0 > 0 && before.1 > 0, "{before:?}");
 
     let (status, _, body) = world
-        .send("POST", "/me/purge", Some(&session), None, None)
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
         .await;
-    assert!(status.is_success(), "{status} {body}");
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let purge_request_id = body["data"]["id"].clone();
+    world.drain().await;
+    let code = world.code_for("+5514999990002");
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": purge_request_id, "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
+    let (status, _, body) = world.send("GET", "/me", Some(&session), None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["purge_request"]["status"], "scheduled");
+    let (status, _, body) = world
+        .send("DELETE", "/me", Some(&session), None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
+    sqlx::query("UPDATE party.user_purge_requests SET purge_at = now() - interval '1 minute'")
+        .execute(&world.pool)
+        .await
+        .unwrap();
+    let started =
+        party::start_scheduled_user_purges_usecase(world.pool.clone(), crate::permission_catalog())
+            .handle(
+                &shared_kernel::Caller::system(None),
+                party::StartScheduledUserPurgesRequest,
+            )
+            .await
+            .unwrap();
+    assert_eq!(started.purged, 1);
     world.drain().await;
 
     assert!(world.deliveries(bia).await.is_empty());
@@ -498,6 +539,146 @@ async fn a_user_purge_anonymizes_the_audit_and_deletes_the_deliveries(pool: PgPo
         .await
         .unwrap();
     assert_eq!(purged, vec!["user".to_string()]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn an_own_purge_is_confirmed_canceled_and_a_throttled_new_request_has_no_working_code(
+    pool: PgPool,
+) {
+    let world = world(pool).await;
+    let (bia, session) = world
+        .sign_up(
+            "Bia Lima",
+            "bia@example.com",
+            "+5514999990002",
+            "111.444.777-35",
+        )
+        .await;
+    let (status, _, first) = world
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{first}");
+    assert_eq!(first["data"]["status"], "awaiting_code");
+    assert_eq!(first["data"]["purge_at"], Value::Null);
+    world.drain().await;
+    let code = world.code_for("+5514999990002");
+
+    let (status, _, second) = world
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{second}");
+    world.drain().await;
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": second["data"]["id"], "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid_code");
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": first["data"]["id"], "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
+    let open: Vec<String> = sqlx::query_scalar("SELECT status FROM party.user_purge_requests")
+        .fetch_all(&world.pool)
+        .await
+        .unwrap();
+    assert_eq!(open, vec!["awaiting_code".to_string()]);
+
+    sqlx::query("DELETE FROM auth.login_codes")
+        .execute(&world.pool)
+        .await
+        .unwrap();
+    let (status, _, third) = world
+        .send(
+            "POST",
+            "/me/purge",
+            Some(&session),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{third}");
+    world.drain().await;
+    let code = world.code_for("+5514999990002");
+    let (status, _, confirmed) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(&session),
+            None,
+            Some(json!({ "purge_request_id": third["data"]["id"], "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{confirmed}");
+    assert_eq!(confirmed["data"]["purge_request_id"], third["data"]["id"]);
+    assert!(confirmed["data"]["confirmed_at"].is_string());
+    world.drain().await;
+    let (_, _, me) = world.send("GET", "/me", Some(&session), None, None).await;
+    assert_eq!(me["data"]["purge_request"]["status"], "scheduled");
+    let hours: f64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM purge_at - now()) / 3600)::float8 FROM party.user_purge_requests",
+    )
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert!((23.0..=24.0).contains(&hours), "{hours}");
+
+    let (status, _, canceled) = world
+        .send("POST", "/me/purge/cancel", Some(&session), None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{canceled}");
+    assert_eq!(canceled["data"]["status"], "canceled");
+    let (status, _, body) = world
+        .send("POST", "/me/purge/cancel", Some(&session), None, None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "not_found");
+    let (_, _, me) = world.send("GET", "/me", Some(&session), None, None).await;
+    assert_eq!(me["data"]["purge_request"], Value::Null);
+    sqlx::query("UPDATE party.user_purge_requests SET purge_at = now() - interval '1 minute'")
+        .execute(&world.pool)
+        .await
+        .ok();
+    let started =
+        party::start_scheduled_user_purges_usecase(world.pool.clone(), crate::permission_catalog())
+            .handle(
+                &shared_kernel::Caller::system(None),
+                party::StartScheduledUserPurgesRequest,
+            )
+            .await
+            .unwrap();
+    assert_eq!((started.purged, started.canceled), (0, 0));
+    let exists: i64 = sqlx::query_scalar("SELECT count(*) FROM party.users WHERE id = $1")
+        .bind(bia)
+        .fetch_one(&world.pool)
+        .await
+        .unwrap();
+    assert_eq!(exists, 1);
 }
 
 async fn ok(
@@ -886,4 +1067,253 @@ async fn a_farm_has_finance_but_not_the_scale(pool: PgPool) {
             .await;
         assert_eq!(status, StatusCode::OK, "{uri}: {body}");
     }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_partner_who_owns_stock_is_purged_only_after_the_stock_leaves(pool: PgPool) {
+    let world = world(pool).await;
+    let (_, session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/companies",
+            Some(&session),
+            None,
+            Some(json!({ "name": "Cerealista Boa Vista", "document": "11.222.333/0001-81", "kind": "grain_merchant" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let company: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
+    let s = session.as_str();
+    let soy = id_of(
+        &ok(&world, "POST", "/products", s, company, Some(json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" })))
+            .await["data"]["id"],
+    );
+    let harvest = id_of(
+        &ok(&world, "POST", "/harvests", s, company, Some(json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-08-31" })))
+            .await["data"]["id"],
+    );
+    let joao = id_of(
+        &ok(&world, "POST", "/partners", s, company, Some(json!({ "name": "João Lima", "phone": "+5514999990002", "document": "111.444.777-35", "types": ["producer"] })))
+            .await["data"]["id"],
+    );
+    ok(
+        &world,
+        "POST",
+        "/movements",
+        s,
+        company,
+        Some(json!({ "kind": "entry", "product_id": soy, "owner_id": joao, "harvest_id": harvest, "quantity": 30_000 })),
+    )
+    .await;
+
+    let purge = format!("/partners/{joao}/purge");
+    let (status, _, body) = world
+        .send("POST", &purge, Some(s), Some(company), None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "partner_has_stock");
+
+    ok(
+        &world,
+        "POST",
+        "/movements",
+        s,
+        company,
+        Some(json!({ "kind": "exit", "product_id": soy, "owner_id": joao, "harvest_id": harvest, "quantity": 30_000 })),
+    )
+    .await;
+    assert_eq!(balance(&world, company, Some(&joao)).await, 0);
+    ok(
+        &world,
+        "DELETE",
+        &format!("/partners/{joao}"),
+        s,
+        company,
+        None,
+    )
+    .await;
+    let (status, _, body) = world
+        .send(
+            "GET",
+            &format!("/partners?ids={joao},{}", Uuid::now_v7()),
+            Some(s),
+            Some(company),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["meta"]["total"], 1);
+    assert_eq!(body["data"][0]["name"], "João Lima");
+    assert!(body["data"][0]["deleted_at"].is_string());
+    let (status, _, body) = world
+        .send("GET", "/partners?ids=abc", Some(s), Some(company), None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "ids");
+
+    ok(&world, "POST", &purge, s, company, None).await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn each_confirmed_code_verifies_only_its_own_contact(pool: PgPool) {
+    let world = world(pool).await;
+    let (ana, _) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let verified = |world: &World| {
+        let pool = world.pool.clone();
+        async move {
+            sqlx::query_as::<_, (bool, bool)>(
+                "SELECT email_verified_at IS NOT NULL, phone_verified_at IS NOT NULL \
+                 FROM party.users WHERE id = $1",
+            )
+            .bind(ana)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(verified(&world).await, (true, false));
+
+    let (status, _, _) = world
+        .send(
+            "POST",
+            "/auth/codes",
+            None,
+            None,
+            Some(json!({ "contact": "+5514999990001" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    world.drain().await;
+    let code = world.code_for("+5514999990001");
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/sessions",
+            None,
+            None,
+            Some(json!({ "contact": "+5514999990001", "code": code })),
+        )
+        .await;
+    assert!(status.is_success(), "{status} {body}");
+    world.drain().await;
+    assert_eq!(verified(&world).await, (true, true));
+
+    let records: Vec<Value> = sqlx::query_scalar(
+        "SELECT after FROM audit.change_records WHERE action = 'party.user.verify_contact' \
+         ORDER BY occurred_at",
+    )
+    .fetch_all(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["channel"], "email");
+    assert_eq!(records[1]["channel"], "whatsapp");
+    let text = Value::Array(records).to_string();
+    assert!(!text.contains("ana@example.com"));
+    assert!(!text.contains("5514999990001"));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_key_gets_no_new_permission_of_another_company_kind(pool: PgPool) {
+    let world = world(pool).await;
+    let (_, session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let mut companies = Vec::new();
+    for (name, document, kind) in [
+        ("Fazenda Boa Vista", "11.222.333/0001-81", "farm"),
+        ("Cerealista Vale", "11.444.777/0001-61", "grain_merchant"),
+    ] {
+        let (status, _, body) = world
+            .send(
+                "POST",
+                "/companies",
+                Some(&session),
+                None,
+                Some(json!({ "name": name, "document": document, "kind": kind })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        companies.push(
+            body["data"]["id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap(),
+        );
+    }
+    let (farm, merchant) = (companies[0], companies[1]);
+    let s = session.as_str();
+
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/integration-keys",
+            Some(s),
+            Some(farm),
+            Some(json!({ "name": "Balança", "permissions": ["partner:read", "ticket:create"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "permission_not_for_company_kind");
+    assert_eq!(
+        body["error"]["message"],
+        "Esta permissão não se aplica a este tipo de empresa."
+    );
+
+    let key = id_of(
+        &ok(
+            &world,
+            "POST",
+            "/integration-keys",
+            s,
+            farm,
+            Some(json!({ "name": "Leitura", "permissions": ["partner:read"] })),
+        )
+        .await["data"]["id"],
+    );
+    let (status, _, body) = world
+        .send(
+            "PATCH",
+            &format!("/integration-keys/{key}"),
+            Some(s),
+            Some(farm),
+            Some(json!({ "permissions": ["partner:read", "scale:read"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "permission_not_for_company_kind");
+
+    ok(
+        &world,
+        "POST",
+        "/integration-keys",
+        s,
+        merchant,
+        Some(json!({ "name": "Balança", "permissions": ["partner:read", "ticket:create"] })),
+    )
+    .await;
 }

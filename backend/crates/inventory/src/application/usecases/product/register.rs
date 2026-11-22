@@ -126,6 +126,24 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_name_in_use_ignores_case_accents_and_punctuation() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        fake.add_product(diesel(company_id));
+        let usecase = RegisterProductUseCase::new(fake.clone());
+
+        let same = usecase
+            .handle(&owner(company_id), request("diésel  s10"))
+            .await;
+        let other = usecase
+            .handle(&owner(company_id), request("Diesel S-10"))
+            .await;
+
+        assert_eq!(rule_code(&same), Some("name_in_use"));
+        assert_eq!(rule_code(&other), Some("name_in_use"));
+    }
+
+    #[tokio::test]
     async fn rejects_an_invalid_sub_item_or_unit() {
         let usecase = RegisterProductUseCase::new(FakeInventory::new());
         let company_id = Uuid::now_v7();

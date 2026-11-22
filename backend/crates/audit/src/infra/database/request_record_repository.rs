@@ -44,10 +44,18 @@ WHERE company_id = $1
 
 const SAVE_ANONYMIZED: &str = "
 UPDATE audit.request_records r
-SET actor_id = $5, ip = NULL, user_agent = NULL,
-    anonymized_at = COALESCE(r.anonymized_at, u.anonymized_at)
+SET actor_id = u.actor_id, ip = NULL, user_agent = NULL,
+    anonymized_at = date_trunc('month', COALESCE(r.anonymized_at, u.anonymized_at), 'UTC')
+FROM UNNEST($1::uuid[], $2::timestamptz[], $3::timestamptz[], $4::uuid[])
+  AS u(id, occurred_at, anonymized_at, actor_id)
+WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_id = $5";
+
+const SAVE_CLEARED: &str = "
+UPDATE audit.request_records r
+SET ip = NULL, user_agent = NULL,
+    anonymized_at = date_trunc('month', COALESCE(r.anonymized_at, u.anonymized_at), 'UTC')
 FROM UNNEST($1::uuid[], $2::timestamptz[], $3::timestamptz[]) AS u(id, occurred_at, anonymized_at)
-WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_id = $4";
+WHERE r.id = u.id AND r.occurred_at = u.occurred_at AND r.actor_kind = 'anonymous'";
 
 const FIND: &str = concat!(
     "SELECT ",
@@ -67,6 +75,15 @@ const ANONYMIZABLE: &str = concat!(
     "SELECT ",
     columns!(),
     " FROM audit.request_records WHERE actor_id = $1 LIMIT $2"
+);
+const SIGN_IN_REQUESTS: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM audit.request_records \
+             WHERE actor_kind = 'anonymous' AND (ip IS NOT NULL OR user_agent IS NOT NULL) \
+               AND request_id IN (SELECT request_id FROM audit.change_records \
+                                  WHERE subject_ids @> ARRAY[$1::uuid] AND request_id IS NOT NULL) \
+             LIMIT $2"
 );
 
 #[derive(FromRow)]
@@ -229,23 +246,50 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         subject: &PurgedSubject,
         records: &[RequestRecord],
     ) -> Result<u64, RepositoryError> {
-        let Some(replacement) = subject.replacement_id() else {
-            return Ok(0);
-        };
         let ids: Vec<Uuid> = records.iter().map(RequestRecord::id).collect();
         let occurred: Vec<DateTime<Utc>> = records.iter().map(RequestRecord::occurred_at).collect();
         let anonymized: Vec<Option<DateTime<Utc>>> =
             records.iter().map(RequestRecord::anonymized_at).collect();
+        let actors: Vec<Option<Uuid>> = records.iter().map(RequestRecord::actor_id).collect();
         let mut tx = self.pool.begin().await?;
         let result = sqlx::query(SAVE_ANONYMIZED)
             .bind(&ids)
             .bind(&occurred)
             .bind(&anonymized)
+            .bind(&actors)
             .bind(subject.subject_id())
-            .bind(replacement)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        Ok(result.rows_affected())
+    }
+
+    async fn sign_in_requests(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<RequestRecord>, RepositoryError> {
+        sqlx::query_as::<_, RequestRecordRow>(SIGN_IN_REQUESTS)
+            .bind(user_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(RequestRecord::try_from)
+            .collect()
+    }
+
+    async fn save_cleared(&self, records: &[RequestRecord]) -> Result<u64, RepositoryError> {
+        let ids: Vec<Uuid> = records.iter().map(RequestRecord::id).collect();
+        let occurred: Vec<DateTime<Utc>> = records.iter().map(RequestRecord::occurred_at).collect();
+        let anonymized: Vec<Option<DateTime<Utc>>> =
+            records.iter().map(RequestRecord::anonymized_at).collect();
+        let result = sqlx::query(SAVE_CLEARED)
+            .bind(&ids)
+            .bind(&occurred)
+            .bind(&anonymized)
+            .execute(&self.pool)
+            .await?;
         Ok(result.rows_affected())
     }
 }

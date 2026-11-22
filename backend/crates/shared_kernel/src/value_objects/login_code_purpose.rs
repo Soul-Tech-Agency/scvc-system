@@ -8,6 +8,7 @@ pub enum LoginCodePurpose {
     Login,
     ContactChange,
     CompanyPurge,
+    UserPurge,
 }
 
 text_enum!(LoginCodePurpose, "purpose", "Finalidade do código inválida.", {
@@ -15,6 +16,7 @@ text_enum!(LoginCodePurpose, "purpose", "Finalidade do código inválida.", {
     Login => "login",
     ContactChange => "contact_change",
     CompanyPurge => "company_purge",
+    UserPurge => "user_purge",
 });
 
 #[cfg(test)]
@@ -24,12 +26,13 @@ mod tests {
     use super::*;
     use crate::error::DomainError;
 
-    fn all() -> [(LoginCodePurpose, &'static str); 4] {
+    fn all() -> [(LoginCodePurpose, &'static str); 5] {
         [
             (LoginCodePurpose::SignUp, "sign_up"),
             (LoginCodePurpose::Login, "login"),
             (LoginCodePurpose::ContactChange, "contact_change"),
             (LoginCodePurpose::CompanyPurge, "company_purge"),
+            (LoginCodePurpose::UserPurge, "user_purge"),
         ]
     }
 

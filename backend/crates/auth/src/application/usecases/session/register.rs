@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, UserConfirmed};
+use shared_kernel::events::{ActionPerformed, ContactVerified, EventEnvelope, UserConfirmed};
 use shared_kernel::value_objects::LoginCodePurpose;
 use shared_kernel::{Caller, UseCaseError};
 
@@ -91,13 +91,21 @@ impl RegisterSessionUseCase {
             request.user_agent,
             now,
         )?;
-        let events = match purpose {
+        let mut events = match purpose {
             LoginCodePurpose::SignUp => vec![EventEnvelope::new(
                 caller,
                 &UserConfirmed { user_id: user.id },
             )],
             _ => Vec::new(),
         };
+        events.push(EventEnvelope::new(
+            caller,
+            &ContactVerified {
+                user_id: user.id,
+                channel: contact.channel(),
+                destination: code.destination().to_string(),
+            },
+        ));
         let action = ActionPerformed::new(caller, "auth.session.register", "session", session.id())
             .after(session_json(&session))
             .personal_fields(PERSONAL_FIELDS)
@@ -228,7 +236,16 @@ mod tests {
         assert_eq!(response.data.user_agent(), Some("Mozilla/5.0"));
         assert_eq!(setup.sessions.all().len(), 1);
         assert!(setup.codes.all()[0].used_at().is_some());
-        assert!(setup.sessions.events.lock().unwrap().is_empty());
+        let events = setup.sessions.events.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0].decode::<ContactVerified>().unwrap(),
+            ContactVerified {
+                user_id: user.id,
+                channel: Channel::Email,
+                destination: "ana@example.com".into(),
+            }
+        );
     }
 
     #[tokio::test]
@@ -242,11 +259,19 @@ mod tests {
             .unwrap();
 
         let events = setup.sessions.events.lock().unwrap();
-        assert_eq!(events.len(), 1);
+        assert_eq!(events.len(), 2);
         assert_eq!(events[0].event_type, "UserConfirmed");
         assert_eq!(
             events[0].decode::<UserConfirmed>().unwrap().user_id,
             user.id
+        );
+        assert_eq!(
+            events[1].decode::<ContactVerified>().unwrap(),
+            ContactVerified {
+                user_id: user.id,
+                channel: Channel::WhatsApp,
+                destination: "+5514999999999".into(),
+            }
         );
     }
 
@@ -479,7 +504,9 @@ mod tests {
         let result = login(&setup, "ana@example.com", "123456").await;
 
         assert!(result.is_ok());
-        assert!(setup.sessions.events.lock().unwrap().is_empty());
+        let events = setup.sessions.events.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type, "ContactVerified");
     }
 
     #[tokio::test]

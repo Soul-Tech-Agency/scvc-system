@@ -33,6 +33,8 @@ pub(crate) struct ChangeRecordData {
     company_id: Option<Uuid>,
     actor_kind: ActorKindData,
     actor_id: Option<Uuid>,
+    #[schema(nullable)]
+    actor_name: Option<String>,
     action: String,
     entity: String,
     entity_id: Uuid,
@@ -43,17 +45,18 @@ pub(crate) struct ChangeRecordData {
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
     occurred_at: DateTime<Utc>,
-    anonymized_at: Option<DateTime<Utc>>,
+    anonymized: bool,
 }
 
-impl From<&ChangeRecord> for ChangeRecordData {
-    fn from(record: &ChangeRecord) -> Self {
+impl ChangeRecordData {
+    fn new(record: &ChangeRecord, actor_name: Option<String>) -> Self {
         Self {
             id: record.id(),
             request_id: record.request_id(),
             company_id: record.company_id(),
             actor_kind: record.actor_kind().into(),
             actor_id: record.actor_id(),
+            actor_name,
             action: record.action().to_string(),
             entity: record.entity().to_string(),
             entity_id: record.entity_id(),
@@ -62,7 +65,7 @@ impl From<&ChangeRecord> for ChangeRecordData {
             personal_fields: record.personal_fields().to_vec(),
             subject_ids: record.subject_ids().to_vec(),
             occurred_at: record.occurred_at(),
-            anonymized_at: record.anonymized_at(),
+            anonymized: record.anonymized_at().is_some(),
         }
     }
 }
@@ -117,7 +120,16 @@ pub(crate) async fn list(
         )
         .await?;
     Ok(ApiJson(ChangeRecordListResponse {
-        data: response.data.iter().map(ChangeRecordData::from).collect(),
+        data: response
+            .data
+            .iter()
+            .map(|record| {
+                let name = record
+                    .actor_id()
+                    .and_then(|id| response.actor_names.get(&id).cloned());
+                ChangeRecordData::new(record, name)
+            })
+            .collect(),
         meta: response.meta,
     }))
 }
@@ -147,6 +159,6 @@ pub(crate) async fn get(
         .handle(&actor, GetChangeRecordRequest { id })
         .await?;
     Ok(ApiJson(ChangeRecordResponse {
-        data: (&response.data).into(),
+        data: ChangeRecordData::new(&response.data, response.actor_name),
     }))
 }

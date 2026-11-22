@@ -42,6 +42,8 @@ pub(crate) struct ListHarvestsQuery {
     #[param(value_type = Option<enums::Crop>)]
     crop: Option<String>,
     date: Option<NaiveDate>,
+    #[param(example = "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002")]
+    ids: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -186,6 +188,7 @@ pub(crate) async fn list(
             ListHarvestsRequest {
                 crop: query.crop,
                 date: query.date,
+                ids: query.ids,
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )
@@ -345,4 +348,30 @@ pub(crate) async fn costs(
     Ok(ApiJson(HarvestCostsResponse {
         data: response.data.into(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::entities::harvest::tests::soybean_2025;
+
+    #[test]
+    fn the_list_documents_ids_and_a_removed_harvest_carries_deleted_at() {
+        let params = serde_json::to_value(ListHarvestsQuery::into_params(|| None)).unwrap();
+        let mut removed = soybean_2025(Uuid::now_v7());
+        removed.remove(Utc::now());
+
+        let wire = serde_json::to_value(HarvestData::from(&removed)).unwrap();
+
+        assert!(
+            params
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["name"] == json!("ids") && p["required"] == json!(false))
+        );
+        assert_eq!(wire["deleted_at"], json!(removed.deleted_at()));
+    }
 }

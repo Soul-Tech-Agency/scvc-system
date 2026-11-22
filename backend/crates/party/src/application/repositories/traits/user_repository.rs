@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use uuid::Uuid;
 
 use crate::enterprise::entities::{Company, User};
@@ -13,6 +13,8 @@ pub(crate) trait UserRepository: Send + Sync {
     async fn exists_phone(&self, phone: &Phone) -> Result<bool, RepositoryError>;
     async fn exists_document(&self, document: &Document) -> Result<bool, RepositoryError>;
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, RepositoryError>;
+    async fn find_by_id_including_removed(&self, id: Uuid)
+    -> Result<Option<User>, RepositoryError>;
     async fn find_unconfirmed_before(
         &self,
         cutoff: DateTime<Utc>,
@@ -31,6 +33,13 @@ pub(crate) trait UserRepository: Send + Sync {
         inbox: &InboxEntry,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError>;
+    async fn verify_contact(
+        &self,
+        user: &User,
+        channel: Channel,
+        inbox: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError>;
     async fn remove(
         &self,
         user: &User,
@@ -42,9 +51,10 @@ pub(crate) trait UserRepository: Send + Sync {
         &self,
         user: &User,
         companies: &[Company],
+        purge_request_id: Uuid,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<bool, RepositoryError>;
     async fn purge_unconfirmed(
         &self,
         user: &User,

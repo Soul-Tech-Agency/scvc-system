@@ -8,7 +8,7 @@ mod unit;
 
 pub(crate) use category::ProductCategory;
 pub(crate) use direction::AdjustmentDirection;
-pub(crate) use normalized_name::normalize_name;
+pub(crate) use normalized_name::{name_key, normalize_name};
 pub(crate) use origin::MovementOrigin;
 pub(crate) use sub_items::{
     AgrochemicalType, BiologicalType, Crop, FeedType, FertilizerType, FuelType, LubricantType,

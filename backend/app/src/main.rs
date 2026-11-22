@@ -16,6 +16,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::value_objects::{CompanyKind, PermissionKinds};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
@@ -24,14 +25,15 @@ use utoipa::OpenApi;
 use uuid::Uuid;
 
 use crate::adapters::{
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    AuditActorDirectory, InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyCompanyDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
     PartyRecipientDirectory, PartyUserDirectory, WeighingTicketDirectory,
 };
 use crate::config::{AppEnv, Config, ConfigError};
 use crate::dispatcher::Dispatcher;
 use crate::jobs::{
-    AuditPartitionsJob, AuthCleanupJob, Job, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
+    AuditPartitionsJob, AuditUngroupJob, AuthCleanupJob, Job, NotificationRetentionJob,
+    ScheduledUserPurgesJob, TicketAlertsJob, TicketStockJob, UnconfirmedUsersJob,
 };
 use crate::middleware::{
     AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
@@ -83,6 +85,23 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .chain(finance::PERMISSIONS)
         .copied()
         .collect()
+}
+
+fn permission_kinds() -> PermissionKinds {
+    let modules: [(&'static [&'static str], &'static [CompanyKind]); 7] = [
+        (party::PERMISSIONS, party::COMPANY_KINDS),
+        (auth::PERMISSIONS, auth::COMPANY_KINDS),
+        (notification::PERMISSIONS, notification::COMPANY_KINDS),
+        (audit::PERMISSIONS, audit::COMPANY_KINDS),
+        (inventory::PERMISSIONS, inventory::COMPANY_KINDS),
+        (weighing::PERMISSIONS, weighing::COMPANY_KINDS),
+        (finance::PERMISSIONS, finance::COMPANY_KINDS),
+    ];
+    PermissionKinds::new(
+        modules
+            .into_iter()
+            .flat_map(|(permissions, kinds)| permissions.iter().map(move |value| (*value, kinds))),
+    )
 }
 
 async fn serve() -> ExitCode {
@@ -137,6 +156,9 @@ async fn run(
     let outcome = jobs::run_required(&pool, audit_partitions.as_ref()).await?;
     tracing::info!(job = audit_partitions.name(), outcome, "job finished");
 
+    let audit_ungroup = AuditUngroupJob::new(audit::ungroup_purged_users_usecase(pool.clone()));
+    jobs::run_once(&pool, &audit_ungroup).await;
+
     let modules = modules(&pool, &auth_config);
     let api = Middleware::new(
         &config,
@@ -161,6 +183,9 @@ async fn run(
         Arc::new(UnconfirmedUsersJob::new(
             party::purge_unconfirmed_users_usecase(pool.clone()),
         )),
+        Arc::new(ScheduledUserPurgesJob::new(
+            party::start_scheduled_user_purges_usecase(pool.clone(), permission_catalog()),
+        )),
         Arc::new(AuthCleanupJob::new(
             pool.clone(),
             auth::clean_up_usecase(pool.clone()),
@@ -170,6 +195,9 @@ async fn run(
         ))),
         Arc::new(TicketAlertsJob::new(
             weighing::alert_awaiting_tickets_usecase(pool.clone()),
+        )),
+        Arc::new(NotificationRetentionJob::new(
+            notification::purge_old_deliveries_usecase(pool.clone()),
         )),
     ];
 
@@ -312,19 +340,28 @@ fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
 
 fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
     let catalog = permission_catalog();
+    let kinds = permission_kinds();
     let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
 
     Router::new()
         .merge(restrict_to_kinds(
-            party::router(pool.clone(), catalog.clone()),
+            party::router(
+                pool.clone(),
+                catalog.clone(),
+                kinds.clone(),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+            ),
             party::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
-            auth::router(pool.clone(), users, catalog, auth_config.clone()),
+            auth::router(pool.clone(), users, catalog, kinds, auth_config.clone()),
             auth::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
-            audit::router(pool.clone()),
+            audit::router(
+                pool.clone(),
+                Arc::new(AuditActorDirectory::new(pool.clone())),
+            ),
             audit::COMPANY_KINDS,
         ))
         .merge(restrict_to_kinds(
@@ -645,6 +682,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_catalog_permission_has_company_kinds_and_a_missing_one_fails_closed() {
+        use shared_kernel::value_objects::Permission;
+
+        let catalog = permission_catalog();
+        let kinds = permission_kinds();
+        let listed: Vec<&str> = catalog.iter().copied().collect();
+
+        for value in &listed {
+            let permission = Permission::new(value, &listed).unwrap();
+            assert!(
+                kinds.applies_to(&permission, CompanyKind::Farm)
+                    || kinds.applies_to(&permission, CompanyKind::GrainMerchant),
+                "{value} applies to no company kind"
+            );
+        }
+        for value in weighing::PERMISSIONS {
+            let permission = Permission::new(value, &listed).unwrap();
+            assert_eq!(
+                kinds.applies_to(&permission, CompanyKind::Farm),
+                weighing::COMPANY_KINDS.contains(&CompanyKind::Farm)
+            );
+        }
+        let outside = PermissionKinds::new([]);
+        let first = Permission::new(listed[0], &listed).unwrap();
+        assert!(!outside.applies_to(&first, CompanyKind::Farm));
+        assert!(!outside.applies_to(&first, CompanyKind::GrainMerchant));
+    }
+
     #[tokio::test]
     async fn every_modules_subscribers_are_registered_once() {
         let pool = sqlx::postgres::PgPoolOptions::new()
@@ -663,7 +729,10 @@ mod tests {
 
         let expected = [
             "party.UserConfirmed",
+            "party.ContactVerified",
+            "party.UserPurgeConfirmed",
             "auth.UserRegistered",
+            "auth.UserPurgeRequested",
             "auth.UserRemoved",
             "auth.UserPurged",
             "auth.CompanyRemoved",
@@ -691,6 +760,23 @@ mod tests {
         let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len());
         assert_eq!(unique, expected.into_iter().collect());
+    }
+
+    #[test]
+    fn every_permission_in_the_catalog_has_its_company_kinds() {
+        let kinds = permission_kinds();
+
+        for value in permission_catalog().iter() {
+            let permission =
+                shared_kernel::value_objects::Permission::new(value, &permission_catalog())
+                    .unwrap();
+            assert!(
+                [CompanyKind::Farm, CompanyKind::GrainMerchant]
+                    .into_iter()
+                    .any(|kind| kinds.applies_to(&permission, kind)),
+                "{value}"
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]

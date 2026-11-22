@@ -1,11 +1,15 @@
 use chrono::{Duration, Utc};
 use shared_kernel::events::InboxEntry;
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{action, ana, bia, create_outbox, event, outbox_types, registered_company};
-use crate::application::repositories::{CompanyRepository, UserRepository};
+use super::{
+    action, ana, bia, create_outbox, event, outbox_types, registered_company, scheduled_purge,
+};
+use crate::application::repositories::{
+    CompanyRepository, UserPurgeRequestRepository, UserRepository,
+};
 use crate::enterprise::entities::User;
 use crate::enterprise::entities::company::tests::company;
 use crate::enterprise::entities::user::tests::user_with;
@@ -326,18 +330,29 @@ async fn purge_deletes_the_user_and_every_membership(pool: PgPool) {
     );
     registered_company(&pool, &company).await;
 
+    let purge_request = scheduled_purge(&pool, member.id()).await;
+
     let mut loaded = companies.find_by_user(member.id()).await.unwrap();
     loaded[0].purge_user(member.id()).unwrap();
-    users
+    let purged = users
         .purge(
             &member,
             &loaded,
+            purge_request.id(),
             &action(member.id()),
             &[event(member.id())],
         )
         .await
         .unwrap();
 
+    assert!(purged);
+    let requests: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM party.user_purge_requests WHERE user_id = $1")
+            .bind(member.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(requests, 0);
     let stored = companies.find_by_id(company.id()).await.unwrap().unwrap();
     assert_eq!(stored.members().len(), 1);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM party.users WHERE id = $1")
@@ -346,6 +361,41 @@ async fn purge_deletes_the_user_and_every_membership(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn purge_writes_nothing_without_a_scheduled_request(pool: PgPool) {
+    create_outbox(&pool).await;
+    let users = PgUserRepository::new(pool.clone(), super::catalog());
+    let member = bia(&pool).await;
+    let mut canceled = scheduled_purge(&pool, member.id()).await;
+    canceled.cancel();
+    crate::infra::database::PgUserPurgeRequestRepository::new(pool.clone())
+        .update(
+            &canceled,
+            crate::enterprise::value_objects::UserPurgeStatus::Scheduled,
+            &action(canceled.id()),
+            None,
+        )
+        .await
+        .unwrap();
+    let before = outbox_types(&pool).await.len();
+
+    let purged = users
+        .purge(
+            &member,
+            &[],
+            canceled.id(),
+            &action(member.id()),
+            &[event(member.id())],
+        )
+        .await
+        .unwrap();
+
+    assert!(!purged);
+    assert!(users.find_by_id(member.id()).await.unwrap().is_some());
+    assert_eq!(outbox_types(&pool).await.len(), before);
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -369,6 +419,8 @@ async fn purge_deletes_a_membership_the_user_had_left(pool: PgPool) {
         .await
         .unwrap();
 
+    let purge_request = scheduled_purge(&pool, member.id()).await;
+
     let mut loaded = companies.find_by_user(member.id()).await.unwrap();
     assert_eq!(loaded.len(), 1);
     loaded[0].purge_user(member.id()).unwrap();
@@ -376,12 +428,13 @@ async fn purge_deletes_a_membership_the_user_had_left(pool: PgPool) {
         .purge(
             &member,
             &loaded,
+            purge_request.id(),
             &action(member.id()),
             &[event(member.id())],
         )
         .await;
 
-    assert!(result.is_ok());
+    assert!(result.unwrap());
     let memberships: i64 =
         sqlx::query_scalar("SELECT count(*) FROM party.members WHERE user_id = $1")
             .bind(member.id())
@@ -476,4 +529,84 @@ async fn update_never_brings_back_a_removed_user(pool: PgPool) {
         Err(shared_kernel::RepositoryError::Conflict(_))
     ));
     assert!(users.find_by_id(user.id()).await.unwrap().is_none());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn verify_contact_saves_the_time_once_per_inbox_entry(pool: PgPool) {
+    create_outbox(&pool).await;
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
+    let mut user = user_with("ana@example.com", "+5514999999999", "52998224725");
+    repository
+        .register(&user, &action(user.id()), &[])
+        .await
+        .unwrap();
+    let at = Utc::now() - Duration::minutes(1);
+    assert!(user.verify_contact(Channel::WhatsApp, "+5514999999999", at));
+    let entry = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.ContactVerified",
+    };
+
+    assert!(
+        repository
+            .verify_contact(&user, Channel::WhatsApp, &entry, &action(user.id()))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repository
+            .verify_contact(&user, Channel::WhatsApp, &entry, &action(user.id()))
+            .await
+            .unwrap()
+    );
+
+    let found = repository.find_by_id(user.id()).await.unwrap().unwrap();
+    assert_eq!(
+        found.phone_verified_at().map(|t| t.timestamp_micros()),
+        Some(at.timestamp_micros())
+    );
+    assert_eq!(found.email_verified_at(), None);
+    assert_eq!(outbox_types(&pool).await.len(), 2);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn verify_contact_skips_a_contact_changed_meanwhile(pool: PgPool) {
+    create_outbox(&pool).await;
+    let repository = PgUserRepository::new(pool.clone(), super::catalog());
+    let stored = user_with("ana@example.com", "+5514999999999", "52998224725");
+    repository
+        .register(&stored, &action(stored.id()), &[])
+        .await
+        .unwrap();
+    let mut stale = User::restore(
+        stored.id(),
+        stored.name().to_string(),
+        Email::new("old@example.com").unwrap(),
+        stored.phone().clone(),
+        stored.document().clone(),
+        stored.confirmed_at(),
+        None,
+        None,
+        stored.created_at(),
+        None,
+    )
+    .unwrap();
+    assert!(stale.verify_contact(Channel::Email, "old@example.com", Utc::now()));
+    let entry = InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "party.ContactVerified",
+    };
+
+    assert!(
+        repository
+            .verify_contact(&stale, Channel::Email, &entry, &action(stored.id()))
+            .await
+            .unwrap()
+    );
+
+    let found = repository.find_by_id(stored.id()).await.unwrap().unwrap();
+    assert_eq!(found.email_verified_at(), None);
+    assert_eq!(outbox_types(&pool).await.len(), 1);
 }

@@ -175,6 +175,54 @@ async fn save_keeps_a_stored_permission_left_out_of_the_catalog(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn a_kept_permission_is_in_effect_again_when_it_comes_back_to_the_catalog(pool: PgPool) {
+    create_outbox(&pool).await;
+    let repository = PgCompanyRepository::new(pool.clone(), catalog());
+    let owner = ana(&pool).await;
+    let member = bia(&pool).await;
+    let company = with_member(company(owner.id()), member.id(), Role::Restricted);
+    registered_company(&pool, &company).await;
+    let member_id = member_of(&company, member.id());
+    sqlx::query(
+        "INSERT INTO party.member_permissions (member_id, permission) VALUES ($1, 'retired:read')",
+    )
+    .bind(member_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+    loaded
+        .change_member_access(
+            member_id,
+            Role::Restricted,
+            vec![Permission::new("partner:update", crate::PERMISSIONS).unwrap()],
+        )
+        .unwrap();
+    repository
+        .save(&loaded, &action(loaded.id()), &[])
+        .await
+        .unwrap();
+    let mut wider: Vec<&'static str> = crate::PERMISSIONS.to_vec();
+    wider.push("retired:read");
+    let reloaded = PgCompanyRepository::new(pool.clone(), wider.into())
+        .find_by_id(company.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let permissions: Vec<&str> = reloaded
+        .member(member_id)
+        .unwrap()
+        .permissions()
+        .iter()
+        .map(|p| p.as_str())
+        .collect();
+    assert_eq!(permissions, vec!["partner:update", "retired:read"]);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn save_deletes_a_purged_member(pool: PgPool) {
     create_outbox(&pool).await;
     let repository = PgCompanyRepository::new(pool.clone(), catalog());
