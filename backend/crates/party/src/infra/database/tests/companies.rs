@@ -398,7 +398,10 @@ async fn the_own_membership_reads_only_the_stored_permissions_in_the_catalog_and
             .map(|p| (*p, &[CompanyKind::Farm, CompanyKind::GrainMerchant][..])),
     );
     let usecase = GetOwnMembershipUseCase::new(
-        Arc::new(PgCompanyRepository::new(pool.clone(), narrowed.clone())),
+        Arc::new(crate::infra::database::PgMemberRepository::new(
+            pool.clone(),
+            narrowed.clone(),
+        )),
         narrowed.clone(),
         kinds,
     );
