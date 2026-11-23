@@ -390,3 +390,12 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **N13:** only the balance constraint is widened; no row changed or deleted (no narrowing approval needed).
 - **N14:** added to the accountant's questions (with T1, T8): does the excess of a withdrawal over the deposit need a note?
 - **Canonical documents:** [spec #32](../product/features/negative-grain-balance.md); inventory, weighing, finance CLAUDE.md and finance `docs/stock-and-pricing.md`, written by the Product Owner.
+
+## 2026-11-23 — #32 screen texts and Q-N1–Q-N3 (user, all recommended)
+
+- **Texts:** the designer's provisional #32 texts are approved as written (movement confirmation, ticket note, form warnings for item and grain, inbound ticket revert line, reversal line, balances tooltip/empty state/help, dashboard help and labels).
+- **Q-N1:** a user without `stock_balance:read` always gets a confirmation on grain exits and losses, with the generic text "Este movimento pode deixar o saldo negativo. Deseja continuar?". Rejected: no confirmation; requiring `stock_balance:read`.
+- **Q-N2:** the suggested harvest for a grain exit stays the most recent started by the date (N4). Rejected: prefer a harvest that covers the quantity.
+- **Q-N3:** the ticket's negative-balance note stays hidden without `stock_balance:read`. Rejected: generic note with a new API field.
+- **Publication:** user authorized pushing main with #32.
+- **Canonical documents:** frontend/docs/design (designer removes the provisional marks).
