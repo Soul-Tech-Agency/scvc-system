@@ -92,6 +92,9 @@ async fn a_member_saves_edits_conflicts_and_restores_the_default(pool: PgPool) {
     assert_eq!(first["data"]["source"], "member");
     assert_eq!(first["data"]["version"], 1);
     assert_eq!(first["data"]["layout"], sample());
+    let updated_at = first["data"]["updated_at"].as_str().unwrap();
+    assert!(updated_at.ends_with("-03:00"), "{updated_at}");
+    assert!(!updated_at.contains('.'), "{updated_at}");
 
     let (status, _, second) = send(&app, "PUT", "/dashboard", body(sample(), json!(1))).await;
     assert_eq!(status, StatusCode::OK, "{second}");
