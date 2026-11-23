@@ -24,6 +24,8 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 
 ## Published
 
+main 7688c828 pushed to origin on 2026-11-23: #32 negative grain balance and the rules review docs (2026-11-23).
+
 Wave 3 integrated (2343abf1) and main 6b9b7ef9 pushed to origin on 2026-11-22 ([log](log/2026-11-22-wave-3.md)).
 
 
