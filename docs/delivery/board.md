@@ -26,6 +26,8 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 
 ## Published
 
+main 33c44306 pushed to origin on 2026-11-23: #27 backend slices A and B (fast-forward, secret scan clean). GitHub reports the repository moved to another owner; origin URL not changed (user to confirm).
+
 main 7688c828 pushed to origin on 2026-11-23: #32 negative grain balance and the rules review docs (2026-11-23).
 
 Wave 3 integrated (2343abf1) and main 6b9b7ef9 pushed to origin on 2026-11-22 ([log](log/2026-11-22-wave-3.md)).
