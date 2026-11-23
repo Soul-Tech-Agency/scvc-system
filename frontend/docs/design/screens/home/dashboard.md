@@ -67,4 +67,4 @@
 
 ## Questions
 
-- Where does the "Produtores devendo" row sit when the user's saved layout shows only a list card? Proposed: the badge above. Confirm when the full dashboard is designed.
+- Q-N4 (open until the full dashboard is designed): where does the "Produtores devendo" row sit when the user's saved layout shows only a list card? Proposed: the badge above. Confirm when the full dashboard is designed.
