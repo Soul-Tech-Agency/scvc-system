@@ -1,8 +1,8 @@
 # Live security cameras per company
 
-**Status:** specified (blocked by the open questions) · **Backlog:** #55 · **Modules:** a new module (name open, Q-C2), `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, internal media routes, jobs), `shared_kernel` (events), the infrastructure (a media server next to the API) · **Company kinds:** open (Q-B2; recommended `Farm` and `GrainMerchant`)
+**Status:** specified (blocked by the open questions) · **Backlog:** #55 · **Modules:** a new module (name open, Q-C2), `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, internal media routes, jobs), `shared_kernel` (events), the infrastructure (a media server next to the API; slice 4: a detection worker, Q-C1) · **Company kinds:** open (Q-B2; recommended `Farm` and `GrainMerchant`)
 
-Source: the user's request of 2026-11-23 ("comprei câmeras para adicionar na fazenda e na cerealista"), written with names from another project. Where it conflicts with this repository's rules, the repository's rules win, and each conflict is in [Open questions](#open-questions), section A, undecided. Nothing here is a rule yet: rules go into the new module's `CLAUDE.md` once the user answers.
+Source: the user's request of 2026-11-23 ("comprei câmeras para adicionar na fazenda e na cerealista"), version 2 (adds slice 4, AI event detection, and narrows the out of scope to face recognition and person identification), written with names from another project. Where it conflicts with this repository's rules, the repository's rules win, and each conflict is in [Open questions](#open-questions), section A, undecided. Nothing here is a rule yet: rules go into the new module's `CLAUDE.md` once the user answers.
 
 Rules this spec is checked against: [backend](../../../backend/CLAUDE.md) (Boundary rules, Authorization, Company kinds, Audit, Events, Gateways, Changing what is already in production, Conventions), [app](../../../backend/app/CLAUDE.md) (Environment variables, Middleware, RequestHandled), [party](../../../backend/crates/party/CLAUDE.md) (Member, permissions, Company kinds, Purging a company), [auth](../../../backend/crates/auth/CLAUDE.md) (IntegrationKey: secret shown once, stored as a hash), [notification](../../../backend/crates/notification/CLAUDE.md) (How a message is sent, Templates), [audit](../../../backend/crates/audit/CLAUDE.md) (RequestRecord, Anonymization), [weighing](../../../backend/crates/weighing/CLAUDE.md) (Alerts: the scale's responsible), [frontend](../../../frontend/CLAUDE.md).
 
@@ -36,6 +36,7 @@ Each slice starts only after the previous one is accepted by the user (the user'
 | 1 Live view | register a camera, its push URL shown once, rotate the key, the publish check, online/offline status, the live player | the ADR (media server, credential placement, internal routes, deploy), Q-A*, Q-B1–B6, B11, B13, B14 |
 | 2 Recording and playback | recordings kept `retention_days` per camera, a day/hour timeline, playback through the API, the disk check | slice 1; Q-B7, B12, B14 |
 | 3 Offline alerts | an alert per outage after N minutes, and on recovery; debounced | slice 1; Q-A8, Q-B8–B10 |
+| 4 AI event detection | zones and rules per camera, a detection worker with a pretrained model, detection events with start and end and a snapshot, the "Eventos" tab, a daily summary | slices 2 and 3; Q-C1–C14 |
 
 ## User stories
 
@@ -47,6 +48,11 @@ Each slice starts only after the previous one is accepted by the user (the user'
 - **US-6** As an owner, I want each camera's recordings kept for a number of days and shown on a day/hour timeline, so that I can see what happened last night. (slice 2)
 - **US-7** As the responsible for a camera, I want to be told once when it has been offline for more than N minutes, and again when it is back, so that I fix the Wi-Fi or the power without being flooded on every Starlink drop. (slice 3)
 - **US-8** As the platform's operator, I want to be warned before the server's disk fills with recordings. (slice 2)
+- **US-9** As an owner, I want to draw zones over a camera's image (the workshop, the yard's entry), so that events say where they happened. (slice 4)
+- **US-10** As an owner, I want rules per camera and zone (a person in the yard at night, a truck crossing the entry line, a person in a zone longer than N minutes, a phone in hand longer than N seconds), so that the system reports operational events. (slice 4)
+- **US-11** As an allowed member, I want an "Eventos" tab with a timeline filtered by camera, zone, class, and period, where an event opens the recording at that moment, so that I check what happened without watching hours of video. (slice 4)
+- **US-12** As an owner, I want a daily summary per camera (time with people per zone, vehicle entries and exits, phone-use events), labeled as estimates, so that I see the day's operation at a glance. (slice 4)
+- **US-13** As an owner, I want a rule to be able to alert me as the offline alert does, so that I know of a night intrusion when it happens. (slice 4; Q-C9)
 
 ## Acceptance criteria
 
@@ -98,6 +104,28 @@ Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts a
 - **AC-27** Given the same outage goes on, then no second alert is sent (one per outage). Given the camera comes back, then one recovery message: "Câmera {camera_name} ({company_name}) voltou a funcionar às {HH:mm}, depois de {duration} offline." A drop shorter than N minutes sends nothing.
 - **AC-28** In the app, the outage shows on the grid's status badge; there is no in-app notification center (Q-A8).
 
+### Slice 4: AI event detection (US-9 to US-13)
+
+The system reports **events**, not judgments about people. Everything here waits for Q-C1–C14, above all the LGPD and labor questions (Q-C2, Q-C3).
+
+- **AC-29** Given an allowed user (Q-C5) on a camera's detail, when they draw a polygon over a current snapshot of the camera and name it, then the zone is saved with normalized coordinates (0–1), unique name among the camera's zones.
+- **AC-30** Given a zone, when an allowed user creates a rule (zone, kind, parameters, active hours in Brasília, active), then it is saved per camera. Kinds in this slice: `person` in the zone during hours H; `cell phone` overlapping a `person` for more than N seconds; a vehicle (`car`, `truck`, `motorcycle`, `bus`) crossing a line (entry/exit count); `person` dwell in the zone above N minutes. Class names come from the loaded model, never from a fixed list in the code.
+- **AC-31** Given detection is on for a camera, then the worker reads that camera's stream from the media server on the internal network only (never from the camera, never over the internet), with an internal read credential the publish check accepts only from the worker's address (extends AC-4), sampling 1–2 frames per second (configurable), CPU by default.
+- **AC-32** Given a person stands in a zone with a dwell rule for 10 minutes, then exactly one event is recorded, with start and end within ±10 s of reality (tracking keeps one track per object).
+- **AC-33** Given a truck drives through an entry line once, then the count goes up once, not once per frame.
+- **AC-34** Every event carries the camera, rule, zone, class, track, start, end (the end as a separate closing record; Q-A5 applies), the highest confidence, the snapshot, and the **model version** (required, so results of different models are never mixed). The worker sends events to an internal route with a service token and an idempotency key: a retry never creates a duplicate (Q-A11 applies).
+- **AC-35** Each event has one JPEG snapshot of its start frame with the boxes drawn, kept with the recordings' retention (Q-C4) and served only through the API with the same checks as AC-10 and AC-11. No face crop, face embedding, or face recognition is ever stored or computed.
+- **AC-36** Given the model file is swapped (configuration and a worker restart), then detection works without a code change and new events carry the new model version.
+- **AC-37** Given detection is turned off for a camera, then all processing of that camera stops within 10 s.
+- **AC-38** Zones, rules, events, and snapshots are isolated by company with the same tests as AC-11; the worker connects to nothing outside the internal network, except to download the model at build time.
+- **AC-39** The "Eventos" tab lists events with filters (camera, zone, class, period), paginated; clicking one opens the slice 2 playback at its start.
+- **AC-40** The daily summary card shows time with people per zone, vehicle entries and exits, and the count of phone-use events, derived by queries (never stored), labeled "Estimativas da detecção automática".
+- **AC-41** The detection settings show, always visible, the notice (provisional, Q-C3): "As detecções automáticas podem errar. Não use estes eventos como única base para decisões disciplinares."
+- **AC-42** A rule marked to alert sends its alert through the slice 3 path (`notification`; recipients and channel Q-C9).
+- **AC-43** Given `CompanyPurged`, then zones, rules, events, and snapshots are deleted with the cameras (AC-17); whether events go into the data export is Q-C4.
+
+**Non-goals of slice 4 (the user's):** face recognition, person identification, or linking a detection to an employee or member; per-employee productivity scores; custom training pipelines (labeling and training happen offline later, with Label Studio or CVAT and the training tool); skeleton-based action recognition.
+
 ## Field setup checklist
 
 For the operator in the field; shown on screen after registering a camera (AC-2) and kept in the docs. Texts in pt-BR, provisional:
@@ -126,13 +154,14 @@ So 4 cameras at 1 Mbps kept 7 days need ~300 GB on the server, plus free room; t
 
 ## Out of scope
 
-PTZ control, AI or person detection, two-way audio, a mobile app, transcoding, scaling over several servers, playing audio (slice 1), alerts by any channel other than the existing e-mail and WhatsApp, a notification center in the app, sharing a camera with another company (see Q-B3), mirroring recordings in the database, GPS trackers (a future feature; only the module's name should leave room for them, Q-A2).
+PTZ control, face recognition or person identification (in any slice), two-way audio, a mobile app, transcoding, scaling over several servers, playing audio (slice 1), alerts by any channel other than the existing e-mail and WhatsApp, a notification center in the app, sharing a camera with another company (see Q-B3), mirroring recordings in the database, GPS trackers (a future feature; only the module's name should leave room for them, Q-A2). AI detection only as slice 4 defines it.
 
 ## Needs for other roles
 
 - **Software Architect (ADR before any code):** media server (MediaMTX pinned v1.x vs xiu; read the pinned version's docs), credential placement (RTMP path vs query string; the user tests the camera), stream events from hooks vs polling, retention per camera (per-path config vs a cleanup job), the internal authorization route and how the proxy/EasyPanel keeps it private, the WHEP/HLS proxy routes and their audit volume (Q-A10), the UDP port through the platform, the deploy (Q-A7), and the contracts of the routes.
 - **Database Architect:** the module's schema, append-only rows within this repository's conventions (Q-A5).
-- **ux-ui-designer:** `/cameras` grid, camera detail (Ao vivo, Gravações, Configuração), the registration form with the URL shown once and the checklist, the player's states.
+- **Software Architect, slice 4:** the detection worker (Q-C1), its internal read credential and event route, the server sizing (Q-C6), the model license (Q-C7).
+- **ux-ui-designer:** the zone editor, the rules form, the "Eventos" tab, the daily summary card, the notice (slice 4); `/cameras` grid, camera detail (Ao vivo, Gravações, Configuração), the registration form with the URL shown once and the checklist, the player's states.
 
 ## Open questions
 
@@ -169,3 +198,20 @@ PTZ control, AI or person detection, two-way audio, a mobile app, transcoding, s
 13. **Q-B13 H.265 push.** Refuse (the camera stays Offline with the codec message, AC-5) or accept and flag (it records but may not play in the browser)? Recommendation: refuse.
 14. **Q-B14 Recordings and the company's purge and export.** On purge, recordings are deleted (AC-17). Do they go into the .zip export ([company-data-export](company-data-export.md))? Recommendation: no (size, and at most `retention_days` old); the export lists the cameras only.
 15. **Q-B15 Removing a camera.** A removed camera's recordings: deleted at once, or kept until their retention ends? Recommendation: kept until retention ends, then gone; a purge deletes them at once.
+
+### C. Slice 4, AI event detection (request version 2)
+
+1. **Q-C1 A Python service in a Rust-only repository.** The worker is Python 3.12 (`ultralytics`, `supervision`, `opencv-python-headless`); the repository has Rust and Next.js only, with no Python rules, no Python agent, and dependency audits only for `cargo` and `pnpm` (`security-qa`). Options: (a) Python worker in its own folder (`detection/`) with its own `CLAUDE.md`, pinned dependencies (lock file), `pip-audit`, and an owner agent (`backend-dev` extended, or a new agent); (b) the worker in Rust (ONNX runtime with an exported model, own tracking and zones): one language, more work, fewer ready tools. Recommendation: (a), with its rules written before any code, and slice 4 started only after slices 1–3 are accepted.
+2. **Q-C2 LGPD and labor law for automatic detection of workers.** Rules like "phone in hand for N seconds" and "dwell time in the workshop" monitor employees' behavior, even without identifying them: the image and the events are personal data of identifiable people (anyone at the farm knows who was in the workshop), and labor courts look at proportionality and the purpose of monitoring. The system can't choose the legal basis; the company (the controller) does. Needs: the purpose of each rule kind, the legal basis (recommended: the employer's legitimate interest for security and operations, with a balancing test), and the company's lawyer's review **before** slice 4 is built. Recommendation: build the security rules (intrusion at night, vehicle count) first; the phone-use and dwell rules only after the lawyer's review, and never per person (already a non-goal).
+3. **Q-C3 Notice texts.** The on-screen notice (AC-41) and the sign at the site (Q-B6) must also tell workers about automatic detection. Recommendation: on screen as AC-41; at the site, "Ambiente monitorado por câmeras com detecção automática de eventos"; the company's lawyer approves both.
+4. **Q-C4 Snapshots with people.** A snapshot is a picture of people: personal data. Recommendation: kept with the camera's recording retention (Q-B7, 1–30 days), events kept as long as their snapshot, deleted with the camera's retention, on removal of the camera (as Q-B15), and on `CompanyPurged`; not in the data export (the event list without snapshots, at most). Needs: whether events (without snapshots) may be kept longer than the recordings, for the daily summaries.
+5. **Q-C5 Permissions.** Recommendation: two pairs, not one per table: `detection_setting:read` and `detection_setting:update` (zones, rules, turning detection on or off for a camera), and `detection_event:read` (the "Eventos" tab, the snapshots, the daily summary). Owners have all; a `Restricted` member only those granted; integration keys never (as Q-B11).
+6. **Q-C6 Server capacity.** "At least 4 cameras on a 4-vCPU server" CPU-only takes most of the server; the API, Postgres, the media server, and the other EasyPanel services share it today. Options: (a) the worker on the same server, with a CPU limit; (b) a separate server for the worker (and maybe the media server), reached over a private network; (c) a GPU server later. Recommendation: (b) when slice 4 starts, sized by a measured test on the real camera; the Architect decides with the cost.
+7. **Q-C7 Model license.** Ultralytics YOLO (code and weights) is AGPL-3.0: using it in a network service may oblige publishing the service's source, unless an Ultralytics Enterprise license is bought. Options: (a) buy the license; (b) an Apache/MIT-licensed detector (e.g., RT-DETR from its original repository, YOLOX, or another permissive model exported to ONNX), with `supervision` (MIT) kept; (c) accept AGPL for the worker only, as a separate service, after the lawyer confirms it doesn't reach the rest. Recommendation: (b) or (a); not (c) without the lawyer. The model is swappable by configuration (AC-36), so the license choice doesn't change the design.
+8. **Q-C8 "The existing ledger" and `calc_version`.** Neither exists here: events of this feature live in the camera module's own tables (Q-A2), and no grain-discount `calc_version` exists in the docs (the scale's discounts are used as received; weighing Pending 1). Recommendation: detection events in the module; `model_version` required as asked, on its own merit.
+9. **Q-C9 Detection alerts.** Do rule alerts go out by WhatsApp, to whom, and with what limit? A busy yard could send dozens a day. Recommendation: per rule, an "alertar" switch, off by default; recipients as Q-B8 (the camera's responsible); at most one alert per rule per 30 minutes; text to approve.
+10. **Q-C10 Who sees the daily summary.** Recommendation: the same as Q-C5's `detection_event:read`; never on the home dashboard (#27) in this slice.
+11. **Q-C11 Which rule kinds ship.** Recommendation: all four kinds as written, with the phone-use and dwell kinds behind Q-C2.
+12. **Q-C12 Detection per camera.** On by default, or off until turned on? Recommendation: off by default; turning it on is audited (`<module>.camera.enable_detection`) and shows the notice (AC-41).
+13. **Q-C13 Worker failure.** If the worker is down, cameras still stream and record; is an alert sent? Recommendation: an operator alert, as Q-B12, not to the companies; the "Eventos" tab shows "Detecção parada desde {HH:mm}".
+14. **Q-C14 Order.** Slice 4 depends on slices 2 (playback) and 3 (alerts). Recommendation: keep it fourth, specified now, built only after 1–3 are accepted and Q-C2 and Q-C7 are answered.
