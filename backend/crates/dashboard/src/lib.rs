@@ -1,0 +1,32 @@
+mod infra;
+
+use std::sync::Arc;
+
+use axum::Router;
+use shared_kernel::events::EventSubscriber;
+use shared_kernel::value_objects::CompanyKind;
+use sqlx::migrate::Migrator;
+use sqlx::{Acquire, PgPool, Postgres};
+
+pub use infra::http::ApiDoc;
+
+pub const PERMISSIONS: &[&str] = &[];
+
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub(crate) static MIGRATOR: Migrator = sqlx::migrate!();
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    MIGRATOR.run(db).await?;
+    Ok(())
+}
+
+pub fn router(pool: PgPool) -> Router {
+    let _ = pool;
+    todo!()
+}
+
+pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+    let _ = pool;
+    todo!()
+}
