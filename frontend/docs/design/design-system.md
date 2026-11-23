@@ -195,7 +195,7 @@ Phone (base)                       Tablet (md)
 
 ### 3.2 Navigation by module
 
-Menu items are filtered in two steps, by the active company's **kind** (`Farm` or `GrainMerchant`, from `GET /companies`) and by the user's **permissions** (owner sees everything; a member sees an item only if holding one of its `:read` permissions). A hidden item has no disabled twin: it does not exist for that user. A route typed by hand without access shows the no-permission state (6.6). A 404 `not_found` answered because the module does not serve the kind shows the same "not available" state.
+Menu items are filtered by one rule: the member's **effective permissions** in the active company, from `GET /me/membership` (dashboard-contract D2, D3). They already exclude the permissions of modules the company's kind doesn't serve (a `Farm` never holds `ticket:read`, not even its owner; an owner holds every permission that applies), so the frontend **never gates by company kind**: a menu item, button, card, or request is shown when its permission is in the list. The Kinds column below only documents why an item is absent. A hidden item has no disabled twin: it does not exist for that user. A route typed by hand without access shows the no-permission state (6.6). A 404 `not_found` answered because the module does not serve the kind shows the same "not available" state.
 
 Routes are pt-BR; proposed paths below follow `frontend/CLAUDE.md` examples; screen specs may refine them.
 
@@ -245,9 +245,9 @@ Routes are pt-BR; proposed paths below follow `frontend/CLAUDE.md` examples; scr
 
 `DropdownMenu` on an `Avatar` (initials) with the user's name and e-mail as label: "Meu perfil" (`/conta`), "Sessões e dispositivos" (`/conta/sessoes`), "Tema" (submenu: Claro, Escuro, Automático), separator, "Sair" (`DELETE /auth/sessions/current`, then `/entrar`) and "Sair de todos os dispositivos" (confirm with `AlertDialog`, `DELETE /auth/sessions`).
 
-### 3.5 Home (`/`): reserved, not designed
+### 3.5 Home (`/`): the dashboard
 
-The home route belongs to a future customizable dashboard (being specified by the Product Owner). Until then `/` renders only a placeholder inside the shell: `PageHeader` title "Início" and an `Empty` state: icon `LayoutDashboard`, title "Seu painel vem aí", text "Em breve você poderá montar aqui o resumo da sua empresa. Use o menu para acessar as telas.", no action. The placeholder must be a replaceable component (`HomePlaceholder`) so the dashboard replaces it without touching the shell. Nothing else about the dashboard is specified here, including widgets, charts, or per-role defaults. The only piece designed so far is the stock card's "Produtores devendo" (#32): `screens/home/dashboard.md`.
+The home route is the customizable dashboard, fully designed in `screens/home/dashboard.md` (slices A fixed, B customizing, C charts, D formulas; patterns in section 17). Until slice A ships, `/` renders only a placeholder inside the shell: `PageHeader` title "Início" and an `Empty` state: icon `LayoutDashboard`, title "Seu painel vem aí", text "Em breve você poderá montar aqui o resumo da sua empresa. Use o menu para acessar as telas.", no action. The placeholder must be a replaceable component (`HomePlaceholder`) so the dashboard replaces it without touching the shell. Everything else about the dashboard (cards, grid, default layout, charts, formulas) is in `screens/home/dashboard.md`.
 
 ## 4. Components: what to use for what
 
@@ -280,7 +280,7 @@ The home route belongs to a future customizable dashboard (being specified by th
 | Pagination | shared `Pagination` bar built on `Button` + `Select` (per page) | |
 | Breadcrumbs | `Breadcrumb` | on detail pages only |
 | Copy secret/code | `Button` + toast "Copiado" | integration key shown once |
-| Charts | shadcn `Chart` (Recharts) | only after the dashboard/report specs |
+| Charts | shadcn `Chart` (Recharts) | dashboard bar and donut only (17.5); other charts need their own spec |
 
 Never fork a shadcn component; wrap it in `components/shared/` (`DataTable`, `PageHeader`, `MoneyInput`, `QuantityInput`, `DocumentInput`, `PhoneInput`, `DateInput`, `EntityCombobox`, `StatusBadge`, `ResponsiveDialog`, `ConfirmDialog`, `ErrorState`, `EmptyState`, `Money`, `Quantity`).
 
@@ -650,21 +650,21 @@ Specs: `screens/auth/login.md`, `screens/auth/sign-up.md`. Pattern: centered `Ca
 
 See the report; each is tracked here for frontend-dev:
 
-- Q1. How the frontend learns the member's permissions to filter the menu.
+- Q1. How the frontend learns the member's permissions to filter the menu. **Answered:** `GET /me/membership` returns the role and the effective permissions (dashboard-contract section 3); gate by permission only, never by company kind.
 - Q2. Texts for the ticket stock rejection codes and generic API errors.
 - Q3. Average cost unit/rounding in `GET /stock-balances`.
 - Q4. Where "sacas" are the primary unit.
 - Q5. Notification area in the header.
 - Q6. Dark mode in v1.
 
-Until answered, the menu uses the owner/permissions logic in 3.2 with permissions read from whatever the API provides; kg is primary on tickets and stock, sacas secondary for grain.
+The menu uses the effective permissions of `GET /me/membership` (3.2). Q4 stays open: kg is primary on tickets and stock, sacas secondary for grain (the dashboard shows sacas and tons by decision, 17.1).
 
 Slice 0 screen specs (`screens/auth/`, `screens/party/`) add the questions below. Each has options and a recommendation; the user's answer updates the spec named in brackets.
 
 - Q7. Terms of use and privacy policy acceptance at sign-up [sign-up]. Options: (a) none now; (b) a required checkbox with links. Recommend (b) before launch (LGPD), but it needs the texts and a stored consent field in the API; left out of the spec until decided.
 - Q8. "Excluir minha conta": `DELETE /me` (soft) or `POST /me/purge` (hard) [my-account]. Options: (a) soft only; (b) hard only; (c) both. Recommend (b) behind a typed confirmation, because a user asking to leave expects their personal data gone (LGPD); the spec is written for (b) and says where it changes. **Settled (2026-11-22, board question 7):** the purge, with a code and 24 hours to cancel (`screens/party/account-purge.md`); whether to offer `DELETE /me` too is Q52.
 - Q9. `POST /members` (add member, feature add-member) is not in `openapi.json` yet [members]. The body is assumed from the party doc: `contact`, `role`, `permissions`. The add screen is specified but ships when the endpoint exists.
-- Q10. Own permissions and the permission catalog [members, integration-keys; same as Q1]. Options: (a) `GET /companies` items gain `permissions`; (b) a `GET /me/membership` for the active company; (c) the permissions inside `GET /company`. And a `GET /permissions` with the catalog, so the checklist never drifts from the backend. Recommend (a) plus the catalog endpoint. Until then, buttons are shown and a 403 becomes a toast, and the checklist uses the static label table in `members.md`.
+- Q10. Own permissions and the permission catalog [members, integration-keys; same as Q1]. Options: (a) `GET /companies` items gain `permissions`; (b) a `GET /me/membership` for the active company; (c) the permissions inside `GET /company`. And a `GET /permissions` with the catalog, so the checklist never drifts from the backend. Recommend (a) plus the catalog endpoint. **Answered in part:** the own permissions come from `GET /me/membership` (option b, effective set); buttons are hidden by those permissions and a 403 still becomes a toast. The catalog endpoint (`GET /permissions`) is not part of that work: the checklist keeps the static label table in `members.md`.
 - Q11. Nobody owns a "Empresa" settings screen yet (`/configuracoes/empresa`: rename, remove the company, request its purge) [company-choose-create, removed-companies]. Recommend one more spec, since "removed companies" is only reachable after the company is removed.
 - Q12. Removed companies and their purge: `GET /companies?removed=true`, `POST /companies/{id}/purge`, `/purge/cancel`, `POST /auth/company-purge-confirmations` are not in `openapi.json` (slice #14/#22) [removed-companies]. Also needed: each list item carrying its purge request (`id`, `status`, `purge_at`), and where the owner downloads the .zip. The screen is specified on these assumptions.
 - Q13. The partner's address needs the IBGE city code (`city_code`, 7 digits) [partners]. Options: (a) the user types it; (b) the browser looks up the CEP in a public service (ViaCEP) and fills the address and the code; (c) the API offers a CEP lookup. Recommend (c); the spec uses (a) with a help link until then.
@@ -676,16 +676,16 @@ Slice 0 screen specs (`screens/auth/`, `screens/party/`) add the questions below
 
 Wave 1 screen specs (`screens/inventory/`, `screens/audit/`, `screens/notification/`) add:
 
-- Q19. Names by ids [movements, balances, harvests, movement form, change records]. The stock responses carry only `product_id`, `owner_id`, `harvest_id`, and `GET /partners`, `/products`, `/harvests` have no `ids` filter. Options: (a) an `ids` filter on those lists (one call per page and resource); (b) names inside the stock responses; (c) the frontend calls `GET /{resource}/{id}` per distinct id (up to ~40 calls per page, cached). Recommend (a). Until then `useEntityNames` (14.1) does (c).
+- Q19. Names by ids [movements, balances, harvests, movement form, change records]. The stock responses carry only `product_id`, `owner_id`, `harvest_id`, and `GET /partners`, `/products`, `/harvests` have no `ids` filter. Options: (a) an `ids` filter on those lists (one call per page and resource); (b) names inside the stock responses; (c) the frontend calls `GET /{resource}/{id}` per distinct id (up to ~40 calls per page, cached). Recommend (a). **Answered (a), on main:** `GET /partners?ids=`, `/products?ids=`, `/harvests?ids=` (at most 100, removed records included with `deleted_at`). The per-id workaround is gone; `useEntityNames` (14.1) makes one call per resource and page.
 - Q20. Catalog of product categories, sub-items, and allowed units [products, harvests, balances]: an endpoint (e.g. `GET /product-categories`) so the static `lib/product-categories.ts` never drifts. Recommend the endpoint; until then the static table.
 - Q21. Product list order: newest first today; alphabetical may serve the clerk better [products] (same as Q18 for partners).
 - Q22. Purge of products and harvests from the screen [products, harvests]: the API offers it (owner only, never used in a movement), but the lists don't show removed records. Options: (a) offer "Apagar definitivamente" on active records never used; (b) omit. Recommend (b): they hold no personal data, and a soft removal is enough.
-- Q23. Filter "Estoque próprio" only [movements, balances]: `owner_id` empty means any owner; there is no value for "owner is null". Recommend a filter value (e.g. `owner=own`). Until then the option is hidden.
-- Q24. Whether a movement was reversed, per row [movements]: the list can't show "Estornado" without one extra query per row. Recommend a `reversed_by` (id or null) in `MovementData`. Until then only the detail shows it.
-- Q25. `cost` on a manual entry or adjustment increase outside grain [movement form]: required (0 allowed), or optional meaning 0? The form treats it as required with 0 allowed.
-- Q26. Totals of a filtered list (balances, later finance) [balances]: the API returns pages only; a "Total do filtro" needs a sum in `meta`. Only "Total da página" with a single product until then.
-- Q27. Actor and record names in the audit [change records, request records]: actors are ids; names come from `GET /members` (needs `member:read`) and `GET /integration-keys` (needs `integration_key:read`), and former members aren't listed. Recommend the audit responses carry `actor_name` (as recorded, anonymized with the rest). Until then: names when readable, else "Membro"/"Ex-membro" + short id.
-- Q28. Request record by `request_id` [audit]: `GET /request-records` has no `request_id` filter, so a change record can't link to its request. Recommend adding it.
+- Q23. Filter "Estoque próprio" only [movements, balances]: `owner_id` empty means any owner; there is no value for "owner is null". Recommend a filter value (e.g. `owner=own`). **Answered:** `own_stock=true` on `GET /movements` and `GET /stock-balances` (422 together with `owner_id`). The option can be shown; `movements.md` and `balances.md` still say "hidden" and need this update.
+- Q24. Whether a movement was reversed, per row [movements]: the list can't show "Estornado" without one extra query per row. Recommend a `reversed_by` (id or null) in `MovementData`. **Answered:** `MovementData.reversed_by` is on main; the list can show "Estornado" per row (`movements.md` to update).
+- Q25. `cost` on a manual entry or adjustment increase outside grain [movement form]: required (0 allowed), or optional meaning 0? The form treats it as required with 0 allowed. **Answered:** decided by the user (2026-11-22), built in wave 3.
+- Q26. Totals of a filtered list (balances, later finance) [balances]: the API returns pages only; a "Total do filtro" needs a sum in `meta`. Only "Total da página" with a single product until then. **Answered (planned, slice A1):** `GET /stock-balances/totals` with the list's filters and a required `product_id` returns `quantity`, `value`, `count`; the balances screen shows "Total do filtro" when the product filter is set. Finance lists: not asked yet.
+- Q27. Actor and record names in the audit [change records, request records]: actors are ids; names come from `GET /members` (needs `member:read`) and `GET /integration-keys` (needs `integration_key:read`), and former members aren't listed. Recommend the audit responses carry `actor_name` (as recorded, anonymized with the rest). **Answered:** `actor_name` in `ChangeRecordData` and `RequestRecordData`, resolved when read; `null` for a purged user or `System` (then "Ex-membro", no short id needed). The `GET /members` lookup is gone.
+- Q28. Request record by `request_id` [audit]: `GET /request-records` has no `request_id` filter, so a change record can't link to its request. Recommend adding it. **Answered:** `request_id` filter on `GET /request-records` and on `GET /change-records`.
 - Q29. Status class filter in request records ("any refusal", "any error") [request records]: the API filters one exact status. Recommend a `status_class` filter or a range; until then single statuses.
 - Q30. Messages are plain text [notification]: a branded HTML e-mail, and a "Mensagens enviadas" history screen for owners (deliveries hold personal data; board question 14) are not designed. Recommend neither for now.
 
@@ -699,14 +699,14 @@ Wave 2 screen specs add, for weighing (`screens/weighing/`):
 
 For finance (`screens/finance/`):
 
-- Q40. Enum fields typed as plain `string` in `openapi.json` (`kind`, `status`, `origin`, `direction`, `terms`, `method`, installment `status`) [all finance; weighing's `direction`, `stock_status`, `partner_type` too]. The generated types lose the unions. Recommend `ToSchema` enums, as `MovementKind` already is.
-- Q41. Does `GET /titles?status=open` include partially settled and overdue titles? [titles] Options: (a) `open` = anything not fully settled; (b) only titles with nothing settled. Recommend (a); the default filter "Em aberto" assumes it.
-- Q42. Title data outside the title screens [settlements, transactions]: `SettlementData` has only `title_id`. Options: (a) an `ids` filter on `GET /titles`; (b) `title_description`, `partner_id`, `kind` inside `SettlementData`. Recommend (b); per-id calls until then.
-- Q43. Category of a baixa's transaction [accounts]: null for `origin=settlement`, so statements can't show it and the category filter misses baixas. Recommend the API resolve it from the title.
-- Q44. Finding an operation's title [purchases, sales, withdrawals, freights, input purchases, titles]: `GET /titles` has `origin` without `origin_id`. Options: (a) an `origin_id` filter; (b) `title_id` in each operation. Recommend (a).
-- Q45. Statement with a running balance per transaction [accounts]. Recommend later, with reconciliation. Not designed.
-- Q46. A sale's `source` (`exit` / `transfer`) is not exposed [sales]: the UI can't tell "aguardando lousa" from "falta o preço". Recommend `source` (or a waiting flag) in `SaleData`.
-- Q47. Why a purchase was canceled [purchases]: the `PurchaseRejected` code isn't returned. Recommend `cancel_reason` in `PurchaseData`.
+- Q40. Enum fields typed as plain `string` in `openapi.json` (`kind`, `status`, `origin`, `direction`, `terms`, `method`, installment `status`) [all finance; weighing's `direction`, `stock_status`, `partner_type` too]. The generated types lose the unions. Recommend `ToSchema` enums, as `MovementKind` already is. **Answered:** every closed set is a `ToSchema` enum on main; `subcategory`, `RequestRecordData.method`, `ChangeRecordData.action`/`entity` stay `string` on purpose (open sets).
+- Q41. Does `GET /titles?status=open` include partially settled and overdue titles? [titles] Options: (a) `open` = anything not fully settled; (b) only titles with nothing settled. Recommend (a); the default filter "Em aberto" assumes it. **Answered (a):** `open` includes partial and overdue; installments are `open` / `partial` / `settled` plus the `overdue` boolean.
+- Q42. Title data outside the title screens [settlements, transactions]: `SettlementData` has only `title_id`. Options: (a) an `ids` filter on `GET /titles`; (b) `title_description`, `partner_id`, `kind` inside `SettlementData`. Recommend (b). **Answered in part:** `SettlementData.direction` is on main (the sign of a baixa no longer needs the title). `GET /titles?ids=` (at most 100, titles not removed, `title:read`) is planned in slice A2 and is **not built yet**; titles keep per-id `GET /titles/{id}` until it is.
+- Q43. Category of a baixa's transaction [accounts]: null for `origin=settlement`, so statements can't show it and the category filter misses baixas. Recommend the API resolve it from the title. **Answered:** `TransactionData.category_id` resolves the title's category for `origin = settlement`, and the `category_id` filter matches them (`accounts.md` to update: no more `–`).
+- Q44. Finding an operation's title [purchases, sales, withdrawals, freights, input purchases, titles]: `GET /titles` has `origin` without `origin_id`. Options: (a) an `origin_id` filter; (b) `title_id` in each operation. Recommend (a). **Answered (a):** `GET /titles?origin=&origin_id=`; the operation screens can open the title directly (`finance/README.md` to update).
+- Q45. Statement with a running balance per transaction [accounts]. Recommend later, with reconciliation. Not designed. **Not an API gap:** a backlog feature.
+- Q46. A sale's `source` (`exit` / `transfer`) is not exposed [sales]: the UI can't tell "aguardando lousa" from "falta o preço". Recommend `source` (or a waiting flag) in `SaleData`. **Answered:** `SaleData.source` (`exit` / `transfer`) and `occurred_at` (`sales.md` to update).
+- Q47. Why a purchase was canceled [purchases]: the `PurchaseRejected` code isn't returned. Recommend `cancel_reason` in `PurchaseData`. **Answered:** `PurchaseData.rejection_code`; texts approved (U4); "any other": "A compra foi cancelada por uma regra do estoque. Confira o saldo do produtor." Still out of `compras.csv` until the user lifts it.
 
 Own account purge (`screens/party/account-purge.md`) and the purchase contract a fixar (#29, `screens/finance/purchase-to-be-fixed.md`) add:
 
@@ -716,10 +716,10 @@ Own account purge (`screens/party/account-purge.md`) and the purchase contract a
 - Q55. No contract or fixation endpoint is in `openapi.json` (`/contracts`, `/contracts/{id}`, `/contracts/{id}/close`, `/fixations`, `/fixations/{id}`, `/contract-links`) [purchase-to-be-fixed]. Shapes assumed from the finance doc; `ContractData` needs `purchase_fixation_rule`, `fixation_deadline`, `delivered`, `fixed`, `to_fix`, `average_fixed_price`, `fixation_overdue`, `closed_at`, typed enums (Q40).
 - Q56. Fields and filters for #29 [purchase-to-be-fixed, purchases]: `GET /purchases?contract_id`; `contract_id` in `RegisterPurchaseBody`; `fixation_id` in `PurchaseItemData`; in `FixationData` the lousa entry (`board_price_id`, `board_price`), `premium`, `value`, `establishment_id`, the payable's `title_id` and whether it has a settlement (to show "Desfazer fixação" only when allowed); the rule code for a fixation on a closed or removed contract (AC-14).
 - Q57. Another lousa entry of the same day in a fixation [purchase-to-be-fixed]. The finance doc chooses the entry "as for a purchase's date", so the clerk may name an earlier entry of the day (the producer called at 11:00, registered at 15:00). Options: (a) the entry in effect, read-only, with "Usar outra lousa deste dia" when the day has several; (b) only the entry in effect. Recommend (a); the spec is written for it.
-- Q48. Default account in "Dar baixa" [settlements]. Options: (a) none; (b) per-user default from the API; (c) last baixa's account from the API. Recommend (a) for v1.
-- Q49. Purge of titles and accounts [titles, accounts]: an account with a non-zero opening balance and no transactions can only be purged. Options: (a) offer it (owner) on accounts without transactions and manual titles without baixas; (b) omit. Recommend (a) for accounts, (b) for titles.
-- Q50. Which column `GET /freights?from&to` filters (date-time; freights have only `created_at`) [freights]. Recommend the trip's date as a date filter; the spec assumes `created_at`.
-- Q51. Route and menu for finance settings [settings]: not in 3.2. Recommend `/financeiro/configuracoes`, Financeiro > Configurações, owner only.
+- Q48. Default account in "Dar baixa" [settlements]. **User question U-A, open** (design-api-gaps section 3). The API has nothing for a default. Options: (a) none, the clerk picks every time; (b) the browser remembers the last account used on that computer (no API change; lost when browser data is cleared; an exception to the 5.2 rule that defaults come from the API or the URL); (c) a per-user default kept by the API (a new stored preference). Backend recommends (b); the earlier design recommendation was (a). `settlements.md` stays on (a) until the user answers.
+- Q49. Purge of titles and accounts [titles, accounts]. **API covered, screen decision U-B open:** `POST /accounts/{id}/purge` (owner, account without transactions) and `POST /titles/{id}/purge` (owner, manual title without baixas) exist. Options: (a) offer both, owner only, typed confirmation; (b) accounts only, titles keep "Excluir"; (c) neither. Recommend (b). `titles.md` and `accounts.md` stay as they are until the user answers.
+- Q50. Which column `GET /freights?from&to` filters [freights]. **Answered (U3):** `created_at`, no trip date for now; the spec's assumption holds.
+- Q51. Route and menu for finance settings [settings]: not in 3.2. **Answered:** `GET /finance/settings` (any member) and `PATCH /finance/settings` (owner). The route `/financeiro/configuracoes` (Financeiro > Configurações, shown when `role` is `owner` in `GET /me/membership`) is recommended and still to be added to the 3.2 table when the screen is built.
 
 ## 13. Patterns added by the slice 0 screens
 
@@ -734,7 +734,7 @@ Own account purge (`screens/party/account-purge.md`) and the purchase contract a
 | `/configuracoes/chaves`, `/configuracoes/chaves/nova`, `/configuracoes/chaves/[id]` | integration keys | `(app)` |
 | `/conta`, `/conta/sessoes`, `/conta/empresas-apagadas` | my account (with the own account purge, `party/account-purge.md`), sessions, removed companies | `(app)`, no active company needed |
 
-- **A1 (assumption, = Q1/Q10):** the frontend receives the user's `owner` flag and `permissions` for the active company from the API. Screens say "if the user can X" for that; without it they show the action and turn a 403 into a toast.
+- **A1 (answered, = Q1/Q10):** the frontend reads `role` and the effective `permissions` of the active company from `GET /me/membership`. Screens say "if the user can X" for that: hidden when the permission is missing; a 403 still becomes a toast.
 - **A2 (assumption):** the pt-BR paths above.
 - `/empresas/nova` and `/conta/*` use the **account layout**: header with logo, company switcher when the user has companies, and user menu, but no sidebar. They work without an active company.
 
@@ -767,7 +767,7 @@ One component for every "type the 6-digit code" step: login, sign-up, contact ch
 
 ### 14.1 Names of related records (`useEntityNames`)
 
-Stock and audit responses carry ids. One shared hook, `useEntityNames({ products, partners, harvests, companies })`, takes the distinct ids of the visible page, fetches what it doesn't have (Q19: one batch call per resource when the API allows; per-id `GET` until then, deduplicated by TanStack Query, `staleTime` 5 min), and returns a lookup. Cells render a `Skeleton` while loading and "Não encontrado" (muted) when the record is gone; never the raw id. Ids of another company (transfer destination lines) are not resolved.
+Stock and audit responses carry ids. One shared hook, `useEntityNames({ products, partners, harvests, companies })`, takes the distinct ids of the visible page, fetches what it doesn't have with **one call per resource and page**: `GET /partners?ids=`, `GET /products?ids=`, `GET /harvests?ids=` (comma-separated, at most 100; Q19 answered; removed records come back with `deleted_at`, so a name never goes missing), deduplicated by TanStack Query, `staleTime` 5 min, and returns a lookup. Titles (finance) use `GET /titles?ids=` once it is built (Q42, slice A2); until then per-id `GET /titles/{id}`. Cells render a `Skeleton` while loading and "Não encontrado" (muted) when the record is gone; never the raw id. Ids of another company (transfer destination lines) are not resolved.
 
 ### 14.2 Period filter (`PeriodFilter`)
 
@@ -847,3 +847,33 @@ The contract's quantities (Contratado, Entregue, Fixado, A fixar, Falta entregar
 | Route | Screen |
 |---|---|
 | `/financeiro/contratos` (`?tipo=compra`, `?prazo_vencido=1`), `/financeiro/contratos/[id]` (`?fixar=1`) | purchase contracts a fixar (#29); the rest of contracts with #10 |
+
+## 17. Patterns added by the home dashboard (#27)
+
+Spec: `screens/home/dashboard.md`.
+
+### 17.1 Dashboard card (`DashboardCard`)
+
+A `Card` that is a `section` with an `h2` title, one of five types (number, list, bar, pie, formula), each with the same state set: loading `Skeleton`, data, empty (the source's text), error ("Não foi possível carregar este dado." + "Tentar de novo"), metric gone ("Este dado não existe mais." + "Remover card"). A card whose source the member can't read is **not rendered** (no locked placeholder). Numbers: sacas with one decimal and scale weights in tons with one decimal (an exception to 5.9, by decision), money in R$ with two, units written out for screen readers.
+
+### 17.2 Metric registry (`lib/dashboard-metrics.ts`)
+
+One table of metric keys (labels, unit, format, permission, summary field, hint, link, product or account dimension). The backend stores keys without interpreting them, so a new metric is a frontend change; a key is never renamed or reused. Registry labels are the default card titles.
+
+### 17.3 Grid and edit mode
+
+12 columns, 16 px gap, row 72 px on `lg`; 6 columns derived on `md`; 1 column on `base`; only the 12-column layout is stored. Edit mode works on a local draft saved with one `PUT` and a version (409 `dashboard_changed` shows an `Alert` with "Recarregar"). **Every drag or resize has a menu equivalent** (WCAG 2.5.7), which is also the only way on `base` and `md`. Cards of a source the member can't see stay in the stored layout, unrendered.
+
+### 17.4 Owing signal
+
+A negative grain balance never hides inside a net total: where a card shows a product's total or third-party stock and producers owe, a destructive outline `Badge` with `TrendingDown` "Devendo -X sc" accompanies it (proposal Q-N4, awaiting confirmation); the one-product card has its own "Produtores devendo" row, drawn only below 0. Details: `screens/home/dashboard.md` 4.4.
+
+### 17.5 Charts
+
+shadcn `Chart` with `--chart-1` to `--chart-5`. Horizontal bars (up to 4 series, 10 categories), donut (up to 5 slices, "Outros" for the rest, negatives left out with a note). Each chart has `role="img"`, an `aria-label`, and "Ver como tabela". One unit per chart. No time axis.
+
+### 17.6 Routes
+
+| Route | Screen |
+|---|---|
+| `/` | dashboard (replaces `HomePlaceholder` when slice A ships) |
