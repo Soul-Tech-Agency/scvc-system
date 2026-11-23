@@ -1,8 +1,12 @@
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDate, TimeZone, Utc};
 use chrono_tz::America::Sao_Paulo;
 
 pub(crate) fn date_of(at: DateTime<Utc>) -> NaiveDate {
     at.with_timezone(&Sao_Paulo).date_naive()
+}
+
+pub(crate) fn local(at: DateTime<Utc>) -> DateTime<FixedOffset> {
+    at.with_timezone(&Sao_Paulo).fixed_offset()
 }
 
 pub(crate) fn today() -> NaiveDate {
@@ -53,6 +57,12 @@ mod tests {
             end_of(date("2026-03-10")),
             Utc.with_ymd_and_hms(2026, 3, 11, 3, 0, 0).unwrap()
         );
+    }
+
+    #[test]
+    fn a_time_is_shown_with_the_brasilia_offset() {
+        let at = Utc.with_ymd_and_hms(2026, 11, 23, 17, 5, 12).unwrap();
+        assert_eq!(local(at).to_rfc3339(), "2026-11-23T14:05:12-03:00");
     }
 
     #[test]

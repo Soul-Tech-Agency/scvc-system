@@ -18,6 +18,26 @@ pub(crate) struct TitleFilter {
     pub(crate) due_to: Option<NaiveDate>,
     pub(crate) origin: Option<&'static str>,
     pub(crate) origin_id: Option<Uuid>,
+    pub(crate) ids: Option<Vec<Uuid>>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DueTotal {
+    pub(crate) count: i64,
+    pub(crate) amount: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DueTotals {
+    pub(crate) overdue: DueTotal,
+    pub(crate) due_today: DueTotal,
+    pub(crate) next_7_days: DueTotal,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct TitleTotals {
+    pub(crate) payable: DueTotals,
+    pub(crate) receivable: DueTotals,
 }
 
 #[async_trait]
@@ -40,6 +60,12 @@ pub(crate) trait TitleRepository: Send + Sync {
         today: NaiveDate,
         page: &PageRequest,
     ) -> Result<Page<Title>, RepositoryError>;
+    async fn summarize(
+        &self,
+        company_id: Uuid,
+        today: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<TitleTotals, RepositoryError>;
     async fn save(
         &self,
         change: &TitleChange,

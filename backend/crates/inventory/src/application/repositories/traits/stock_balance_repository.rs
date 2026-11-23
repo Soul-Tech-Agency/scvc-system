@@ -16,6 +16,23 @@ pub(crate) struct StockBalanceFilter {
     pub(crate) negative: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProductStock {
+    pub(crate) product_id: Uuid,
+    pub(crate) product_name: String,
+    pub(crate) total: i64,
+    pub(crate) own: i64,
+    pub(crate) partners: i64,
+    pub(crate) partners_owing: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct StockTotals {
+    pub(crate) quantity: i64,
+    pub(crate) value: i64,
+    pub(crate) count: i64,
+}
+
 #[async_trait]
 pub(crate) trait StockBalanceRepository: Send + Sync {
     async fn list(
@@ -24,4 +41,10 @@ pub(crate) trait StockBalanceRepository: Send + Sync {
         filter: &StockBalanceFilter,
         page: &PageRequest,
     ) -> Result<Page<StockBalance>, RepositoryError>;
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        filter: &StockBalanceFilter,
+    ) -> Result<StockTotals, RepositoryError>;
+    async fn summary(&self, company_id: Uuid) -> Result<Vec<ProductStock>, RepositoryError>;
 }

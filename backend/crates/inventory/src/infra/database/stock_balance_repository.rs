@@ -4,7 +4,9 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
-use crate::application::repositories::{StockBalanceFilter, StockBalanceRepository};
+use crate::application::repositories::{
+    ProductStock, StockBalanceFilter, StockBalanceRepository, StockTotals,
+};
 use crate::enterprise::entities::StockBalance;
 use crate::enterprise::value_objects::MeasurementUnit;
 
@@ -18,6 +20,23 @@ struct StockBalanceRow {
     value: i64,
     unit: String,
     category: String,
+}
+
+#[derive(FromRow)]
+struct ProductStockRow {
+    product_id: Uuid,
+    product_name: String,
+    total: i64,
+    own: i64,
+    partners: i64,
+    partners_owing: i64,
+}
+
+#[derive(FromRow)]
+struct StockTotalsRow {
+    quantity: i64,
+    value: i64,
+    count: i64,
 }
 
 macro_rules! stock_balance_filter {
@@ -45,6 +64,23 @@ const LIST: &str = concat!(
 );
 
 const COUNT: &str = concat!("SELECT count(*)", stock_balance_filter!());
+
+const TOTALS: &str = concat!(
+    "SELECT coalesce(sum(b.quantity), 0)::BIGINT AS quantity, coalesce(sum(b.value), 0)::BIGINT AS value, count(*) AS count",
+    stock_balance_filter!()
+);
+
+const SUMMARY: &str = "
+SELECT p.id AS product_id, p.name AS product_name,
+       coalesce(sum(b.quantity), 0)::BIGINT AS total,
+       coalesce(sum(b.quantity) FILTER (WHERE b.owner_id IS NULL), 0)::BIGINT AS own,
+       coalesce(sum(b.quantity) FILTER (WHERE b.owner_id IS NOT NULL), 0)::BIGINT AS partners,
+       coalesce(sum(b.quantity) FILTER (WHERE b.owner_id IS NOT NULL AND b.quantity < 0), 0)::BIGINT AS partners_owing
+FROM inventory.products p
+LEFT JOIN inventory.stock_balances b ON b.company_id = p.company_id AND b.product_id = p.id
+WHERE p.company_id = $1 AND p.category = 'grain' AND p.deleted_at IS NULL
+GROUP BY p.id, p.name
+ORDER BY p.name, p.id";
 
 pub(crate) struct PgStockBalanceRepository {
     pool: PgPool,
@@ -108,5 +144,49 @@ impl StockBalanceRepository for PgStockBalanceRepository {
                 .collect::<Result<_, RepositoryError>>()?,
             total,
         })
+    }
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        filter: &StockBalanceFilter,
+    ) -> Result<StockTotals, RepositoryError> {
+        let row = sqlx::query_as::<_, StockTotalsRow>(TOTALS)
+            .bind(company_id)
+            .bind(filter.product_id)
+            .bind(filter.owner_id)
+            .bind(filter.harvest_id)
+            .bind(filter.category.as_deref())
+            .bind(filter.subcategory.as_deref())
+            .bind(filter.own_stock)
+            .bind(filter.include_hidden)
+            .bind(filter.negative)
+            .persistent(false)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(StockTotals {
+            quantity: row.quantity,
+            value: row.value,
+            count: row.count,
+        })
+    }
+
+    async fn summary(&self, company_id: Uuid) -> Result<Vec<ProductStock>, RepositoryError> {
+        let rows = sqlx::query_as::<_, ProductStockRow>(SUMMARY)
+            .bind(company_id)
+            .persistent(false)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ProductStock {
+                product_id: r.product_id,
+                product_name: r.product_name,
+                total: r.total,
+                own: r.own,
+                partners: r.partners,
+                partners_owing: r.partners_owing,
+            })
+            .collect())
     }
 }

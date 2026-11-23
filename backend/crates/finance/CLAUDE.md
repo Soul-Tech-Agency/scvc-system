@@ -460,7 +460,7 @@ finance_report:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `account:create` | name unique within the company; bank details required for `Bank`, absent for `Cash` |
-| get / list | owner or `account:read` | with the balance; `list` is ordered by `name, id` |
+| get / list | owner or `account:read` | with the balance and `has_transactions`: whether the account has any transaction, removed ones included, the same rule that blocks `purge` (`account_has_transactions`), so the screen knows whether to offer it; computed in the same query as the balance, no extra query per account; `list` is ordered by `name, id` |
 | update | owner or `account:update` | the name and the bank details; `kind`, `opening_balance`, and `opening_on` can't change after the first transaction |
 | remove | owner or `account:delete` | only with a zero balance (`DomainError::Rule` with code `account_has_balance`) |
 | purge | owner only | only for an account without transactions |
@@ -479,11 +479,11 @@ finance_report:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `title:create` | a manual title, with its category and installments |
-| get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id`, `category_id`, status (open, overdue, settled), a due period, the origin, and `origin_id` (with the origin, it finds an operation's title; alone, it matches any origin) |
+| get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id`, `category_id`, status (open, overdue, settled), a due period, the origin, `origin_id` (with the origin, it finds an operation's title; alone, it matches any origin), and `ids`, a comma-separated list of at most 100 UUIDs (more, or a value that isn't a UUID, is `DomainError::Invalid` with field `ids`; parsed by the kernel's shared helper), combined with the other filters, in the list's order, still paginated. Even with `ids`, removed titles are not returned (a title with settlements can't be removed, so a settlement's or a baixa transaction's title is always found) |
 | update | owner or `title:update` | the description and the category, and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`) |
 | remove | owner or `title:delete` | only a manual title without settlements (`title_generated`, `title_has_settlements`) |
 | purge | owner only | same rule as `remove` |
-| summary | owner or `title:read` | `SummarizeTitlesUseCase`, for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For payables and receivables each, over the installments not fully settled of titles not removed: overdue (`due_on` before today), due today, and due in the 7 days after today, each with the count of installments and the sum of what they still owe (`amount - settled`); "today" is the current date in Brasília time. Totals only: no partner. The accounts' balances come from account `list` (`account:read`). Integration keys holding `title:read` may call it |
+| summary | owner or `title:read` | `SummarizeTitlesUseCase`, `GET /titles/summary` (`Cache-Control: no-store`; `date` is today in Brasília and `as_of` the time of the read, with the Brasília offset), for the home dashboard (`docs/product/features/home-dashboard.md`, at the repository root); changes nothing. For payables and receivables each, over the installments not fully settled of titles not removed: overdue (`due_on` before today), due today, and due in the 7 days after today, each with the count of installments and the sum of what they still owe (`amount - settled`); "today" is the current date in Brasília time. Totals only: no partner. The accounts' balances come from account `list` (`account:read`). Integration keys holding `title:read` may call it |
 
 ### Settlement
 

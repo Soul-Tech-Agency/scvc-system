@@ -43,6 +43,7 @@ impl UpdateAccountUseCase {
         let AccountView {
             mut account,
             balance,
+            has_transactions,
         } = self
             .account_repository
             .find(actor.company_id(), request.id)
@@ -82,7 +83,11 @@ impl UpdateAccountUseCase {
         )?;
 
         Ok(UpdateAccountResponse {
-            data: AccountView { account, balance },
+            data: AccountView {
+                account,
+                balance,
+                has_transactions,
+            },
         })
     }
 }
@@ -171,5 +176,52 @@ mod tests {
 
         assert_eq!(rule_code(&locked), Some("account_has_transactions"));
         assert_eq!(renamed.unwrap().data.balance, 10);
+    }
+
+    #[tokio::test]
+    async fn the_response_says_whether_the_account_has_transactions_removed_ones_included() {
+        let fake = FakeFinance::new();
+        let company_id = Uuid::now_v7();
+        let empty = cash(company_id, "Caixa");
+        let used = cash(company_id, "Banco");
+        fake.add_account(empty.clone());
+        fake.add_account(used.clone());
+        let mut removed = Transaction::new(
+            company_id,
+            TransactionDraft {
+                account_id: used.id(),
+                direction: CashDirection::In,
+                amount: 10,
+                occurred_on: date("2026-02-01"),
+                description: "x".into(),
+                origin: TransactionOrigin::Transfer(Uuid::now_v7()),
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        removed.remove(Utc::now());
+        fake.add_transaction(removed);
+        let usecase = UpdateAccountUseCase::new(fake.clone());
+
+        let of_empty = usecase
+            .handle(&owner(company_id), request(empty.id()))
+            .await
+            .unwrap()
+            .data;
+        let of_used = usecase
+            .handle(
+                &owner(company_id),
+                UpdateAccountRequest {
+                    name: Some("Banco novo".into()),
+                    ..request(used.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(!of_empty.has_transactions);
+        assert!(of_used.has_transactions);
+        assert_eq!(of_used.balance, 0);
     }
 }

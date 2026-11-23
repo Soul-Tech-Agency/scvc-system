@@ -209,6 +209,7 @@ Actions on one's own user don't depend on company permissions.
 |---|---|---|
 | register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. Only a verified contact is accepted (see Verified contacts). A contact that matches no user, only a removed or unconfirmed one, or a user whose matching contact isn't verified, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar ou entrar uma vez com ele.", approved 2026-11-22). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
 | get / list | owner or `member:read` | each member's name and e-mail; the phone only to the owner, to a member holding `member_contact:read` (a `Restricted` member has it only when granted), and to the member themselves for their own phone |
+| get_own | the member themselves (users only) | `GetOwnMembershipUseCase`: the caller's own role, effective permissions, and company kind; see The member's own membership |
 | update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules; cannot leave the company without an owner (`DomainError::Rule` with code `last_owner`, "A empresa precisa ter pelo menos um dono.") |
 | remove | owner or `member:delete` | cannot leave the company without an owner (`last_owner`, as in `update`); any member can remove their own membership (leave the company), as long as they aren't the last owner |
 | purge | owner only | same rules as `remove` |
@@ -232,6 +233,7 @@ Users and companies don't follow the standard routes, because they act on the lo
 | user register (sign-up) | `POST /users` |
 | user get, update, remove, request_purge, cancel_purge (the user themselves) | `GET /me`, `PATCH /me`, `DELETE /me`, `POST /me/purge` (202; the purge waits for the code and 24 hours), `POST /me/purge/cancel` |
 | user request_contact_change (the user themselves) | `POST /me/contact-changes` (202) |
+| member get_own (the caller's own membership in the active company) | `GET /me/membership`; see The member's own membership |
 | company register, list (the user's companies) | `POST /companies`, `GET /companies` |
 | company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
 | company request_purge, cancel_purge (the active company) | `POST /company/purge` (202), `POST /company/purge/cancel` |
@@ -256,7 +258,11 @@ Decided (2026-11-21 and 2026-11-22; spec in `docs/product/features/branches.md`,
 
 ## The member's own membership
 
-Decided (2026-11-22, home dashboard Q8): a logged-in user reads their own membership in the active company (role, permissions, and the company's kind) without `member:read`, so the frontend shows only the menus, buttons, and dashboard metrics they may use. It reveals nothing they don't already hold. A need for `party` and `auth` (the data is `find_membership`'s); the route and where it lives are the Architect's and the backend's choice. Integration keys don't use it.
+Decided (2026-11-22, home dashboard Q8): a logged-in user reads their own membership in the active company (role, permissions, and the company's kind) without `member:read`, so the frontend shows only the menus, buttons, and dashboard metrics they may use. It reveals nothing they don't already hold. Integration keys don't use it.
+
+- `GetOwnMembershipUseCase`, `GET /me/membership`, with the active company (`X-Company-Id`): `{ data: { company_id, company_name, company_kind, role, permissions } }`, with `Cache-Control: no-store`. No permission needed. An integration key or `System` gets 403 (`Forbidden("user")`); without `X-Company-Id`, or for a company the user isn't a member of, `app`'s middleware answers as for any company route (400 / 403).
+- It reads only the caller's own active membership in the active company (`actor.company_id()`, `actor.user_id()`), with the same query as `find_membership` (the one `app` builds the `Actor` from), plus the company's name, so the two never drift.
+- `permissions` is the **effective** set, sorted: for a `Restricted` member, their stored permissions that are in the catalog and apply to the company's kind; for an `Owner`, every catalog permission that applies to the company's kind. "Applies" is `PermissionKinds::applies_to`, the same table that refuses granting a permission of another kind, so a `Farm` never lists `ticket:read`, not even for its owner. A permission is listed exactly when a request of this member that needs it passes both the permission check and `app`'s company-kind gate.
 
 ## Verified contacts
 

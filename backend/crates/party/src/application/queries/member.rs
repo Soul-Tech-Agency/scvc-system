@@ -14,27 +14,44 @@ pub struct Membership {
     pub kind: CompanyKind,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NamedMembership {
+    pub(crate) membership: Membership,
+    pub(crate) company_name: String,
+}
+
 #[derive(FromRow)]
 struct MembershipRow {
     role: String,
     kind: String,
+    company_name: String,
     permissions: Vec<String>,
 }
 
 const FIND_MEMBERSHIP: &str = "
-SELECT m.role, c.kind,
+SELECT m.role, c.kind, c.name AS company_name,
        COALESCE(array_agg(p.permission ORDER BY p.permission) FILTER (WHERE p.permission IS NOT NULL), ARRAY[]::TEXT[]) AS permissions
 FROM party.members m
 JOIN party.companies c ON c.id = m.company_id
 LEFT JOIN party.member_permissions p ON p.member_id = m.id
 WHERE m.company_id = $1 AND m.user_id = $2 AND m.deleted_at IS NULL AND c.deleted_at IS NULL
-GROUP BY m.id, c.kind";
+GROUP BY m.id, c.kind, c.name";
 
 pub async fn find_membership(
     pool: &PgPool,
     company_id: Uuid,
     user_id: Uuid,
 ) -> Result<Option<Membership>, RepositoryError> {
+    Ok(find_named_membership(pool, company_id, user_id)
+        .await?
+        .map(|named| named.membership))
+}
+
+pub(crate) async fn find_named_membership(
+    pool: &PgPool,
+    company_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<NamedMembership>, RepositoryError> {
     let row = sqlx::query_as::<_, MembershipRow>(FIND_MEMBERSHIP)
         .bind(company_id)
         .bind(user_id)
@@ -42,14 +59,17 @@ pub async fn find_membership(
         .await?;
     row.map(|row| {
         let owner = row.role == "owner";
-        Ok(Membership {
-            owner,
-            permissions: if owner {
-                BTreeSet::new()
-            } else {
-                row.permissions.into_iter().collect()
+        Ok(NamedMembership {
+            membership: Membership {
+                owner,
+                permissions: if owner {
+                    BTreeSet::new()
+                } else {
+                    row.permissions.into_iter().collect()
+                },
+                kind: row.kind.parse().map_err(corrupt)?,
             },
-            kind: row.kind.parse().map_err(corrupt)?,
+            company_name: row.company_name,
         })
     })
     .transpose()

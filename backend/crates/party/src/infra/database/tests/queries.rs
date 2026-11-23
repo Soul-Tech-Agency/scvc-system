@@ -9,13 +9,17 @@ use crate::application::queries::{
     find_partner_details, find_partner_ids_including_removed, find_partners, find_user_by_contact,
     find_user_contacts,
 };
-use crate::application::repositories::{CompanyRepository, PartnerRepository, UserRepository};
+use crate::application::repositories::{
+    CompanyRepository, MemberRepository, PartnerRepository, UserRepository,
+};
 use crate::enterprise::entities::company::tests::{company, with_member};
 use crate::enterprise::entities::partner::tests::{address, fields};
 use crate::enterprise::entities::user::tests::user_with;
 use crate::enterprise::entities::{Partner, PartnerFields};
 use crate::enterprise::value_objects::Role;
-use crate::infra::database::{PgCompanyRepository, PgPartnerRepository, PgUserRepository};
+use crate::infra::database::{
+    PgCompanyRepository, PgMemberRepository, PgPartnerRepository, PgUserRepository,
+};
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
@@ -64,6 +68,27 @@ async fn find_membership_gives_role_permissions_and_kind(pool: PgPool) {
     );
     assert!(
         find_membership(&pool, company.id(), Uuid::now_v7())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let members = PgMemberRepository::new(pool.clone(), catalog());
+    let named = members
+        .find_membership(company.id(), member.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(named.company_name, company.name());
+    assert_eq!(
+        Some(named.membership),
+        find_membership(&pool, company.id(), member.id())
+            .await
+            .unwrap()
+    );
+    assert!(
+        members
+            .find_membership(Uuid::now_v7(), member.id())
             .await
             .unwrap()
             .is_none()

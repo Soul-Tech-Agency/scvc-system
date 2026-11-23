@@ -8,7 +8,7 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::company_repository::MemberRow;
-use crate::application::queries::corrupt;
+use crate::application::queries::{NamedMembership, corrupt, find_named_membership};
 use crate::application::repositories::{MemberDetails, MemberRepository};
 
 #[derive(FromRow)]
@@ -128,5 +128,13 @@ impl MemberRepository for PgMemberRepository {
                 .collect::<Result<_, _>>()?,
             total,
         })
+    }
+
+    async fn find_membership(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<NamedMembership>, RepositoryError> {
+        find_named_membership(&self.pool, company_id, user_id).await
     }
 }

@@ -30,6 +30,7 @@ use crate::infra::database::{PgAliasRepository, PgScaleRepository, PgTicketRepos
         scales::purge,
         tickets::register,
         tickets::list,
+        tickets::summary,
         tickets::get,
         tickets::remove,
         tickets::purge,
@@ -58,6 +59,7 @@ pub(crate) struct UseCases {
     purge_scale: scale::purge::PurgeScaleUseCase,
     register_ticket: ticket::register::RegisterTicketUseCase,
     list_tickets: ticket::list::ListTicketsUseCase,
+    summarize_tickets: ticket::summary::SummarizeTicketsUseCase,
     get_ticket: ticket::get::GetTicketUseCase,
     remove_ticket: ticket::remove::RemoveTicketUseCase,
     purge_ticket: ticket::purge::PurgeTicketUseCase,
@@ -98,6 +100,10 @@ pub(crate) fn router(
         purge_scale: scale::purge::PurgeScaleUseCase::new(scales),
         register_ticket: ticket::register::RegisterTicketUseCase::new(tickets.clone()),
         list_tickets: ticket::list::ListTicketsUseCase::new(tickets.clone()),
+        summarize_tickets: ticket::summary::SummarizeTicketsUseCase::new(
+            tickets.clone(),
+            products.clone(),
+        ),
         get_ticket: ticket::get::GetTicketUseCase::new(tickets.clone()),
         remove_ticket: ticket::remove::RemoveTicketUseCase::new(tickets.clone()),
         purge_ticket: ticket::purge::PurgeTicketUseCase::new(tickets.clone()),
@@ -135,6 +141,7 @@ pub(crate) fn router(
         )
         .route("/scales/{id}/purge", post(scales::purge))
         .route("/tickets", post(tickets::register).get(tickets::list))
+        .route("/tickets/summary", get(tickets::summary))
         .route("/tickets/{id}", get(tickets::get).delete(tickets::remove))
         .route("/tickets/{id}/purge", post(tickets::purge))
         .route("/tickets/{id}/repost", post(tickets::repost))

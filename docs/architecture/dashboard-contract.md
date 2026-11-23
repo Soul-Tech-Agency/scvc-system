@@ -143,7 +143,8 @@ GROUP BY t.direction, t.third_party, pa.product_id;
 SELECT s.stock_status, count(*)::BIGINT
 FROM weighing.ticket_stock s
 JOIN weighing.tickets t ON t.company_id = s.company_id AND t.id = s.ticket_id
-WHERE s.company_id = $1 AND s.stock_status IN ('awaiting_links', 'rejected') AND t.deleted_at IS NULL
+WHERE s.company_id = $1 AND (s.stock_status = 'awaiting_links' OR s.stock_status = 'rejected')
+  AND t.deleted_at IS NULL
 GROUP BY s.stock_status;
 ```
 
@@ -351,6 +352,7 @@ pub struct MemberRemoved { pub company_id: Uuid, pub user_id: Uuid }
 | titles summary | `titles (company_id, next_due_on, id)`; installments by primary key | — |
 | dashboard | primary keys; `member_layouts_user_idx` for `UserPurged` | in the new schema |
 
+- The needs-attention count filters with an explicit `OR` (`s.stock_status = 'awaiting_links' OR s.stock_status = 'rejected'`), never `IN (...)`: Postgres rewrites `IN` as `= ANY(array)`, which the two single-value partial indexes can't serve (a sequential scan of `ticket_stock`), while the `OR` lets the planner combine both with a `BitmapOr`. `GET /tickets?stock_status=` with two or more values uses `= ANY` and is accepted as is for now.
 - Budget: each summary under 100 ms at p95 on a company with 200k tickets, 50k titles, and 20k balances; `backend-qa` checks the plans with `EXPLAIN` on seeded data.
 - `Cache-Control: no-store` on the four reads and on `/dashboard` (company and permission dependent).
 - Frontend: TanStack Query, one query per source, keys `[company_id, source]`; `refetchInterval` 5 minutes only while the tab is visible, plus "Atualizar" (Q9); on a company switch, the cache of the previous company is dropped before the new one renders (AC-24: no number of the previous company, not even while loading).

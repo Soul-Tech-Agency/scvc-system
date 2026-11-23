@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{INBOX, corrupt};
 use crate::application::repositories::{
     AlertEffects, AlertGroup, Outcome, Refusal, Registered, TicketFilter, TicketFinish,
-    TicketRepository,
+    TicketGroup, TicketRepository, TicketTotals,
 };
 use crate::enterprise::entities::ticket::TicketParts;
 use crate::enterprise::entities::{
@@ -88,6 +88,21 @@ struct AliasLinkRow {
 }
 
 #[derive(FromRow)]
+struct TicketGroupRow {
+    direction: String,
+    third_party: bool,
+    product_id: Option<Uuid>,
+    count: i64,
+    net_weight_kg: i64,
+}
+
+#[derive(FromRow)]
+struct AttentionRow {
+    stock_status: String,
+    count: i64,
+}
+
+#[derive(FromRow)]
 struct AlertRow {
     company_id: Uuid,
     scale_id: Uuid,
@@ -115,7 +130,7 @@ macro_rules! ticket_filter {
   AND ($4::TIMESTAMPTZ IS NULL OR t.second_weighing_at < $4)
   AND ($5::TEXT IS NULL OR t.scale_code = $5)
   AND ($6::TEXT IS NULL OR t.direction = $6)
-  AND ($7::TEXT IS NULL OR s.stock_status = $7)
+  AND ($7::TEXT[] IS NULL OR s.stock_status = ANY($7))
   AND ($8::UUID IS NULL OR EXISTS (
     SELECT 1 FROM weighing.ticket_products p
     WHERE p.company_id = t.company_id AND p.ticket_id = t.id AND p.alias_id = $8))
@@ -155,6 +170,24 @@ const COUNT: &str = concat!(
 JOIN weighing.ticket_stock s ON s.company_id = t.company_id AND s.ticket_id = t.id ",
     ticket_filter!()
 );
+
+const TODAY_GROUPS: &str = "
+SELECT t.direction, t.third_party, pa.product_id,
+       count(*)::BIGINT AS count, coalesce(sum(t.net_weight_kg), 0)::BIGINT AS net_weight_kg
+FROM weighing.tickets t
+LEFT JOIN weighing.ticket_products tp ON tp.company_id = t.company_id AND tp.ticket_id = t.id
+LEFT JOIN weighing.product_aliases pa ON pa.company_id = tp.company_id AND pa.id = tp.alias_id
+WHERE t.company_id = $1 AND t.deleted_at IS NULL
+  AND t.second_weighing_at >= $2 AND t.second_weighing_at < $3
+GROUP BY t.direction, t.third_party, pa.product_id";
+
+const NEEDS_ATTENTION: &str = "
+SELECT s.stock_status, count(*)::BIGINT AS count
+FROM weighing.ticket_stock s
+JOIN weighing.tickets t ON t.company_id = s.company_id AND t.id = s.ticket_id
+WHERE s.company_id = $1 AND (s.stock_status = 'awaiting_links' OR s.stock_status = 'rejected')
+  AND t.deleted_at IS NULL
+GROUP BY s.stock_status";
 
 const PRODUCTS: &str = "
 SELECT p.ticket_id, p.alias_id, a.external_id, p.name, a.product_id
@@ -698,7 +731,13 @@ impl TicketRepository for PgTicketRepository {
         page: &PageRequest,
     ) -> Result<Page<Ticket>, RepositoryError> {
         let direction = filter.direction.map(|d| d.as_str());
-        let status = filter.stock_status.map(|s| s.as_str());
+        let status: Option<Vec<&str>> = (!filter.stock_status.is_empty()).then(|| {
+            filter
+                .stock_status
+                .iter()
+                .map(StockStatus::as_str)
+                .collect()
+        });
         let partner_type = filter.partner_type.map(|t| t.as_str());
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query_as::<_, TicketRow>(LIST)
@@ -708,7 +747,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.to)
             .bind(filter.scale_code.as_deref())
             .bind(direction)
-            .bind(status)
+            .bind(status.as_deref())
             .bind(filter.product_alias_id)
             .bind(filter.participant_alias_id)
             .bind(filter.product_id)
@@ -726,7 +765,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.to)
             .bind(filter.scale_code.as_deref())
             .bind(direction)
-            .bind(status)
+            .bind(status.as_deref())
             .bind(filter.product_alias_id)
             .bind(filter.participant_alias_id)
             .bind(filter.product_id)
@@ -741,6 +780,49 @@ impl TicketRepository for PgTicketRepository {
             .map(|(ticket, _)| ticket)
             .collect();
         Ok(Page { items, total })
+    }
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<TicketTotals, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let groups = sqlx::query_as::<_, TicketGroupRow>(TODAY_GROUPS)
+            .bind(company_id)
+            .bind(from)
+            .bind(to)
+            .persistent(false)
+            .fetch_all(&mut *conn)
+            .await?;
+        let attention = sqlx::query_as::<_, AttentionRow>(NEEDS_ATTENTION)
+            .bind(company_id)
+            .persistent(false)
+            .fetch_all(&mut *conn)
+            .await?;
+        let count = |status: StockStatus| {
+            attention
+                .iter()
+                .find(|r| r.stock_status == status.as_str())
+                .map_or(0, |r| r.count)
+        };
+        Ok(TicketTotals {
+            groups: groups
+                .into_iter()
+                .map(|r| {
+                    Ok(TicketGroup {
+                        direction: Direction::parse(&r.direction).map_err(corrupt)?,
+                        third_party: r.third_party,
+                        product_id: r.product_id,
+                        count: r.count,
+                        net_weight_kg: r.net_weight_kg,
+                    })
+                })
+                .collect::<Result<_, RepositoryError>>()?,
+            awaiting_links: count(StockStatus::AwaitingLinks),
+            rejected: count(StockStatus::Rejected),
+        })
     }
 
     async fn register(

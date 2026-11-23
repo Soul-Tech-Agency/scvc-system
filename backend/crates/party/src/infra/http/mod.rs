@@ -37,6 +37,7 @@ use crate::infra::database::{
         companies::get,
         companies::update,
         companies::remove,
+        members::get_own,
         members::list,
         members::get,
         members::update,
@@ -87,6 +88,7 @@ pub(crate) struct UseCases {
     get_company: company::get::GetCompanyUseCase,
     update_company: company::update::UpdateCompanyUseCase,
     remove_company: company::remove::RemoveCompanyUseCase,
+    get_own_membership: member::get_own::GetOwnMembershipUseCase,
     list_members: member::list::ListMembersUseCase,
     get_member: member::get::GetMemberUseCase,
     update_member: member::update::UpdateMemberUseCase,
@@ -172,6 +174,11 @@ impl UseCases {
             get_company: company::get::GetCompanyUseCase::new(companies.clone()),
             update_company: company::update::UpdateCompanyUseCase::new(companies.clone()),
             remove_company: company::remove::RemoveCompanyUseCase::new(companies.clone()),
+            get_own_membership: member::get_own::GetOwnMembershipUseCase::new(
+                members.clone(),
+                permission_catalog.clone(),
+                permission_kinds.clone(),
+            ),
             list_members: member::list::ListMembersUseCase::new(members.clone()),
             get_member: member::get::GetMemberUseCase::new(members.clone()),
             update_member: member::update::UpdateMemberUseCase::new(
@@ -203,6 +210,7 @@ pub(crate) fn routes(usecases: UseCases) -> Router {
             "/me",
             get(users::get).patch(users::update).delete(users::remove),
         )
+        .route("/me/membership", get(members::get_own))
         .route("/me/purge", post(users::request_purge))
         .route("/me/purge/cancel", post(users::cancel_purge))
         .route("/companies", post(companies::register).get(companies::list))
