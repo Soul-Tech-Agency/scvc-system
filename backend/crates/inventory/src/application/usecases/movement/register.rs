@@ -384,7 +384,7 @@ pub(crate) mod tests {
     };
     use crate::enterprise::entities::Harvest;
     use crate::enterprise::entities::harvest::tests::soybean_2025;
-    use crate::enterprise::entities::product::tests::{diesel, soybean};
+    use crate::enterprise::entities::product::tests::{diesel, soybean, soybean_seed};
     use crate::enterprise::entities::stock_balance::BalanceAddress;
 
     pub(crate) struct Fixture {
@@ -582,6 +582,95 @@ pub(crate) mod tests {
         assert_eq!(rule_code(&result), Some("insufficient_stock"));
         assert!(f.inventory.movements().is_empty());
         assert!(f.inventory.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_grain_exit_loss_or_decrease_beyond_the_balance_goes_negative() {
+        let f = Fixture::new();
+        let own = f.at(&f.soybean, None, None);
+        let mut loss = request(MovementKind::Loss, &f.soybean, 2_000);
+        loss.reason = Some("Quebra".into());
+        let mut decrease = request(MovementKind::Adjustment, &f.soybean, 3_000);
+        decrease.direction = Some(AdjustmentDirection::Decrease);
+        decrease.reason = Some("Contagem".into());
+
+        for movement in [
+            request(MovementKind::Exit, &f.soybean, 1_000),
+            loss,
+            decrease,
+        ] {
+            f.usecase()
+                .handle(&owner(f.company_id), movement)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(f.inventory.balance(own).quantity, -6_000);
+        assert_eq!(f.inventory.balance(own).value, 0);
+        assert_eq!(f.inventory.movements().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_partner_grain_exit_beyond_the_balance_goes_negative() {
+        let f = Fixture::new();
+        let held = f.at(&f.soybean, Some(f.partner), Some(f.harvest.id()));
+        f.inventory.set_balance(held, 6_000, 0);
+        let mut exit = request(MovementKind::Exit, &f.soybean, 18_000);
+        exit.owner_id = Some(f.partner);
+        exit.harvest_id = Some(f.harvest.id());
+
+        f.usecase()
+            .handle(&owner(f.company_id), exit)
+            .await
+            .unwrap();
+
+        assert_eq!(f.inventory.balance(held).quantity, -12_000);
+    }
+
+    #[tokio::test]
+    async fn a_grain_sale_transfer_from_own_stock_may_go_negative() {
+        let f = Fixture::new();
+        let mut sale = request(MovementKind::Transfer, &f.soybean, 5_000);
+        sale.transfer_purpose = Some(TransferPurpose::Sale);
+        sale.destination = Some(DestinationRequest {
+            company_id: None,
+            product_id: None,
+            owner_id: Some(f.partner),
+            harvest_id: None,
+        });
+
+        f.usecase()
+            .handle(&owner(f.company_id), sale)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            f.inventory.balance(f.at(&f.soybean, None, None)).quantity,
+            -5_000
+        );
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&f.soybean, Some(f.partner), None))
+                .quantity,
+            5_000
+        );
+    }
+
+    #[tokio::test]
+    async fn a_seed_exit_without_stock_is_insufficient_and_writes_nothing() {
+        let f = Fixture::new();
+        let seed = soybean_seed(f.company_id);
+        f.inventory.add_product(seed.clone());
+        f.inventory.set_balance(f.at(&seed, None, None), 10, 0);
+
+        let result = f
+            .usecase()
+            .handle(&owner(f.company_id), request(MovementKind::Exit, &seed, 11))
+            .await;
+
+        assert_eq!(rule_code(&result), Some("insufficient_stock"));
+        assert_eq!(f.inventory.balance(f.at(&seed, None, None)).quantity, 10);
+        assert!(f.inventory.movements().is_empty());
     }
 
     #[tokio::test]

@@ -554,6 +554,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_withdrawal_beyond_the_producer_balance_is_one_withdrawal_with_the_whole_fee() {
+        let s = setup();
+        s.fake
+            .set_settings(Settings::restore(s.company_id, 1000, Some(250)).unwrap());
+        s.ports
+            .set_stock(s.company_id, s.corn, Some(s.producer), None, -12_000_000);
+
+        s.apply(s.movement(
+            MovementKind::Exit,
+            vec![s.change(Some(s.producer), -18_000_000)],
+        ))
+        .await
+        .unwrap();
+
+        let (withdrawals, sales) = {
+            let state = s.fake.state();
+            (state.withdrawals.clone(), state.sales.len())
+        };
+        assert_eq!(withdrawals.len(), 1);
+        assert_eq!(withdrawals[0].quantity(), 18_000_000);
+        assert_eq!(sales, 0);
+        let title = s
+            .fake
+            .title_of(TitleOrigin::Withdrawal(withdrawals[0].id()))
+            .unwrap();
+        assert_eq!(title.amount(), 75_000);
+    }
+
+    #[tokio::test]
     async fn a_removed_product_still_names_the_title() {
         let s = setup();
         s.fake

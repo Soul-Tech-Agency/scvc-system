@@ -16763,6 +16763,14 @@
             }
           },
           {
+            "in": "query",
+            "name": "negative",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
             "in": "header",
             "name": "X-Company-Id",

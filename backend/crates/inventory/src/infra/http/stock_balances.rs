@@ -23,6 +23,7 @@ pub(crate) struct ListStockBalancesQuery {
     subcategory: Option<String>,
     own_stock: Option<bool>,
     include_hidden: Option<bool>,
+    negative: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -86,6 +87,7 @@ pub(crate) async fn list(
                 subcategory: query.subcategory,
                 own_stock: query.own_stock.unwrap_or(false),
                 include_hidden: query.include_hidden.unwrap_or(false),
+                negative: query.negative.unwrap_or(false),
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )
@@ -114,5 +116,19 @@ mod tests {
 
         assert!(include_hidden["schema"].to_string().contains("boolean"));
         assert_eq!(include_hidden["required"], json!(false));
+    }
+
+    #[test]
+    fn the_list_documents_negative_as_an_optional_boolean() {
+        let params = serde_json::to_value(ListStockBalancesQuery::into_params(|| None)).unwrap();
+        let negative = params
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == json!("negative"))
+            .unwrap();
+
+        assert!(negative["schema"].to_string().contains("boolean"));
+        assert_eq!(negative["required"], json!(false));
     }
 }

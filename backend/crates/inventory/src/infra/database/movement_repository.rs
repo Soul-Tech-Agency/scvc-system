@@ -14,7 +14,9 @@ use crate::application::repositories::{
     HarvestChoice, MovementAction, MovementEvents, MovementFilter, MovementRepository, Outcome,
     Refusal, WriteExtra,
 };
-use crate::enterprise::entities::stock_balance::{BalanceAddress, PricedLine, pick_harvest};
+use crate::enterprise::entities::stock_balance::{
+    BalanceAddress, PricedLine, pick_outbound_harvest,
+};
 use crate::enterprise::entities::{
     BalanceState, Movement, MovementLine, PricingError, price_lines,
 };
@@ -326,6 +328,7 @@ async fn choose_harvest(
     conn: &mut PgConnection,
     movement: &mut Movement,
     choice: HarvestChoice,
+    grain: &HashSet<Uuid>,
 ) -> Result<bool, RepositoryError> {
     let Some(line) = movement.lines().first().cloned() else {
         return Ok(false);
@@ -349,7 +352,12 @@ async fn choose_harvest(
         .await?
         .into_iter()
         .collect();
-    match pick_harvest(&candidates, &quantities, -line.quantity) {
+    match pick_outbound_harvest(
+        &candidates,
+        &quantities,
+        -line.quantity,
+        grain.contains(&line.product_id),
+    ) {
         Some(harvest_id) => {
             movement.assign_harvest(harvest_id);
             Ok(true)
@@ -430,14 +438,15 @@ async fn apply(
     priced.sort_by_key(|l| l.address);
     for line in priced {
         let a = line.address;
-        if line.quantity > 0 {
+        if line.quantity > 0 || !line.guarded {
+            let cost = if line.quantity > 0 { line.cost } else { 0 };
             sqlx::query(INCREASE)
                 .bind(a.company_id)
                 .bind(a.product_id)
                 .bind(a.owner_id)
                 .bind(a.harvest_id)
                 .bind(line.quantity)
-                .bind(line.cost)
+                .bind(cost)
                 .execute(&mut *conn)
                 .await?;
         } else {
@@ -625,7 +634,7 @@ impl MovementRepository for PgMovementRepository {
             Outcome::Refused(refusal) => return Ok(Outcome::Refused(refusal)),
         };
         if let (Some(choice), Some(first)) = (extra.harvest_choice, movements.first_mut())
-            && !choose_harvest(&mut tx, first, choice).await?
+            && !choose_harvest(&mut tx, first, choice, &grain).await?
         {
             return Ok(Outcome::Refused(Refusal::InsufficientStock));
         }

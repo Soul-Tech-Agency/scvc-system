@@ -235,6 +235,7 @@ mod tests {
     use crate::application::usecases::support::{is_forbidden, owner};
     use crate::enterprise::entities::Harvest;
     use crate::enterprise::entities::harvest::tests::date;
+    use crate::enterprise::entities::product::tests::soybean_seed;
     use crate::enterprise::value_objects::Crop;
 
     pub(crate) fn inbox() -> InboxEntry {
@@ -395,18 +396,120 @@ mod tests {
         let before_newest = post(&f, ticket(&f, TicketStockKind::Exit, 10, "2025-05-01"))
             .await
             .unwrap();
-        let too_much = post(&f, ticket(&f, TicketStockKind::Exit, 1_000, "2026-02-01")).await;
 
         assert_eq!(newest.lines()[0].harvest_id, Some(f.harvest.id()));
         assert_eq!(older_one.lines()[0].harvest_id, Some(older.id()));
         assert_eq!(sem_safra.lines()[0].harvest_id, None);
         assert_eq!(before_newest.lines()[0].harvest_id, Some(older.id()));
-        assert!(too_much.is_none());
-        assert_eq!(rejection(&f).as_deref(), Some("insufficient_stock"));
         let registered = f.inventory.events()[0]
             .decode::<MovementRegistered>()
             .unwrap();
         assert_eq!(registered.changes[0].harvest_id, Some(f.harvest.id()));
+    }
+
+    fn balance_of(f: &Fixture, harvest_id: Option<Uuid>) -> i64 {
+        f.inventory
+            .balance(f.at(&f.soybean, Some(f.partner), harvest_id))
+            .quantity
+    }
+
+    #[tokio::test]
+    async fn an_outbound_grain_ticket_beyond_every_balance_takes_the_latest_harvest_negative() {
+        let f = Fixture::new();
+        f.inventory.set_balance(
+            f.at(&f.soybean, Some(f.partner), Some(f.harvest.id())),
+            6_000_000,
+            0,
+        );
+
+        let movement = post(
+            &f,
+            ticket(&f, TicketStockKind::Exit, 18_000_000, "2026-02-01"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(movement.lines().len(), 1);
+        assert_eq!(movement.lines()[0].harvest_id, Some(f.harvest.id()));
+        assert_eq!(movement.lines()[0].quantity, -18_000_000);
+        assert_eq!(balance_of(&f, Some(f.harvest.id())), -12_000_000);
+        assert_eq!(
+            last_types(&f),
+            vec!["MovementRegistered", "TicketStockPosted"]
+        );
+        assert_eq!(rejection(&f), None);
+    }
+
+    #[tokio::test]
+    async fn an_outbound_grain_ticket_before_every_harvest_goes_negative_sem_safra() {
+        let f = Fixture::new();
+        f.inventory
+            .set_balance(f.at(&f.soybean, Some(f.partner), None), 1_000, 0);
+
+        let movement = post(&f, ticket(&f, TicketStockKind::Exit, 5_000, "2025-06-01"))
+            .await
+            .unwrap();
+
+        assert_eq!(movement.lines()[0].harvest_id, None);
+        assert_eq!(balance_of(&f, None), -4_000);
+        assert_eq!(balance_of(&f, Some(f.harvest.id())), 0);
+    }
+
+    #[tokio::test]
+    async fn an_outbound_grain_ticket_with_a_chosen_harvest_takes_it_even_negative() {
+        let f = Fixture::new();
+        f.inventory
+            .set_balance(f.at(&f.soybean, Some(f.partner), None), 50_000, 0);
+        let mut event = ticket(&f, TicketStockKind::Exit, 10_000, "2026-02-01");
+        event.harvest_id = Some(f.harvest.id());
+
+        let movement = post(&f, event).await.unwrap();
+
+        assert_eq!(movement.lines()[0].harvest_id, Some(f.harvest.id()));
+        assert_eq!(balance_of(&f, Some(f.harvest.id())), -10_000);
+        assert_eq!(balance_of(&f, None), 50_000);
+    }
+
+    #[tokio::test]
+    async fn an_outbound_ticket_of_an_item_in_kg_without_stock_is_rejected() {
+        let f = Fixture::new();
+        let seed = soybean_seed(f.company_id);
+        f.inventory.add_product(seed.clone());
+        f.inventory
+            .set_balance(f.at(&seed, Some(f.partner), None), 1_000, 0);
+        let mut event = ticket(&f, TicketStockKind::Exit, 1_001, "2026-02-01");
+        event.product_id = seed.id();
+
+        let movement = post(&f, event).await;
+
+        assert!(movement.is_none());
+        assert_eq!(rejection(&f).as_deref(), Some("insufficient_stock"));
+        assert!(f.inventory.movements().is_empty());
+        assert_eq!(
+            f.inventory
+                .balance(f.at(&seed, Some(f.partner), None))
+                .quantity,
+            1_000
+        );
+    }
+
+    #[tokio::test]
+    async fn an_inbound_ticket_adds_to_a_negative_grain_balance() {
+        let f = Fixture::new();
+        f.inventory.set_balance(
+            f.at(&f.soybean, Some(f.partner), Some(f.harvest.id())),
+            -6_000_000,
+            0,
+        );
+
+        post(
+            &f,
+            ticket(&f, TicketStockKind::Entry, 18_000_000, "2026-01-10"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(balance_of(&f, Some(f.harvest.id())), 12_000_000);
     }
 
     #[tokio::test]

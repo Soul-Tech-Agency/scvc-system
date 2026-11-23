@@ -13,6 +13,7 @@ pub(crate) struct StockBalanceFilter {
     pub(crate) subcategory: Option<String>,
     pub(crate) own_stock: bool,
     pub(crate) include_hidden: bool,
+    pub(crate) negative: bool,
 }
 
 #[async_trait]

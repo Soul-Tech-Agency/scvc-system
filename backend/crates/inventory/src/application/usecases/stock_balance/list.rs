@@ -14,6 +14,7 @@ pub(crate) struct ListStockBalancesRequest {
     pub(crate) subcategory: Option<String>,
     pub(crate) own_stock: bool,
     pub(crate) include_hidden: bool,
+    pub(crate) negative: bool,
     pub(crate) page: PageRequest,
 }
 
@@ -55,6 +56,7 @@ impl ListStockBalancesUseCase {
             subcategory: request.subcategory,
             own_stock: request.own_stock,
             include_hidden: request.include_hidden,
+            negative: request.negative,
         };
         let page = self
             .stock_balance_repository
@@ -86,6 +88,7 @@ mod tests {
             subcategory: None,
             own_stock: false,
             include_hidden: false,
+            negative: false,
             page: PageRequest::new(None, None).unwrap(),
         }
     }
@@ -249,6 +252,55 @@ mod tests {
         assert_eq!(shown.meta.total, 1);
         assert_eq!(shown.data[0].quantity, 1_000);
         assert_eq!(all.meta.total, 4);
+    }
+
+    #[tokio::test]
+    async fn lists_negative_balances_by_default_and_only_them_when_negative() {
+        let fake = FakeInventory::new();
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        fake.add_product(soybean.clone());
+        let at = |owner_id| BalanceAddress {
+            company_id,
+            product_id: soybean.id(),
+            owner_id,
+            harvest_id: None,
+        };
+        let debtor = Uuid::now_v7();
+        fake.set_balance(at(None), 1_000, 0);
+        fake.set_balance(at(Some(debtor)), -6_000, 0);
+        fake.set_balance(at(Some(Uuid::now_v7())), 0, 0);
+        let other_company = Uuid::now_v7();
+        fake.set_balance(
+            BalanceAddress {
+                company_id: other_company,
+                ..at(Some(debtor))
+            },
+            -1,
+            0,
+        );
+        let usecase = ListStockBalancesUseCase::new(fake.clone());
+
+        let shown = usecase
+            .handle(&owner(company_id), request(None))
+            .await
+            .unwrap();
+        let negative = usecase
+            .handle(
+                &owner(company_id),
+                ListStockBalancesRequest {
+                    negative: true,
+                    ..request(None)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(shown.meta.total, 2);
+        assert_eq!(negative.meta.total, 1);
+        assert_eq!(negative.data[0].owner_id, Some(debtor));
+        assert_eq!(negative.data[0].quantity, -6_000);
+        assert_eq!(negative.data[0].average_cost(), None);
     }
 
     #[tokio::test]

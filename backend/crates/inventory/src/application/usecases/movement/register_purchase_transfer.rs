@@ -301,6 +301,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_purchase_beyond_a_short_or_negative_balance_is_rejected() {
+        let f = Fixture::new();
+        let held = f.at(&f.soybean, Some(f.partner), Some(f.harvest.id()));
+
+        for quantity in [100, -100] {
+            f.inventory.set_balance(held, quantity, 0);
+
+            assert!(register(&f, purchase(&f, 200)).await.is_none());
+            assert_eq!(rejection(&f).as_deref(), Some("insufficient_stock"));
+            assert_eq!(f.inventory.balance(held).quantity, quantity);
+        }
+        assert!(f.inventory.movements().is_empty());
+        assert!(f.inventory.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_purchase_whose_grain_was_sold_takes_own_stock_negative() {
+        let f = Fixture::new();
+        let held = f.at(&f.soybean, Some(f.partner), Some(f.harvest.id()));
+        let own = f.at(&f.soybean, None, Some(f.harvest.id()));
+        f.inventory.set_balance(held, 1_000, 0);
+        let transfer = register(&f, purchase(&f, 1_000)).await.unwrap();
+        f.inventory.set_balance(own, 300, 0);
+
+        let reversal = ReverseMovementUseCase::new(
+            f.inventory.clone(),
+            f.inventory.clone(),
+            f.directory.clone(),
+        )
+        .handle(
+            &owner(f.company_id),
+            ReverseMovementRequest { id: transfer.id() },
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(reversal.origin(), MovementOrigin::Reversal(transfer.id()));
+        assert_eq!(f.inventory.balance(own).quantity, -700);
+        assert_eq!(f.inventory.balance(held).quantity, 1_000);
+    }
+
+    #[tokio::test]
     async fn a_purchase_transfer_is_reversed_through_reverse_movement() {
         let f = Fixture::new();
         let held = f.at(&f.soybean, Some(f.partner), Some(f.harvest.id()));

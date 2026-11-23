@@ -173,7 +173,7 @@ async fn an_outbound_ticket_picks_its_harvest_under_lock(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
-async fn concurrent_outbound_tickets_never_take_more_than_the_producer_has(pool: PgPool) {
+async fn concurrent_outbound_grain_tickets_all_post_and_add_up(pool: PgPool) {
     let company_id = Uuid::now_v7();
     let owner = Uuid::now_v7();
     let directory = FakeDirectory::new();
@@ -233,7 +233,7 @@ async fn concurrent_outbound_tickets_never_take_more_than_the_producer_has(pool:
         }
     }
 
-    assert_eq!(posted, 3);
+    assert_eq!(posted, 6);
     let left_harvest = balance(
         &pool,
         company_id,
@@ -248,13 +248,13 @@ async fn concurrent_outbound_tickets_never_take_more_than_the_producer_has(pool:
         .await
         .unwrap()
         .0;
-    assert_eq!(left_harvest + left_sem, 30);
+    assert_eq!(left_harvest + left_sem, 150 - 240);
     let rejected = outbox_types(&pool)
         .await
         .iter()
         .filter(|t| *t == "TicketStockRejected")
         .count();
-    assert_eq!(rejected, 3);
+    assert_eq!(rejected, 0);
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
