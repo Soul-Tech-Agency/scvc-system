@@ -1909,6 +1909,36 @@ async fn qa_a_removed_left_or_purged_member_loses_only_that_company_dashboard(po
     let (_, _, body) = qa_get(&world, "/dashboard", None, Some(b), Some(farm)).await;
     assert_eq!(body["data"], kept);
 
+    let pending_before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM outbox.events WHERE event_type = 'MemberRemoved'")
+            .fetch_one(&world.pool)
+            .await
+            .unwrap();
+    ok(
+        &world,
+        "POST",
+        &format!("/members/{bruno_farm}/purge"),
+        a,
+        farm,
+        None,
+    )
+    .await;
+    let published: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM outbox.events WHERE event_type = 'MemberRemoved'")
+            .fetch_one(&world.pool)
+            .await
+            .unwrap();
+    assert_eq!((pending_before, published), (0, 0));
+    world.drain().await;
+    let (_, _, body) = qa_get(&world, "/dashboard", None, Some(b), Some(farm)).await;
+    assert_eq!(body["data"], kept);
+    let purged: i64 = sqlx::query_scalar("SELECT count(*) FROM party.members WHERE id = $1")
+        .bind(bruno_farm)
+        .fetch_one(&world.pool)
+        .await
+        .unwrap();
+    assert_eq!(purged, 0);
+
     ok(
         &world,
         "POST",
