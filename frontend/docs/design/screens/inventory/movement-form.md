@@ -64,7 +64,7 @@ Legend: R required, O optional, – not shown.
 | Dono | `EntityCombobox` partners with a first fixed item "Estoque próprio"; footer "Cadastrar parceiro" opens `PartnerFormDialog` | Estoque próprio | "Escolha o dono." | help: "De quem é o produto guardado." |
 | Safra | `EntityCombobox` of harvests of the product's crop (`GET /harvests?crop=`) with a first fixed item "Sem safra" | suggested (below) | none | shown only for a `grain` product; help when suggested: "Sugerida pela data." |
 | Quantidade | `QuantityInput` with the product's unit (kg, L, un); grain also shows the sacas live under it ("= 540,00 sc", `aria-live="polite"`) | empty | "Informe a quantidade." / "A quantidade deve ser maior que zero." | sent in grams, milliliters, or units; `inputmode="decimal"` (`numeric` for un); `text-lg` on `base` |
-| Saldo atual | read-only line under Quantidade, from `GET /stock-balances` for the chosen product, owner, harvest | | | for kinds that take stock out (saída, transferência, perda, ajuste diminuir): when the typed quantity is greater, a warning (not a block): **outside grain** "A quantidade é maior que o saldo atual ({saldo}). O saldo de itens não pode ficar negativo." (the API refuses with `insufficient_stock`, and the primary button stays enabled so the API remains the authority); **grain** "A quantidade é maior que o saldo atual ({saldo}). O saldo ficará negativo." (the confirmation below follows on submit). A negative current balance shows in `text-destructive` with the sign. Without `stock_balance:read`, the line is hidden (and so is the early warning; the confirmation below then cannot be computed, see Q-N1) |
+| Saldo atual | read-only line under Quantidade, from `GET /stock-balances` for the chosen product, owner, harvest | | | for kinds that take stock out (saída, transferência, perda, ajuste diminuir): when the typed quantity is greater, a warning (not a block): **outside grain** "A quantidade é maior que o saldo atual ({saldo}). O saldo de itens não pode ficar negativo." (the API refuses with `insufficient_stock`, and the primary button stays enabled so the API remains the authority); **grain** "A quantidade é maior que o saldo atual ({saldo}). O saldo ficará negativo." (the confirmation below follows on submit). A negative current balance shows in `text-destructive` with the sign. Without `stock_balance:read`, the line is hidden (and so is the early warning; the confirmation below is then always generic) |
 | Direção | `RadioGroup` "Aumentar" / "Diminuir" | none | "Escolha se o ajuste aumenta ou diminui o saldo." | |
 | Custo total | `MoneyInput` (R$), 0 accepted | empty | "Informe o custo total. Use 0 se não houver." | help: "Valor total desta quantidade. Entra no custo médio do produto." Not shown for grain (grain is valued in finance). Q25 |
 | Data e hora | `DateInput` + time `Input` + "Agora" | now | "A data não pode ser futura." | sent with `-03:00`; help, when the date is before today: "Movimento com data passada." (no block) |
@@ -77,7 +77,7 @@ Legend: R required, O optional, – not shown.
 The frontend suggests, the user can change (module doc, Harvests):
 
 - **Entrada, ajuste aumentar, transferência "Para":** the harvest of the product's crop that contains the date (`GET /harvests?crop={crop}&date={yyyy-MM-dd}`); none: "Sem safra".
-- **Saída, perda, ajuste diminuir, transferência "De":** the most recent harvest of the crop (latest `starts_on`) that started on or before the date and where the owner has a balance; else, since grain may go negative (#32), the most recent harvest that started on or before the date even without a balance (the same fallback as an outbound ticket, N4); "Sem safra" only when no harvest started by then. Open question Q-N2: whether the suggestion should instead prefer a harvest with enough balance.
+- **Saída, perda, ajuste diminuir, transferência "De":** the most recent harvest of the crop (latest `starts_on`) that started on or before the date and where the owner has a balance; else, since grain may go negative (#32), the most recent harvest that started on or before the date even without a balance (the same fallback as an outbound ticket, N4); "Sem safra" only when no harvest started by then. Decided (Q-N2): the suggestion stays as is; it does not prefer a harvest with enough balance.
 - The suggestion re-runs when product, owner, or date change, unless the user picked a harvest by hand.
 
 ## Transfer
@@ -120,17 +120,15 @@ Safra no destino   [Sem safra v]
 
 ### Confirmation: the balance will go negative (grain, #32 AC-9)
 
-**Provisional texts, for user approval.**
-
 - **When:** on "Registrar {tipo}", after the client validation passes, when the product is grain (category Grãos) and the kind takes grain out of a balance of the active company: Saída, Perda, Ajuste · Diminuir, and Transferência (the "De" balance, any purpose or between companies; the destination never matters). The form refetches `GET /stock-balances?product_id&owner_id&harvest_id` at that moment (no cache) and computes `saldo - quantidade` in grams (integer math). Only when the result is below 0 does the dialog open; otherwise the form submits directly. An already negative balance that this movement lowers further also asks.
 - **Never for items** (any category outside Grãos, seeds included): they can't go negative, the early warning under Quantidade says so, and the API's `insufficient_stock` is the answer. Entrada, Ajuste · Aumentar and the destination side never ask.
 - **Dialog** (`ConfirmDialog`, level 1, but **not** `destructive`: the primary button uses the default variant, because the user is making a choice, not deleting; icon `TriangleAlert` in `warning` color plus text):
-  - Title (provisional): "O saldo vai ficar negativo"
-  - Body (provisional, from the product spec, AC-9): "O saldo de {dono} em {produto} / {safra} ficará negativo: {quantidade}. Deseja continuar?" with {dono} = partner name or "Estoque próprio", {safra} = the harvest or "Sem safra", {quantidade} = the resulting balance with the minus sign in kg and sacas ("-12.000 kg (-200,00 sc)"). A muted second line: "Grão negativo é grão que o dono ainda deve. As próximas entradas diminuem esse saldo." (provisional)
+  - Title: "O saldo vai ficar negativo"
+  - Body (from the product spec, AC-9): "O saldo de {dono} em {produto} / {safra} ficará negativo: {quantidade}. Deseja continuar?" with {dono} = partner name or "Estoque próprio", {safra} = the harvest or "Sem safra", {quantidade} = the resulting balance with the minus sign in kg and sacas ("-12.000 kg (-200,00 sc)"). A muted second line: "Grão negativo é grão que o dono ainda deve. As próximas entradas diminuem esse saldo."
   - Buttons: "Cancelar" (default focus; back to the form with the values kept) / "Registrar {tipo}" (same label as the form button: "Registrar saída", "Registrar perda", "Registrar ajuste", "Registrar transferência"). Never "Sim"/"Não".
   - On confirm: `POST /movements` as usual, with no extra field (the API doesn't ask for a confirmation flag and never refuses grain for this reason).
 - **"Registrar e adicionar outro"** goes through the same dialog.
-- **Without `stock_balance:read`** the form cannot know the balance: no dialog and no early warning (Q-N1).
+- **Without `stock_balance:read`** (decided, Q-N1) the form cannot know the balance, so there is no early warning under Quantidade. On "Registrar {tipo}" (and "Registrar e adicionar outro"), for every grain decrease the confirmation covers (Saída, Perda, Ajuste · Diminuir, Transferência "De"), the dialog always opens, without checking the balance, with the same title "O saldo vai ficar negativo", the generic body "Este movimento pode deixar o saldo negativo. Deseja continuar?" (no owner, product, harvest, or quantity, and no muted second line), and the same buttons ("Cancelar" focused / "Registrar {tipo}"). No `GET /stock-balances` call is made. Items and the increasing kinds never ask.
 - **Between the dialog and the answer** the balance can change by someone else's movement; it makes no difference to the API, so the registered movement is still written. The toast stays "Saída registrada.".
 - The "Venda" transfer (optional sale to a producer, N7) is the same form as before; it also asks when the company's own stock goes negative. No text suggests it as the fix for a negative balance.
 
@@ -174,4 +172,4 @@ Follows `crates/inventory/CLAUDE.md`: lines per kind; signs set by the server; r
 
 ## Questions
 
-Q19 (names by ids), Q25 (is `cost` required on a non-grain entry or adjustment increase, or does missing mean 0?), A1, Q-N1 (the confirmation of a user without `stock_balance:read`; see the designer's report).
+Q19 (names by ids), Q25 (is `cost` required on a non-grain entry or adjustment increase, or does missing mean 0?), A1.
