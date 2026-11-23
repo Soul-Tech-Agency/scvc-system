@@ -883,3 +883,159 @@ async fn the_summary_sums_what_is_still_owed_by_due_date_and_kind(pool: PgPool) 
     );
     assert_eq!(empty, TitleTotals::default());
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn ids_page_through_the_matches_and_count_only_them(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let first = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-01-01", 10)],
+    )
+    .await;
+    let second = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-02-01", 10)],
+    )
+    .await;
+    let third = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-03-01", 10)],
+    )
+    .await;
+    title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2025-12-01", 10)],
+    )
+    .await;
+    let filter = TitleFilter {
+        ids: Some(vec![third.id(), first.id(), second.id(), first.id()]),
+        ..TitleFilter::default()
+    };
+    let read = |page: u32| {
+        let titles = &titles;
+        let filter = &filter;
+        async move {
+            titles
+                .list(
+                    company_id,
+                    filter,
+                    date("2026-03-01"),
+                    &PageRequest::new(Some(page), Some(2)).unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let one = read(1).await;
+    let two = read(2).await;
+    let none = titles
+        .list(
+            company_id,
+            &TitleFilter {
+                ids: Some(Vec::new()),
+                ..TitleFilter::default()
+            },
+            date("2026-03-01"),
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(one.total, 3);
+    assert_eq!(
+        one.items.iter().map(|t| t.id()).collect::<Vec<_>>(),
+        vec![first.id(), second.id()]
+    );
+    assert_eq!(
+        two.items.iter().map(|t| t.id()).collect::<Vec<_>>(),
+        vec![third.id()]
+    );
+    assert_eq!(none.total, 0);
+    assert!(none.items.is_empty());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_summary_skips_settled_installments_before_the_next_due_one(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let today = date("2026-11-23");
+    let until = date("2026-11-30");
+    let mut moving = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[
+            ("2026-11-01", 1_000),
+            ("2026-11-23", 300),
+            ("2026-11-30", 200),
+        ],
+    )
+    .await;
+    moving.settle(1, 1_000).unwrap();
+    moving.settle(3, 50).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(moving.clone()), &action(moving.id()))
+            .await,
+    );
+    let mut paid = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-11-20", 400)],
+    )
+    .await;
+    paid.settle(1, 400).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(paid.clone()), &action(paid.id()))
+            .await,
+    );
+    title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-12-01", 900), ("2027-01-01", 900)],
+    )
+    .await;
+    title(
+        &pool,
+        company_id,
+        TitleOrigin::Freight(Uuid::now_v7()),
+        &[("2026-11-22", 70)],
+    )
+    .await;
+
+    let totals = titles.summarize(company_id, today, until).await.unwrap();
+
+    assert_eq!(
+        totals.payable,
+        DueTotals {
+            overdue: DueTotal {
+                count: 1,
+                amount: 70
+            },
+            due_today: DueTotal {
+                count: 1,
+                amount: 300
+            },
+            next_7_days: DueTotal {
+                count: 1,
+                amount: 150
+            },
+        }
+    );
+    assert_eq!(totals.receivable, DueTotals::default());
+}

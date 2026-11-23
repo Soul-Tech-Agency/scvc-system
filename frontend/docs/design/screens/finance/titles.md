@@ -5,7 +5,7 @@
 - **Purpose:** what the company owes and is owed, by installment and due date: manual titles (energy, salaries, a loan) and the ones operations generate (a grain purchase, a sale, a withdrawal's fee, a freight, an input purchase). The daily question: "what is due today and what is late?"
 - **Users:** the office clerk (daily: pays, receives, registers bills), the owner (cash position, overdue).
 - **Routes:** list `/financeiro/titulos`; detail `/financeiro/titulos/[id]` (a page: installments, baixas, origin); new `/financeiro/titulos/novo` (a page: installments make it more than 8 fields). Menu: Financeiro > Contas a pagar e a receber, owner or `title:read`. Both company kinds.
-- **API:** `GET /titles?page&per_page&kind&partner_id&category_id&status&due_from&due_to&origin`, `POST /titles`, `GET /titles/{id}`, `PATCH /titles/{id}` (`description`, `category_id`, `installments`), `DELETE /titles/{id}`. `POST /titles/{id}/purge` exists and is not offered (Q49).
+- **API:** `GET /titles?page&per_page&kind&partner_id&category_id&status&due_from&due_to&origin`, `POST /titles`, `GET /titles/{id}`, `PATCH /titles/{id}` (`description`, `category_id`, `installments`), `DELETE /titles/{id}`. `POST /titles/{id}/purge` exists and is not offered (Q49, decided U-B 2026-11-23: titles keep "Excluir" only).
 - `TitleData`: `id`, `kind`, `partner_id`, `description`, `category_id`, `origin`, `origin_id`, `amount` (sum of installments), `installments[]` (`number`, `due_on`, `amount`, `settled`, `status`, `overdue`), `created_at`, `deleted_at`.
 - Labels: `README.md`.
 
@@ -143,4 +143,4 @@ No feature spec. Follows `crates/finance/CLAUDE.md` Title, Installment, and usec
 
 ## Questions
 
-Q41 (does `status=open` include partial and overdue?), Q42 (title names elsewhere), Q44 (find an operation's title), Q49 (purge of titles and accounts), Q26 (totals per filter).
+Q41 (does `status=open` include partial and overdue?), Q42 (title names elsewhere), Q44 (find an operation's title), Q26 (totals per filter).

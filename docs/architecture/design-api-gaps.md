@@ -25,8 +25,8 @@ Every delta is additive: a new optional parameter or a new read route. Nothing t
 | Q45 | running balance per transaction | none now | a backlog feature (with reconciliation), not a gap |
 | Q46 | a sale's `source` | covered | `SaleData.source` (`exit` / `transfer`) and `occurred_at` |
 | Q47 | why a purchase was canceled | covered | `PurchaseData.rejection_code`; texts approved (U4, "any other": "A compra foi cancelada por uma regra do estoque. Confira o saldo do produtor."). Still out of `compras.csv` until the user lifts it (decisions 2026-11-22) |
-| Q48 | default account in "Dar baixa" | user (U-A) | nothing on the API for (a) or for a browser-only "last used" |
-| Q49 | purge of titles and accounts | covered (API); user (U-B) for the screen | `POST /accounts/{id}/purge` (owner, account without transactions), `POST /titles/{id}/purge` (owner, manual title without settlements) |
+| Q48 | default account in "Dar baixa" | decided (U-A (b), 2026-11-23) | browser-only "last used" account; nothing on the API |
+| Q49 | purge of titles and accounts | covered (API); decided (U-B (b), 2026-11-23): accounts only on the screen | `POST /accounts/{id}/purge` (owner, account without transactions), `POST /titles/{id}/purge` (owner, manual title without settlements) |
 | Q50 | freight period column | covered | `GET /freights?from&to` filters `created_at` (U3: no trip date for now) |
 | Q51 | finance settings | covered | `GET /finance/settings` (any member), `PATCH /finance/settings` (owner). The owner flag for the menu: `role` in `GET /me/membership` (new, [dashboard-contract.md](dashboard-contract.md) section 3) or `owner` in `GET /companies` (exists) |
 
@@ -73,12 +73,16 @@ Owner: slice A2 of [dashboard-contract.md](dashboard-contract.md) section 9 (fin
 
 Recommendation: **(b)**. It saves the clicks that (c) would, without a new stored preference or route; (a) if the user prefers the clerk to choose deliberately each time.
 
+**Decided (b), 2026-11-23** ([decisions.md](../delivery/decisions.md), "Design U-A (Q48) and U-B (Q49)"): no API change; specified in `frontend/docs/design/screens/finance/settlements.md`.
+
 **U-B (Q49). Offer "Apagar definitivamente" for accounts and titles on the screens?** The API already allows both, owner only: an account without transactions (the only way to get rid of one with a non-zero opening balance and no movement, since `remove` needs a zero balance), and a manual title without settlements.
 - (a) Both, owner only, typed confirmation.
 - (b) Accounts only; titles keep only "Excluir" (remove).
 - (c) Neither.
 
 Recommendation: **(b)**, the designer's: an account created by mistake with an opening balance has no other way out, while a manual title's removal already hides it and holds partner data that the partner's purge covers.
+
+**Decided (b), 2026-11-23** ([decisions.md](../delivery/decisions.md), "Design U-A (Q48) and U-B (Q49)"): accounts only, owner only, typed confirmation; titles keep "Excluir". Specified in `frontend/docs/design/screens/finance/accounts.md`.
 
 ## 4. Who does what
 

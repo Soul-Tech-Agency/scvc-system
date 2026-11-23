@@ -450,7 +450,7 @@ A link is shown only when the destination is built **and** the member holds its 
 ## 12. Questions
 
 1. **Q-N4 (open, proposal in 4.4):** the owing badge on every card that shows `stock.total` or `stock.partners` of a product, suppressed when the card has the owing row. Confirm or choose "only in the one-product card".
-2. **U-A (Q48) and U-B (Q49):** user decisions, in design system section 12.
+2. **U-A (Q48) and U-B (Q49):** decided 2026-11-23 (design system section 12); no effect on the dashboard.
 3. **"Tickets hoje" and avulsas (2.3):** proposed without them, with a hint. Alternative: add them. Recommend without.
 4. **New registry key `scale.tickets.count`:** frontend-only; the contract 6.4 table should list it (Architect or whoever owns the contract).
 5. **Edit on phone and tablet without dragging** (menu: add, edit, remove, move, size presets). Alternative: customizing on desktop only. Recommend as designed.
