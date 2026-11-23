@@ -185,7 +185,8 @@ const NEEDS_ATTENTION: &str = "
 SELECT s.stock_status, count(*)::BIGINT AS count
 FROM weighing.ticket_stock s
 JOIN weighing.tickets t ON t.company_id = s.company_id AND t.id = s.ticket_id
-WHERE s.company_id = $1 AND s.stock_status IN ('awaiting_links', 'rejected') AND t.deleted_at IS NULL
+WHERE s.company_id = $1 AND (s.stock_status = 'awaiting_links' OR s.stock_status = 'rejected')
+  AND t.deleted_at IS NULL
 GROUP BY s.stock_status";
 
 const PRODUCTS: &str = "
