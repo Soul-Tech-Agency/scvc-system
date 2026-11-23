@@ -71,6 +71,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         inventory::ApiDoc::openapi(),
         weighing::ApiDoc::openapi(),
         finance::ApiDoc::openapi(),
+        dashboard::ApiDoc::openapi(),
     ]
 }
 
@@ -83,12 +84,13 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .chain(inventory::PERMISSIONS)
         .chain(weighing::PERMISSIONS)
         .chain(finance::PERMISSIONS)
+        .chain(dashboard::PERMISSIONS)
         .copied()
         .collect()
 }
 
 fn permission_kinds() -> PermissionKinds {
-    let modules: [(&'static [&'static str], &'static [CompanyKind]); 7] = [
+    let modules: [(&'static [&'static str], &'static [CompanyKind]); 8] = [
         (party::PERMISSIONS, party::COMPANY_KINDS),
         (auth::PERMISSIONS, auth::COMPANY_KINDS),
         (notification::PERMISSIONS, notification::COMPANY_KINDS),
@@ -96,6 +98,7 @@ fn permission_kinds() -> PermissionKinds {
         (inventory::PERMISSIONS, inventory::COMPANY_KINDS),
         (weighing::PERMISSIONS, weighing::COMPANY_KINDS),
         (finance::PERMISSIONS, finance::COMPANY_KINDS),
+        (dashboard::PERMISSIONS, dashboard::COMPANY_KINDS),
     ];
     PermissionKinds::new(
         modules
@@ -149,6 +152,7 @@ async fn run(
     inventory::migrate(&pool).await?;
     weighing::migrate(&pool).await?;
     finance::migrate(&pool).await?;
+    dashboard::migrate(&pool).await?;
 
     let audit_partitions: Arc<dyn Job> = Arc::new(AuditPartitionsJob::new(
         audit::ensure_partitions_usecase(pool.clone()),
@@ -387,6 +391,10 @@ fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
             finance::router(pool.clone(), finance_ports(pool)),
             finance::COMPANY_KINDS,
         ))
+        .merge(restrict_to_kinds(
+            dashboard::router(pool.clone()),
+            dashboard::COMPANY_KINDS,
+        ))
         .method_not_allowed_fallback(|| async { middleware::method_not_allowed() })
         .fallback(|| async { middleware::not_found() })
 }
@@ -412,6 +420,7 @@ fn subscribers(
     ));
     subscribers.extend(weighing::subscribers(pool.clone()));
     subscribers.extend(finance::subscribers(pool.clone(), finance_ports(pool)));
+    subscribers.extend(dashboard::subscribers(pool.clone()));
     subscribers
 }
 
@@ -756,6 +765,9 @@ mod tests {
             "weighing.TicketStockReversalRejected",
             "finance.MovementRegistered",
             "finance.PurchaseRejected",
+            "dashboard.MemberRemoved",
+            "dashboard.UserPurged",
+            "dashboard.CompanyPurged",
         ];
         let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len());
@@ -829,6 +841,117 @@ mod qa_tests {
                 "{path} has no X-Company-Id"
             );
         }
+    }
+
+    #[test]
+    fn every_route_that_needs_the_active_company_documents_its_header() {
+        let spec = openapi::spec(module_docs());
+        let has_header = |path: &str, method: &str| {
+            let operation = &spec["paths"][path][method];
+            assert!(operation.is_object(), "{method} {path} is missing");
+            operation["parameters"]
+                .as_array()
+                .is_some_and(|parameters| {
+                    parameters
+                        .iter()
+                        .any(|parameter| parameter["name"] == "X-Company-Id")
+                })
+        };
+
+        for (path, method) in [
+            ("/me/membership", "get"),
+            ("/finance/settings", "patch"),
+            ("/titles/{id}/purge", "post"),
+            ("/accounts/{id}/purge", "post"),
+            ("/tickets/{id}/purge", "post"),
+            ("/partners", "get"),
+            ("/dashboard", "get"),
+            ("/dashboard", "put"),
+            ("/dashboard", "delete"),
+            ("/dashboard/default", "get"),
+            ("/dashboard/default", "put"),
+            ("/dashboard/default", "delete"),
+        ] {
+            assert!(
+                has_header(path, method),
+                "{method} {path} has no X-Company-Id"
+            );
+        }
+        for (path, method) in [
+            ("/me", "get"),
+            ("/me/purge", "post"),
+            ("/companies", "get"),
+            ("/companies", "post"),
+            ("/auth/sessions", "get"),
+            ("/users", "post"),
+        ] {
+            assert!(
+                !has_header(path, method),
+                "{method} {path} has X-Company-Id"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_routes_that_take_the_caller_go_without_the_company_header() {
+        let spec = openapi::spec(module_docs());
+        let mut without = Vec::new();
+        let mut with = 0;
+        for (path, item) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                let documented = operation["parameters"]
+                    .as_array()
+                    .is_some_and(|parameters| {
+                        parameters
+                            .iter()
+                            .any(|parameter| parameter["name"] == "X-Company-Id")
+                    });
+                if documented {
+                    with += 1;
+                } else {
+                    without.push(format!("{method} {path}"));
+                }
+            }
+        }
+        without.sort();
+
+        assert_eq!(
+            without,
+            [
+                "delete /auth/sessions",
+                "delete /auth/sessions/current",
+                "delete /auth/sessions/{id}",
+                "delete /me",
+                "get /auth/sessions",
+                "get /companies",
+                "get /me",
+                "patch /me",
+                "post /auth/codes",
+                "post /auth/sessions",
+                "post /auth/user-purge-confirmations",
+                "post /companies",
+                "post /me/purge",
+                "post /me/purge/cancel",
+                "post /users",
+            ]
+        );
+        assert!(with > 100, "{with}");
+        for method in ["get", "put", "delete"] {
+            for path in ["/dashboard", "/dashboard/default"] {
+                let parameters = &spec["paths"][path][method]["parameters"];
+                assert_eq!(parameters[0]["name"], "X-Company-Id", "{method} {path}");
+                assert_eq!(parameters[0]["in"], "header", "{method} {path}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_catalog_holds_no_dashboard_permission_and_the_dashboard_serves_both_kinds() {
+        assert!(dashboard::PERMISSIONS.is_empty());
+        assert_eq!(
+            dashboard::COMPANY_KINDS,
+            &[CompanyKind::Farm, CompanyKind::GrainMerchant]
+        );
     }
 
     #[test]

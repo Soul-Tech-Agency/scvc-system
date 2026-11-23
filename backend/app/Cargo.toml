@@ -13,6 +13,7 @@ audit.workspace = true
 inventory.workspace = true
 weighing.workspace = true
 finance.workspace = true
+dashboard.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 axum-extra.workspace = true

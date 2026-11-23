@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -53,7 +53,20 @@ impl PurgeMemberUseCase {
         let action = ActionPerformed::new(actor, "party.member.purge", "member", purged.id())
             .before(snapshot(&purged))
             .subject_ids([purged.user_id()]);
-        self.company_repository.save(&company, &action, &[]).await?;
+        let events: Vec<EventEnvelope> = if purged.is_active() {
+            vec![EventEnvelope::new(
+                actor,
+                &MemberRemoved {
+                    company_id: company.id(),
+                    user_id: purged.user_id(),
+                },
+            )]
+        } else {
+            Vec::new()
+        };
+        self.company_repository
+            .save(&company, &action, &events)
+            .await?;
 
         Ok(PurgeMemberResponse { data: details })
     }
@@ -68,6 +81,7 @@ mod tests {
     use crate::application::usecases::support::{
         is_forbidden, is_not_found, owner, restricted, rule_code,
     };
+    use crate::enterprise::entities::company::tests::with_member;
     use crate::enterprise::value_objects::Role;
 
     fn usecase(setup: &Setup) -> PurgeMemberUseCase {
@@ -94,6 +108,11 @@ mod tests {
         let action = &setup.fake.actions()[0];
         assert_eq!(action.action, "party.member.purge");
         assert!(action.after.is_none());
+        let removed = setup.fake.events()[0].decode::<MemberRemoved>().unwrap();
+        assert_eq!(
+            (removed.company_id, removed.user_id),
+            (setup.company.id(), setup.user_id)
+        );
     }
 
     #[tokio::test]
@@ -114,6 +133,38 @@ mod tests {
 
         assert!(result.is_ok());
         assert!(setup.stored().member(setup.member_id).is_none());
+        assert_eq!(setup.fake.actions()[0].action, "party.member.purge");
+        assert!(setup.fake.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn purging_an_old_membership_keeps_the_readmitted_member_and_publishes_nothing() {
+        let setup = setup(Role::Restricted);
+        let mut company = setup.company.clone();
+        company.remove_member(setup.member_id, Utc::now()).unwrap();
+        let readmitted = with_member(company, setup.user_id, Role::Restricted);
+        let active_id = readmitted
+            .members()
+            .iter()
+            .find(|m| m.user_id() == setup.user_id && m.is_active())
+            .unwrap()
+            .id();
+        setup.fake.state().companies = vec![readmitted];
+
+        let result = usecase(&setup)
+            .handle(
+                &owner(setup.company.id(), setup.owner_user_id),
+                PurgeMemberRequest {
+                    id: setup.member_id,
+                },
+            )
+            .await;
+
+        assert!(result.is_ok());
+        let stored = setup.stored();
+        assert!(stored.member(setup.member_id).is_none());
+        assert!(stored.active_member(active_id).is_some());
+        assert!(setup.fake.events().is_empty());
     }
 
     #[tokio::test]

@@ -620,6 +620,57 @@
         ],
         "type": "string"
       },
+      "DashboardData": {
+        "properties": {
+          "layout": {
+            "description": "O documento do painel, versão 1: formato e limites em docs/architecture/dashboard-contract.md, seção 6.3",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/DashboardSource"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "DashboardResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardData"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "DashboardSource": {
+        "enum": [
+          "member",
+          "company",
+          "none"
+        ],
+        "type": "string"
+      },
       "DestinationBody": {
         "properties": {
           "company_id": {
@@ -3355,6 +3406,26 @@
         ],
         "type": "string"
       },
+      "SaveDashboardBody": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "description": "O documento do painel, versão 1: formato e limites em docs/architecture/dashboard-contract.md, seção 6.3",
+            "type": "object"
+          },
+          "version": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "type": "object"
+      },
       "ScaleData": {
         "properties": {
           "created_at": {
@@ -5729,6 +5800,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -8212,6 +8293,520 @@
         ]
       }
     },
+    "/dashboard": {
+      "delete": {
+        "operationId": "reset",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "Restaurar padrão: apaga a cópia do membro e devolve o que `GET /dashboard` passa a devolver"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Nenhuma empresa ativa"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Chave de integração: painéis são só para pessoas"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "get": {
+        "operationId": "get",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "O painel do membro na empresa ativa (`member`), senão o padrão da empresa (`company`), senão `none` com `layout` nulo: o frontend mostra o seu padrão embutido"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Nenhuma empresa ativa"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Chave de integração: painéis são só para pessoas"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "put": {
+        "operationId": "save",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDashboardBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "O painel salvo do membro. `version` nulo cria a cópia do membro; `version` n substitui a cópia nessa versão"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Requisição inválida, corpo acima de 64 KiB ou nenhuma empresa ativa"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Chave de integração: painéis são só para pessoas"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`dashboard_changed`: o painel foi alterado em outra janela; nada foi gravado"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Painel inválido (campo `layout`)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/dashboard/default": {
+      "delete": {
+        "operationId": "reset_default",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "Apaga o padrão da empresa; os membros sem cópia própria voltam ao padrão embutido do frontend"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Nenhuma empresa ativa"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Só o dono da empresa"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "get": {
+        "operationId": "get_default",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "O painel padrão da empresa (`company`), ou `none`"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Nenhuma empresa ativa"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Só o dono da empresa"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "put": {
+        "operationId": "save_default",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDashboardBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "O painel padrão salvo, com a mesma regra de versão de `PUT /dashboard`"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Requisição inválida, corpo acima de 64 KiB ou nenhuma empresa ativa"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Não autenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Só o dono da empresa"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`dashboard_changed`: o painel foi alterado em outra janela; nada foi gravado"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Painel inválido (campo `layout`)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Erro interno"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/discount-aliases": {
       "get": {
         "operationId": "list_discounts",
@@ -8628,6 +9223,18 @@
       },
       "patch": {
         "operationId": "update",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10021,6 +10628,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11215,6 +11832,18 @@
     "/me/membership": {
       "get": {
         "operationId": "get_own",
+        "parameters": [
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -14626,6 +15255,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -16548,6 +17187,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18161,6 +18810,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -19214,6 +19873,16 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The active company. Required with the session cookie; ignored with an integration key, which already belongs to a company.",
+            "in": "header",
+            "name": "X-Company-Id",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -20411,6 +21080,10 @@
     {
       "description": "Contas, lançamentos, títulos, baixas, categorias, lousa, compras, vendas, retiradas, compras de insumos e fretes",
       "name": "finance"
+    },
+    {
+      "description": "Painel inicial: o layout de cada membro e o padrão da empresa",
+      "name": "dashboard"
     }
   ]
 }
