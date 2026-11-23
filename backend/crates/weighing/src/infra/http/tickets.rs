@@ -1,6 +1,7 @@
 use axum::extract::State;
-use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
@@ -19,6 +20,9 @@ use crate::application::usecases::ticket::register::{
 use crate::application::usecases::ticket::remove::RemoveTicketRequest;
 use crate::application::usecases::ticket::repost::RepostTicketRequest;
 use crate::application::usecases::ticket::revert::RevertTicketRequest;
+use crate::application::usecases::ticket::summary::{
+    DirectionTotals, ProductTotals, SummarizeTicketsRequest, TicketSummary,
+};
 use crate::enterprise::entities::Ticket;
 use shared_kernel::value_objects::PartnerType;
 
@@ -95,7 +99,7 @@ pub(crate) struct ListTicketsQuery {
     scale_code: Option<String>,
     #[param(value_type = Option<enums::TicketDirection>)]
     direction: Option<String>,
-    #[param(value_type = Option<enums::TicketStockStatus>)]
+    #[param(value_type = Option<Vec<enums::TicketStockStatus>>, style = Form, explode = false)]
     stock_status: Option<String>,
     product_alias_id: Option<Uuid>,
     participant_alias_id: Option<Uuid>,
@@ -503,6 +507,121 @@ pub(crate) async fn revert(
     Ok(TicketResponse::of(&response.data))
 }
 
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryTotals {
+    count: i64,
+    net_weight_kg: i64,
+}
+
+impl From<DirectionTotals> for TicketSummaryTotals {
+    fn from(totals: DirectionTotals) -> Self {
+        Self {
+            count: totals.count,
+            net_weight_kg: totals.net_weight_kg,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryThirdParty {
+    count: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryProduct {
+    product_id: Option<Uuid>,
+    product_name: Option<String>,
+    inbound: TicketSummaryTotals,
+    outbound: TicketSummaryTotals,
+}
+
+impl From<&ProductTotals> for TicketSummaryProduct {
+    fn from(row: &ProductTotals) -> Self {
+        Self {
+            product_id: row.product_id,
+            product_name: row.product_name.clone(),
+            inbound: row.inbound.into(),
+            outbound: row.outbound.into(),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryAttention {
+    awaiting_links: i64,
+    rejected: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryData {
+    date: NaiveDate,
+    #[schema(value_type = String, format = DateTime)]
+    as_of: DateTime<FixedOffset>,
+    inbound: TicketSummaryTotals,
+    outbound: TicketSummaryTotals,
+    third_party: TicketSummaryThirdParty,
+    by_product: Vec<TicketSummaryProduct>,
+    needs_attention: TicketSummaryAttention,
+}
+
+impl From<&TicketSummary> for TicketSummaryData {
+    fn from(summary: &TicketSummary) -> Self {
+        Self {
+            date: summary.date,
+            as_of: summary.as_of,
+            inbound: summary.inbound.into(),
+            outbound: summary.outbound.into(),
+            third_party: TicketSummaryThirdParty {
+                count: summary.third_party,
+            },
+            by_product: summary
+                .by_product
+                .iter()
+                .map(TicketSummaryProduct::from)
+                .collect(),
+            needs_attention: TicketSummaryAttention {
+                awaiting_links: summary.awaiting_links,
+                rejected: summary.rejected,
+            },
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryResponse {
+    data: TicketSummaryData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/tickets/summary",
+    tag = "weighing",
+    responses(
+        (status = 200, description = "Os totais da balança hoje (data de Brasília), por direção e por produto, e os tickets que precisam de atenção de qualquer dia; pesos líquidos em kg", body = TicketSummaryResponse),
+        (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
+        (status = 401, description = "Não autenticado", body = ErrorBody),
+        (status = 403, description = "Sem permissão", body = ErrorBody),
+        (status = 404, description = "Módulo indisponível para a empresa", body = ErrorBody),
+        (status = 500, description = "Erro interno", body = ErrorBody),
+    ),
+    security(("session" = []), ("integration_key" = []))
+)]
+pub(crate) async fn summary(
+    State(usecases): WeighingState,
+    actor: Actor,
+) -> Result<impl IntoResponse, UseCaseError> {
+    let response = usecases
+        .summarize_tickets
+        .handle(&actor, SummarizeTicketsRequest { now: Utc::now() })
+        .await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        ApiJson(TicketSummaryResponse {
+            data: TicketSummaryData::from(&response.data),
+        }),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -544,5 +663,20 @@ mod tests {
         assert!(schema_of("direction").contains("TicketDirection"));
         assert!(schema_of("stock_status").contains("TicketStockStatus"));
         assert!(schema_of("partner_type").contains("PartnerType"));
+    }
+
+    #[test]
+    fn the_stock_status_filter_is_a_comma_separated_array() {
+        let params = serde_json::to_value(ListTicketsQuery::into_params(|| None)).unwrap();
+        let status = params
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == json!("stock_status"))
+            .unwrap();
+
+        assert_eq!(status["style"], json!("form"));
+        assert_eq!(status["explode"], json!(false));
+        assert!(status["schema"].to_string().contains("array"));
     }
 }

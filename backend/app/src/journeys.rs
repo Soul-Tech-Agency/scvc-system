@@ -1317,3 +1317,250 @@ async fn a_key_gets_no_new_permission_of_another_company_kind(pool: PgPool) {
     )
     .await;
 }
+
+async fn qa_get(
+    world: &World,
+    uri: &str,
+    bearer: Option<&str>,
+    session: Option<&str>,
+    company: Option<Uuid>,
+) -> (StatusCode, Option<String>, Value) {
+    let mut request = Request::builder()
+        .method("GET")
+        .uri(uri)
+        .header("x-forwarded-for", "203.0.113.10")
+        .header("user-agent", "journeys")
+        .header("origin", ORIGIN);
+    if let Some(key) = bearer {
+        request = request.header("authorization", format!("Bearer {key}"));
+    }
+    if let Some(token) = session {
+        request = request.header("cookie", format!("session={token}"));
+    }
+    if let Some(id) = company {
+        request = request.header("x-company-id", id.to_string());
+    }
+    let response = world
+        .app
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let cache = response
+        .headers()
+        .get("cache-control")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        cache,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn qa_dashboard_summaries_follow_the_company_kind_and_the_key_permissions(pool: PgPool) {
+    let world = world(pool).await;
+    let (_, session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let s = session.as_str();
+    let mut companies = Vec::new();
+    for (name, document, kind) in [
+        ("Fazenda Boa Vista", "11.222.333/0001-81", "farm"),
+        ("Cerealista Vale", "11.444.777/0001-61", "grain_merchant"),
+    ] {
+        let (status, _, body) = world
+            .send(
+                "POST",
+                "/companies",
+                Some(s),
+                None,
+                Some(json!({ "name": name, "document": document, "kind": kind })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        companies.push(
+            body["data"]["id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap(),
+        );
+    }
+    let (farm, merchant) = (companies[0], companies[1]);
+    let soy = ok(
+        &world,
+        "POST",
+        "/products",
+        s,
+        merchant,
+        Some(json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" })),
+    )
+    .await;
+    let soy_id = id_of(&soy["data"]["id"]);
+
+    let (status, _, body) = qa_get(&world, "/tickets/summary", None, Some(s), Some(farm)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "not_found");
+    let (status, cache, body) =
+        qa_get(&world, "/stock-balances/summary", None, Some(s), Some(farm)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(body["data"]["products"], json!([]));
+
+    for uri in ["/tickets/summary", "/stock-balances/summary"] {
+        let (status, cache, body) = qa_get(&world, uri, None, Some(s), Some(merchant)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        assert_eq!(cache.as_deref(), Some("no-store"), "{uri}");
+        let as_of = body["data"]["as_of"].as_str().unwrap();
+        assert!(as_of.ends_with("-03:00"), "{uri}: {as_of}");
+        assert!(!as_of.contains('.'), "{uri}: {as_of}");
+    }
+    let (_, _, body) = qa_get(
+        &world,
+        "/stock-balances/summary",
+        None,
+        Some(s),
+        Some(merchant),
+    )
+    .await;
+    assert_eq!(
+        body["data"]["products"],
+        json!([{ "product_id": soy_id, "product_name": "Soja", "total": 0, "own": 0, "partners": 0, "partners_owing": 0 }])
+    );
+
+    let reader = ok(
+        &world,
+        "POST",
+        "/integration-keys",
+        s,
+        merchant,
+        Some(json!({ "name": "Painel", "permissions": ["ticket:read", "stock_balance:read"] })),
+    )
+    .await["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stock_only = ok(
+        &world,
+        "POST",
+        "/integration-keys",
+        s,
+        merchant,
+        Some(json!({ "name": "Estoque", "permissions": ["stock_balance:read"] })),
+    )
+    .await["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let farm_key = ok(
+        &world,
+        "POST",
+        "/integration-keys",
+        s,
+        farm,
+        Some(json!({ "name": "Fazenda", "permissions": ["stock_balance:read"] })),
+    )
+    .await["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    for uri in ["/tickets/summary", "/stock-balances/summary"] {
+        let (status, cache, body) = qa_get(&world, uri, Some(&reader), None, None).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        assert_eq!(cache.as_deref(), Some("no-store"), "{uri}");
+    }
+    let (status, _, body) = qa_get(&world, "/tickets/summary", Some(&stock_only), None, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _, body) = qa_get(&world, "/tickets/summary", Some(&farm_key), None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, _, body) = qa_get(
+        &world,
+        "/stock-balances/summary",
+        Some(&farm_key),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["products"], json!([]));
+
+    let (status, _, body) = qa_get(
+        &world,
+        "/stock-balances/totals",
+        Some(&stock_only),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid");
+    assert_eq!(body["error"]["field"], "product_id");
+    let (status, _, body) = qa_get(
+        &world,
+        &format!(
+            "/stock-balances/totals?product_id={soy_id}&own_stock=true&owner_id={}",
+            Uuid::now_v7()
+        ),
+        Some(&stock_only),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "own_stock");
+    let (status, _, body) = qa_get(
+        &world,
+        &format!("/stock-balances/totals?product_id={soy_id}"),
+        Some(&stock_only),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"],
+        json!({ "product_id": soy_id, "quantity": 0, "value": 0, "count": 0 })
+    );
+    let (status, _, body) = qa_get(
+        &world,
+        &format!("/stock-balances/totals?product_id={soy_id}"),
+        Some(&farm_key),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["count"], 0);
+    let (status, _, body) = qa_get(
+        &world,
+        "/stock-balances/totals?product_id=not-a-uuid",
+        Some(&stock_only),
+        None,
+        None,
+    )
+    .await;
+    assert!(status.is_client_error(), "{status} {body}");
+
+    let restricted = qa_get(
+        &world,
+        "/stock-balances/summary",
+        None,
+        None,
+        Some(merchant),
+    )
+    .await;
+    assert!(restricted.0.is_client_error(), "{restricted:?}");
+}

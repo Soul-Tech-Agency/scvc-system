@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::application::repositories::{
     AlertEffects, AlertGroup, AliasRepository, CountAction, DiscountAliasFilter, Outcome,
     ParticipantAliasFilter, ProductAliasFilter, Refusal, Registered, ScaleRepository, TicketFilter,
-    TicketFinish, TicketRepository,
+    TicketFinish, TicketGroup, TicketRepository, TicketTotals,
 };
 use crate::enterprise::entities::alias::ParticipantAliasParts;
 use crate::enterprise::entities::{
@@ -441,7 +441,9 @@ impl TicketRepository for FakeWeighing {
             .filter(|t| filter.from.is_none_or(|at| t.second_weighing_at() >= at))
             .filter(|t| filter.to.is_none_or(|at| t.second_weighing_at() < at))
             .filter(|t| filter.direction.is_none_or(|d| t.direction() == d))
-            .filter(|t| filter.stock_status.is_none_or(|s| t.stock().status == s))
+            .filter(|t| {
+                filter.stock_status.is_empty() || filter.stock_status.contains(&t.stock().status)
+            })
             .filter(|t| {
                 filter
                     .scale_code
@@ -477,6 +479,49 @@ impl TicketRepository for FakeWeighing {
             (b.second_weighing_at(), b.id()).cmp(&(a.second_weighing_at(), a.id()))
         });
         Ok(page(items, request))
+    }
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<TicketTotals, RepositoryError> {
+        let state = self.state();
+        let alive = || {
+            state
+                .tickets
+                .iter()
+                .filter(|t| t.company_id() == company_id && t.deleted_at().is_none())
+        };
+        let mut totals = TicketTotals::default();
+        for ticket in
+            alive().filter(|t| t.second_weighing_at() >= from && t.second_weighing_at() < to)
+        {
+            let product_id = state.links(ticket).product_id;
+            let key = (ticket.direction(), ticket.third_party(), product_id);
+            match totals
+                .groups
+                .iter_mut()
+                .find(|g| (g.direction, g.third_party, g.product_id) == key)
+            {
+                Some(group) => {
+                    group.count += 1;
+                    group.net_weight_kg += i64::from(ticket.net_weight_kg());
+                }
+                None => totals.groups.push(TicketGroup {
+                    direction: ticket.direction(),
+                    third_party: ticket.third_party(),
+                    product_id,
+                    count: 1,
+                    net_weight_kg: i64::from(ticket.net_weight_kg()),
+                }),
+            }
+        }
+        let count = |status| alive().filter(|t| t.stock().status == status).count() as i64;
+        totals.awaiting_links = count(StockStatus::AwaitingLinks);
+        totals.rejected = count(StockStatus::Rejected);
+        Ok(totals)
     }
 
     async fn register(

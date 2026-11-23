@@ -16,12 +16,28 @@ pub(crate) struct TicketFilter {
     pub(crate) to: Option<DateTime<Utc>>,
     pub(crate) scale_code: Option<String>,
     pub(crate) direction: Option<Direction>,
-    pub(crate) stock_status: Option<StockStatus>,
+    pub(crate) stock_status: Vec<StockStatus>,
     pub(crate) product_alias_id: Option<Uuid>,
     pub(crate) participant_alias_id: Option<Uuid>,
     pub(crate) product_id: Option<Uuid>,
     pub(crate) partner_id: Option<Uuid>,
     pub(crate) partner_type: Option<PartnerType>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TicketGroup {
+    pub(crate) direction: Direction,
+    pub(crate) third_party: bool,
+    pub(crate) product_id: Option<Uuid>,
+    pub(crate) count: i64,
+    pub(crate) net_weight_kg: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TicketTotals {
+    pub(crate) groups: Vec<TicketGroup>,
+    pub(crate) awaiting_links: i64,
+    pub(crate) rejected: i64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +83,12 @@ pub(crate) trait TicketRepository: Send + Sync {
         filter: &TicketFilter,
         page: &PageRequest,
     ) -> Result<Page<Ticket>, RepositoryError>;
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<TicketTotals, RepositoryError>;
     async fn register(
         &self,
         draft: &TicketDraft,

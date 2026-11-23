@@ -3,19 +3,15 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeInventory, paginate};
-use crate::application::repositories::{StockBalanceFilter, StockBalanceRepository};
+use crate::application::repositories::{
+    ProductStock, StockBalanceFilter, StockBalanceRepository, StockTotals,
+};
 use crate::enterprise::entities::StockBalance;
 
-#[async_trait]
-impl StockBalanceRepository for FakeInventory {
-    async fn list(
-        &self,
-        company_id: Uuid,
-        filter: &StockBalanceFilter,
-        page: &PageRequest,
-    ) -> Result<Page<StockBalance>, RepositoryError> {
+impl FakeInventory {
+    fn filtered(&self, company_id: Uuid, filter: &StockBalanceFilter) -> Vec<StockBalance> {
         let state = self.state();
-        let mut balances: Vec<StockBalance> = state
+        state
             .balances
             .iter()
             .filter(|(a, _)| a.company_id == company_id)
@@ -51,8 +47,66 @@ impl StockBalanceRepository for FakeInventory {
                     grain: product.category().is_grain(),
                 })
             })
-            .collect();
+            .collect()
+    }
+}
+
+#[async_trait]
+impl StockBalanceRepository for FakeInventory {
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &StockBalanceFilter,
+        page: &PageRequest,
+    ) -> Result<Page<StockBalance>, RepositoryError> {
+        let mut balances = self.filtered(company_id, filter);
         balances.sort_by_key(|b| (b.product_id, b.owner_id, b.harvest_id));
         Ok(paginate(balances, page))
+    }
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        filter: &StockBalanceFilter,
+    ) -> Result<StockTotals, RepositoryError> {
+        let balances = self.filtered(company_id, filter);
+        Ok(StockTotals {
+            quantity: balances.iter().map(|b| b.quantity).sum(),
+            value: balances.iter().map(|b| b.value).sum(),
+            count: balances.len() as i64,
+        })
+    }
+
+    async fn summary(&self, company_id: Uuid) -> Result<Vec<ProductStock>, RepositoryError> {
+        let state = self.state();
+        let mut products: Vec<ProductStock> = state
+            .products
+            .iter()
+            .filter(|p| {
+                p.company_id() == company_id && p.category().is_grain() && p.deleted_at().is_none()
+            })
+            .map(|p| {
+                let balances: Vec<(Option<Uuid>, i64)> = state
+                    .balances
+                    .iter()
+                    .filter(|(a, _)| a.company_id == company_id && a.product_id == p.id())
+                    .map(|(a, b)| (a.owner_id, b.quantity))
+                    .collect();
+                let sum = |keep: &dyn Fn(&(Option<Uuid>, i64)) -> bool| {
+                    balances.iter().filter(|b| keep(b)).map(|b| b.1).sum()
+                };
+                ProductStock {
+                    product_id: p.id(),
+                    product_name: p.name().to_string(),
+                    total: sum(&|_| true),
+                    own: sum(&|b| b.0.is_none()),
+                    partners: sum(&|b| b.0.is_some()),
+                    partners_owing: sum(&|b| b.0.is_some() && b.1 < 0),
+                }
+            })
+            .collect();
+        products
+            .sort_by(|a, b| (&a.product_name, a.product_id).cmp(&(&b.product_name, b.product_id)));
+        Ok(products)
     }
 }

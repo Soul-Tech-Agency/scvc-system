@@ -6,7 +6,7 @@
 - **Users:** the owner (balances), the office clerk (registers bank fees, deposits, cash spending; transfers; checks the statement against the bank).
 - **Routes:** accounts `/financeiro/contas`; one account's transactions `/financeiro/contas/[id]`; all transactions `/financeiro/contas/lancamentos`. Assumed, A2. Menu: Financeiro > Contas e lançamentos, owner or `account:read` (the transactions tab also needs `transaction:read`). Both company kinds.
 - **API:** `GET /accounts?page&per_page` (ordered by name), `POST /accounts`, `GET/PATCH/DELETE /accounts/{id}`, `POST /accounts/{id}/transfer` (`to_account_id`, `amount`, `occurred_on`, `description`); `GET /transactions?page&per_page&account_id&from&to&direction&category_id` (dates, inclusive), `POST /transactions`, `GET/DELETE /transactions/{id}`. `POST /accounts/{id}/purge` (owner only, account without transactions; 200 with the purged `AccountData`): "Apagar definitivamente" (Q49, decided U-B 2026-11-23).
-- `AccountData`: `id`, `name`, `kind` (`bank`, `cash`), `bank` (`bank_code`, `branch`, `number`; null for cash), `opening_balance`, `opening_on`, `balance` (computed), `created_at`, `deleted_at`. `TransactionData`: `id`, `account_id`, `direction` (`in`, `out`), `amount`, `occurred_on`, `description`, `origin` (`manual`, `settlement`, `transfer`), `origin_id`, `category_id` (manual only), `created_at`, `deleted_at`.
+- `AccountData`: `id`, `name`, `kind` (`bank`, `cash`), `bank` (`bank_code`, `branch`, `number`; null for cash), `opening_balance`, `opening_on`, `balance` (computed), `has_transactions` (bool: true when the account has any transaction, removed ones included; the rule of the edit lock and of purge), `created_at`, `deleted_at`. `TransactionData`: `id`, `account_id`, `direction` (`in`, `out`), `amount`, `occurred_on`, `description`, `origin` (`manual`, `settlement`, `transfer`), `origin_id`, `category_id` (manual only), `created_at`, `deleted_at`.
 
 ## Accounts `/financeiro/contas`
 
@@ -40,7 +40,7 @@ Contas e lançamentos                         [Transferir] [+ Nova conta]
 | Saldo inicial | `MoneyInput` accepting a minus sign | yes | R$ 0,00 | "Informe o saldo inicial. Pode ser zero ou negativo." | `opening_balance` |
 | Data do saldo inicial | `DateInput` | yes | today | "Informe a data." Help: "Lançamentos não podem ter data anterior a esta." | `opening_on` |
 
-- Edit ("Editar conta", "Salvar"): Nome and bank details always; Tipo, Saldo inicial, and Data do saldo inicial only while the account has no transactions (`GET /transactions?account_id=&per_page=1` total 0), else read-only with the lock icon and "Não pode ser alterado depois do primeiro lançamento.".
+- Edit ("Editar conta", "Salvar"): Nome and bank details always; Tipo, Saldo inicial, and Data do saldo inicial only while `has_transactions` is false, else read-only with the lock icon and "Não pode ser alterado depois do primeiro lançamento.".
 - Toasts: "Conta cadastrada.", "Conta salva.", "Conta excluída.", "Conta apagada." (purge)
 - Excluir: `ConfirmDialog` level 1, "Excluir a conta {nome}?" / "Só é possível excluir uma conta com saldo zero. Os lançamentos continuam no histórico." (**proposed copy**). An account with a non-zero balance hides "Excluir" and shows a muted line in its detail: "Para excluir, zere o saldo com uma transferência."
 
@@ -48,15 +48,15 @@ Contas e lançamentos                         [Transferir] [+ Nova conta]
 
 Texts final: approved by the user as written (decisions 2026-11-23, "Account purge texts").
 
-- **Who and when:** only when `role` is `owner` in `GET /me/membership` (no permission grants it), and only for an account without transactions, known by `GET /transactions?account_id={id}&per_page=1` with `total` 0 (the same query as the edit lock above). It is the way to get rid of an account created by mistake with a non-zero opening balance, which "Excluir" can't remove. Hidden otherwise (no disabled twin).
-- **Where:** the row menu of `/financeiro/contas` (the transactions count is fetched when the menu opens; while it loads the item shows a spinner and is not clickable) and "Mais ações" on `/financeiro/contas/[id]`.
+- **Who and when:** only when `role` is `owner` in `GET /me/membership` (no permission grants it), and only when the account's `has_transactions` is false (the same field as the edit lock above). It is the way to get rid of an account created by mistake with a non-zero opening balance, which "Excluir" can't remove. Hidden otherwise (no disabled twin).
+- **Where:** the row menu of `/financeiro/contas` (from the list's `AccountData`, no extra request) and "Mais ações" on `/financeiro/contas/[id]`.
 - **Dialog:** `ConfirmDialog` level 2 (5.5), type the account's name to enable the button:
   - Title: "Apagar a conta {nome} para sempre?"
   - Description: "A conta e o saldo inicial dela são apagados. Use para uma conta cadastrada por engano. Esta ação não pode ser desfeita."
   - Input label: "Digite {nome} para confirmar" (exact match, case and spaces as shown; trimmed).
   - Buttons: "Cancelar" (focused) / "Apagar definitivamente" (`destructive`, disabled until the name matches, then disabled while the request runs). Escape doesn't close it (5.4).
 - `POST /accounts/{id}/purge`. 200: toast "Conta apagada."; accounts and transactions queries invalidated; from the account page, go to `/financeiro/contas`.
-- 422 `account_has_transactions` (a transaction exists, even one already removed, which the list doesn't show): `Alert` in the dialog with the API's message, "A conta tem lançamentos e não pode ser apagada.", plus the line "Para tirá-la da lista, use Excluir com o saldo zerado."; the button stays disabled.
+- 422 `account_has_transactions` (a transaction was registered after the account was loaded): `Alert` in the dialog with the API's message, "A conta tem lançamentos e não pode ser apagada.", plus the line "Para tirá-la da lista, use Excluir com o saldo zerado."; the button stays disabled; accounts are refetched, so the action disappears.
 
 ## Transactions `/financeiro/contas/[id]` and the "Lançamentos" tab
 
