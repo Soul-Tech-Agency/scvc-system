@@ -212,7 +212,7 @@ Actions on one's own user don't depend on company permissions.
 | get_own | the member themselves (users only) | `GetOwnMembershipUseCase`: the caller's own role, effective permissions, and company kind; see The member's own membership |
 | update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules; cannot leave the company without an owner (`DomainError::Rule` with code `last_owner`, "A empresa precisa ter pelo menos um dono.") |
 | remove | owner or `member:delete` | cannot leave the company without an owner (`last_owner`, as in `update`); any member can remove their own membership (leave the company), as long as they aren't the last owner; publishes `MemberRemoved` |
-| purge | owner only | same rules as `remove`; publishes `MemberRemoved`, also for a member already removed |
+| purge | owner only | same rules as `remove`; publishes `MemberRemoved` only when the membership it purges is still active; purging an already removed membership publishes nothing (decided 2026-11-23, AC-35: the layout goes with the membership being ended; the earlier remove already published it, and a user re-admitted since keeps their layout) |
 
 ### Partner
 
@@ -365,7 +365,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserRemoved` | after user `remove` | `user_id` | `auth` (ends sessions) |
 | `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions and codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
 | `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
-| `MemberRemoved` | after member `remove` (by an owner, by `member:delete`, or the member leaving) and member `purge`, and after user `remove` once per membership it removes, in the same transaction; a purge of an already removed member publishes it again | `company_id`, `user_id` | `dashboard` (deletes the member's layout in that company) |
+| `MemberRemoved` | after member `remove` (by an owner, by `member:delete`, or the member leaving) and member `purge` of a membership still active, and after user `remove` once per membership it removes, in the same transaction; a purge of an already removed membership publishes nothing | `company_id`, `user_id` | `dashboard` (deletes the member's layout in that company) |
 | `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
 | `UserPurgeRequested` | after user `request_purge` | `purge_request_id`, `user_id`, `channel`, `destination` (the user's e-mail or phone) | `auth` (sends the confirmation code) |
 | `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |
