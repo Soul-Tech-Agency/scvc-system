@@ -468,3 +468,7 @@ Options: (a) "Margem bruta" with help, net margin later under #21; (b) "Margem".
 - **U-A / Q48, default account in "Dar baixa":** (b) the browser remembers the last account used on that computer; no API change; lost when browser data is cleared; an accepted exception to design-system rule 5.2. Rejected: (a) no default; (c) per-user default stored by the API.
 - **U-B / Q49, purge of titles and accounts on screens:** (b) accounts only (owner, account without transactions, `POST /accounts/{id}/purge`); titles keep "Excluir". Rejected: (a) both; (c) neither.
 - Canonical: `frontend/docs/design/design-system.md` section 12, `settlements.md`, `accounts.md` (Product Designer updates).
+
+## 2026-11-23 — Account purge texts (user approved as proposed)
+
+The pt-BR texts of "Apagar definitivamente" in `frontend/docs/design/screens/finance/accounts.md` (action, dialog title and body, typed confirmation, toast, extra line on `account_has_transactions`) are approved as written by the Product Designer. Canonical: `accounts.md` (designer marks them final).
