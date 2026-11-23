@@ -5,7 +5,7 @@
 - **Purpose:** the company's bank accounts and cash (caixa) with their balances, every money in and out of each (lançamentos: manual ones, the ones baixas create, and transfers between accounts), and the transfer between two accounts.
 - **Users:** the owner (balances), the office clerk (registers bank fees, deposits, cash spending; transfers; checks the statement against the bank).
 - **Routes:** accounts `/financeiro/contas`; one account's transactions `/financeiro/contas/[id]`; all transactions `/financeiro/contas/lancamentos`. Assumed, A2. Menu: Financeiro > Contas e lançamentos, owner or `account:read` (the transactions tab also needs `transaction:read`). Both company kinds.
-- **API:** `GET /accounts?page&per_page` (ordered by name), `POST /accounts`, `GET/PATCH/DELETE /accounts/{id}`, `POST /accounts/{id}/transfer` (`to_account_id`, `amount`, `occurred_on`, `description`); `GET /transactions?page&per_page&account_id&from&to&direction&category_id` (dates, inclusive), `POST /transactions`, `GET/DELETE /transactions/{id}`. `POST /accounts/{id}/purge`: Q49.
+- **API:** `GET /accounts?page&per_page` (ordered by name), `POST /accounts`, `GET/PATCH/DELETE /accounts/{id}`, `POST /accounts/{id}/transfer` (`to_account_id`, `amount`, `occurred_on`, `description`); `GET /transactions?page&per_page&account_id&from&to&direction&category_id` (dates, inclusive), `POST /transactions`, `GET/DELETE /transactions/{id}`. `POST /accounts/{id}/purge` (owner only, account without transactions; 200 with the purged `AccountData`): "Apagar definitivamente" (Q49, decided U-B 2026-11-23).
 - `AccountData`: `id`, `name`, `kind` (`bank`, `cash`), `bank` (`bank_code`, `branch`, `number`; null for cash), `opening_balance`, `opening_on`, `balance` (computed), `created_at`, `deleted_at`. `TransactionData`: `id`, `account_id`, `direction` (`in`, `out`), `amount`, `occurred_on`, `description`, `origin` (`manual`, `settlement`, `transfer`), `origin_id`, `category_id` (manual only), `created_at`, `deleted_at`.
 
 ## Accounts `/financeiro/contas`
@@ -25,7 +25,7 @@ Contas e lançamentos                         [Transferir] [+ Nova conta]
 
 - A short list (few accounts): fetched with `per_page=100`, no pagination bar while `total` ≤ 100; the footer "Total" sums all balances (whole list on the client is the whole set, so this is a real total).
 - **Columns:** Conta (link to `/financeiro/contas/[id]`), Tipo (badge), Banco / agência / conta (`bank_code · branch · number`, monospace digits; `–` for cash), Saldo (R$) (`balance`; negative in `text-destructive` with the minus sign), row actions.
-- **Row actions:** "Ver lançamentos", "Novo lançamento" (`transaction:create`), "Transferir desta conta" (`transaction:create`), "Editar" (`account:update`), "Excluir" (`account:delete`, destructive).
+- **Row actions:** "Ver lançamentos", "Novo lançamento" (`transaction:create`), "Transferir desta conta" (`transaction:create`), "Editar" (`account:update`), "Excluir" (`account:delete`, destructive), "Apagar definitivamente" (owner only, destructive; only for an account without transactions, see below).
 - **`base`:** cards: name, kind badge, balance `text-lg`.
 
 ### Account form (`ResponsiveDialog`, 28rem)
@@ -41,8 +41,20 @@ Contas e lançamentos                         [Transferir] [+ Nova conta]
 | Data do saldo inicial | `DateInput` | yes | today | "Informe a data." Help: "Lançamentos não podem ter data anterior a esta." | `opening_on` |
 
 - Edit ("Editar conta", "Salvar"): Nome and bank details always; Tipo, Saldo inicial, and Data do saldo inicial only while the account has no transactions (`GET /transactions?account_id=&per_page=1` total 0), else read-only with the lock icon and "Não pode ser alterado depois do primeiro lançamento.".
-- Toasts: "Conta cadastrada.", "Conta salva.", "Conta excluída."
+- Toasts: "Conta cadastrada.", "Conta salva.", "Conta excluída.", "Conta apagada." (purge)
 - Excluir: `ConfirmDialog` level 1, "Excluir a conta {nome}?" / "Só é possível excluir uma conta com saldo zero. Os lançamentos continuam no histórico." (**proposed copy**). An account with a non-zero balance hides "Excluir" and shows a muted line in its detail: "Para excluir, zere o saldo com uma transferência."
+
+### Apagar definitivamente (owner, account without transactions; U-B, Q49)
+
+- **Who and when:** only when `role` is `owner` in `GET /me/membership` (no permission grants it), and only for an account without transactions, known by `GET /transactions?account_id={id}&per_page=1` with `total` 0 (the same query as the edit lock above). It is the way to get rid of an account created by mistake with a non-zero opening balance, which "Excluir" can't remove. Hidden otherwise (no disabled twin).
+- **Where:** the row menu of `/financeiro/contas` (the transactions count is fetched when the menu opens; while it loads the item shows a spinner and is not clickable) and "Mais ações" on `/financeiro/contas/[id]`.
+- **Dialog:** `ConfirmDialog` level 2 (5.5), type the account's name to enable the button:
+  - Title: "Apagar a conta {nome} para sempre?"
+  - Description: "A conta e o saldo inicial dela são apagados. Use para uma conta cadastrada por engano. Esta ação não pode ser desfeita."
+  - Input label: "Digite {nome} para confirmar" (exact match, case and spaces as shown; trimmed).
+  - Buttons: "Cancelar" (focused) / "Apagar definitivamente" (`destructive`, disabled until the name matches, then disabled while the request runs). Escape doesn't close it (5.4).
+- `POST /accounts/{id}/purge`. 200: toast "Conta apagada."; accounts and transactions queries invalidated; from the account page, go to `/financeiro/contas`.
+- 422 `account_has_transactions` (a transaction exists, even one already removed, which the list doesn't show): `Alert` in the dialog with the API's message, "A conta tem lançamentos e não pode ser apagada.", plus the line "Para tirá-la da lista, use Excluir com o saldo zerado." (**provisional**); the button stays disabled.
 
 ## Transactions `/financeiro/contas/[id]` and the "Lançamentos" tab
 
@@ -101,6 +113,7 @@ Primary "Registrar lançamento"; secondary "Registrar e adicionar outro" (keeps 
 | 422 `invalid` + `field` (`name`, `kind`, `bank.bank_code`, `bank.branch`, `bank.number`, `opening_balance`, `opening_on`, `account_id`, `to_account_id`, `amount`, `occurred_on`, `description`, `direction`, `category_id`) | under the field |
 | 422 `name_in_use` | under Nome |
 | 422 `account_has_balance` (remove) | toast with the message |
+| 422 `account_has_transactions` (purge) | `Alert` in the purge dialog (above) |
 | 422 `transaction_before_opening` | under Data |
 | 422 `category_kind_mismatch` | under Categoria |
 | 422 `transaction_from_settlement` | toast + action "Ver baixa" |
@@ -129,8 +142,8 @@ Primary "Registrar lançamento"; secondary "Registrar e adicionar outro" (keeps 
 
 ## Acceptance criteria covered
 
-No feature spec. Follows `crates/finance/CLAUDE.md` Account and Transaction: name unique; bank details only for Banco; balance computed; kind, opening balance, and opening date fixed after the first transaction; remove only with zero balance; transfer as two transactions; a manual transaction has a category of its direction's kind; not before `opening_on`; a baixa's transaction is removed only with the baixa; a transfer side removes both.
+No feature spec. Follows `crates/finance/CLAUDE.md` Account and Transaction: name unique; bank details only for Banco; balance computed; kind, opening balance, and opening date fixed after the first transaction; remove only with zero balance; purge by the owner only, for an account without transactions (U-B); transfer as two transactions; a manual transaction has a category of its direction's kind; not before `opening_on`; a baixa's transaction is removed only with the baixa; a transfer side removes both.
 
 ## Questions
 
-Q43 (category of a baixa's transaction), Q45 (running balance / statement), Q49 (purge of accounts), board question 34 (descriptions as personal data).
+Q43 (category of a baixa's transaction), Q45 (running balance / statement), board question 34 (descriptions as personal data). Q49 decided (U-B, 2026-11-23): purge of accounts, above.

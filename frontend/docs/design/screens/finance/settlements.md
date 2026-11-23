@@ -31,7 +31,7 @@ Data da baixa       [21/11/2026]
 | Juros e multa | `MoneyInput`, label "Juros e multa (opcional)" | no | 0 | "O valor não pode ser negativo." | `interest` |
 | Desconto | `MoneyInput`, label "Desconto (opcional)" | no | 0 | "O valor não pode ser negativo." | `discount` |
 | Total | read-only, live: Valor + Juros − Desconto, with "(sai da conta)" for a payable and "(entra na conta)" for a receivable | | | "O total precisa ser maior que zero." | (computed) |
-| Conta | `Select` of accounts (`GET /accounts`; name, kind, balance) | yes | none (defaults come from the API or the URL only, 5.2; Q48 for a default account) | "Escolha a conta." | `account_id` |
+| Conta | `Select` of accounts (`GET /accounts`; name, kind, balance) | yes | the last account used in a baixa on this computer, when it is still in the list (below); else none | "Escolha a conta." | `account_id` |
 | Data da baixa | `DateInput` | yes | today | "Informe a data." | `settled_on` |
 
 - Title and primary label by kind: "Dar baixa" / "Registrar pagamento" for a payable, "Registrar recebimento" for a receivable.
@@ -39,6 +39,14 @@ Data da baixa       [21/11/2026]
 - Partial payment is allowed: a value below what the installment owes leaves it "Parcial"; the dialog says under the value: "Fica faltando R$ {resto}." (`aria-live="polite"`).
 - On submit success: toast "Pagamento registrado." / "Recebimento registrado.", dialog closes, title, titles list, account, and transactions queries are invalidated.
 - **Keyboard:** the dialog opens with focus on Valor; Enter submits.
+
+### Last used account (U-A, Q48: accepted exception to design-system 5.2)
+
+- After a baixa is registered (201), the browser keeps its `account_id` in `localStorage` under `finance.settlement.last_account.{user_id}.{company_id}` (`user_id` from `GET /me`, `company_id` the active company): one value per user and company on that computer. Only the id is stored, nothing else.
+- When the dialog opens, Conta is preselected with that id only if it is among the accounts of `GET /accounts` (not removed); else Conta stays empty and the key is deleted. No message either way.
+- Payables and receivables share the same remembered account. The clerk can always change it; the value saved is the one of the last successful baixa (a failed or canceled dialog changes nothing).
+- Nothing on the API: the default is lost when browser data is cleared, on another computer, or in a private window. Reading or writing `localStorage` is wrapped so that a failure behaves as "no default".
+- The over-balance warning and the balance shown beside Conta work the same for a preselected account.
 
 ## List `/financeiro/baixas`
 
@@ -107,4 +115,4 @@ No feature spec. Follows `crates/finance/CLAUDE.md` Settlement: amount > 0 and a
 
 ## Questions
 
-Q42 (title names in the list), Q48 (default account), board question 41.
+Q42 (title names in the list), board question 41. Q48 decided (U-A, 2026-11-23): last used account, above.
