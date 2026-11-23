@@ -83,6 +83,7 @@ pub(crate) struct AccountData {
     opening_balance: i64,
     opening_on: NaiveDate,
     balance: i64,
+    has_transactions: bool,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -102,6 +103,7 @@ impl From<&AccountView> for AccountData {
             opening_balance: account.opening_balance(),
             opening_on: account.opening_on(),
             balance: view.balance,
+            has_transactions: view.has_transactions,
             created_at: account.created_at(),
             deleted_at: account.deleted_at(),
         }

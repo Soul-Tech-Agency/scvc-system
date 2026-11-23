@@ -26,6 +26,6 @@ pub(crate) use purchase_repository::{CommercialFilter, PurchaseRepository};
 pub(crate) use sale_repository::SaleRepository;
 pub(crate) use settings_repository::SettingsRepository;
 pub(crate) use settlement_repository::{SettlementFilter, SettlementRepository};
-pub(crate) use title_repository::{TitleFilter, TitleRepository};
+pub(crate) use title_repository::{DueTotal, DueTotals, TitleFilter, TitleRepository, TitleTotals};
 pub(crate) use transaction_repository::{TransactionFilter, TransactionRepository};
 pub(crate) use withdrawal_repository::WithdrawalRepository;

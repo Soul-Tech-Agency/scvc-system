@@ -5,8 +5,8 @@ use uuid::Uuid;
 
 use super::{account, action, conflict, date, done, title};
 use crate::application::repositories::{
-    CategoryRepository, SettlementFilter, SettlementRepository, TitleChange, TitleFilter,
-    TitleRepository, TransactionFilter, TransactionRepository,
+    CategoryRepository, DueTotal, DueTotals, SettlementFilter, SettlementRepository, TitleChange,
+    TitleFilter, TitleRepository, TitleTotals, TransactionFilter, TransactionRepository,
 };
 use crate::enterprise::entities::{Settlement, Transaction, TransactionDraft};
 use crate::enterprise::value_objects::{
@@ -218,6 +218,51 @@ async fn the_list_orders_by_next_due_date_and_filters(pool: PgPool) {
         })
         .await,
         vec![late.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            ids: Some(vec![paid.id(), late.id(), Uuid::now_v7()]),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![late.id(), paid.id()]
+    );
+    assert_eq!(
+        page(TitleFilter {
+            ids: Some(vec![late.id(), paid.id()]),
+            status: Some(TitleStatusFilter::Settled),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![paid.id()]
+    );
+    let other = title(
+        &pool,
+        Uuid::now_v7(),
+        TitleOrigin::Manual,
+        &[("2026-01-01", 10)],
+    )
+    .await;
+    let mut removed = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-01-01", 10)],
+    )
+    .await;
+    removed.discard(Utc::now()).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Remove(removed.clone()), &action(removed.id()))
+            .await,
+    );
+    assert_eq!(
+        page(TitleFilter {
+            ids: Some(vec![other.id(), removed.id(), early.id()]),
+            ..TitleFilter::default()
+        })
+        .await,
+        vec![early.id()]
     );
 }
 
@@ -720,4 +765,121 @@ async fn a_receivable_baixa_is_in_and_follows_its_title_category(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(stored_column, None);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_summary_sums_what_is_still_owed_by_due_date_and_kind(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let today = date("2026-11-23");
+    let until = date("2026-11-30");
+    title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[
+            ("2026-10-01", 1_000),
+            ("2026-11-22", 500),
+            ("2026-11-23", 250),
+            ("2026-11-24", 100),
+            ("2026-11-30", 50),
+            ("2026-12-01", 9_999),
+        ],
+    )
+    .await;
+    let mut partial = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-11-20", 1_000), ("2026-11-23", 300)],
+    )
+    .await;
+    partial.settle(1, 400).unwrap();
+    partial.settle(2, 300).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(partial.clone()), &action(partial.id()))
+            .await,
+    );
+    let mut removed = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-11-23", 7_000)],
+    )
+    .await;
+    removed.discard(Utc::now()).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Remove(removed.clone()), &action(removed.id()))
+            .await,
+    );
+    title(
+        &pool,
+        Uuid::now_v7(),
+        TitleOrigin::Manual,
+        &[("2026-11-22", 123)],
+    )
+    .await;
+    let receivable = crate::enterprise::entities::Title::new(
+        company_id,
+        crate::enterprise::entities::TitleDraft {
+            kind: crate::enterprise::value_objects::TitleKind::Receivable,
+            partner_id: Uuid::now_v7(),
+            description: "Venda".into(),
+            category_id: partial.category_id(),
+            origin: TitleOrigin::Manual,
+            installments: vec![(date("2026-11-23"), 800), (date("2026-11-25"), 200)],
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    done(
+        titles
+            .save(
+                &TitleChange::Insert(receivable.clone()),
+                &action(receivable.id()),
+            )
+            .await,
+    );
+
+    let totals = titles.summarize(company_id, today, until).await.unwrap();
+    let empty = titles
+        .summarize(Uuid::now_v7(), today, until)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        totals.payable,
+        DueTotals {
+            overdue: DueTotal {
+                count: 3,
+                amount: 2_100
+            },
+            due_today: DueTotal {
+                count: 1,
+                amount: 250
+            },
+            next_7_days: DueTotal {
+                count: 2,
+                amount: 150
+            },
+        }
+    );
+    assert_eq!(
+        totals.receivable,
+        DueTotals {
+            overdue: DueTotal::default(),
+            due_today: DueTotal {
+                count: 1,
+                amount: 800
+            },
+            next_7_days: DueTotal {
+                count: 1,
+                amount: 200
+            },
+        }
+    );
+    assert_eq!(empty, TitleTotals::default());
 }

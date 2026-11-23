@@ -1,7 +1,9 @@
 use axum::extract::State;
+use axum::http::header;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -9,6 +11,7 @@ use uuid::Uuid;
 use super::{PageQuery, State as PartyState};
 use crate::application::repositories::MemberDetails;
 use crate::application::usecases::member::get::GetMemberRequest;
+use crate::application::usecases::member::get_own::{GetOwnMembershipRequest, OwnMembership};
 use crate::application::usecases::member::list::ListMembersRequest;
 use crate::application::usecases::member::purge::PurgeMemberRequest;
 use crate::application::usecases::member::remove::RemoveMemberRequest;
@@ -97,6 +100,68 @@ impl MemberResponse {
 pub(crate) struct MemberListResponse {
     data: Vec<MemberData>,
     meta: PageMeta,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OwnMembershipData {
+    company_id: Uuid,
+    company_name: String,
+    company_kind: CompanyKind,
+    role: MemberRole,
+    permissions: Vec<String>,
+}
+
+impl From<OwnMembership> for OwnMembershipData {
+    fn from(membership: OwnMembership) -> Self {
+        Self {
+            company_id: membership.company_id,
+            company_name: membership.company_name,
+            company_kind: membership.company_kind,
+            role: membership.role.into(),
+            permissions: membership.permissions,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OwnMembershipResponse {
+    data: OwnMembershipData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/me/membership",
+    tag = "party",
+    responses(
+        (status = 200, description = "O vínculo do próprio usuário com a empresa ativa: papel, permissões efetivas (só as que valem para o tipo da empresa; para o dono, todas essas) e o tipo da empresa", body = OwnMembershipResponse,
+            headers(("Cache-Control" = String, description = "no-store"))),
+        (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
+        (status = 401, description = "Não autenticado", body = ErrorBody),
+        (status = 403, description = "Não é membro da empresa, ou chave de integração", body = ErrorBody),
+        (status = 500, description = "Erro interno", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub(crate) async fn get_own(
+    State(usecases): PartyState,
+    actor: Actor,
+) -> Result<
+    (
+        [(header::HeaderName, &'static str); 1],
+        ApiJson<OwnMembershipResponse>,
+    ),
+    UseCaseError,
+> {
+    let response = usecases
+        .get_own_membership
+        .handle(&actor, GetOwnMembershipRequest)
+        .await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        ApiJson(OwnMembershipResponse {
+            data: response.data.into(),
+        }),
+    ))
 }
 
 #[utoipa::path(

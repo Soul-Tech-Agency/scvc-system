@@ -10,6 +10,7 @@ use crate::enterprise::entities::Account;
 pub(crate) struct AccountView {
     pub(crate) account: Account,
     pub(crate) balance: i64,
+    pub(crate) has_transactions: bool,
 }
 
 #[async_trait]

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError, parse_ids};
 use uuid::Uuid;
 
 use crate::application::repositories::{TitleFilter, TitleRepository};
@@ -17,6 +17,7 @@ pub(crate) struct ListTitlesRequest {
     pub(crate) due_to: Option<NaiveDate>,
     pub(crate) origin: Option<String>,
     pub(crate) origin_id: Option<Uuid>,
+    pub(crate) ids: Option<String>,
     pub(crate) page: PageRequest,
 }
 
@@ -58,6 +59,7 @@ impl ListTitlesUseCase {
                 .map(TitleOrigin::parse_kind)
                 .transpose()?,
             origin_id: request.origin_id,
+            ids: parse_ids(request.ids.as_deref())?,
         };
         let page = self
             .title_repository
@@ -93,6 +95,7 @@ mod tests {
             due_to: None,
             origin: origin.map(str::to_string),
             origin_id: None,
+            ids: None,
             page: PageRequest::new(None, None).unwrap(),
         }
     }
@@ -169,5 +172,74 @@ mod tests {
             vec![early.id()]
         );
         assert_eq!(of_other_origin.meta.total, 0);
+    }
+
+    #[tokio::test]
+    async fn filters_by_ids_and_refuses_a_bad_list() {
+        let fake = FakeFinance::new();
+        let company_id = Uuid::now_v7();
+        let first = stored_title(
+            &fake,
+            company_id,
+            TitleOrigin::Manual,
+            &[("2020-05-01", 10)],
+        )
+        .await;
+        let second = stored_title(
+            &fake,
+            company_id,
+            TitleOrigin::Manual,
+            &[("2020-01-01", 10)],
+        )
+        .await;
+        let elsewhere = stored_title(
+            &fake,
+            Uuid::now_v7(),
+            TitleOrigin::Manual,
+            &[("2020-01-01", 10)],
+        )
+        .await;
+        let usecase = ListTitlesUseCase::new(fake.clone());
+
+        let found = usecase
+            .handle(
+                &owner(company_id),
+                ListTitlesRequest {
+                    ids: Some(format!("{}, {}", first.id(), elsewhere.id())),
+                    ..request(None, None)
+                },
+            )
+            .await
+            .unwrap();
+        let not_uuid = usecase
+            .handle(
+                &owner(company_id),
+                ListTitlesRequest {
+                    ids: Some(format!("{},abc", second.id())),
+                    ..request(None, None)
+                },
+            )
+            .await;
+        let too_many = usecase
+            .handle(
+                &owner(company_id),
+                ListTitlesRequest {
+                    ids: Some(
+                        (0..101)
+                            .map(|_| Uuid::now_v7().to_string())
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    ),
+                    ..request(None, None)
+                },
+            )
+            .await;
+
+        assert_eq!(
+            found.data.iter().map(Title::id).collect::<Vec<_>>(),
+            vec![first.id()]
+        );
+        assert_eq!(invalid_field(&not_uuid), Some("ids"));
+        assert_eq!(invalid_field(&too_many), Some("ids"));
     }
 }

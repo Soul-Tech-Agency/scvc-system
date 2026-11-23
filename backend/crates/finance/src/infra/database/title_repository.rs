@@ -9,7 +9,9 @@ use uuid::Uuid;
 
 use super::writes::write_title;
 use super::{corrupt, stale};
-use crate::application::repositories::{Outcome, TitleChange, TitleFilter, TitleRepository};
+use crate::application::repositories::{
+    DueTotal, DueTotals, Outcome, TitleChange, TitleFilter, TitleRepository, TitleTotals,
+};
 use crate::enterprise::entities::{Installment, Title};
 use crate::enterprise::value_objects::{TitleKind, TitleOrigin};
 
@@ -35,6 +37,36 @@ struct InstallmentRow {
     due_on: NaiveDate,
     amount: i64,
     settled: i64,
+}
+
+#[derive(FromRow)]
+struct TotalsRow {
+    kind: String,
+    overdue_count: i64,
+    overdue_amount: i64,
+    due_today_count: i64,
+    due_today_amount: i64,
+    next_7_days_count: i64,
+    next_7_days_amount: i64,
+}
+
+impl TotalsRow {
+    fn totals(&self) -> DueTotals {
+        DueTotals {
+            overdue: DueTotal {
+                count: self.overdue_count,
+                amount: self.overdue_amount,
+            },
+            due_today: DueTotal {
+                count: self.due_today_count,
+                amount: self.due_today_amount,
+            },
+            next_7_days: DueTotal {
+                count: self.next_7_days_count,
+                amount: self.next_7_days_amount,
+            },
+        }
+    }
 }
 
 macro_rules! columns {
@@ -69,14 +101,15 @@ macro_rules! filter {
          AND ($7::DATE IS NULL OR i.due_on >= $7)
          AND ($8::DATE IS NULL OR i.due_on <= $8)))
   AND ($9::TEXT IS NULL OR t.origin = $9)
-  AND ($10::UUID IS NULL OR t.origin_id = $10)"
+  AND ($10::UUID IS NULL OR t.origin_id = $10)
+  AND ($11::UUID[] IS NULL OR t.id = ANY($11))"
     };
 }
 
 const LIST: &str = concat!(
     columns!(),
     filter!(),
-    " ORDER BY t.next_due_on ASC NULLS LAST, t.id LIMIT $11 OFFSET $12"
+    " ORDER BY t.next_due_on ASC NULLS LAST, t.id LIMIT $12 OFFSET $13"
 );
 
 const COUNT: &str = concat!("SELECT count(*) FROM finance.titles t", filter!());
@@ -84,6 +117,21 @@ const COUNT: &str = concat!("SELECT count(*) FROM finance.titles t", filter!());
 const INSTALLMENTS: &str = "
 SELECT title_id, number, due_on, amount, settled FROM finance.installments
 WHERE title_id = ANY($1) ORDER BY title_id, number";
+
+const SUMMARIZE: &str = "
+SELECT t.kind,
+  count(*) FILTER (WHERE i.due_on < $2)::BIGINT AS overdue_count,
+  coalesce(sum(i.amount - i.settled) FILTER (WHERE i.due_on < $2), 0)::BIGINT AS overdue_amount,
+  count(*) FILTER (WHERE i.due_on = $2)::BIGINT AS due_today_count,
+  coalesce(sum(i.amount - i.settled) FILTER (WHERE i.due_on = $2), 0)::BIGINT AS due_today_amount,
+  count(*) FILTER (WHERE i.due_on > $2)::BIGINT AS next_7_days_count,
+  coalesce(sum(i.amount - i.settled) FILTER (WHERE i.due_on > $2), 0)::BIGINT AS next_7_days_amount
+FROM finance.titles t
+JOIN finance.installments i ON i.company_id = t.company_id AND i.title_id = t.id
+WHERE t.company_id = $1 AND t.deleted_at IS NULL
+  AND t.next_due_on IS NOT NULL AND t.next_due_on <= $3
+  AND i.settled < i.amount AND i.due_on <= $3
+GROUP BY t.kind";
 
 const LOCK_VERSION: &str = "
 SELECT id FROM finance.titles WHERE company_id = $1 AND id = $2 AND version = $3 FOR UPDATE";
@@ -226,6 +274,7 @@ impl TitleRepository for PgTitleRepository {
             .bind(filter.due_to)
             .bind(filter.origin)
             .bind(filter.origin_id)
+            .bind(filter.ids.as_deref())
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&mut *conn)
@@ -242,10 +291,34 @@ impl TitleRepository for PgTitleRepository {
             .bind(filter.due_to)
             .bind(filter.origin)
             .bind(filter.origin_id)
+            .bind(filter.ids.as_deref())
             .fetch_one(&mut *conn)
             .await?;
         let items = load_titles(&mut conn, rows).await?;
         Ok(Page { items, total })
+    }
+
+    async fn summarize(
+        &self,
+        company_id: Uuid,
+        today: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<TitleTotals, RepositoryError> {
+        let rows = sqlx::query_as::<_, TotalsRow>(SUMMARIZE)
+            .persistent(false)
+            .bind(company_id)
+            .bind(today)
+            .bind(until)
+            .fetch_all(&self.pool)
+            .await?;
+        let mut totals = TitleTotals::default();
+        for row in rows {
+            match TitleKind::parse(&row.kind).map_err(corrupt)? {
+                TitleKind::Payable => totals.payable = row.totals(),
+                TitleKind::Receivable => totals.receivable = row.totals(),
+            }
+        }
+        Ok(totals)
     }
 
     async fn save(
