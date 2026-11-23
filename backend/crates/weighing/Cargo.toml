@@ -9,6 +9,7 @@ shared_kernel = { workspace = true, features = ["postgres", "http"] }
 async-trait.workspace = true
 axum.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
