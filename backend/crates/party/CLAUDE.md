@@ -177,7 +177,7 @@ Actions on one's own user don't depend on company permissions.
 | get | the user themselves | with their purge request `Scheduled`, if any (`purge_at`), for the frontend's banner |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
-| remove | the user themselves | blocked if they are the only owner of any company, including a removed company not yet purged: `DomainError::Rule` with code `sole_owner` ("Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta.", with every such company's name when there are several); also removes their memberships; publishes `UserRemoved` |
+| remove | the user themselves | blocked if they are the only owner of any company, including a removed company not yet purged: `DomainError::Rule` with code `sole_owner` ("Você é o único dono da empresa {nome}. Defina outro dono antes de excluir sua conta.", with every such company's name when there are several); also removes their memberships; publishes `UserRemoved` and, in the same transaction, one `MemberRemoved` per membership it removes (decided 2026-11-23, home dashboard AC-35: a member's dashboard of a company goes with the membership) |
 | request_purge | the user themselves | `RequestUserPurgeUseCase`, `POST /me/purge` (202); see Purging one's own account |
 | cancel_purge | the user themselves | `CancelUserPurgeUseCase`, `POST /me/purge/cancel`; see Purging one's own account |
 | confirm_purge | `System` only | `ConfirmUserPurgeUseCase`, called by the `UserPurgeConfirmed` subscriber; schedules the purge |
@@ -365,7 +365,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserRemoved` | after user `remove` | `user_id` | `auth` (ends sessions) |
 | `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions and codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
 | `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
-| `MemberRemoved` | after member `remove` (by an owner, by `member:delete`, or the member leaving) and member `purge`, in the same transaction; a purge of an already removed member publishes it again | `company_id`, `user_id` | `dashboard` (deletes the member's layout in that company) |
+| `MemberRemoved` | after member `remove` (by an owner, by `member:delete`, or the member leaving) and member `purge`, and after user `remove` once per membership it removes, in the same transaction; a purge of an already removed member publishes it again | `company_id`, `user_id` | `dashboard` (deletes the member's layout in that company) |
 | `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
 | `UserPurgeRequested` | after user `request_purge` | `purge_request_id`, `user_id`, `channel`, `destination` (the user's e-mail or phone) | `auth` (sends the confirmation code) |
 | `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |
