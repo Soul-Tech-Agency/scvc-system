@@ -1565,3 +1565,482 @@ async fn qa_dashboard_summaries_follow_the_company_kind_and_the_key_permissions(
     .await;
     assert!(restricted.0.is_client_error(), "{restricted:?}");
 }
+
+async fn qa_company(world: &World, session: &str, name: &str, document: &str, kind: &str) -> Uuid {
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/companies",
+            Some(session),
+            None,
+            Some(json!({ "name": name, "document": document, "kind": kind })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+async fn qa_join(world: &World, company: Uuid, user: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO party.members (id, company_id, user_id, role, created_at) \
+         VALUES ($1, $2, $3, 'restricted', now())",
+    )
+    .bind(id)
+    .bind(company)
+    .bind(user)
+    .execute(&world.pool)
+    .await
+    .unwrap();
+    id
+}
+
+fn qa_layout(title: &str) -> Value {
+    json!({
+        "schema_version": 1,
+        "cards": [{
+            "id": Uuid::now_v7(),
+            "type": "number",
+            "title": title,
+            "x": 0,
+            "y": 0,
+            "w": 3,
+            "h": 2,
+            "metrics": [{ "metric": "finance.titles.overdue" }],
+        }],
+    })
+}
+
+async fn qa_save(
+    world: &World,
+    session: &str,
+    company: Uuid,
+    title: &str,
+    version: Option<i64>,
+) -> Value {
+    let (status, _, body) = world
+        .send(
+            "PUT",
+            "/dashboard",
+            Some(session),
+            Some(company),
+            Some(json!({ "layout": qa_layout(title), "version": version })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["source"], "member");
+    body["data"].clone()
+}
+
+async fn qa_layout_companies(world: &World, user: Uuid) -> Vec<Uuid> {
+    sqlx::query_scalar(
+        "SELECT company_id FROM dashboard.member_layouts WHERE user_id = $1 ORDER BY company_id",
+    )
+    .bind(user)
+    .fetch_all(&world.pool)
+    .await
+    .unwrap()
+}
+
+fn qa_sorted(mut ids: Vec<Uuid>) -> Vec<Uuid> {
+    ids.sort();
+    ids
+}
+
+async fn qa_member_removed_counts(world: &World, user: Uuid) -> Vec<(Uuid, i64)> {
+    sqlx::query_as(
+        "SELECT company_id, (after->>'deleted_layouts')::BIGINT FROM audit.change_records \
+         WHERE action = 'dashboard.member_removed' AND entity_id = $1 ORDER BY occurred_at, id",
+    )
+    .bind(user)
+    .fetch_all(&world.pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn qa_a_member_saves_and_reads_only_their_own_dashboard_in_the_active_company(pool: PgPool) {
+    let world = world(pool).await;
+    let (ana, ana_session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let (bruno, bruno_session) = world
+        .sign_up(
+            "Bruno Lima",
+            "bruno@example.com",
+            "+5514999990002",
+            "111.444.777-35",
+        )
+        .await;
+    let (a, b) = (ana_session.as_str(), bruno_session.as_str());
+    let farm = qa_company(&world, a, "Fazenda Boa Vista", "11.222.333/0001-81", "farm").await;
+    let merchant = qa_company(
+        &world,
+        a,
+        "Cerealista Vale",
+        "11.444.777/0001-61",
+        "grain_merchant",
+    )
+    .await;
+    qa_join(&world, merchant, bruno).await;
+
+    let (status, cache, body) = qa_get(&world, "/dashboard", None, Some(a), Some(merchant)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(
+        body["data"],
+        json!({ "source": "none", "layout": null, "version": null, "updated_at": null })
+    );
+
+    let saved = qa_save(&world, a, merchant, "Caixa da Ana", None).await;
+    assert_eq!(saved["version"], 1);
+    assert!(
+        saved["updated_at"].as_str().unwrap().ends_with("-03:00"),
+        "{saved}"
+    );
+    let (status, cache, body) = qa_get(&world, "/dashboard", None, Some(a), Some(merchant)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(body["data"], saved);
+    assert_eq!(body["data"]["layout"]["cards"][0]["title"], "Caixa da Ana");
+
+    let (status, _, body) = world
+        .send(
+            "PUT",
+            "/dashboard",
+            Some(a),
+            Some(merchant),
+            Some(json!({ "layout": qa_layout("Outra janela"), "version": null })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "dashboard_changed");
+
+    let (_, _, body) = qa_get(&world, "/dashboard", None, Some(a), Some(farm)).await;
+    assert_eq!(body["data"]["source"], "none", "{body}");
+    let (_, _, body) = qa_get(&world, "/dashboard", None, Some(b), Some(merchant)).await;
+    assert_eq!(body["data"]["source"], "none", "{body}");
+    let (status, _, body) = qa_get(&world, "/dashboard", None, Some(b), Some(farm)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let (status, _, body) =
+        qa_get(&world, "/dashboard/default", None, Some(b), Some(merchant)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    for (method, payload) in [
+        (
+            "PUT",
+            Some(json!({ "layout": qa_layout("Padrão"), "version": null })),
+        ),
+        ("DELETE", None),
+    ] {
+        let (status, _, body) = world
+            .send(
+                method,
+                "/dashboard/default",
+                Some(b),
+                Some(merchant),
+                payload,
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method}: {body}");
+    }
+
+    let default = ok(
+        &world,
+        "PUT",
+        "/dashboard/default",
+        a,
+        merchant,
+        Some(json!({ "layout": qa_layout("Padrão da empresa"), "version": null })),
+    )
+    .await;
+    assert_eq!(default["data"]["version"], 1, "{default}");
+    let (_, _, body) = qa_get(&world, "/dashboard", None, Some(b), Some(merchant)).await;
+    assert_eq!(body["data"]["source"], "company", "{body}");
+    assert_eq!(
+        body["data"]["layout"]["cards"][0]["title"],
+        "Padrão da empresa"
+    );
+    let (_, _, body) = qa_get(&world, "/dashboard/default", None, Some(a), Some(farm)).await;
+    assert_eq!(body["data"]["source"], "none", "{body}");
+    let (_, _, body) = qa_get(&world, "/dashboard", None, Some(a), Some(merchant)).await;
+    assert_eq!(body["data"]["source"], "member", "{body}");
+
+    let key = ok(
+        &world,
+        "POST",
+        "/integration-keys",
+        a,
+        merchant,
+        Some(json!({ "name": "Painel", "permissions": ["partner:read"] })),
+    )
+    .await["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for uri in ["/dashboard", "/dashboard/default", "/me/membership"] {
+        let (status, _, body) = qa_get(&world, uri, Some(&key), None, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {body}");
+    }
+
+    let reset = ok(&world, "DELETE", "/dashboard", a, merchant, None).await;
+    assert_eq!(reset["data"]["source"], "company", "{reset}");
+    qa_save(&world, b, merchant, "Caixa do Bruno", None).await;
+    assert_eq!(qa_layout_companies(&world, ana).await, Vec::<Uuid>::new());
+    assert_eq!(qa_layout_companies(&world, bruno).await, vec![merchant]);
+
+    world.drain().await;
+    let mut actions: Vec<(String, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT action, subject_ids FROM audit.change_records WHERE action LIKE 'dashboard.%'",
+    )
+    .fetch_all(&world.pool)
+    .await
+    .unwrap();
+    actions.sort();
+    assert_eq!(
+        actions,
+        vec![
+            ("dashboard.company_layout.save".to_string(), vec![]),
+            ("dashboard.layout.reset".to_string(), vec![ana]),
+            ("dashboard.layout.save".to_string(), vec![ana]),
+            ("dashboard.layout.save".to_string(), vec![bruno]),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn qa_a_removed_left_or_purged_member_loses_only_that_company_dashboard(pool: PgPool) {
+    let world = world(pool).await;
+    let (ana, ana_session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let (bruno, bruno_session) = world
+        .sign_up(
+            "Bruno Lima",
+            "bruno@example.com",
+            "+5514999990002",
+            "111.444.777-35",
+        )
+        .await;
+    let (carla, carla_session) = world
+        .sign_up(
+            "Carla Dias",
+            "carla@example.com",
+            "+5514999990003",
+            "123.456.789-09",
+        )
+        .await;
+    let (a, b, c) = (
+        ana_session.as_str(),
+        bruno_session.as_str(),
+        carla_session.as_str(),
+    );
+    let farm = qa_company(&world, a, "Fazenda Boa Vista", "11.222.333/0001-81", "farm").await;
+    let merchant = qa_company(
+        &world,
+        a,
+        "Cerealista Vale",
+        "11.444.777/0001-61",
+        "grain_merchant",
+    )
+    .await;
+    let bruno_farm = qa_join(&world, farm, bruno).await;
+    let bruno_merchant = qa_join(&world, merchant, bruno).await;
+    let carla_merchant = qa_join(&world, merchant, carla).await;
+    for (session, company) in [(a, merchant), (b, farm), (b, merchant), (c, merchant)] {
+        qa_save(&world, session, company, "Meu painel", None).await;
+    }
+
+    ok(
+        &world,
+        "DELETE",
+        &format!("/members/{bruno_merchant}"),
+        a,
+        merchant,
+        None,
+    )
+    .await;
+    world.drain().await;
+    assert_eq!(qa_layout_companies(&world, bruno).await, vec![farm]);
+    assert_eq!(qa_layout_companies(&world, carla).await, vec![merchant]);
+    assert_eq!(qa_layout_companies(&world, ana).await, vec![merchant]);
+    let (status, _, body) = qa_get(&world, "/dashboard", None, Some(b), Some(merchant)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    ok(
+        &world,
+        "DELETE",
+        &format!("/members/{carla_merchant}"),
+        c,
+        merchant,
+        None,
+    )
+    .await;
+    world.drain().await;
+    assert_eq!(qa_layout_companies(&world, carla).await, Vec::<Uuid>::new());
+    assert_eq!(qa_layout_companies(&world, ana).await, vec![merchant]);
+
+    ok(
+        &world,
+        "DELETE",
+        &format!("/members/{bruno_farm}"),
+        a,
+        farm,
+        None,
+    )
+    .await;
+    let readmitted = qa_join(&world, farm, bruno).await;
+    let kept = qa_save(&world, b, farm, "Depois da volta", Some(1)).await;
+    assert_eq!(kept["version"], 2);
+    world.drain().await;
+    assert_eq!(qa_layout_companies(&world, bruno).await, vec![farm]);
+    let (_, _, body) = qa_get(&world, "/dashboard", None, Some(b), Some(farm)).await;
+    assert_eq!(body["data"], kept);
+
+    ok(
+        &world,
+        "POST",
+        &format!("/members/{readmitted}/purge"),
+        a,
+        farm,
+        None,
+    )
+    .await;
+    world.drain().await;
+    assert_eq!(qa_layout_companies(&world, bruno).await, Vec::<Uuid>::new());
+    assert_eq!(qa_layout_companies(&world, ana).await, vec![merchant]);
+
+    assert_eq!(
+        qa_member_removed_counts(&world, bruno).await,
+        vec![(merchant, 1), (farm, 0), (farm, 1)]
+    );
+    assert_eq!(
+        qa_member_removed_counts(&world, carla).await,
+        vec![(merchant, 1)]
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn qa_deleting_the_account_and_purging_the_user_delete_their_dashboards(pool: PgPool) {
+    let world = world(pool).await;
+    let (ana, ana_session) = world
+        .sign_up(
+            "Ana Souza",
+            "ana@example.com",
+            "+5514999990001",
+            "529.982.247-25",
+        )
+        .await;
+    let (bruno, bruno_session) = world
+        .sign_up(
+            "Bruno Lima",
+            "bruno@example.com",
+            "+5514999990002",
+            "111.444.777-35",
+        )
+        .await;
+    let (a, b) = (ana_session.as_str(), bruno_session.as_str());
+    let farm = qa_company(&world, a, "Fazenda Boa Vista", "11.222.333/0001-81", "farm").await;
+    let merchant = qa_company(
+        &world,
+        a,
+        "Cerealista Vale",
+        "11.444.777/0001-61",
+        "grain_merchant",
+    )
+    .await;
+    qa_join(&world, farm, bruno).await;
+    qa_join(&world, merchant, bruno).await;
+    for (session, company) in [(a, farm), (a, merchant), (b, farm), (b, merchant)] {
+        qa_save(&world, session, company, "Meu painel", None).await;
+    }
+    let both = qa_sorted(vec![farm, merchant]);
+
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/me/purge",
+            Some(b),
+            None,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let purge_request_id = body["data"]["id"].clone();
+    world.drain().await;
+    let code = world.code_for("+5514999990002");
+    let (status, _, body) = world
+        .send(
+            "POST",
+            "/auth/user-purge-confirmations",
+            Some(b),
+            None,
+            Some(json!({ "purge_request_id": purge_request_id, "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
+
+    let (status, _, body) = world.send("DELETE", "/me", Some(b), None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    world.drain().await;
+    assert_eq!(qa_layout_companies(&world, bruno).await, Vec::<Uuid>::new());
+    assert_eq!(qa_layout_companies(&world, ana).await, both);
+    let mut removed = qa_member_removed_counts(&world, bruno).await;
+    removed.sort();
+    let mut expected = vec![(farm, 1), (merchant, 1)];
+    expected.sort();
+    assert_eq!(removed, expected);
+
+    for company in [farm, merchant] {
+        sqlx::query(
+            "INSERT INTO dashboard.member_layouts (company_id, user_id, id, layout, version, created_at, updated_at) \
+             VALUES ($1, $2, $3, '{\"schema_version\": 1, \"cards\": []}', 1, now(), now())",
+        )
+        .bind(company)
+        .bind(bruno)
+        .bind(Uuid::now_v7())
+        .execute(&world.pool)
+        .await
+        .unwrap();
+    }
+    assert_eq!(qa_layout_companies(&world, bruno).await, both);
+
+    sqlx::query("UPDATE party.user_purge_requests SET purge_at = now() - interval '1 minute'")
+        .execute(&world.pool)
+        .await
+        .unwrap();
+    let started =
+        party::start_scheduled_user_purges_usecase(world.pool.clone(), crate::permission_catalog())
+            .handle(
+                &shared_kernel::Caller::system(None),
+                party::StartScheduledUserPurgesRequest,
+            )
+            .await
+            .unwrap();
+    assert_eq!(started.purged, 1);
+    world.drain().await;
+
+    assert_eq!(qa_layout_companies(&world, bruno).await, Vec::<Uuid>::new());
+    assert_eq!(qa_layout_companies(&world, ana).await, both);
+    let inboxed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM dashboard.inbox WHERE subscriber = 'dashboard.UserPurged'",
+    )
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(inboxed, 1);
+}

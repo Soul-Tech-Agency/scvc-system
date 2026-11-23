@@ -893,6 +893,68 @@ mod qa_tests {
     }
 
     #[test]
+    fn only_the_routes_that_take_the_caller_go_without_the_company_header() {
+        let spec = openapi::spec(module_docs());
+        let mut without = Vec::new();
+        let mut with = 0;
+        for (path, item) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                let documented = operation["parameters"]
+                    .as_array()
+                    .is_some_and(|parameters| {
+                        parameters
+                            .iter()
+                            .any(|parameter| parameter["name"] == "X-Company-Id")
+                    });
+                if documented {
+                    with += 1;
+                } else {
+                    without.push(format!("{method} {path}"));
+                }
+            }
+        }
+        without.sort();
+
+        assert_eq!(
+            without,
+            [
+                "delete /auth/sessions",
+                "delete /auth/sessions/current",
+                "delete /auth/sessions/{id}",
+                "delete /me",
+                "get /auth/sessions",
+                "get /companies",
+                "get /me",
+                "patch /me",
+                "post /auth/codes",
+                "post /auth/sessions",
+                "post /auth/user-purge-confirmations",
+                "post /companies",
+                "post /me/purge",
+                "post /me/purge/cancel",
+                "post /users",
+            ]
+        );
+        assert!(with > 100, "{with}");
+        for method in ["get", "put", "delete"] {
+            for path in ["/dashboard", "/dashboard/default"] {
+                let parameters = &spec["paths"][path][method]["parameters"];
+                assert_eq!(parameters[0]["name"], "X-Company-Id", "{method} {path}");
+                assert_eq!(parameters[0]["in"], "header", "{method} {path}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_catalog_holds_no_dashboard_permission_and_the_dashboard_serves_both_kinds() {
+        assert!(dashboard::PERMISSIONS.is_empty());
+        assert_eq!(
+            dashboard::COMPANY_KINDS,
+            &[CompanyKind::Farm, CompanyKind::GrainMerchant]
+        );
+    }
+
+    #[test]
     fn notification_adds_no_permission_to_the_catalog() {
         assert!(notification::PERMISSIONS.is_empty());
         let catalog = permission_catalog();
