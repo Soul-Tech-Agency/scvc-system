@@ -472,3 +472,7 @@ Options: (a) "Margem bruta" with help, net margin later under #21; (b) "Margem".
 ## 2026-11-23 — Account purge texts (user approved as proposed)
 
 The pt-BR texts of "Apagar definitivamente" in `frontend/docs/design/screens/finance/accounts.md` (action, dialog title and body, typed confirmation, toast, extra line on `account_has_transactions`) are approved as written by the Product Designer. Canonical: `accounts.md` (designer marks them final).
+
+## 2026-11-23 — #27 B1: CompanyPurged event added ahead of its publisher (Maestro, technical)
+
+The `dashboard` module needs `CompanyPurged` (contract 6.6), but the event is only in the catalog doc; party's company purge is not built. Decision: (a) add `CompanyPurged { company_id }` to `shared_kernel` and the `dashboard` subscriber now (additive); party publishes it when the company purge is built. Rejected: (b) deletion usecase without subscriber. Canonical: `backend/crates/dashboard/CLAUDE.md`, kernel event catalog.
