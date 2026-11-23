@@ -865,6 +865,12 @@ mod qa_tests {
             ("/accounts/{id}/purge", "post"),
             ("/tickets/{id}/purge", "post"),
             ("/partners", "get"),
+            ("/dashboard", "get"),
+            ("/dashboard", "put"),
+            ("/dashboard", "delete"),
+            ("/dashboard/default", "get"),
+            ("/dashboard/default", "put"),
+            ("/dashboard/default", "delete"),
         ] {
             assert!(
                 has_header(path, method),
