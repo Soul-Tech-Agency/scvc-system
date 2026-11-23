@@ -118,13 +118,13 @@ A person or company the company does business with. Belongs to a company.
 | normalized_name | `String` | derived from `name`, used only for searching: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed |
 | phone | `Phone` | required; one per partner, not per establishment |
 | types | `Vec<PartnerType>` | at least one type; no duplicates |
-| establishments | `Vec<PartnerEstablishment>` | at least one, exactly one of them `main` (see A partner's several CNPJs); the partner's `document`, `state_registration`, and `address` are his main establishment's |
+| establishments | `Vec<PartnerEstablishment>` | with #28, not built yet (see A partner's several CNPJs): at least one, exactly one of them `main`; the partner's `document`, `state_registration`, and `address` are his main establishment's |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
 ### PartnerEstablishment
 
-One of a partner's documents with its own note data (see A partner's several CNPJs). Exists only inside a `Partner`, saved with it.
+One of a partner's documents with its own note data (see A partner's several CNPJs). Exists only inside a `Partner`, saved with it. Chega com o #28 — ainda não construído.
 
 | Field | Type | Rules |
 |---|---|---|
@@ -238,6 +238,8 @@ Users and companies don't follow the standard routes, because they act on the lo
 | company request_purge, cancel_purge (a removed company the user owns) | `POST /companies/{id}/purge` (202), `POST /companies/{id}/purge/cancel` |
 
 ## A partner's several CNPJs
+
+> **Chega com o #28 — ainda não construído.** Everything in this section (and the `establishments` field, the `PartnerEstablishment` entity, `cnpjs_dos_parceiros.csv`, and the establishments query) is decided but not built on main: today a partner has one `document`, `state_registration`, and address of his own (tables `party.partners` and `party.partner_addresses`). It arrives with backlog #28 (`docs/product/features/branches.md`, at the repository root).
 
 Decided (2026-11-21 and 2026-11-22; spec in `docs/product/features/branches.md`, at the repository root): a partner can have several documents, each an establishment (`PartnerEstablishment`) with its own state registration, legal name, and address. When paying for grain or fixing the saca's price, the user chooses which of the partner's establishments receives the payment and appears on the note. This is about partners only: the company's own CNPJs stay separate companies (see Transfer between companies in `crates/inventory/CLAUDE.md`).
 
@@ -398,3 +400,8 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
 2. **Notice of one's own purge:** whether the user gets a message (e-mail and WhatsApp) when their purge is scheduled and when it is canceled, as the owners do for a company, and the text of `purge_already_scheduled` ("Sua conta já está marcada para ser apagada.", provisional). Until decided, no notice is sent and the provisional text stands.
+
+Items 3 and 4 come from the rules review of 2026-11-23. Options, recommendation, and impact are in `docs/product/decisoes-para-o-luan.md` (at the repository root), under the item's code. Until each one is decided, the rules above stand.
+
+3. **Partner purge with open titles or contracts (PENDENTE — decisão do Luan; B3.13, backlog #45):** partner `purge` is blocked only by a nonzero stock balance (board question 25, #32 N12); open titles and open contracts keep the id of a partner that no longer exists (`finance` doesn't consume `PartnerPurged`). Proposed: also blocked while the partner has an installment not fully settled or a contract neither closed nor removed, read from `finance` through a new port. This adds to question 25 and N12, which asked only about stock; it contradicts neither. The contract check comes with #10.
+4. **A company's kind never changes (PENDENTE — decisão do Luan; B3.14, backlog #46):** see `crates/weighing/CLAUDE.md` Pending 4 (a scale for a `Farm`).

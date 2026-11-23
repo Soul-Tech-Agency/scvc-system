@@ -78,6 +78,8 @@ These follow the recommended options of the questions below. They change if the 
 
 ## Questions for the user
 
+The same questions, in plain Portuguese and split between the user and the accountant, are in [perguntas-para-o-contador](../perguntas-para-o-contador.md), section 1 (2026-11-23).
+
 1. **Q1. Is this new?** Nothing in the system charges Funrural today, and the specs said it stays out. Is this a new feature to build, with the request as its first rule? Recommended: yes, as #31, and the old line applies only to the #26 calculator.
 2. **Q2. Who withholds:** (a) only `GrainMerchant` companies; (b) any company that buys grain from a producer, `Farm` included. Recommended: (b). The law looks at who buys, not at our company kind.
 3. **Q3. The base:** (a) the purchase's value in the system (the payable's gross value); (b) the total of the linked note. Recommended: (a), with a warning when the note's total differs, because the note may cover more or less than one purchase.

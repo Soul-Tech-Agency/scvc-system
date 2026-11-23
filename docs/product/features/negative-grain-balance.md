@@ -91,6 +91,7 @@ Who has the problem: the scale operator, the office clerk, the owner.
 
 1. **N8 follow-up (finance Pending 2):** is the drying and cleaning fee charged when the grain enters or when it leaves? Current behavior (on withdrawal) is kept until decided.
 2. **N14 (fiscal Pending 2, for the accountant):** does the excess of a withdrawal over the deposit need a note of its own? Blocks only backlog #19.
+3. **Rules review of 2026-11-23 (awaiting decision):** B1.2 (backlog #34) proposes the fee on receipt, which answers item 1 and reopens N8's base; B3.9 (backlog #41) proposes the oldest harvest first, which reopens N4 and Q-N2. Both in [decisoes-para-o-luan](../decisoes-para-o-luan.md); N4, N8, and Q-N2 stand until the user reopens them. N14 is in [perguntas-para-o-contador](../perguntas-para-o-contador.md), 2.5.
 
 ## What the frontend design docs need (owner: `ux-ui-designer`)
 
