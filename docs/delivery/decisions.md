@@ -476,3 +476,7 @@ The pt-BR texts of "Apagar definitivamente" in `frontend/docs/design/screens/fin
 ## 2026-11-23 — #27 B1: CompanyPurged event added ahead of its publisher (Maestro, technical)
 
 The `dashboard` module needs `CompanyPurged` (contract 6.6), but the event is only in the catalog doc; party's company purge is not built. Decision: (a) add `CompanyPurged { company_id }` to `shared_kernel` and the `dashboard` subscriber now (additive); party publishes it when the company purge is built. Rejected: (b) deletion usecase without subscriber. Canonical: `backend/crates/dashboard/CLAUDE.md`, kernel event catalog.
+
+## 2026-11-23 — #27 B1: layout limits vs the 64 KiB body limit (Maestro, technical)
+
+QA found that the per-card limits of contract 6.3 allow a layout (40 cards x 20 metrics with product_id, about 80 KB) larger than the 64 KiB body limit, which answers 400. Decision: (a) accept; the editor never gets near 800 metric references, and the QA test pins the behavior. Rejected: (b) raise the body limit to 128 KiB; (c) cap total metrics per layout. Revisit if the editor allows such layouts.
