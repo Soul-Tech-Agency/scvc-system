@@ -46,6 +46,8 @@ Contas e lançamentos                         [Transferir] [+ Nova conta]
 
 ### Apagar definitivamente (owner, account without transactions; U-B, Q49)
 
+Texts final: approved by the user as written (decisions 2026-11-23, "Account purge texts").
+
 - **Who and when:** only when `role` is `owner` in `GET /me/membership` (no permission grants it), and only for an account without transactions, known by `GET /transactions?account_id={id}&per_page=1` with `total` 0 (the same query as the edit lock above). It is the way to get rid of an account created by mistake with a non-zero opening balance, which "Excluir" can't remove. Hidden otherwise (no disabled twin).
 - **Where:** the row menu of `/financeiro/contas` (the transactions count is fetched when the menu opens; while it loads the item shows a spinner and is not clickable) and "Mais ações" on `/financeiro/contas/[id]`.
 - **Dialog:** `ConfirmDialog` level 2 (5.5), type the account's name to enable the button:
@@ -54,7 +56,7 @@ Contas e lançamentos                         [Transferir] [+ Nova conta]
   - Input label: "Digite {nome} para confirmar" (exact match, case and spaces as shown; trimmed).
   - Buttons: "Cancelar" (focused) / "Apagar definitivamente" (`destructive`, disabled until the name matches, then disabled while the request runs). Escape doesn't close it (5.4).
 - `POST /accounts/{id}/purge`. 200: toast "Conta apagada."; accounts and transactions queries invalidated; from the account page, go to `/financeiro/contas`.
-- 422 `account_has_transactions` (a transaction exists, even one already removed, which the list doesn't show): `Alert` in the dialog with the API's message, "A conta tem lançamentos e não pode ser apagada.", plus the line "Para tirá-la da lista, use Excluir com o saldo zerado." (**provisional**); the button stays disabled.
+- 422 `account_has_transactions` (a transaction exists, even one already removed, which the list doesn't show): `Alert` in the dialog with the API's message, "A conta tem lançamentos e não pode ser apagada.", plus the line "Para tirá-la da lista, use Excluir com o saldo zerado."; the button stays disabled.
 
 ## Transactions `/financeiro/contas/[id]` and the "Lançamentos" tab
 
