@@ -5,7 +5,8 @@ use shared_kernel::value_objects::{CompanyKind, Permission, PermissionKinds};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::repositories::CompanyRepository;
+use crate::application::queries::NamedMembership;
+use crate::application::repositories::MemberRepository;
 use crate::enterprise::value_objects::Role;
 
 pub(crate) struct GetOwnMembershipRequest;
@@ -23,19 +24,19 @@ pub(crate) struct GetOwnMembershipResponse {
 }
 
 pub(crate) struct GetOwnMembershipUseCase {
-    company_repository: Arc<dyn CompanyRepository>,
+    member_repository: Arc<dyn MemberRepository>,
     permission_catalog: Arc<[&'static str]>,
     permission_kinds: PermissionKinds,
 }
 
 impl GetOwnMembershipUseCase {
     pub(crate) fn new(
-        company_repository: Arc<dyn CompanyRepository>,
+        member_repository: Arc<dyn MemberRepository>,
         permission_catalog: Arc<[&'static str]>,
         permission_kinds: PermissionKinds,
     ) -> Self {
         Self {
-            company_repository,
+            member_repository,
             permission_catalog,
             permission_kinds,
         }
@@ -48,38 +49,35 @@ impl GetOwnMembershipUseCase {
     ) -> Result<GetOwnMembershipResponse, UseCaseError> {
         let user_id = actor.caller().require_user()?;
 
-        let company = self
-            .company_repository
-            .find_by_id(actor.company_id())
+        let NamedMembership {
+            membership,
+            company_name,
+        } = self
+            .member_repository
+            .find_membership(actor.company_id(), user_id)
             .await?
             .ok_or(UseCaseError::Forbidden("member"))?;
-        let member = company
-            .members()
-            .iter()
-            .find(|member| member.user_id() == user_id && member.is_active())
-            .ok_or(UseCaseError::Forbidden("member"))?;
 
-        let kind = company.kind();
-        let held: Vec<Permission> = match member.role() {
-            Role::Owner => self
-                .permission_catalog
-                .iter()
-                .filter_map(|value| Permission::new(value, &self.permission_catalog).ok())
-                .collect(),
-            Role::Restricted => member.permissions().to_vec(),
-        };
-        let permissions: BTreeSet<String> = held
+        let kind = membership.kind;
+        let permissions: BTreeSet<String> = self
+            .permission_catalog
             .iter()
+            .filter(|value| membership.owner || membership.permissions.contains(**value))
+            .filter_map(|value| Permission::new(value, &self.permission_catalog).ok())
             .filter(|permission| self.permission_kinds.applies_to(permission, kind))
             .map(|permission| permission.as_str().to_string())
             .collect();
 
         Ok(GetOwnMembershipResponse {
             data: OwnMembership {
-                company_id: company.id(),
-                company_name: company.name().to_string(),
+                company_id: actor.company_id(),
+                company_name,
                 company_kind: kind,
-                role: member.role(),
+                role: if membership.owner {
+                    Role::Owner
+                } else {
+                    Role::Restricted
+                },
                 permissions: permissions.into_iter().collect(),
             },
         })
@@ -250,8 +248,22 @@ mod tests {
                 owner(setup.company.id(), setup.owner_user_id),
                 restricted(setup.company.id(), setup.member_user_id, &granted),
             ];
-            for actor in actors {
-                let data = membership(&setup, &actor).await;
+            for caller in actors {
+                let data = membership(&setup, &caller).await;
+                let stored = setup
+                    .fake
+                    .find_membership(setup.company.id(), caller.user_id().unwrap())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .membership;
+                let actor = Actor::user(
+                    None,
+                    caller.user_id().unwrap(),
+                    setup.company.id(),
+                    stored.owner,
+                    stored.permissions,
+                );
                 let catalog = catalog();
                 for value in catalog.iter() {
                     let permission = Permission::new(value, &catalog).unwrap();
@@ -341,6 +353,24 @@ mod tests {
 
         assert!(is_forbidden(&removed_member));
         assert!(is_forbidden(&removed_company));
+    }
+
+    #[tokio::test]
+    async fn a_stored_permission_outside_the_catalog_is_not_listed() {
+        let setup = setup(CompanyKind::GrainMerchant, &["ticket:read", "partner:read"]);
+        let usecase =
+            GetOwnMembershipUseCase::new(setup.fake.clone(), crate::PERMISSIONS.into(), kinds());
+
+        let data = usecase
+            .handle(
+                &restricted(setup.company.id(), setup.member_user_id, &[]),
+                GetOwnMembershipRequest,
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(data.permissions, vec!["partner:read"]);
     }
 
     fn setup_other(fake: &Arc<FakeParty>) -> Uuid {

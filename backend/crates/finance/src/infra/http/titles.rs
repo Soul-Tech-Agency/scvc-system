@@ -69,6 +69,7 @@ pub(crate) struct ListTitlesQuery {
     #[param(value_type = Option<schemas::TitleOrigin>)]
     origin: Option<String>,
     origin_id: Option<Uuid>,
+    #[param(example = "0195f2a0-0000-7000-8000-000000000001,0195f2a0-0000-7000-8000-000000000002")]
     ids: Option<String>,
 }
 

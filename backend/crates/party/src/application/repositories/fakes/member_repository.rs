@@ -3,8 +3,10 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeParty, State, paginate};
+use crate::application::queries::{Membership, NamedMembership};
 use crate::application::repositories::{MemberDetails, MemberRepository};
 use crate::enterprise::entities::Member;
+use crate::enterprise::value_objects::Role;
 
 fn details(state: &State, member: &Member) -> Option<MemberDetails> {
     let user = state.users.iter().find(|u| u.id() == member.user_id())?;
@@ -52,5 +54,36 @@ impl MemberRepository for FakeParty {
             (b.member.created_at(), b.member.id()).cmp(&(a.member.created_at(), a.member.id()))
         });
         Ok(paginate(members, page))
+    }
+
+    async fn find_membership(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<NamedMembership>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .companies
+            .iter()
+            .filter(|c| c.id() == company_id && c.deleted_at().is_none())
+            .find_map(|company| {
+                let member = company
+                    .members()
+                    .iter()
+                    .find(|m| m.user_id() == user_id && m.is_active())?;
+                let owner = member.role() == Role::Owner;
+                Some(NamedMembership {
+                    membership: Membership {
+                        owner,
+                        permissions: member
+                            .permissions()
+                            .iter()
+                            .map(|p| p.as_str().to_string())
+                            .collect(),
+                        kind: company.kind(),
+                    },
+                    company_name: company.name().to_string(),
+                })
+            }))
     }
 }

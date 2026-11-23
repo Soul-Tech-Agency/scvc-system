@@ -3,6 +3,7 @@ use shared_kernel::value_objects::{Email, Phone};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::queries::NamedMembership;
 use crate::enterprise::entities::Member;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,4 +26,9 @@ pub(crate) trait MemberRepository: Send + Sync {
         company_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<MemberDetails>, RepositoryError>;
+    async fn find_membership(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<NamedMembership>, RepositoryError>;
 }

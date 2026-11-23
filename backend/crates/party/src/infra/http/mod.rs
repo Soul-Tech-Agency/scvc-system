@@ -175,7 +175,7 @@ impl UseCases {
             update_company: company::update::UpdateCompanyUseCase::new(companies.clone()),
             remove_company: company::remove::RemoveCompanyUseCase::new(companies.clone()),
             get_own_membership: member::get_own::GetOwnMembershipUseCase::new(
-                companies.clone(),
+                members.clone(),
                 permission_catalog.clone(),
                 permission_kinds.clone(),
             ),
