@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classify, sanitize } from "./license-gate.mjs";
+import { classify, sanitize } from "./license-classify.mjs";
 
 const cases = [
   ["MIT", "permissive"],
