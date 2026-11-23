@@ -338,7 +338,7 @@ A formula card whose expression references a metric the member can't read (permi
 pub struct MemberRemoved { pub company_id: Uuid, pub user_id: Uuid }
 ```
 
-- Published by `party` in the same transaction as member `remove` (by an owner, by `member:delete`, or the member leaving), member `purge`, and user `remove` (`DELETE /me`), once per membership it removes. A purge publishes it only when the membership it purges is still active; purging an already removed membership publishes nothing, since its `remove` already published it in the same transaction (decided 2026-11-23, AC-35: the layout goes with the membership being ended; the earlier remove already published it, and a user re-admitted since keeps their layout). Subscribers are idempotent.
+- Published by `party` in the same transaction as member `remove` (by an owner, by `member:delete`, or the member leaving), member `purge`, and user `remove` (`DELETE /me`), once per membership it removes. A purge publishes it only when the membership it purges is still active; purging an already removed membership publishes nothing, since its `remove` already published it, in that `remove`'s transaction (decided 2026-11-23, AC-35: the layout goes with the membership being ended; the earlier remove already published it, and a user re-admitted since keeps their layout). Subscribers are idempotent.
 - No personal data; not sensitive. Added to the kernel catalog with the round-trip and exact-JSON tests (payloads are frozen once published). Today only `dashboard` subscribes; the event waits in the outbox until `dashboard` is deployed, which ships in the same release.
 
 ## 7. Performance and indexes
