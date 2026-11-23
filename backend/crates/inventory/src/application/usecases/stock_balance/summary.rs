@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, SubsecRound, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::{Actor, UseCaseError};
 
@@ -48,7 +48,7 @@ impl SummarizeStockUseCase {
         Ok(SummarizeStockResponse {
             data: StockSummary {
                 date: local.date_naive(),
-                as_of: local.fixed_offset(),
+                as_of: local.fixed_offset().trunc_subsecs(0),
                 products,
             },
         })
@@ -81,7 +81,8 @@ mod tests {
 
     fn request() -> SummarizeStockRequest {
         SummarizeStockRequest {
-            now: Utc.with_ymd_and_hms(2026, 11, 24, 2, 30, 0).unwrap(),
+            now: Utc.with_ymd_and_hms(2026, 11, 24, 2, 30, 0).unwrap()
+                + chrono::Duration::milliseconds(750),
         }
     }
 

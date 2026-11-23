@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, SubsecRound, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -140,7 +140,7 @@ impl SummarizeTicketsUseCase {
         Ok(SummarizeTicketsResponse {
             data: TicketSummary {
                 date,
-                as_of: brasilia::local(request.now),
+                as_of: brasilia::local(request.now).trunc_subsecs(0),
                 inbound,
                 outbound,
                 third_party,
@@ -229,7 +229,7 @@ mod tests {
 
     fn now() -> SummarizeTicketsRequest {
         SummarizeTicketsRequest {
-            now: utc(23, 17, 5),
+            now: utc(23, 17, 5) + Duration::milliseconds(750),
         }
     }
 
