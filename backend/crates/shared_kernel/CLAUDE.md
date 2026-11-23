@@ -336,6 +336,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |
 | `ContactChangeConfirmed` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
 | `MemberAdded` | `company_id`, `company_name`, `user_id` | `party` | `notification` |
+| `MemberRemoved` | `company_id`, `user_id` | `party` (member `remove`, by an owner, by `member:delete`, or the member leaving, and member `purge`; a purge of an already removed member publishes it again) | `dashboard` |
 | `CompanyRemoved` | `company_id` | `party` | `auth` |
 | `CompanyPurgeRequested` | `purge_request_id`, `company_id`, `user_id`, `channel: Channel`, `destination` (the owner's e-mail or phone) | `party` | `auth` |
 | `CompanyPurgeConfirmed` | `purge_request_id`, `user_id` | `auth` | `party` |

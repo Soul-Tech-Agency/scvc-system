@@ -97,6 +97,16 @@ impl Event for MemberAdded {
     const TYPE: &'static str = "MemberAdded";
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRemoved {
+    pub company_id: Uuid,
+    pub user_id: Uuid,
+}
+
+impl Event for MemberRemoved {
+    const TYPE: &'static str = "MemberRemoved";
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -132,6 +142,36 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<MemberAdded>(json).ok(),
             Some(member_added())
+        );
+    }
+
+    fn member_removed() -> MemberRemoved {
+        MemberRemoved {
+            company_id: Uuid::from_u128(1),
+            user_id: Uuid::from_u128(2),
+        }
+    }
+
+    #[test]
+    fn member_removed_serializes_to_its_exact_json() {
+        assert_eq!(
+            serde_json::to_value(member_removed()).ok(),
+            Some(json!({
+                "company_id": "00000000-0000-0000-0000-000000000001",
+                "user_id": "00000000-0000-0000-0000-000000000002"
+            }))
+        );
+        assert_eq!(MemberRemoved::TYPE, "MemberRemoved");
+        const { assert!(!MemberRemoved::SENSITIVE) };
+    }
+
+    #[test]
+    fn member_removed_round_trips_through_json() {
+        let json = serde_json::to_value(member_removed()).unwrap();
+
+        assert_eq!(
+            serde_json::from_value::<MemberRemoved>(json).ok(),
+            Some(member_removed())
         );
     }
 
