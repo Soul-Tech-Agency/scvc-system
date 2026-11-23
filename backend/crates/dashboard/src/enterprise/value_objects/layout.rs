@@ -210,14 +210,14 @@ fn check_card(mut card: Card, at: &dyn Fn(&str) -> DomainError) -> Result<Card, 
     if card
         .title
         .as_ref()
-        .is_some_and(|t| t.chars().count() > MAX_TITLE)
+        .is_some_and(|t| t.chars().count() > MAX_TITLE || t.chars().any(unsafe_char))
     {
         return Err(at("title"));
     }
     if card.x < 0 {
         return Err(at("x"));
     }
-    if !(1..=GRID_COLUMNS).contains(&card.w) || card.x + card.w > GRID_COLUMNS {
+    if !(1..=GRID_COLUMNS).contains(&card.w) || card.x > GRID_COLUMNS - card.w {
         return Err(at("w"));
     }
     if !(0..=MAX_Y).contains(&card.y) {
@@ -251,6 +251,10 @@ fn check_card(mut card: Card, at: &dyn Fn(&str) -> DomainError) -> Result<Card, 
         (_, None) => {}
     }
     Ok(card)
+}
+
+fn unsafe_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 fn check_expression(expression: &Expression, depth: usize, nodes: &mut usize) -> Result<(), ()> {
@@ -420,6 +424,48 @@ pub(crate) mod tests {
             with(|c| c.title = Some("é".repeat(61))).as_deref(),
             Some("Painel inválido: card 1, title.")
         );
+    }
+
+    #[test]
+    fn refuses_control_and_bidi_characters_in_the_title() {
+        for bad in [
+            "Milho\u{0}",
+            "Milho\n2",
+            "\u{7}",
+            "a\u{9f}",
+            "\u{202A}x",
+            "x\u{202E}",
+            "\u{2066}x",
+            "x\u{2069}",
+        ] {
+            assert_eq!(
+                with(|c| c.title = Some(bad.into())).as_deref(),
+                Some("Painel inválido: card 1, title."),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            with(|c| c.title = Some("Soja – 2025/26 (sacas) ✓".into())),
+            None
+        );
+        assert_eq!(with(|c| c.title = Some("\u{200F}x\u{2065}".into())), None);
+    }
+
+    #[test]
+    fn a_huge_x_never_overflows() {
+        let field = |change: fn(&mut Card)| {
+            with(change).map(|m| m.replace("Painel inválido: card 1, ", ""))
+        };
+        assert_eq!(field(|c| c.x = i64::MAX).as_deref(), Some("w."));
+        assert_eq!(
+            field(|c| (c.x, c.w) = (i64::MAX, 12)).as_deref(),
+            Some("w.")
+        );
+        assert_eq!(field(|c| (c.x, c.w) = (12, 1)).as_deref(), Some("w."));
+        assert_eq!(field(|c| (c.x, c.w) = (11, 1)), None);
+        assert_eq!(field(|c| c.y = i64::MAX).as_deref(), Some("y."));
+        assert_eq!(field(|c| c.h = i64::MAX).as_deref(), Some("h."));
+        assert_eq!(field(|c| (c.x, c.w) = (0, i64::MIN)).as_deref(), Some("w."));
     }
 
     #[test]

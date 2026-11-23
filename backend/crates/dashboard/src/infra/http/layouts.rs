@@ -1,12 +1,14 @@
 use axum::extract::State;
 use axum::http::header;
 use axum::response::IntoResponse;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, SubsecRound};
+use chrono_tz::America::Sao_Paulo;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use shared_kernel::http::{ApiJson, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
+use utoipa::openapi::schema::{Object, ObjectBuilder, SchemaType, Type};
 
 use super::State as DashboardState;
 use crate::application::document;
@@ -37,13 +39,29 @@ impl From<Source> for DashboardSource {
     }
 }
 
+const LAYOUT_DESCRIPTION: &str = "O documento do painel, versão 1: formato e limites em docs/architecture/dashboard-contract.md, seção 6.3";
+
+fn layout_schema() -> Object {
+    ObjectBuilder::new()
+        .description(Some(LAYOUT_DESCRIPTION))
+        .build()
+}
+
+fn nullable_layout_schema() -> Object {
+    ObjectBuilder::new()
+        .schema_type(SchemaType::from_iter([Type::Object, Type::Null]))
+        .description(Some(LAYOUT_DESCRIPTION))
+        .build()
+}
+
 #[derive(Serialize, ToSchema)]
 pub(crate) struct DashboardData {
     source: DashboardSource,
-    #[schema(value_type = Option<Object>)]
+    #[schema(schema_with = nullable_layout_schema)]
     layout: Option<Value>,
     version: Option<i32>,
-    updated_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    updated_at: Option<DateTime<FixedOffset>>,
 }
 
 impl From<&DashboardView> for DashboardData {
@@ -52,7 +70,9 @@ impl From<&DashboardView> for DashboardData {
             source: view.source.into(),
             layout: view.layout.as_ref().map(document::to_json),
             version: view.version,
-            updated_at: view.updated_at,
+            updated_at: view
+                .updated_at
+                .map(|at| at.with_timezone(&Sao_Paulo).fixed_offset().trunc_subsecs(0)),
         }
     }
 }
@@ -65,7 +85,7 @@ pub(crate) struct DashboardResponse {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SaveDashboardBody {
-    #[schema(value_type = Object)]
+    #[schema(schema_with = layout_schema)]
     layout: Value,
     #[serde(default)]
     version: Option<i32>,
@@ -236,4 +256,29 @@ pub(crate) async fn reset_default(
         .handle(&actor, ResetCompanyDashboardRequest)
         .await?;
     Ok(respond(&response.data))
+}
+
+#[cfg(test)]
+mod tests {
+    use utoipa::PartialSchema;
+
+    use super::*;
+
+    #[test]
+    fn the_layout_field_points_to_the_contract() {
+        let data = serde_json::to_value(DashboardData::schema()).unwrap();
+        let body = serde_json::to_value(SaveDashboardBody::schema()).unwrap();
+
+        for schema in [&data, &body] {
+            let layout = schema["properties"]["layout"]["description"]
+                .as_str()
+                .unwrap();
+            assert!(layout.contains("dashboard-contract.md, seção 6.3"));
+        }
+        assert!(
+            data["properties"]["layout"]["type"]
+                .to_string()
+                .contains("null")
+        );
+    }
 }
