@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::{register, saved_scale, tickets};
 use crate::application::ports::fakes::FakePorts;
+use crate::application::repositories::TicketRepository;
 use crate::application::usecases::support::{owner, restricted};
 use crate::application::usecases::ticket::register::tests::request;
 use crate::application::usecases::ticket::register::{ProductInput, RegisterTicketRequest};
@@ -209,7 +210,12 @@ async fn qa_needs_attention_skips_removed_and_other_statuses_and_ignores_the_day
     assert_eq!(totals.rejected, 2);
 }
 
-async fn plan(pool: &PgPool, sql: &str, company: Uuid, window: Option<(DateTime<Utc>, DateTime<Utc>)>) -> (String, f64) {
+async fn plan(
+    pool: &PgPool,
+    sql: &str,
+    company: Uuid,
+    window: Option<(DateTime<Utc>, DateTime<Utc>)>,
+) -> (String, f64) {
     let explain = format!("EXPLAIN (ANALYZE, FORMAT JSON) {sql}");
     let query = sqlx::query_scalar::<_, Value>(sqlx::AssertSqlSafe(explain)).bind(company);
     let query = match window {
@@ -221,13 +227,13 @@ async fn plan(pool: &PgPool, sql: &str, company: Uuid, window: Option<(DateTime<
     (value.to_string(), time)
 }
 
-fn seq_scans(plan: &str) -> Vec<String> {
+fn nodes(plan: &str, node_type: &str, key: &str) -> Vec<String> {
     let value: Value = serde_json::from_str(plan).unwrap();
     let mut found = Vec::new();
     let mut stack = vec![value[0]["Plan"].clone()];
     while let Some(node) = stack.pop() {
-        if node["Node Type"] == "Seq Scan" {
-            found.push(node["Relation Name"].as_str().unwrap_or("").to_string());
+        if node["Node Type"] == node_type {
+            found.push(node[key].as_str().unwrap_or("").to_string());
         }
         if let Some(children) = node["Plans"].as_array() {
             stack.extend(children.iter().cloned());
@@ -292,7 +298,8 @@ GROUP BY t.direction, t.third_party, pa.product_id";
     let needs_attention = "SELECT s.stock_status, count(*)::BIGINT AS count \
 FROM weighing.ticket_stock s \
 JOIN weighing.tickets t ON t.company_id = s.company_id AND t.id = s.ticket_id \
-WHERE s.company_id = $1 AND s.stock_status IN ('awaiting_links', 'rejected') AND t.deleted_at IS NULL \
+WHERE s.company_id = $1 AND (s.stock_status = 'awaiting_links' OR s.stock_status = 'rejected') \
+  AND t.deleted_at IS NULL \
 GROUP BY s.stock_status";
 
     let (groups_plan, groups_ms) = plan(
@@ -311,11 +318,27 @@ GROUP BY s.stock_status";
             .filter(|r| r == "tickets" || r == "ticket_stock")
             .collect::<Vec<_>>()
     };
-    assert!(big(seq_scans(&groups_plan)).is_empty(), "{groups_plan}");
-    assert!(groups_plan.contains("tickets_company_second_weighing_idx"), "{groups_plan}");
-    assert!(big(seq_scans(&attention_plan)).is_empty(), "{attention_plan}");
-    assert!(attention_plan.contains("ticket_stock_rejected_idx"), "{attention_plan}");
-    assert!(attention_plan.contains("ticket_stock_awaiting_idx"), "{attention_plan}");
+    assert!(
+        big(nodes(&groups_plan, "Seq Scan", "Relation Name")).is_empty(),
+        "{groups_plan}"
+    );
+    assert!(
+        groups_plan.contains("tickets_company_second_weighing_idx"),
+        "{groups_plan}"
+    );
+    assert!(
+        big(nodes(&attention_plan, "Seq Scan", "Relation Name")).is_empty(),
+        "{attention_plan}"
+    );
+    let bitmaps = nodes(&attention_plan, "Bitmap Index Scan", "Index Name");
+    assert!(
+        bitmaps.iter().any(|i| i == "ticket_stock_awaiting_idx"),
+        "{attention_plan}"
+    );
+    assert!(
+        bitmaps.iter().any(|i| i == "ticket_stock_rejected_idx"),
+        "{attention_plan}"
+    );
 
     let totals = tickets(&pool)
         .totals(company, today, today + Duration::days(1))
