@@ -480,3 +480,7 @@ The `dashboard` module needs `CompanyPurged` (contract 6.6), but the event is on
 ## 2026-11-23 — #27 B1: layout limits vs the 64 KiB body limit (Maestro, technical)
 
 QA found that the per-card limits of contract 6.3 allow a layout (40 cards x 20 metrics with product_id, about 80 KB) larger than the 64 KiB body limit, which answers 400. Decision: (a) accept; the editor never gets near 800 metric references, and the QA test pins the behavior. Rejected: (b) raise the body limit to 128 KiB; (c) cap total metrics per layout. Revisit if the editor allows such layouts.
+
+## 2026-11-23 — #27 B2: purge of an already removed membership publishes no MemberRemoved (Maestro, applying AC-35)
+
+QA found that purging an old, already removed membership published `MemberRemoved` again; with the same user re-admitted (a new membership row), the dashboard subscriber would delete the current layout. Decision: member `purge` publishes `MemberRemoved` only when the purged membership is still active; the earlier `remove` already published it in its own transaction. Rejected: keep publishing (deletes the current membership's layout, against AC-35); add a membership id to the event (frozen payload change). Canonical: party `CLAUDE.md`, kernel event catalog, dashboard-contract 6.7.
