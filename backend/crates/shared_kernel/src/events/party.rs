@@ -98,6 +98,15 @@ impl Event for MemberAdded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompanyPurged {
+    pub company_id: Uuid,
+}
+
+impl Event for CompanyPurged {
+    const TYPE: &'static str = "CompanyPurged";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberRemoved {
     pub company_id: Uuid,
     pub user_id: Uuid,
@@ -163,6 +172,25 @@ mod tests {
         );
         assert_eq!(MemberRemoved::TYPE, "MemberRemoved");
         const { assert!(!MemberRemoved::SENSITIVE) };
+    }
+
+    #[test]
+    fn company_purged_serializes_to_its_exact_json_and_round_trips() {
+        let event = CompanyPurged {
+            company_id: Uuid::from_u128(1),
+        };
+        let json = serde_json::to_value(&event).unwrap();
+
+        assert_eq!(
+            json,
+            json!({ "company_id": "00000000-0000-0000-0000-000000000001" })
+        );
+        assert_eq!(
+            serde_json::from_value::<CompanyPurged>(json).ok(),
+            Some(event)
+        );
+        assert_eq!(CompanyPurged::TYPE, "CompanyPurged");
+        const { assert!(!CompanyPurged::SENSITIVE) };
     }
 
     #[test]

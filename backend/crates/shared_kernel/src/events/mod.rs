@@ -13,8 +13,8 @@ pub use inventory::{
     TicketStockRejected, TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
-    CompanyRemoved, MemberAdded, MemberRemoved, PartnerPurged, UserPurgeRequested, UserPurged,
-    UserRegistered, UserRemoved,
+    CompanyPurged, CompanyRemoved, MemberAdded, MemberRemoved, PartnerPurged, UserPurgeRequested,
+    UserPurged, UserRegistered, UserRemoved,
 };
 pub use weighing::{
     TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingStockDetected,
@@ -256,6 +256,7 @@ mod tests {
         assert_eq!(CompanyRemoved::TYPE, "CompanyRemoved");
         assert_eq!(PartnerPurged::TYPE, "PartnerPurged");
         assert_eq!(MemberRemoved::TYPE, "MemberRemoved");
+        assert_eq!(CompanyPurged::TYPE, "CompanyPurged");
         assert_eq!(LoginCodeRequested::TYPE, "LoginCodeRequested");
         assert_eq!(ActionPerformed::TYPE, "ActionPerformed");
         assert_eq!(RequestHandled::TYPE, "RequestHandled");
@@ -273,6 +274,7 @@ mod tests {
             (CompanyRemoved::TYPE, CompanyRemoved::SENSITIVE),
             (PartnerPurged::TYPE, PartnerPurged::SENSITIVE),
             (MemberRemoved::TYPE, MemberRemoved::SENSITIVE),
+            (CompanyPurged::TYPE, CompanyPurged::SENSITIVE),
             (ActionPerformed::TYPE, ActionPerformed::SENSITIVE),
             (RequestHandled::TYPE, RequestHandled::SENSITIVE),
         ];

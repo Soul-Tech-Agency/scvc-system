@@ -1,3 +1,5 @@
+mod application;
+mod enterprise;
 mod infra;
 
 use std::sync::Arc;
@@ -22,11 +24,9 @@ pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<
 }
 
 pub fn router(pool: PgPool) -> Router {
-    let _ = pool;
-    todo!()
+    infra::http::router(pool)
 }
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    let _ = pool;
-    todo!()
+    infra::events::subscribers(pool)
 }
