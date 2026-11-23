@@ -104,6 +104,7 @@ mod tests {
             .data;
 
         assert_eq!(view.balance, 10_000);
+        assert!(!view.has_transactions);
         assert_eq!(fake.actions()[0].action, "finance.account.register");
     }
 

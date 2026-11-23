@@ -454,4 +454,84 @@ mod tests {
         assert!(matches!(unpaid.payment, Some(None)));
         assert_eq!(unpaid.informed_value, Some(None));
     }
+
+    #[test]
+    fn the_titles_summary_body_has_the_contract_shape_with_the_brasilia_offset() {
+        use chrono::{TimeZone, Utc};
+
+        use crate::application::repositories::{DueTotal, DueTotals, TitleTotals};
+        use crate::application::usecases::title::summary::TitleSummary;
+
+        let at = Utc.with_ymd_and_hms(2026, 11, 24, 2, 30, 0).unwrap();
+        let data = titles::TitleSummaryData::from(TitleSummary {
+            date: crate::enterprise::value_objects::brasilia::date_of(at),
+            as_of: at,
+            totals: TitleTotals {
+                payable: DueTotals {
+                    overdue: DueTotal {
+                        count: 4,
+                        amount: 1_834_000,
+                    },
+                    due_today: DueTotal {
+                        count: 1,
+                        amount: 250_000,
+                    },
+                    next_7_days: DueTotal::default(),
+                },
+                receivable: DueTotals::default(),
+            },
+        });
+
+        assert_eq!(
+            serde_json::to_value(&data).unwrap(),
+            serde_json::json!({
+                "date": "2026-11-23",
+                "as_of": "2026-11-23T23:30:00-03:00",
+                "payable": {
+                    "overdue": { "count": 4, "amount": 1_834_000 },
+                    "due_today": { "count": 1, "amount": 250_000 },
+                    "next_7_days": { "count": 0, "amount": 0 }
+                },
+                "receivable": {
+                    "overdue": { "count": 0, "amount": 0 },
+                    "due_today": { "count": 0, "amount": 0 },
+                    "next_7_days": { "count": 0, "amount": 0 }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn the_account_body_carries_has_transactions() {
+        use uuid::Uuid;
+
+        use crate::application::repositories::AccountView;
+        use crate::enterprise::entities::account::tests::cash;
+
+        let view = AccountView {
+            account: cash(Uuid::now_v7(), "Caixa"),
+            balance: 0,
+            has_transactions: true,
+        };
+
+        let body = serde_json::to_value(accounts::AccountData::from(&view)).unwrap();
+
+        assert_eq!(body["has_transactions"], serde_json::json!(true));
+        assert_eq!(body["balance"], serde_json::json!(0));
+    }
+
+    #[test]
+    fn the_spec_documents_ids_on_the_titles_list() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let params = spec["paths"]["/titles"]["get"]["parameters"]
+            .as_array()
+            .unwrap();
+
+        assert!(
+            params
+                .iter()
+                .any(|p| p["name"] == "ids" && p["in"] == "query")
+        );
+        assert!(spec["paths"]["/titles/summary"]["get"]["responses"]["403"].is_object());
+    }
 }
