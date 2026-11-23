@@ -462,3 +462,9 @@ Options: (a) "Margem bruta" with help, net margin later under #21; (b) "Margem".
 - Accountant questions C1–C7: #31 (C1), #51 (C2, includes #19), #52 (C3), #30 (C4), #53 (C5, may reopen #26 T7), #54 (C6); C7 is a section of the accountant document.
 - D (before the first real customer): #1, #2, #23 first stage (reopens the timing of the 2026-11-22 postponement of #23), #14/#22, terms acceptance (design Q7); PO's own addition: B1.1/B1.2 before go-live. PENDENTE approval.
 - The task's premise "the producer balance never goes negative" (A1) is superseded by #32; the board row was cleared citing #32.
+
+## 2026-11-23 — Design U-A (Q48) and U-B (Q49) (user, recommended options)
+
+- **U-A / Q48, default account in "Dar baixa":** (b) the browser remembers the last account used on that computer; no API change; lost when browser data is cleared; an accepted exception to design-system rule 5.2. Rejected: (a) no default; (c) per-user default stored by the API.
+- **U-B / Q49, purge of titles and accounts on screens:** (b) accounts only (owner, account without transactions, `POST /accounts/{id}/purge`); titles keep "Excluir". Rejected: (a) both; (c) neither.
+- Canonical: `frontend/docs/design/design-system.md` section 12, `settlements.md`, `accounts.md` (Product Designer updates).
