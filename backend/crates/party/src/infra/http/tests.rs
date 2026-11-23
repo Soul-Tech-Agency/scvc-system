@@ -1,13 +1,14 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
-use shared_kernel::value_objects::{Channel, PermissionKinds};
-use shared_kernel::{Caller, CallerKind};
+use shared_kernel::value_objects::{Channel, CompanyKind, PermissionKinds};
+use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
 use utoipa::OpenApi;
 use uuid::Uuid;
@@ -233,4 +234,101 @@ fn api_doc_lists_the_purge_routes() {
         assert!(paths.contains_key(path), "{path}");
     }
     assert!(doc["paths"]["/me/purge"]["post"]["responses"]["202"].is_object());
+}
+
+async fn send_as(fake: &Arc<FakeParty>, actor: Actor) -> Response {
+    let kinds = PermissionKinds::new(
+        crate::PERMISSIONS
+            .iter()
+            .map(|value| (*value, &[CompanyKind::Farm, CompanyKind::GrainMerchant][..])),
+    );
+    let mut request = request("GET", "/me/membership", None, actor.caller().clone());
+    request.extensions_mut().insert(actor);
+    routes(UseCases::with(
+        Repositories {
+            users: fake.clone(),
+            companies: fake.clone(),
+            members: fake.clone(),
+            partners: fake.clone(),
+            purge_requests: fake.clone(),
+        },
+        crate::PERMISSIONS.into(),
+        kinds,
+        FakeStockDirectory::new(),
+    ))
+    .oneshot(request)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn me_membership_answers_the_role_the_effective_permissions_and_the_kind() {
+    let (fake, user) = with_user();
+    let company = company(user.id());
+    fake.add_company(company.clone());
+
+    let response = send_as(
+        &fake,
+        Actor::user(None, user.id(), company.id(), true, BTreeSet::new()),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+    let body = body(response).await;
+    let mut expected: Vec<&str> = crate::PERMISSIONS.to_vec();
+    expected.sort();
+    assert_eq!(
+        body,
+        json!({
+            "data": {
+                "company_id": company.id(),
+                "company_name": "Fazenda Boa Vista",
+                "company_kind": "farm",
+                "role": "owner",
+                "permissions": expected,
+            }
+        })
+    );
+}
+
+#[tokio::test]
+async fn me_membership_refuses_an_integration_key() {
+    let (fake, user) = with_user();
+    let company = company(user.id());
+    fake.add_company(company.clone());
+
+    let response = send_as(
+        &fake,
+        Actor::integration(
+            None,
+            Uuid::now_v7(),
+            company.id(),
+            BTreeSet::from(["member:read".to_string()]),
+        ),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn me_membership_needs_an_active_company() {
+    let (fake, user) = with_user();
+
+    let response = send(
+        &fake,
+        request("GET", "/me/membership", None, caller(user.id())),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn api_doc_lists_the_own_membership() {
+    let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
+
+    assert!(doc["paths"]["/me/membership"]["get"]["responses"]["200"].is_object());
+    assert!(doc["components"]["schemas"]["OwnMembershipData"].is_object());
 }

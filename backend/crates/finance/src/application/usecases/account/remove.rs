@@ -36,6 +36,7 @@ impl RemoveAccountUseCase {
         let AccountView {
             mut account,
             balance,
+            has_transactions,
         } = self
             .account_repository
             .find(actor.company_id(), request.id)
@@ -53,7 +54,11 @@ impl RemoveAccountUseCase {
         accepted(self.account_repository.remove(&account, &action).await?)?;
 
         Ok(RemoveAccountResponse {
-            data: AccountView { account, balance },
+            data: AccountView {
+                account,
+                balance,
+                has_transactions,
+            },
         })
     }
 }

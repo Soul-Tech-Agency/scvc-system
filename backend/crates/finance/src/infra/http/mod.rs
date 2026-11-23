@@ -38,7 +38,8 @@ use crate::infra::database::{
         accounts::register, accounts::list, accounts::get, accounts::update, accounts::remove,
         accounts::purge, accounts::transfer,
         transactions::register, transactions::list, transactions::get, transactions::remove,
-        titles::register, titles::list, titles::get, titles::update, titles::remove, titles::purge,
+        titles::register, titles::list, titles::summary, titles::get, titles::update, titles::remove,
+        titles::purge,
         settlements::register, settlements::list, settlements::get, settlements::remove,
         categories::register, categories::list, categories::get, categories::update,
         categories::remove, categories::report,
@@ -87,6 +88,7 @@ pub(crate) struct UseCases {
     update_title: title::update::UpdateTitleUseCase,
     remove_title: title::remove::RemoveTitleUseCase,
     purge_title: title::purge::PurgeTitleUseCase,
+    summarize_titles: title::summary::SummarizeTitlesUseCase,
     register_settlement: settlement::register::RegisterSettlementUseCase,
     list_settlements: settlement::list::ListSettlementsUseCase,
     get_settlement: settlement::get::GetSettlementUseCase,
@@ -173,6 +175,7 @@ pub(crate) fn router(pool: PgPool, ports: FinancePorts) -> Router {
         update_title: title::update::UpdateTitleUseCase::new(titles.clone(), categories.clone()),
         remove_title: title::remove::RemoveTitleUseCase::new(titles.clone()),
         purge_title: title::purge::PurgeTitleUseCase::new(titles.clone()),
+        summarize_titles: title::summary::SummarizeTitlesUseCase::new(titles.clone()),
         register_settlement: settlement::register::RegisterSettlementUseCase::new(
             settlements.clone(),
             titles.clone(),
@@ -293,6 +296,7 @@ pub(crate) fn router(pool: PgPool, ports: FinancePorts) -> Router {
             get(transactions::get).delete(transactions::remove),
         )
         .route("/titles", post(titles::register).get(titles::list))
+        .route("/titles/summary", get(titles::summary))
         .route(
             "/titles/{id}",
             get(titles::get)
@@ -387,6 +391,7 @@ mod tests {
         for path in [
             "/accounts/{id}/transfer",
             "/titles/{id}/purge",
+            "/titles/summary",
             "/finance/reports/categories",
             "/finance/settings",
             "/board-prices/{id}",
@@ -397,7 +402,14 @@ mod tests {
         ] {
             assert!(paths.contains_key(path), "{path}");
         }
-        assert_eq!(paths.len(), 29);
+        assert_eq!(paths.len(), 30);
+        let summary = &spec["components"]["schemas"]["TitleSummaryData"]["properties"];
+        assert_eq!(summary["as_of"]["format"], "date-time");
+        assert_eq!(summary["date"]["format"], "date");
+        assert!(
+            spec["components"]["schemas"]["AccountData"]["properties"]["has_transactions"]
+                .is_object()
+        );
         let measure = &spec["components"]["schemas"]["FreightPaymentData"]["properties"]["measure"];
         assert!(measure.to_string().contains("string"));
     }

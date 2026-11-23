@@ -3,6 +3,7 @@ pub(crate) mod list;
 pub(crate) mod purge;
 pub(crate) mod register;
 pub(crate) mod remove;
+pub(crate) mod summary;
 pub(crate) mod update;
 
 use chrono::NaiveDate;

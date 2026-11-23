@@ -121,6 +121,63 @@ async fn the_balance_follows_transactions_and_blocks_removal(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
 #[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn has_transactions_counts_removed_transactions_as_the_purge_does(pool: PgPool) {
+    let accounts = PgAccountRepository::new(pool.clone());
+    let transactions = PgTransactionRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let used = account(&pool, company_id, "Banco", 0).await;
+    let empty = account(&pool, company_id, "Caixa", 0).await;
+    let elsewhere = account(&pool, Uuid::now_v7(), "Outra", 0).await;
+    let transfer = TransactionOrigin::Transfer(Uuid::now_v7());
+    let mut sides = vec![transaction(
+        company_id,
+        used.id(),
+        CashDirection::In,
+        300,
+        transfer,
+        "2026-02-01",
+    )];
+    done(transactions.register(&sides, &action(Uuid::now_v7())).await);
+    sides[0].remove(Utc::now());
+    done(transactions.remove(&sides, &action(Uuid::now_v7())).await);
+
+    let listed = accounts
+        .list(company_id, &PageRequest::new(None, None).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        listed
+            .items
+            .iter()
+            .map(|v| (v.account.id(), v.balance, v.has_transactions))
+            .collect::<Vec<_>>(),
+        vec![(used.id(), 0, true), (empty.id(), 0, false)]
+    );
+    assert!(
+        accounts
+            .find(company_id, used.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .has_transactions
+    );
+    assert!(
+        !accounts
+            .find(elsewhere.company_id(), elsewhere.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .has_transactions
+    );
+    assert_eq!(
+        refusal(accounts.purge(&used, &action(used.id())).await),
+        Some(Refusal::AccountHasTransactions)
+    );
+    done(accounts.purge(&empty, &action(empty.id())).await);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
 async fn names_are_unique_and_the_opening_locks_after_the_first_transaction(pool: PgPool) {
     let accounts = PgAccountRepository::new(pool.clone());
     let company_id = Uuid::now_v7();

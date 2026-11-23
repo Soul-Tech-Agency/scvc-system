@@ -36,6 +36,10 @@ impl State {
         AccountView {
             account: account.clone(),
             balance: account.opening_balance() + moved,
+            has_transactions: self
+                .transactions
+                .iter()
+                .any(|t| t.account_id() == account.id()),
         }
     }
 

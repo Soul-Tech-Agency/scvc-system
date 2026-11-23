@@ -43,6 +43,7 @@ impl UpdateAccountUseCase {
         let AccountView {
             mut account,
             balance,
+            has_transactions,
         } = self
             .account_repository
             .find(actor.company_id(), request.id)
@@ -82,7 +83,11 @@ impl UpdateAccountUseCase {
         )?;
 
         Ok(UpdateAccountResponse {
-            data: AccountView { account, balance },
+            data: AccountView {
+                account,
+                balance,
+                has_transactions,
+            },
         })
     }
 }

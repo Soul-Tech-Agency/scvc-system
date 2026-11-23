@@ -24,6 +24,7 @@ struct AccountRow {
     branch: Option<String>,
     number: Option<String>,
     balance: i64,
+    has_transactions: bool,
 }
 
 impl AccountRow {
@@ -51,6 +52,7 @@ impl AccountRow {
         Ok(AccountView {
             account,
             balance: self.balance,
+            has_transactions: self.has_transactions,
         })
     }
 }
@@ -64,7 +66,11 @@ SELECT a.id, a.company_id, a.name, a.kind, a.opening_balance, a.opening_on, a.cr
          SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
          FROM finance.transactions t
          WHERE t.account_id = a.id AND t.deleted_at IS NULL
-       ), 0))::BIGINT AS balance
+       ), 0))::BIGINT AS balance,
+       EXISTS (
+         SELECT 1 FROM finance.transactions t
+         WHERE t.company_id = a.company_id AND t.account_id = a.id
+       ) AS has_transactions
 FROM finance.accounts a
 LEFT JOIN finance.bank_accounts b ON b.account_id = a.id"
     };

@@ -55,7 +55,11 @@ impl RegisterAccountUseCase {
 
         let balance = account.opening_balance();
         Ok(RegisterAccountResponse {
-            data: AccountView { account, balance },
+            data: AccountView {
+                account,
+                balance,
+                has_transactions: false,
+            },
         })
     }
 }
