@@ -140,4 +140,7 @@ All tables live in the `data_export` schema (see Migrations in `backend/CLAUDE.m
 
 ## Pending (do not implement until defined)
 
-Nothing for now.
+From the rules review of 2026-11-23. Options, recommendation, and impact for each item are in `docs/product/decisoes-para-o-luan.md` (at the repository root), under the item's code. Until each one is decided, the rules above stand. Nothing of this module is built yet (backlog #14).
+
+1. **Export on demand (PENDENTE — decisão do Luan; B4.15, backlog #47):** today an export exists only for a company purge (`purge_request_id`, unique and required); exporting without purging was out of scope of #14. Proposed: an owner may ask for the same .zip at any time, kept 30 days, one at a time per company.
+2. **Who downloads the .zip, reopening proposal (PENDENTE — decisão do Luan; B4.16, backlog #48):** decided in `docs/product/features/company-data-export.md` (Decisions: "Other owners: only a notice"; AC-16: "Only the owner who asked lists and downloads the export") and here (`requested_by`, "the only one who can download it"). The review proposes that every owner at the export's start (`owner_ids`) can download it for the 30 days. The decided rule stands until the user reopens it.

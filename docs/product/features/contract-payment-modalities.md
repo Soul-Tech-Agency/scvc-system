@@ -89,4 +89,5 @@ AC-4, AC-8, and AC-10 hold for purchase contracts created before #29 (`PerPurcha
 
 ## Still open
 
+0. **Rules review of 2026-11-23 (awaiting decision, before this feature is built):** B2.4 the lousa of a past-dated purchase (backlog #36), B2.5 a negative premium (#37), B2.6 a typed purchase fixation price (#38, reopens #29 F2), B2.7 confirming one lousa per product (#39, the "Lousa per harvest" decision above), and B4.18 the "Margem bruta" label (#50). Options in [decisoes-para-o-luan](../decisoes-para-o-luan.md); rules pending in [finance, Pending](../../../backend/crates/finance/CLAUDE.md#pending-do-not-implement-until-defined).
 1. **A sale a fixar and its note:** the grain of a `ToBeFixed` sale contract leaves before it is priced, but `fiscal` issues a note only for a priced sale. To define with the accountant (an estimated price, then a complementary note?); see [fiscal, Pending 3](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined). It doesn't block building contracts, but such a sale can't get its note until then.

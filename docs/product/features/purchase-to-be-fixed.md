@@ -127,3 +127,11 @@ Example for all three: Ana delivers 300 sacas (purchase A) and 100 (purchase B);
    - (a) The user reverses the settlements (estorno da baixa), removes the fixation, registers it again, and settles the new payable: existing usecases only, but the payment record moves to the new payable by hand.
    - (b) The fixation and its payable stay; the purchase stays `Reverted`, and the user settles the difference by hand with a manual title, as for a sale's reversal with settlements: no estorno, but the contract keeps 50 sacas fixed beyond the delivered for good.
    - **Recommended: (a)**: nothing new to build, and the contract's figures end right; every step is an audited user action.
+
+## Reopening proposals (rules review of 2026-11-23, awaiting decision)
+
+- **B2.6 (backlog #38):** a typed fixation price as an exception, with a specific permission and a required reason, the lousa plus the premium still the default. It reopens F2 and G4; they stand until the user reopens them.
+- **B2.4 (backlog #36):** a fixation registered for a past date would take the lousa of the deal's time, not the end of that date.
+- **B2.5 (backlog #37):** a negative premium on a purchase contract a fixar, with a permission.
+
+Options and impact in [decisoes-para-o-luan](../decisoes-para-o-luan.md). The producer's note a fixar (F9, fiscal Pending 7) is in [perguntas-para-o-contador](../perguntas-para-o-contador.md), 7.5.

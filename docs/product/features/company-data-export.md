@@ -68,3 +68,10 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 
 1. During the 24 hours, the company works as usual, with a banner for every member, and any owner can cancel, not only the one who asked. If whoever asked is no longer an owner when the 24 hours end, the request is canceled.
 2. An owner can ask for the purge of a company they removed, from the list of their removed companies (see A removed company, in Purging a company in [party](../../../backend/crates/party/CLAUDE.md)).
+
+## Open (rules review of 2026-11-23, awaiting decision)
+
+- **B4.15 (backlog #47):** the same export on demand, without purging (today Out of scope).
+- **B4.16 (backlog #48):** every owner at the export's start downloads the .zip. It reopens "Other owners: only a notice" (Decisions) and AC-16, which stand until the user reopens them.
+
+Options and impact in [decisoes-para-o-luan](../decisoes-para-o-luan.md); rules pending in [data_export, Pending](../../../backend/crates/data_export/CLAUDE.md#pending-do-not-implement-until-defined).
