@@ -98,6 +98,7 @@ async fn world(pool: PgPool) -> World {
     inventory::migrate(&pool).await.unwrap();
     weighing::migrate(&pool).await.unwrap();
     finance::migrate(&pool).await.unwrap();
+    dashboard::migrate(&pool).await.unwrap();
     audit::ensure_partitions_usecase(pool.clone())
         .handle(
             &shared_kernel::Caller::system(None),

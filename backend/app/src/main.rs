@@ -71,6 +71,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         inventory::ApiDoc::openapi(),
         weighing::ApiDoc::openapi(),
         finance::ApiDoc::openapi(),
+        dashboard::ApiDoc::openapi(),
     ]
 }
 
@@ -83,12 +84,13 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .chain(inventory::PERMISSIONS)
         .chain(weighing::PERMISSIONS)
         .chain(finance::PERMISSIONS)
+        .chain(dashboard::PERMISSIONS)
         .copied()
         .collect()
 }
 
 fn permission_kinds() -> PermissionKinds {
-    let modules: [(&'static [&'static str], &'static [CompanyKind]); 7] = [
+    let modules: [(&'static [&'static str], &'static [CompanyKind]); 8] = [
         (party::PERMISSIONS, party::COMPANY_KINDS),
         (auth::PERMISSIONS, auth::COMPANY_KINDS),
         (notification::PERMISSIONS, notification::COMPANY_KINDS),
@@ -96,6 +98,7 @@ fn permission_kinds() -> PermissionKinds {
         (inventory::PERMISSIONS, inventory::COMPANY_KINDS),
         (weighing::PERMISSIONS, weighing::COMPANY_KINDS),
         (finance::PERMISSIONS, finance::COMPANY_KINDS),
+        (dashboard::PERMISSIONS, dashboard::COMPANY_KINDS),
     ];
     PermissionKinds::new(
         modules
@@ -149,6 +152,7 @@ async fn run(
     inventory::migrate(&pool).await?;
     weighing::migrate(&pool).await?;
     finance::migrate(&pool).await?;
+    dashboard::migrate(&pool).await?;
 
     let audit_partitions: Arc<dyn Job> = Arc::new(AuditPartitionsJob::new(
         audit::ensure_partitions_usecase(pool.clone()),
@@ -387,6 +391,10 @@ fn modules(pool: &PgPool, auth_config: &auth::AuthConfig) -> Router {
             finance::router(pool.clone(), finance_ports(pool)),
             finance::COMPANY_KINDS,
         ))
+        .merge(restrict_to_kinds(
+            dashboard::router(pool.clone()),
+            dashboard::COMPANY_KINDS,
+        ))
         .method_not_allowed_fallback(|| async { middleware::method_not_allowed() })
         .fallback(|| async { middleware::not_found() })
 }
@@ -412,6 +420,7 @@ fn subscribers(
     ));
     subscribers.extend(weighing::subscribers(pool.clone()));
     subscribers.extend(finance::subscribers(pool.clone(), finance_ports(pool)));
+    subscribers.extend(dashboard::subscribers(pool.clone()));
     subscribers
 }
 
@@ -756,6 +765,9 @@ mod tests {
             "weighing.TicketStockReversalRejected",
             "finance.MovementRegistered",
             "finance.PurchaseRejected",
+            "dashboard.MemberRemoved",
+            "dashboard.UserPurged",
+            "dashboard.CompanyPurged",
         ];
         let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len());
@@ -827,6 +839,49 @@ mod qa_tests {
                         .iter()
                         .any(|parameter| parameter["name"] == "X-Company-Id")),
                 "{path} has no X-Company-Id"
+            );
+        }
+    }
+
+    #[test]
+    fn every_route_that_needs_the_active_company_documents_its_header() {
+        let spec = openapi::spec(module_docs());
+        let has_header = |path: &str, method: &str| {
+            let operation = &spec["paths"][path][method];
+            assert!(operation.is_object(), "{method} {path} is missing");
+            operation["parameters"]
+                .as_array()
+                .is_some_and(|parameters| {
+                    parameters
+                        .iter()
+                        .any(|parameter| parameter["name"] == "X-Company-Id")
+                })
+        };
+
+        for (path, method) in [
+            ("/me/membership", "get"),
+            ("/finance/settings", "patch"),
+            ("/titles/{id}/purge", "post"),
+            ("/accounts/{id}/purge", "post"),
+            ("/tickets/{id}/purge", "post"),
+            ("/partners", "get"),
+        ] {
+            assert!(
+                has_header(path, method),
+                "{method} {path} has no X-Company-Id"
+            );
+        }
+        for (path, method) in [
+            ("/me", "get"),
+            ("/me/purge", "post"),
+            ("/companies", "get"),
+            ("/companies", "post"),
+            ("/auth/sessions", "get"),
+            ("/users", "post"),
+        ] {
+            assert!(
+                !has_header(path, method),
+                "{method} {path} has X-Company-Id"
             );
         }
     }

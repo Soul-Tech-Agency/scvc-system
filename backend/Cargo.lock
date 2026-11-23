@@ -36,6 +36,7 @@ dependencies = [
  "axum",
  "axum-extra",
  "chrono",
+ "dashboard",
  "dotenvy",
  "finance",
  "inventory",
