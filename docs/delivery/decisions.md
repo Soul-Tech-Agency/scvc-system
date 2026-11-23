@@ -399,3 +399,66 @@ Append-only log of the user's decisions. Reversals are new entries; past entries
 - **Q-N3:** the ticket's negative-balance note stays hidden without `stock_balance:read`. Rejected: generic note with a new API field.
 - **Publication:** user authorized pushing main with #32.
 - **Canonical documents:** frontend/docs/design (designer removes the provisional marks).
+
+## 2026-11-23 — Rules review (report "Regras do SCVC", 22/11/2026): 18 items PENDENTE
+
+Source: the user's rules review compared with market systems. All items below are PENDENTE — decisão do Luan; options, recommendations and built-code impact are in [decisoes-para-o-luan.md](../product/decisoes-para-o-luan.md). Accountant questions: [perguntas-para-o-contador.md](../product/perguntas-para-o-contador.md). Docs only; nothing built changes until decided.
+
+### B1.1 Weighing discounts and the producer's balance (PENDENTE)
+Today the balance gets net weight; discounts are only recorded. Options: (a) final weight to stock; (b) net + a "quebra" movement; (c) keep. Recommended: (a), inbound only, from a cutoff date; posted tickets never change. Impact: weighing `TicketStockRequested.quantity_grams` (register, request, repost). Canonical: weighing Pending 1; backlog #33.
+
+### B1.2 Drying/cleaning fee on receipt (PENDENTE; reopening proposal of #32 N8, 2026-11-23)
+N8 kept the fee on the whole withdrawn quantity, with the timing sub-question open. Options: (a) charge at receipt, tiered by moisture, in kg or R$; (b) keep at withdrawal and also charge on purchases; (c) keep. Recommended: (a) in kg, transition by harvest. Impact: finance movement apply, withdrawals, settings; moisture must reach finance; new inventory TransferPurpose. Canonical: finance Pending 2; backlog #34.
+
+### B1.3 Quebra técnica on third-party grain (PENDENTE)
+Not modeled. Options: (a) monthly rate per product; (b) later, not blocked. Recommended: (b), with storage fee #24. Impact: none. Canonical: inventory Pending 2; backlog #35.
+
+### B2.4 Lousa of a past-dated purchase or fixation (PENDENTE)
+Today-dated operations already use the lousa of the moment; past-dated ones use the end-of-day entry. Options: (a) keep; (b) store the deal time (default now) and use the lousa then in effect; (c) no default for past dates. Recommended: (b). Impact: finance purchase register/update, new nullable column. Canonical: finance Pending 3; backlog #36.
+
+### B2.5 Negative premium (PENDENTE)
+Premium ≥ 0 today. Options: (a) keep; (b) negative on lousa purchases and contracts a fixar, with a permission, final price > 0; (c) for everyone. Recommended: (b). Impact: purchase entity, widening a CHECK (no rows changed), permission catalog. Canonical: finance Pending 4; backlog #37.
+
+### B2.6 Typed fixation price (PENDENTE; reopening proposal of #29 F2 and G4, 2026-11-22)
+F2 decided lousa of the moment + premium, typed price rejected; G4 the same after the deadline. Options: (a) keep; (b) typed price as an exception with permission and required reason. Recommended: (b) only if the business negotiates off the lousa. Impact: none built; #29 screen specs. Canonical: finance Pending 5; backlog #38.
+
+### B2.7 One lousa per product (PENDENTE; already "Lousa per harvest: not now" in the #10 spec)
+Options: (a) confirm; (b) lousa per harvest now. Recommended: (a). Canonical: finance Pending 6; backlog #39.
+
+### B2.8 Average cost of own grain (PENDENTE)
+Grain has no cost today. Options: (a) derived in finance per product and harvest; (b) stored in the inventory ledger; (c) later with #21. Recommended: (a), as part of #21. Impact: none for (a). Canonical: finance Pending 7; backlog #40.
+
+### B3.9 Outbound harvest order (PENDENTE; reopening proposal of #32 N4 and Q-N2, 2026-11-23)
+N4/Q-N2 decided the most recent harvest started by the date and rejected "prefer a harvest that covers". Options: (a) keep; (b) oldest with enough first. Recommended: (b) if that is how the business works. Impact: inventory `pick_outbound_harvest`, `choose_harvest`, #32 design texts. Canonical: inventory Pending 3; backlog #41.
+
+### B3.10 Alert for rejected tickets (PENDENTE)
+Since #32 grain outbound tickets are no longer rejected for balance; reframed as an alert for Rejected tickets of any code. Options: (a) include Rejected in the 24-hour alert; (b) keep. Recommended: (a). Impact: weighing alert, event payload, hourly job, new text. Canonical: weighing Pending 2; backlog #42.
+
+### B3.11 Outbound ticket without a Producer (PENDENTE)
+Waits in AwaitingLinks forever. Options: (a) confirm with the scale automation; (b) own stock, flagged; (b') the same only when it has a Customer. Recommended: (b'). Impact: weighing register/request/repost, new column. Canonical: weighing Pending 3; backlog #43.
+
+### B3.12 Warning for grain sem safra (PENDENTE)
+Options: (a) mark on the ticket and a dashboard figure; (b) keep. Recommended: (a). Canonical: inventory Pending 4; backlog #44.
+
+### B3.13 Partner purge also checks open titles and contracts (PENDENTE; adds to question 25 and N12)
+Options: (a) also block on open installments and contracts; (b) keep. Recommended: (a). Impact: party partner purge + a finance query. Canonical: party Pending 3; backlog #45.
+
+### B3.14 Scale as a module per company (PENDENTE; changes the basis of question 36)
+Options: (a) module per company; (b) keep; (c) changeable kind. Recommended: (a); needs the Software Architect. Impact: app company-kind gate, weighing, party memberships, auth integration keys, #27 scale card. Canonical: weighing Pending 4, party Pending 4; backlog #46.
+
+### B4.15 Company data export on demand (PENDENTE)
+Options: (a) on demand by an owner, same .zip, 30 days; (b) keep. Recommended: (a). Impact: none built. Canonical: data_export Pending 1; backlog #47.
+
+### B4.16 Every owner downloads the .zip (PENDENTE; reopening proposal of the #14 spec "Other owners: only a notice", AC-16)
+Options: (a) keep; (b) every owner at the export's start, 30 days. Recommended: (b). Impact: none built. Canonical: data_export Pending 2; backlog #48.
+
+### B4.17 Audit retention (PENDENTE; removal of records needs explicit approval)
+Kept forever today. Options: (a) changes 5 years, requests 1 year; (b) forever; (c) other periods (requests ≥ 6 months, Marco Civil, to confirm with a lawyer). Recommended: (a), dropping whole monthly partitions. Canonical: audit Pending 2; backlog #49.
+
+### B4.18 "Margem bruta" label (PENDENTE)
+Options: (a) "Margem bruta" with help, net margin later under #21; (b) "Margem". Recommended: (a). Canonical: finance Pending 8; backlog #50.
+
+### Also recorded
+- Accountant questions C1–C7: #31 (C1), #51 (C2, includes #19), #52 (C3), #30 (C4), #53 (C5, may reopen #26 T7), #54 (C6); C7 is a section of the accountant document.
+- D (before the first real customer): #1, #2, #23 first stage (reopens the timing of the 2026-11-22 postponement of #23), #14/#22, terms acceptance (design Q7); PO's own addition: B1.1/B1.2 before go-live. PENDENTE approval.
+- The task's premise "the producer balance never goes negative" (A1) is superseded by #32; the board row was cleared citing #32.
