@@ -6,6 +6,7 @@ pub(crate) mod register;
 pub(crate) mod remove;
 pub(crate) mod repost;
 pub(crate) mod revert;
+pub(crate) mod summary;
 
 use std::sync::Arc;
 

@@ -2,6 +2,7 @@ mod aliases;
 mod qa_http;
 mod scales;
 mod stock;
+mod summaries;
 mod tickets;
 
 use std::sync::Arc;

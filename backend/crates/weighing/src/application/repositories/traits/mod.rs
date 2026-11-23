@@ -9,5 +9,6 @@ pub(crate) use alias_repository::{
 pub(crate) use outcome::{CountAction, Outcome, Refusal};
 pub(crate) use scale_repository::ScaleRepository;
 pub(crate) use ticket_repository::{
-    AlertEffects, AlertGroup, Registered, TicketFilter, TicketFinish, TicketRepository,
+    AlertEffects, AlertGroup, Registered, TicketFilter, TicketFinish, TicketGroup,
+    TicketRepository, TicketTotals,
 };

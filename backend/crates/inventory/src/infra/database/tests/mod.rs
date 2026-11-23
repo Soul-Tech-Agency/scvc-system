@@ -7,6 +7,7 @@ mod qa;
 mod qa_wave_2;
 mod qa_wave_3;
 mod queries;
+mod summaries;
 mod tickets;
 mod wave_3;
 

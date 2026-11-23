@@ -41,6 +41,17 @@ impl FakePorts {
         ));
     }
 
+    pub(crate) fn add_named_product(&self, company_id: Uuid, id: Uuid, name: &str) {
+        self.products.lock().unwrap().push((
+            company_id,
+            CatalogProduct {
+                id,
+                name: name.into(),
+                measured_in_kilograms: true,
+            },
+        ));
+    }
+
     pub(crate) fn allow(&self, company_id: Uuid, user_id: Uuid, permission: &str) {
         self.members
             .lock()

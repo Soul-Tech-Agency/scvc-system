@@ -67,8 +67,9 @@ impl ListTicketsUseCase {
             stock_status: request
                 .stock_status
                 .as_deref()
-                .map(StockStatus::parse)
-                .transpose()?,
+                .map(StockStatus::parse_list)
+                .transpose()?
+                .unwrap_or_default(),
             product_alias_id: request.product_alias_id,
             participant_alias_id: request.participant_alias_id,
             product_id: request.product_id,
@@ -96,7 +97,8 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::FakeWeighing;
     use crate::application::usecases::support::{invalid_field, is_forbidden, owner, restricted};
-    use crate::enterprise::entities::ticket::tests::{at, fields, ticket};
+    use crate::enterprise::entities::StockResult;
+    use crate::enterprise::entities::ticket::tests::{at, fields, links, ticket};
 
     #[tokio::test]
     async fn lists_newest_second_weighing_first_with_filters() {
@@ -144,6 +146,67 @@ mod tests {
         assert_eq!(all.meta.total, 2);
         assert_eq!(ids(&outbound.data), [late.id()]);
         assert_eq!(ids(&period.data), [early.id()]);
+    }
+
+    #[tokio::test]
+    async fn filters_by_several_stock_statuses_combined_by_or() {
+        let fake = FakeWeighing::new();
+        let company = Uuid::now_v7();
+        let scale = Uuid::now_v7();
+        let with_result = |result: Option<StockResult>| {
+            let mut ticket = ticket(fields(company, scale));
+            if let Some(result) = result {
+                ticket.enter_stock(&links(Some(Uuid::now_v7()), Some(Uuid::now_v7())));
+                ticket.apply(result);
+            }
+            fake.add_ticket(ticket).id()
+        };
+        let awaiting = with_result(None);
+        let rejected = with_result(Some(StockResult::Rejected("product_not_found".into())));
+        with_result(Some(StockResult::Posted(Uuid::now_v7())));
+        let usecase = ListTicketsUseCase::new(fake);
+
+        let both = usecase
+            .handle(
+                &owner(company),
+                ListTicketsRequest {
+                    stock_status: Some("awaiting_links,rejected".into()),
+                    ..ListTicketsRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+        let one = usecase
+            .handle(
+                &owner(company),
+                ListTicketsRequest {
+                    stock_status: Some("rejected".into()),
+                    ..ListTicketsRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+        let unknown = usecase
+            .handle(
+                &owner(company),
+                ListTicketsRequest {
+                    stock_status: Some("rejected,done".into()),
+                    ..ListTicketsRequest::default()
+                },
+            )
+            .await;
+
+        let mut ids: Vec<Uuid> = both.data.iter().map(Ticket::id).collect();
+        ids.sort();
+        let mut expected = vec![awaiting, rejected];
+        expected.sort();
+        assert_eq!(ids, expected);
+        assert_eq!(both.meta.total, 2);
+        assert_eq!(
+            one.data.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [rejected]
+        );
+        assert_eq!(invalid_field(&unknown), Some("stock_status"));
     }
 
     #[tokio::test]
