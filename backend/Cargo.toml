@@ -10,6 +10,7 @@ members = [
     "crates/inventory",
     "crates/weighing",
     "crates/finance",
+    "crates/dashboard",
 ]
 
 [workspace.package]
@@ -26,6 +27,7 @@ audit = { path = "crates/audit" }
 inventory = { path = "crates/inventory" }
 weighing = { path = "crates/weighing" }
 finance = { path = "crates/finance" }
+dashboard = { path = "crates/dashboard" }
 
 async-trait = "0.1.92"
 axum = "0.8.9"

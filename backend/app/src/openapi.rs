@@ -8,6 +8,17 @@ use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder
 use utoipa_scalar::{Scalar, Servable};
 
 const COMPANY_HEADER: &str = "X-Company-Id";
+const ROUTES_WITHOUT_COMPANY: [&str; 8] = [
+    "/users",
+    "/me",
+    "/me/purge",
+    "/me/purge/cancel",
+    "/me/contact-changes",
+    "/companies",
+    "/companies/{id}/purge",
+    "/companies/{id}/purge/cancel",
+];
+const PREFIXES_WITHOUT_COMPANY: [&str; 2] = ["/auth/", "/company-exports"];
 const METHODS: [&str; 8] = [
     "get", "put", "post", "delete", "options", "head", "patch", "trace",
 ];
@@ -51,20 +62,19 @@ fn add_company_header(spec: &mut Value) {
     let Some(paths) = spec.get_mut("paths").and_then(Value::as_object_mut) else {
         return;
     };
-    for item in paths.values_mut() {
+    for (path, item) in paths.iter_mut() {
+        if !needs_company(path) {
+            continue;
+        }
         for method in METHODS {
             let Some(operation) = item.get_mut(method) else {
                 continue;
             };
-            let is_company_route = operation
+            let authenticated = operation
                 .get("security")
                 .and_then(Value::as_array)
-                .is_some_and(|requirements| {
-                    requirements
-                        .iter()
-                        .any(|requirement| requirement.get("integration_key").is_some())
-                });
-            if !is_company_route {
+                .is_some_and(|requirements| !requirements.is_empty());
+            if !authenticated {
                 continue;
             }
             let parameters = operation
@@ -83,6 +93,13 @@ fn add_company_header(spec: &mut Value) {
     }
 }
 
+fn needs_company(path: &str) -> bool {
+    !ROUTES_WITHOUT_COMPANY.contains(&path)
+        && !PREFIXES_WITHOUT_COMPANY
+            .iter()
+            .any(|prefix| path.starts_with(prefix))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,8 +112,36 @@ mod tests {
     #[allow(dead_code)]
     fn me() {}
 
+    #[utoipa::path(get, path = "/me/membership", security(("session" = [])), responses((status = 200)))]
+    #[allow(dead_code)]
+    fn own_membership() {}
+
+    #[utoipa::path(post, path = "/titles/{id}/purge", security(("session" = [])), responses((status = 200)))]
+    #[allow(dead_code)]
+    fn purge_title() {}
+
+    #[utoipa::path(get, path = "/auth/sessions", security(("session" = [])), responses((status = 200)))]
+    #[allow(dead_code)]
+    fn sessions() {}
+
+    #[utoipa::path(post, path = "/me/purge", security(("session" = [])), responses((status = 202)))]
+    #[allow(dead_code)]
+    fn purge_me() {}
+
+    #[utoipa::path(post, path = "/users", responses((status = 201)))]
+    #[allow(dead_code)]
+    fn sign_up() {}
+
     #[derive(OpenApi)]
-    #[openapi(paths(list_partners, me))]
+    #[openapi(paths(
+        list_partners,
+        me,
+        own_membership,
+        purge_title,
+        sessions,
+        purge_me,
+        sign_up
+    ))]
     struct ModuleDoc;
 
     #[tokio::test]
@@ -155,10 +200,26 @@ mod tests {
     fn adds_the_company_header_only_to_company_routes() {
         let spec = spec(vec![ModuleDoc::openapi()]);
 
-        assert_eq!(
-            spec["paths"]["/partners"]["get"]["parameters"][0]["name"],
-            "X-Company-Id"
-        );
-        assert!(spec["paths"]["/me"]["get"].get("parameters").is_none());
+        for (path, method) in [
+            ("/partners", "get"),
+            ("/me/membership", "get"),
+            ("/titles/{id}/purge", "post"),
+        ] {
+            assert_eq!(
+                spec["paths"][path][method]["parameters"][0]["name"], "X-Company-Id",
+                "{path}"
+            );
+        }
+        for (path, method) in [
+            ("/me", "get"),
+            ("/me/purge", "post"),
+            ("/auth/sessions", "get"),
+            ("/users", "post"),
+        ] {
+            assert!(
+                spec["paths"][path][method].get("parameters").is_none(),
+                "{path}"
+            );
+        }
     }
 }

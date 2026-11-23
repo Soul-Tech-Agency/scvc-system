@@ -336,6 +336,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |
 | `ContactChangeConfirmed` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
 | `MemberAdded` | `company_id`, `company_name`, `user_id` | `party` | `notification` |
+| `MemberRemoved` | `company_id`, `user_id` | `party`: member `remove` (by an owner, by `member:delete`, or the member leaving), member `purge` (a purge of an already removed member publishes it again), and user `remove` (`DELETE /me`), once per membership it removes | `dashboard` |
 | `CompanyRemoved` | `company_id` | `party` | `auth` |
 | `CompanyPurgeRequested` | `purge_request_id`, `company_id`, `user_id`, `channel: Channel`, `destination` (the owner's e-mail or phone) | `party` | `auth` |
 | `CompanyPurgeConfirmed` | `purge_request_id`, `user_id` | `auth` | `party` |
@@ -343,7 +344,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyPurgeCanceled` | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `party` | `notification` |
 | `CompanyExportRequested` | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `party` | `data_export` |
 | `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at` | `data_export` | `party`, `notification` |
-| `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit` |
+| `CompanyPurged` | `company_id` | `party` (company `purge`, not built yet: the struct exists so subscribers can be written) | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `dashboard` |
 | `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit` |
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
 | `LoginCodeRequested` (sensitive) | `user_id`, `purpose: LoginCodePurpose`, `channel: Channel`, `destination`, `code`, `expires_at` | `auth` | `notification` |

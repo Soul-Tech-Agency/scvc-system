@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -65,7 +65,16 @@ impl RemoveMemberUseCase {
             .before(snapshot(&target))
             .after(snapshot(&removed))
             .subject_ids([target.user_id()]);
-        self.company_repository.save(&company, &action, &[]).await?;
+        let event = EventEnvelope::new(
+            actor,
+            &MemberRemoved {
+                company_id: company.id(),
+                user_id: target.user_id(),
+            },
+        );
+        self.company_repository
+            .save(&company, &action, &[event])
+            .await?;
 
         let details = self
             .member_repository
@@ -108,6 +117,11 @@ mod tests {
         assert!(details.member.deleted_at().is_some());
         assert!(setup.stored().active_member(setup.member_id).is_none());
         assert_eq!(setup.fake.actions()[0].action, "party.member.remove");
+        let events = setup.fake.events();
+        assert_eq!(events.len(), 1);
+        let removed = events[0].decode::<MemberRemoved>().unwrap();
+        assert_eq!(removed.company_id, setup.company.id());
+        assert_eq!(removed.user_id, setup.user_id);
     }
 
     #[tokio::test]
@@ -160,6 +174,13 @@ mod tests {
 
         assert!(result.is_ok());
         assert!(setup.stored().active_member(setup.member_id).is_none());
+        assert_eq!(
+            setup.fake.events()[0]
+                .decode::<MemberRemoved>()
+                .unwrap()
+                .user_id,
+            setup.user_id
+        );
     }
 
     #[tokio::test]
@@ -194,6 +215,7 @@ mod tests {
             .await;
 
         assert_eq!(rule_code(&result), Some("last_owner"));
+        assert!(setup.fake.events().is_empty());
     }
 
     #[tokio::test]

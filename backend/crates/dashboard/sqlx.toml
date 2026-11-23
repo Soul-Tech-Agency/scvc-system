@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["dashboard"]
+table-name = "dashboard._sqlx_migrations"

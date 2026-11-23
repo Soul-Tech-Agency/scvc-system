@@ -118,7 +118,7 @@ FOR UPDATE SKIP LOCKED
 
 ## OpenAPI
 
-- `openapi.rs` merges every module's `ApiDoc` into one spec, with the API's title and version, its security schemes (`session`: the `session` cookie; `integration_key`: `Authorization: Bearer`), and the `X-Company-Id` header.
+- `openapi.rs` merges every module's `ApiDoc` into one spec, with the API's title and version, its security schemes (`session`: the `session` cookie; `integration_key`: `Authorization: Bearer`), and the `X-Company-Id` header. The header is documented on every authenticated operation except the routes without a company (Middleware, Caller and Actor): `/users`, `/auth/*`, `/me`, `/me/purge`, `/me/purge/cancel`, `/me/contact-changes`, `/companies`, `/companies/{id}/purge`, `/companies/{id}/purge/cancel`, and `/company-exports`. A new route without a company is added to that list in `openapi.rs`; every other route, session-only ones included (`/me/membership`, the owner-only `purge`s, `PATCH /finance/settings`, `/dashboard`), gets the header.
 - `export-openapi` writes the spec, pretty-printed, to `backend/openapi.json` and exits. It needs no database or environment variables.
 - With `APP_ENV=development`, the API also serves the spec at `GET /openapi.json` and a reference UI (`utoipa-scalar`) at `GET /docs`, outside the middleware. In production neither exists.
 

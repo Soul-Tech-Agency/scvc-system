@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, UserRemoved};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved, UserRemoved};
 use shared_kernel::{Caller, UseCaseError};
 
 use super::{PERSONAL_FIELDS, ensure_not_sole_owner, snapshot};
@@ -66,9 +66,20 @@ impl RemoveUserUseCase {
             .after(after)
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([user.id()]);
-        let event = EventEnvelope::new(caller, &UserRemoved { user_id });
+        let events: Vec<EventEnvelope> =
+            std::iter::once(EventEnvelope::new(caller, &UserRemoved { user_id }))
+                .chain(changed.iter().map(|company| {
+                    EventEnvelope::new(
+                        caller,
+                        &MemberRemoved {
+                            company_id: company.id(),
+                            user_id,
+                        },
+                    )
+                }))
+                .collect();
         self.user_repository
-            .remove(&user, &changed, &action, &[event])
+            .remove(&user, &changed, &action, &events)
             .await?;
 
         Ok(RemoveUserResponse { data: user })
@@ -108,6 +119,51 @@ mod tests {
                 .any(|m| m.user_id() == user.id() && m.is_active())
         );
         assert_eq!(stored.version(), owned.version() + 1);
+    }
+
+    #[tokio::test]
+    async fn publishes_member_removed_for_each_membership_removed() {
+        let fake = FakeParty::new();
+        let user = user();
+        fake.add_user(user.clone());
+        let first = with_member(company(uuid::Uuid::now_v7()), user.id(), Role::Restricted);
+        let second = with_member(company(uuid::Uuid::now_v7()), user.id(), Role::Restricted);
+        let elsewhere = company(uuid::Uuid::now_v7());
+        let mut left = with_member(company(uuid::Uuid::now_v7()), user.id(), Role::Restricted);
+        let left_member = left
+            .members()
+            .iter()
+            .find(|m| m.user_id() == user.id())
+            .unwrap()
+            .id();
+        left.remove_member(left_member, chrono::Utc::now()).unwrap();
+        for company in [&first, &second, &elsewhere, &left] {
+            fake.add_company(company.clone());
+        }
+        let usecase = RemoveUserUseCase::new(fake.clone(), fake.clone());
+
+        usecase
+            .handle(&user_caller(user.id()), RemoveUserRequest)
+            .await
+            .unwrap();
+
+        let events = fake.events();
+        assert_eq!(
+            events[0].decode::<UserRemoved>().unwrap().user_id,
+            user.id()
+        );
+        let mut removed: Vec<(uuid::Uuid, uuid::Uuid)> = events
+            .iter()
+            .filter(|e| e.event_type == "MemberRemoved")
+            .map(|e| {
+                let event = e.decode::<MemberRemoved>().unwrap();
+                (event.company_id, event.user_id)
+            })
+            .collect();
+        removed.sort();
+        let mut expected = vec![(first.id(), user.id()), (second.id(), user.id())];
+        expected.sort();
+        assert_eq!(removed, expected);
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -53,7 +53,16 @@ impl PurgeMemberUseCase {
         let action = ActionPerformed::new(actor, "party.member.purge", "member", purged.id())
             .before(snapshot(&purged))
             .subject_ids([purged.user_id()]);
-        self.company_repository.save(&company, &action, &[]).await?;
+        let event = EventEnvelope::new(
+            actor,
+            &MemberRemoved {
+                company_id: company.id(),
+                user_id: purged.user_id(),
+            },
+        );
+        self.company_repository
+            .save(&company, &action, &[event])
+            .await?;
 
         Ok(PurgeMemberResponse { data: details })
     }
@@ -94,6 +103,11 @@ mod tests {
         let action = &setup.fake.actions()[0];
         assert_eq!(action.action, "party.member.purge");
         assert!(action.after.is_none());
+        let removed = setup.fake.events()[0].decode::<MemberRemoved>().unwrap();
+        assert_eq!(
+            (removed.company_id, removed.user_id),
+            (setup.company.id(), setup.user_id)
+        );
     }
 
     #[tokio::test]
@@ -114,6 +128,12 @@ mod tests {
 
         assert!(result.is_ok());
         assert!(setup.stored().member(setup.member_id).is_none());
+        let events = setup.fake.events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0].decode::<MemberRemoved>().unwrap().user_id,
+            setup.user_id
+        );
     }
 
     #[tokio::test]
