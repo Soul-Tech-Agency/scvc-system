@@ -59,6 +59,8 @@ Stored as JSON and read back by every later version (Stored JSON in `backend/CLA
 - Unknown fields, at any level, are refused, and so is a value of the wrong JSON type (a number with decimals for `x`, a number for `const`). An optional field may be absent or `null`; the stored document leaves out absent ids and `per`, and writes `title: null`.
 - Any refusal is `DomainError::Invalid` with field `layout` and the message "Painel inválido: {onde}.", where `{onde}` names the element: `schema_version`, `cards`, `card {n}` (1-based), or `card {n}, {field}` (e.g., `card 3, w`, `card 2, metrics[0].metric`, `card 1, formula.expression`). Text provisional (2026-11-23), to be approved by the user.
 - The JSON is parsed in `application/document.rs` (shape) into the `enterprise` types, whose `Layout::new` checks the limits.
+- A card `title` may not hold control characters (`char::is_control`, e.g. U+0000, a line break) nor bidi format characters (U+202A to U+202E, U+2066 to U+2069): `card {n}, title` (QA [Security] LOW-1, 2026-11-23).
+- **Limits are only ever relaxed, never tightened.** Every stored row is parsed and validated again when it is read, so a stricter rule would turn saved layouts into read errors (Stored JSON in `backend/CLAUDE.md`). A stricter rule needs a new `schema_version`, with the old one still read as it was.
 
 ## This module's permissions
 
@@ -86,7 +88,7 @@ Every usecase on a layout first refuses a caller that is not a user, with `UseCa
 
 - `/dashboard` acts on the logged-in user's layout in the active company, like `/me` and `/company`: no id in the path. `PUT` (a whole-document replace with a version) is this module's exception to the standard routes.
 - The request body is at most 64 KiB (`DefaultBodyLimit` on the router); a larger one, an unknown field, or a missing `layout` is 400 `bad_request`.
-- Every response is sent with `Cache-Control: no-store`.
+- Every response is sent with `Cache-Control: no-store`. `updated_at` is sent with the Brasília offset, to the second (as the summaries' `as_of`); it is stored to the microsecond, for the `MemberRemoved` guard.
 - **409** (AC-34): `UseCaseError::Conflict` with code `dashboard_changed` and "Seu painel foi alterado em outra janela. Recarregue para ver a versão atual.", for the member's layout and the company default alike. Nothing is written.
 
 ## Concurrency
