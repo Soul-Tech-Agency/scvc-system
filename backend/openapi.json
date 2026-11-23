@@ -623,6 +623,7 @@
       "DashboardData": {
         "properties": {
           "layout": {
+            "description": "O documento do painel, versão 1: formato e limites em docs/architecture/dashboard-contract.md, seção 6.3",
             "type": [
               "object",
               "null"
@@ -3409,6 +3410,7 @@
         "additionalProperties": false,
         "properties": {
           "layout": {
+            "description": "O documento do painel, versão 1: formato e limites em docs/architecture/dashboard-contract.md, seção 6.3",
             "type": "object"
           },
           "version": {
