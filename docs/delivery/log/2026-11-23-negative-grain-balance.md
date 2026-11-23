@@ -1,0 +1,8 @@
+# 2026-11-23 — #32 Negative grain balance (backend)
+
+- **Scope:** [spec #32](../../product/features/negative-grain-balance.md), decisions N1–N14 ([decisions.md](../decisions.md), 2026-11-23). Grain balances may go negative for any owner except through a purchase; items (seeds included) never; reversals may go negative; outbound ticket fallback harvest (N4); `negative` filter on `GET /stock-balances`; partner purge text (N12). DB decision: [negative-grain-balance-db.md](../../architecture/negative-grain-balance-db.md) (trigger replaces `CHECK (quantity >= 0)`, partial index).
+- **AC covered:** AC-1–AC-8, AC-11, AC-13–AC-18. Deferred: AC-12 (`partners_owing` summary) comes with dashboard #27 (Maestro scope decision). AC-9, AC-10 are frontend (design specs merged, texts provisional).
+- **Revision:** main e24c8e2a (backend 17a82aec, QA tests 880848e6). Not pushed.
+- **Gates:** QA Backend approved (15 new DB tests; fmt, clippy, all tests incl. DB green; openapi no diff). Code Reviewer + Database Architect review approved (no change requests). QA [Security] approved: 0 critical, 0 high, 0 medium, 0 low, 2 info (open, optional).
+- **Production data:** constraint widened only; no row updated or deleted, no column added; migration test proves existing rows unchanged.
+- **Known limitations / follow-ups:** `negative` filter OR may not use the partial index under generic plans (performance only, later); optional future migration pinning the trigger's search_path; rollback runbook note (down file re-adds the CHECK NOT VALID); one doc line that the trigger error is not mapped to `insufficient_stock`; N8 fee timing (finance Pending 2) and N14 (accountant) open; design texts and Q-N1–Q-N3 await the user.
