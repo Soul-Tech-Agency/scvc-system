@@ -1,12 +1,12 @@
 # ADR 0033: Live cameras, media architecture and the `monitoring` module (slice 1 contract)
 
-**Status:** **proposed** (2026-11-24), for the user's approval. Ported from the stale lineage (`55d3531b:docs/architecture/media-architecture-adr.md` and `cameras-slice-1-contract.md`, backlog #55 there) and adapted to the production lineage. The last delta there (`55d3531b`, the fixes CR 1-5, Sec M-a, M-b, L-a, L-b of the review of `dcc7266c`) was **never re-reviewed**, and the adaptation below is new: this ADR needs a Code Review and a QA [Security] review before it is accepted.
-- **Security review (2026-11-24, changes requested) folded:** M1–M4, L1–L6 and I1–I8, each marked "security review" where it lands; what touches a user decision or a spec AC is a question (Q-P7, Q-P8, Q-P9), not a rule here. A re-review of this delta is still needed.
+**Status:** **proposed** (2026-11-24), for the user's approval. Ported from the stale lineage (`55d3531b:docs/architecture/media-architecture-adr.md` and `cameras-slice-1-contract.md`, backlog #55 there) and adapted to the production lineage. The last delta there (`55d3531b`, the fixes CR 1-5, Sec M-a, M-b, L-a, L-b of the review of `dcc7266c`) was **never re-reviewed**, and the adaptation below is new.
+- **Reviews done (2026-11-24):** QA [Security] review (changes requested; M1–M4, L1–L6, I1–I8 folded, marked "security review"), its re-review (N1–N4 folded, marked "security re-review"), and its second re-review (approved; info notes I-N1, I-N2 folded, marked "security I-N1/I-N2"). Code Review (changes requested): CR-1..CR-5, CR-10..CR-13, CR-15..CR-19 folded, each marked "code review CR-n"; CR-6..CR-9 are questions for the user (Q-P10, Q-P11, Q-P3, Q-P12); CR-14 is a note for the PO. What touches a user decision or a spec AC is a question, not a rule here. A Code Review re-check of this delta is still needed.
 - **Gates before code:** the user's answers to "Questions for the user", the PO's module doc, the DBA review of D8.3.
 - **Nothing runs against production** (VPS, DNS, Tailscale, EasyPanel, migrations) before the user's "pode aplicar" (spec AC-22).
 
 **Spec:** `docs/product/features/live-cameras.md`, backlog **#85** (ported by the PO in its own worktree from `55d3531b:docs/product/features/live-cameras.md`, where it was #55). AC-n and A1..A14, B1..B15 cite that spec; if the PO renumbers, the PO's numbers win.
-**User decisions applied:** A1..A14 and B1..B15 (2026-11-23), Q1..Q9 and Q-S1 (2026-11-24), the publish-secret mitigations, G1..G3 (license gate). Source: `55d3531b:docs/delivery/decisions.md` (old lineage); the PO records them in this lineage's `docs/delivery/decisions.md`.
+**User decisions applied:** A1..A14 and B1..B15 (2026-11-23), Q1..Q9 and Q-S1 (2026-11-24), the publish-secret mitigations, G1..G3 (license gate). Recorded in this lineage's `docs/delivery/decisions.md` (ported from `55d3531b:docs/delivery/decisions.md`).
 **Base:** `build/first-round` @ ed520ad6 (production lineage).
 **Contract fragment:** `docs/adr/0033-live-cameras-media.openapi.yaml` (public routes and the internal auth route).
 
@@ -39,7 +39,7 @@
 - The deciding points the user named (WebRTC maturity, built-in recording and playback) and the per-request external authorization A7/A10 need all favor MediaMTX.
 - **Why 1.21.4 over 1.21.3:** 1.21.4 stops writing HTTP-auth request bodies (passwords, tokens) to the debug log (#6379) and redacts more secrets in Control API answers (#6482–6484).
 - An upgrade is a task of its own: read that version's notes and `mediamtx.yml`, check the licenses of the image (MediaMTX, FFmpeg build), rerun the deploy checklist.
-- **FFmpeg's license (Q9, decided):** the `-ffmpeg` image is accepted **if its FFmpeg build has no `--enable-nonfree`**. FFmpeg runs as a separate program on our own server; it is not linked into our code and not distributed to anyone. The check (`docker run --rm --entrypoint ffmpeg <image@digest> -hide_banner -buildconf`, no line `--enable-nonfree`) has not run yet (no Docker here): it is step 1 of S1-I and item 10 of the deploy checklist (D15); its output is recorded in the module doc (`crates/monitoring/docs`) with the image digest, and each upgrade repeats it and reviews the CVEs of Alpine's FFmpeg package in that image (security review I1). If it fails, the fallback is our own image with an LGPL-only FFmpeg (a copy needs no encoder). **This decision is revisited if the system is ever installed on a customer's server**: then the image is distributed, and the GPL's terms apply.
+- **FFmpeg's license (Q9, decided):** the `-ffmpeg` image is accepted **if its FFmpeg build has no `--enable-nonfree`**. FFmpeg runs as a separate program on our own server; it is not linked into our code and not distributed to anyone. The check (`docker run --rm --entrypoint ffmpeg <image@digest> -hide_banner -buildconf`, no line `--enable-nonfree`) has not run yet (no Docker here): it is step 1 of S1-I and item 10 of the deploy checklist (D15); its output is recorded in `backend/crates/monitoring/docs/media-server.md` with the image digest (written by S1-I, D16; code review CR-17), and each upgrade repeats it and reviews the CVEs of Alpine's FFmpeg package in that image (security review I1). If it fails, the fallback is our own image with an LGPL-only FFmpeg (a copy needs no encoder). **This decision is revisited if the system is ever installed on a customer's server**: then the image is distributed, and the GPL's terms apply.
 
 ### MediaMTX option names
 
@@ -56,32 +56,35 @@
  Site (Starlink CGNAT)        Media VPS (Docker Compose, deploy/media/)            EasyPanel host (deploy/docker-compose.yml)
  ┌────────┐ RTMP :1935  ┌───────────────────────────────────────────┐ Tailscale ┌───────────────────────────────────────────┐
  │ Camera ├────────────►│ mediamtx ── HTTP auth ────────────────────┼──────────►│ tailscale (profile media, net media-link)  │
- └────────┘             │   rtsp :8554, webrtc :8889, hls :8888      │           │   serve tcp 8082 → api:8082               │
+ └────────┘             │   rtsp :8554, webrtc :8889, hls :8888      │           │   serve tcp 8082 → 172.31.255.2:8082      │
                         │   (Docker network only)                    │◄──────────┤   http proxy :1055 → tailnet (api only)   │
  Browser ─HTTPS :443───►│ caddy → mediamtx                           │ Control   │ api :8080 (Traefik, api.<domínio>)        │
-         ─UDP :8189────►│ mediamtx (WebRTC ICE)                      │ API       │ api :8082 internal listener (no domain)   │
+         ─UDP :8189────►│ mediamtx (WebRTC ICE)                      │ API       │ api 172.31.255.2:8082 (media-link only)   │
          ─HTTPS api.<domínio> (viewer token) ──────────────────────────────────►│ mcp :8081, web :3000, rustfs, backups     │
                         │ 9997 api, 9996 playback: Tailscale IP only │           └───────────────────────────────────────────┘
                         │ (later) detector: reads rtsp internally    │
                         └───────────────────────────────────────────┘
 ```
 
+The sidecar serves to the API's fixed address on `media-link`, never to `api:8082` (security I-N1, code review CR-13).
+
 - **Media VPS** (A7: Cloud VPS 4, 4 vCPU, 8 GB, 100 GB SSD, Ubuntu 24.04, São Paulo if available): Tailscale on the host (`tag:media`); Docker Compose with `mediamtx` and `caddy`, and a commented slot for a future `detector` (D13).
   - Host firewall (`ufw`) allows only SSH (or Tailscale SSH), 80, 443, 1935/tcp and 8189/udp.
-  - **Per-source limit on 1935/tcp** (security review M4): in the `DOCKER-USER` chain (Docker bypasses `ufw`'s own rules for published ports), nftables/iptables limit each source's concurrent connections to 1935 (`ct count over C`, connlimit) and its new connections (`limit rate over R/minute burst R`, hashlimit per source). **Sized per site, not per camera** (security re-review N2): every camera of a site leaves through the same Starlink CGNAT address, so `C = 2 × cameras of the largest site` and `R ≥ 6 × cameras of the largest site` a minute, so that every camera reconnecting at once after a drop or a Deploy still gets in. IPv6 sources are counted per /64 (`--connlimit-mask 64`, `--hashlimit-srcmask 64`, or the nftables equivalent), the block one site gets. The current values and the camera count they were sized for are recorded in `docs/deploy/media.md`, and revisited whenever a camera is added. Checked in the deploy checklist.
+  - **1935 is published on IPv4 only** (`0.0.0.0:1935:1935`; code review CR-11): Docker's IPv6 published ports bypass both `ufw` and the IPv4 `DOCKER-USER` limit below unless Docker's `ip6tables` is enabled and the same limit is set and checked there. IPv6 on 1935 is opened only that way, as a change of its own.
+  - **Per-source limit on 1935/tcp** (security review M4): in the `DOCKER-USER` chain (Docker bypasses `ufw`'s own rules for published ports), nftables/iptables limit each source's concurrent connections to 1935 (`ct count over C`, connlimit) and its new connections (`limit rate over R/minute burst R`, hashlimit per source). **Sized per site, not per camera** (security re-review N2): every camera of a site leaves through the same Starlink CGNAT address, so `C = 2 × cameras of the largest site` and `R = 6 × cameras of the largest site` a minute (security I-N2: a fixed value, not a floor; any other value is recorded with its reason in `docs/deploy/media.md`), so that every camera reconnecting at once after a drop or a Deploy still gets in. IPv4 only, since 1935 isn't published on IPv6 (above); if IPv6 is ever enabled on 1935, its sources are counted per /64 (`--connlimit-mask 64`, `--hashlimit-srcmask 64`, or the nftables equivalent), the block one site gets (code review CR-11). The current values and the camera count they were sized for are recorded in `docs/deploy/media.md`, and revisited whenever a camera is added. Checked in the deploy checklist.
   - Docker publishes only those. `9996`/`9997` are published bound to the host's Tailscale address (`100.x.y.z:9997:9997`), never `0.0.0.0`: Docker bypasses `ufw` for published ports, so the binding is the control.
   - The host's `/proc` is mounted with `hidepid=2`, and the VPS is single-purpose: no login user besides the administrator, no third-party agents (D3).
 - **EasyPanel side (Q8, decided: a Tailscale sidecar next to the API).** In this lineage the API is a service of the EasyPanel Compose stack, so the sidecar is one more service of `deploy/docker-compose.yml`:
   - `tailscale` (image `tailscale/tailscale`, version and digest pinned by S1-I), under the Compose profile **`media`** (`COMPOSE_PROFILES=rustfs,media`), so nothing changes in production until the operator turns it on. Userspace networking (`TS_USERSPACE=true`, no `NET_ADMIN`, no `/dev/net/tun`), the usual hardening anchor, its state in a volume `tsstate`, hostname `scvc-api`, tag `tag:scvc-api`, auth key `TS_AUTHKEY` (one-off, pre-approved, tagged) only in EasyPanel's Environment.
   - It serves the API's internal listener to the tailnet (`TS_SERVE_CONFIG`: TCP 8082 → `172.31.255.2:8082`, the API's fixed address on `media-link`) and offers the API an outbound HTTP proxy to the tailnet (`TS_OUTBOUND_HTTP_PROXY_LISTEN=0.0.0.0:1055`), used by the API's media gateway (`MEDIA_PROXY_URL=http://tailscale:1055`).
   - **A network of its own, `media-link`**, with only `api` and `tailscale`. `api` keeps `default` too. So `web`, `mcp`, `rustfs` and the backups can't use the proxy to reach the media server's Control API, which has no authentication of its own (D4: `api` is excluded from HTTP auth) and can rewrite MediaMTX's config. Checked in the deploy checklist.
-  - The **internal listener** binds only to the API's address on `media-link` (security re-review N1): `media-link` has a fixed IPAM subnet (`172.31.255.0/29`, chosen not to overlap EasyPanel's networks; S1-I checks), `api` has the fixed `ipv4_address` `172.31.255.2` on it, and `MEDIA_INTERNAL_BIND_ADDRESS=172.31.255.2:8082`. Port 8081 is `mcp`'s in this lineage. So the listener isn't on `default` at all: `web`, `mcp`, `rustfs` and the backups have no route to it, and `api:8082` (the `default` address) refuses the connection. It gets **no domain** in EasyPanel, so Traefik never routes it. The shared secret (D4) stays as the second control.
+  - The **internal listener** binds only to the API's address on `media-link` (security re-review N1): `media-link` has a fixed IPAM subnet (`172.31.255.0/29`, chosen not to overlap EasyPanel's networks; S1-I checks) with `ip_range: 172.31.255.4/30` for dynamic addresses, so Docker never hands `.2` to `tailscale` when it starts first (code review CR-2), `api` has the fixed `ipv4_address` `172.31.255.2` on it, and `MEDIA_INTERNAL_BIND_ADDRESS=172.31.255.2:8082`. Port 8081 is `mcp`'s in this lineage. So the listener isn't on `default` at all: `web`, `mcp`, `rustfs` and the backups have no route to it, and `api:8082` (the `default` address) refuses the connection. It gets **no domain** in EasyPanel, so Traefik never routes it. The shared secret (D4) stays as the second control.
   - No change to the EasyPanel host itself. If EasyPanel can't run the sidecar (or a second network), the fallback is Tailscale on the host plus a port bound to its Tailscale address: a host change, which goes back to the user first.
   - **The `backup-gate`:** `tailscale` doesn't depend on the `api` nor on the gate. During a Deploy, while the `api` is down (backup plus migrations), MediaMTX's auth calls fail: new viewers and camera reconnections are refused for that time (fail closed); live streams already authorized go on. The watcher resumes when the `api` is up (D6).
 - **Tailscale ACL:** `tag:media` → `tag:scvc-api:8082` only; `tag:scvc-api` → `tag:media:9996,9997` only. **Invariant (security review M2):** the tailnet policy has no `*:*` rule nor any other rule reaching `tag:media` (Tailscale's default policy allows everything, so it is replaced, not extended); an untagged device of the tailnet (the administrator's laptop) never reaches 9996/9997. Any change to the policy goes back through this ADR. Checked in the deploy checklist.
 - **The sidecar's serve config** is TCP 8082 only; Funnel is off (nothing of the sidecar is on the public internet).
 - **Caddy** on the media VPS, `media.<domínio>` (DNS to the media VPS, not to the EasyPanel server): automatic TLS; routes `/cam/{id}/whep` and the WHEP session URLs to `mediamtx:8889`, `/cam/{id}/index.m3u8` and the HLS files to `mediamtx:8888`, and (slice 2) `/playback/get` to `mediamtx:9996`; everything else 404. Image pinned by digest (S1-I). Access logs pass through Caddy's `log` filter, which deletes the whole query string from `request>uri` (it carries `vt`, the viewer token, and MediaMTX's HLS session parameter); headers `Authorization` and `Cookie` are deleted too. It is not in front of the API, so `TRUSTED_PROXY_HOPS` is unaffected.
-- **WebRTC:** `webrtcLocalUDPAddress: :8189`, `webrtcIPsFromInterfaces: false`, `webrtcAdditionalHosts: [<media public IP>]`, no TCP ICE, no TURN; a browser whose network blocks UDP falls back to HLS (AC-9). `webrtcTrustedProxies`/`hlsTrustedProxies`: Caddy's Docker subnet, so `ip` in the auth payload is the browser's.
+- **WebRTC:** `webrtcLocalUDPAddress: :8189`, `webrtcIPsFromInterfaces: false`, `webrtcAdditionalHosts: [<media public IP>]`, no TCP ICE, no TURN; a browser whose network blocks UDP falls back to HLS (AC-9). **Fallback timeout (code review CR-15):** the player switches to HLS when the WHEP request fails or ICE isn't `connected` 5 s after the WHEP answer; the frontend owns the constant, UX the message shown meanwhile. `webrtcTrustedProxies`/`hlsTrustedProxies`: Caddy's Docker subnet, so `ip` in the auth payload is the browser's.
 - **HLS:** `hlsVariant: lowLatency`; `hlsAllowOrigins`/`webrtcAllowOrigins`: `WEB_PUBLIC_URL` only; `hlsCDNSecret: ""` pinned (a set CDN secret lets sessions skip the HTTP auth; security review L4).
 - **Media VPS logs** (security review L5): every service uses Docker's `local` logging driver with `max-size` and `max-file` sized so the oldest line is under 90 days old (the stream events' retention), and the host's journald keeps at most 90 days (`MaxRetentionSec=90d`). They stay on the VPS, are never shipped, and are treated as secret (D3).
 - **Paths:** a camera publishes to its ingest path `in/<camera_id>` (query form) or `in/<camera_id>/<secret>` (path form); only MediaMTX's own remux reads it (D7). The browser reads, and slice 2 records, `cam/<camera_id>`: video only, no secret. `overridePublisher: false` on both, so a second publisher with a leaked key can't take over a live stream; a camera reconnecting after a drop waits at most `readTimeout` (10 s).
@@ -97,8 +100,8 @@
 - **Loopback invariant.** The `remuxer` principal (D4) is recognized by RTSP from loopback plus its own secret (`MEDIA_REMUX_SECRET`). Loopback means something only while no other process shares the `mediamtx` container's network namespace: `mediamtx` runs on the Compose bridge network; `network_mode: host` on it and `network_mode: service:mediamtx` on any other service (a future `detector` included) are forbidden; `8554` is never published. The remux secret is defense in depth.
 - **Leak surfaces, accepted (decided):** of both forms, Control API answers to the API (above); of the path form: MediaMTX's log lines (`logLevel: info` logs the path; FFmpeg's error lines print its input URL), the remux's command line (`$MTX_PATH`, and `MEDIA_REMUX_SECRET`, visible in the host's process list), and Control API answers to the API. Mitigations, all kept: `hidepid=2` on the host's `/proc`; the single-purpose VPS; media VPS logs treated as secret (local, rotated, never shipped); the API's watcher discards `in/` path names after use and never logs them; the query form by default.
 - The A9 field test picks which form the user pastes; it is a check before go-live, not a blocker (D15). If the camera splits the URL into "server" and "stream key", the screen text says where each part goes (UX).
-- **Rotation (AC-3):** the old secret stops working at once for new connections (the hash changes in one write). After the commit, the usecase asks the gateway to kick the camera's **RTMP connection on `in/<id>` or `in/<id>/…`** (`GET /v3/rtmp/conns/list`, the one whose `path` is the camera's, then `POST /v3/rtmp/conns/kick/{id}`), best effort. Never the remux on `cam/<id>`: kicking it wouldn't cut the camera. When the camera's connection closes, the remux stops and `cam/<id>` goes offline. If the gateway call fails, the watcher kicks within 5 s any RTMP connection on `in/…` whose `created` is earlier than the camera's `secret_rotated_at`, or whose camera is removed. The `onlineTime` of `cam/<id>` is never used for this (it resets on every remux restart).
-- **Rejected attempts:** a publish with a wrong credential for an identifiable camera records `publish_rejected` with the reason and the remote IP, at most one per camera per reason per minute (derived from the latest event). MediaMTX already delays failed authentications.
+- **Rotation (AC-3):** the old secret stops working at once for new connections (the hash changes in one write). After the commit, the usecase asks the gateway to kick the camera's **RTMP connection on `in/<id>` or `in/<id>/…`** (`GET /v3/rtmp/conns/list`, the one whose `path` is the camera's, then `POST /v3/rtmp/conns/kick/{id}`), best effort. Never the remux on `cam/<id>`: kicking it wouldn't cut the camera. When the camera's connection closes, the remux stops and `cam/<id>` goes offline. If the gateway call fails, the watcher kicks within 5 s any RTMP connection on `in/…` whose `created` (the media VPS's clock) is earlier than the camera's `secret_rotated_at` (the API's clock) **+ 30 s**, or whose camera is removed. The margin covers the clock skew between the two servers, both kept in sync by NTP (D15 item 1); a camera that reconnects with the new key within those 30 s is kicked once more and reconnects (code review CR-10). The `onlineTime` of `cam/<id>` is never used for this (it resets on every remux restart).
+- **Rejected attempts:** a publish with a wrong credential for an identifiable camera records `publish_rejected` with the reason and the remote IP, at most one per camera per reason per minute, derived from **the camera's latest `publish_rejected` with the same reason** (not from its latest event, which a state event or a rejection of another reason would hide). The check and the insert are serialized per camera: they run in one transaction that first takes `pg_advisory_xact_lock` on a key from the camera id, as does every stream-event write of the watcher, so two concurrent auth calls write one event (code review CR-1). MediaMTX already delays failed authentications.
 
 ## D4. The internal auth route and the decision table
 
@@ -117,7 +120,7 @@ MediaMTX: `authMethod: http`, `authHTTPAddress: http://mediamtx:<MEDIA_AUTH_SECR
 - No CORS, no cookie, no CSRF, no `Caller`/`Actor` from sessions, no class gate, no company-kind check. The public router never mounts `/internal/*` (404), and `/internal/*` isn't in `openapi.json` nor in `assistant-operations.txt`.
 - The handler and its request type never log or `Debug` `password`, `token`, `query` or `path` (in the path form, `path` holds the secret).
 - **Volume (security review M4):** one request record per WHEP or HLS session, per publish attempt, and per remux start, and request records are kept for good. A flood of wrong publishes on the public 1935 makes one record per attempt. MediaMTX's delay on a failed authentication slows each connection, but it is per connection, not a rate limit: it does **not** bound the volume, and neither does the `publish_rejected` throttle (it bounds stream events only). The public per-IP rate limit doesn't apply here (every call comes from the sidecar). The bounds are: the per-source connection limit on 1935 (D2), and an operator alert: `app` counts the internal route's calls per minute in memory, and above `MEDIA_AUTH_ALERT_PER_MINUTE` (default 600) logs a `warn` and pings `MEDIA_ALERT_URL` with `/fail` (the monitor pattern of `BACKUP_HEARTBEAT_URL`), at most once an hour.
-- **Answers:** 200 `{"expireAt": ...}` (read), 200 `{}` (publish); 401 empty when the request carried no credential at all (RTSP clients send credentials only after a 401); 403 empty for every other denial. Deny by default.
+- **Answers:** 200 `{"expireAt": ...}` (read), 200 `{}` (publish); 401 empty when the request carried no credential at all (RTSP clients send credentials only after a 401); 403 empty for every other denial. Deny by default. How MediaMTX 1.21.4 treats 401 and 403 per protocol, and that it asks once per WHEP or HLS session, are verified before go-live (D15 item 6; code review CR-18).
 
 **Principals**
 
@@ -129,14 +132,14 @@ MediaMTX: `authMethod: http`, `authHTTPAddress: http://mediamtx:<MEDIA_AUTH_SECR
 | `api_service` | `user: scvc-api`, `password: MEDIA_API_SECRET`, `ip` in `MEDIA_API_NETWORKS` | slice 2 (playback `/list`) |
 | `internal_service` | `user: detector`, `password: MEDIA_INTERNAL_READER_TOKEN`, `ip` in `MEDIA_INTERNAL_NETWORKS` | slice 1, **disabled** (`MEDIA_INTERNAL_READER_ENABLED=false`) |
 
-**Decision table** (rows checked in order; "camera ok" = exists and isn't removed; "codec cooldown" = the camera's latest event is `publish_rejected` `codec_not_supported` less than 60 s ago)
+**Decision table** (rows checked in order; "camera ok" = exists and isn't removed; "codec cooldown" = the camera's latest `publish_rejected` `codec_not_supported` is less than 60 s old, whatever events came after it; code review CR-1)
 
 | # | action | protocol | path | conditions | Result | Stream event |
 |---|---|---|---|---|---|---|
 | 1 | publish | rtmp | `in/<id>` | camera ok, `password` matches its hash, no codec cooldown | allow | none (the watcher writes `publish_started`) |
 | 2 | publish | rtmp | `in/<id>/<secret>` | camera ok, the whole 43-character suffix matches its hash in constant time (no prefix or partial match), no codec cooldown | allow | none |
-| 3 | publish | rtmp | `in/<id>` or `in/<id>/…` | camera exists (even removed), credential missing or wrong | 403 (401 with no credential) | `publish_rejected` `invalid_credential` (≤ 1/min) |
-| 4 | publish | rtmp | as 1–2 | the credential matches a removed camera | 403 | `publish_rejected` `camera_removed` (≤ 1/min) |
+| 3 | publish | rtmp | `in/<id>` or `in/<id>/…` | camera exists (even removed), credential missing or wrong | 403 (401 with no credential) | `publish_rejected` `invalid_credential` (≤ 1/min per reason, D3) |
+| 4 | publish | rtmp | as 1–2 | the credential matches a removed camera | 403 | `publish_rejected` `camera_removed` (≤ 1/min per reason, D3) |
 | 5 | publish | rtmp | as 1–2 | codec cooldown | 403 | none |
 | 6 | publish | rtsp | `cam/<id>` | `remuxer`: user and password match, `ip` is `127.0.0.1` or `::1`, camera ok | allow (401 with no credential) | none |
 | 7 | publish | anything else, any other path (`cam/<id>` over RTMP included), or unknown camera | | | 403 | none |
@@ -163,23 +166,24 @@ Tests first (A12): every row is a unit test of the decision usecase with fakes (
 
 ## D6. Stream events: polling the Control API
 
-**Polling, not hooks.** `WatchStreamsUseCase` (the job "Stream watch", every 5 s) calls `GET /v3/paths/list` and `GET /v3/rtmp/conns/list` through the gateway and compares with each camera's latest stream event. On every poll, per camera, these steps run **in this order, every one of them** (security review M1: a state condition never hides a kick):
+**Polling, not hooks.** `WatchStreamsUseCase` (the job "Stream watch", every 5 s) calls `GET /v3/paths/list` and `GET /v3/rtmp/conns/list` through the gateway and compares with each camera's **latest state event** (the latest `publish_started` or `publish_stopped`; a `publish_rejected` is never a state; code review CR-1). Each camera's writes run under its advisory lock (D3). On every poll, per camera, these steps run **in this order, every one of them** (security review M1: a state condition never hides a kick):
 
-1. **Kicks first.** Every RTMP connection on the camera's `in/…` created before its `secret_rotated_at`, or of a removed camera, is kicked (D3), whatever else is true of that connection (codec, audio, a live `cam/<id>`). This is the backstop of the best-effort kick of `rotate_key` and `remove`.
-2. **Codec refusal.** `in/<id>…` online, after step 1, with a video codec not allowed (D7) → kick the camera's RTMP connection, `publish_rejected` `codec_not_supported` with the codec (once per publish), starting row 5's cooldown. No `publish_started` for it, even if the remux already republished it.
+1. **Kicks first.** Every RTMP connection on the camera's `in/…` created before its `secret_rotated_at` + 30 s (D3, code review CR-10), or of a removed camera, is kicked (D3), whatever else is true of that connection (codec, audio, a live `cam/<id>`). This is the backstop of the best-effort kick of `rotate_key` and `remove`.
+2. **Codec refusal.** `in/<id>…` online, after step 1, with a video codec not allowed (D7) → kick the camera's RTMP connection, `publish_rejected` `codec_not_supported` with the codec (once per publish: not when the latest `codec_not_supported` is newer than that connection's `created`), starting row 5's cooldown. No `publish_started` for it, even if the remux already republished it.
 3. **Start or stop** (the only mutually exclusive pair):
-   - `cam/<id>` online, the codec of `in/<id>…` allowed, its connection not kicked in this poll, and the latest event isn't `publish_started` → `publish_started` with the codec and the camera's remote IP, from its `in/…` path and RTMP connection;
-   - or the latest event is `publish_started` and the path is gone (or its connection was kicked in this poll) → `publish_stopped`.
-4. **Audio flag**, independent of the rest: `audio_detected` set to whether `in/<id>…` is online with an audio track (for the microphone warning, D7); `false` when offline. Nothing is refused for it.
-5. **Media server unreachable:** three polls in a row fail (≥ 15 s) → `publish_stopped` `media_server_unreachable` for every camera whose latest event is `publish_started`; when the media server answers again, the steps above run as usual.
+   - `cam/<id>` online, the codec of `in/<id>…` allowed, its connection not kicked in this poll, and the latest state event isn't `publish_started` → `publish_started` with the codec, `has_audio` (whether `in/<id>…` carries an audio track) and the camera's remote IP, from its `in/…` path and RTMP connection;
+   - or the latest state event is `publish_started` and the path is gone (or its connection was kicked in this poll) → `publish_stopped`.
+   - A `publish_rejected` between them changes neither: a rejection during a live stream leaves the camera online, and the stop that follows it is still recorded (code review CR-1).
+4. **Audio flag** (code review CR-3): no write of its own. `has_audio` is stored on the `publish_started` event (step 3), and `audio_detected` is derived like the codec: the latest state event is `publish_started` with `has_audio`; `false` otherwise. So every write of the watcher is a stream event with its `ActionPerformed`. Nothing is refused for audio; a track added mid-stream shows from the next publish.
+5. **Media server unreachable:** three polls in a row fail (≥ 15 s) → `publish_stopped` `media_server_unreachable` for every camera whose latest state event is `publish_started`; when the media server answers again, the steps above run as usual.
 
 - **Why not `runOnOnline`/`runOnOffline`:** hooks are fire-and-forget (one lost while the API restarts, or during a Deploy's `backup-gate`, leaves a camera Online for good), run a shell inside the container, and give no remote IP or codec. Polling repairs itself and meets AC-7 (Online ≤ 10 s) and AC-8 (Offline ≤ 30 s: `readTimeout` 10 s + one poll).
 - **Cost:** two small HTTP calls every 5 s over Tailscale (the API's own outgoing calls: not request records), and one dedicated connection per run for the advisory lock (`DATABASE_MAX_CONNECTIONS` ≥ 10 still holds).
-- **Status is derived, never stored:** `online` when the latest event is `publish_started`; otherwise `offline`, `since` the latest `publish_stopped` (`null`: never connected). A status read never calls the media server.
+- **Status is derived, never stored** (code review CR-1, CR-13), only from the latest state event: `online`, `since` that `publish_started`'s `occurred_at`, when it is a `publish_started`; `offline`, `since` that `publish_stopped`'s `occurred_at`, when it is a `publish_stopped`; `offline` with `since: null` when the camera has none (never connected). Online, `codec` and `audio_detected` come from that `publish_started`; offline, `codec` is the latest `publish_started`'s (`null` if none) and `audio_detected` is `false`. Rejections never touch the status. A status read never calls the media server.
 
 **Retention (Q5 and Q-S1, decided).** `PruneStreamEventsUseCase` (the job "Stream event cleanup", daily at 04:00 Brasília) in one transaction:
-- deletes stream events older than 90 days, except each camera's latest (it derives the status and the codec cooldown);
-- sets `remote_ip` to `NULL` on each camera's retained latest event when it is older than 90 days;
+- deletes stream events older than 90 days, except, per camera, the latest state event (it derives the status, codec and audio) and the latest `publish_rejected` of each reason (it derives the codec cooldown, the throttle and `last_rejection`) (code review CR-1);
+- sets `remote_ip` to `NULL` on each retained event older than 90 days;
 - records one `ActionPerformed` per company it touched, `monitoring.camera_stream_event.prune`, with only the counts (`deleted`, `ips_erased`) in `after`.
 
 It runs **whether or not the media settings are set** (D9), so the retention holds even after the feature is turned off.
@@ -192,7 +196,7 @@ It runs **whether or not the media settings are set** (D9), so the retention hol
 - If the camera pushes H.265 over RTMP and the target browsers decode it (WebRTC and the HLS fallback, on Chrome, Edge and Safari): **H.265**, with **H.264 as the per-camera fallback**.
 - Otherwise: **H.264 at 512 kbps**.
 - Either way the extra stream is pushed at 512 kbps; the disk numbers of D12 use it.
-- In code: the allowed codecs are H.264 always, plus H.265 when `MEDIA_H265_ENABLED=true` (default `false`, set after the field test). Any other codec is refused (rows 1 and 5 of D6/D4). Proposed: the per-camera fallback is the camera's own setting (the operator switches that camera's extra stream to H.264); the system accepts both and shows the codec in the camera's status (Q-P2).
+- In code: the allowed codecs are H.264 always, plus H.265 when `MEDIA_H265_ENABLED=true` (default `false`, set after the field test). Any other codec is refused (D6 step 2 and D4 rows 1 and 5; code review CR-13). Proposed: the per-camera fallback is the camera's own setting (the operator switches that camera's extra stream to H.264); the system accepts both and shows the codec in the camera's status. The spec suggests a per-camera codec setting instead (B1, AC-5): Q-P2.
 - Refusal messages (provisional, UX): "A câmera está enviando {codec}. Configure o fluxo extra em H.264." (H.265 off) or "… em H.264 ou H.265." (H.265 on).
 - MediaMTX doesn't transcode. WebRTC also fails on H.264 with B-frames: the checklist sets Baseline/Main without B-frames where the camera allows (checked in the field test).
 
@@ -208,13 +212,14 @@ It runs **whether or not the media settings are set** (D9), so the retention hol
 
 | | |
 |---|---|
-| Crate | `backend/crates/monitoring` (A2), added to the workspace `members` and `[workspace.dependencies]` |
+| Crate | `backend/crates/monitoring` (A2), added to the workspace `members` and `[workspace.dependencies]` by S1-M's first commit (D16, code review CR-5) |
 | Schema | `monitoring` (`sqlx.toml`: `create-schemas = ["monitoring"]`, `table-name = "monitoring._sqlx_migrations"`) |
 | `COMPANY_KINDS` | `Farm`, `GrainMerchant` (B2); a row in the Company kinds table of `backend/docs/authorization.md` |
 | `PERMISSIONS` (slice 1) | `camera:create`, `camera:read`, `camera:update`, `camera:delete`, `camera:watch` (B1). `camera_recording:read` comes in slice 2 |
 | UI name, OpenAPI tag | "Câmeras", `monitoring` |
 
 - `camera:update` covers name, location, retention and `rotate_key`. `camera:watch` is the second non-CRUD action after `shared_account:use`: `backend/docs/authorization.md` names it.
+- **Permissions a key never holds (B11, AC-14; code review CR-17):** a kernel constant `KEY_FORBIDDEN_PERMISSION_PREFIXES: &[&str] = &["camera:", "camera_recording:"]` in `crates/shared_kernel/src/value_objects/permission.rs`, next to `OWNER_GRANTED_PERMISSIONS`; `auth` refuses any permission with one of those prefixes on an integration key's `register` and `update`. Documented in `backend/docs/authorization.md` beside `OWNER_GRANTED_PERMISSIONS`.
 - No camera `purge` usecase.
 
 ### D8.2 Entities
@@ -230,7 +235,6 @@ It runs **whether or not the media settings are set** (D9), so the retention hol
 | retention_days | `i16` | 1–30, default 7 (B7); stored now, used from slice 2 |
 | publish_secret_hash | `String` | SHA-256 hex; never leaves `infra/database` except to the credential check |
 | secret_rotated_at | `DateTime<Utc>` | `created_at` on `register`; set by `rotate_key` |
-| audio_detected | `bool` | set by the watcher (D6 rule 3), `false` when offline; default `false` |
 | created_at | `DateTime<Utc>` | |
 | deleted_at | `Option<DateTime<Utc>>` | `remove` and the `CompanyRemoved` subscriber |
 
@@ -243,11 +247,12 @@ It runs **whether or not the media settings are set** (D9), so the retention hol
 | kind | `StreamEventKind` | `publish_started`, `publish_stopped`, `publish_rejected` |
 | reason | `Option<StreamEventReason>` | required on `publish_rejected` (`invalid_credential`, `camera_removed`, `codec_not_supported`); optional on `publish_stopped` (`media_server_unreachable`); none on `publish_started` |
 | codec | `Option<String>` | as MediaMTX names it (`H264`, `H265`, …) |
+| has_audio | `Option<bool>` | required on `publish_started` (the pushed stream carries audio), none on the other kinds (code review CR-3) |
 | remote_ip | `Option<String>` | personal data (A13); `NULL` after 90 days on the retained latest (Q-S1) |
 | occurred_at | `DateTime<Utc>` | |
 
 - **Value objects:** `PublishSecret` (generate, hash, constant-time verify; `Debug` prints `[redacted]`); `ViewerToken` (D5); `MediaPath` (parses `cam/<uuid>`, `in/<uuid>` and `in/<uuid>/<43 base64url characters>`, anything else invalid; `Debug` redacts the secret).
-- **Derived:** `CameraStatus { state, since, codec }` from the latest event; `last_rejection` = the latest `publish_rejected` after the latest `publish_started`.
+- **Derived** (D6; code review CR-1, CR-3): `CameraStatus { state, since, codec }` and `audio_detected` from the latest state event (`publish_started`/`publish_stopped`), never from a `publish_rejected`; `last_rejection` = the latest `publish_rejected` after the latest `publish_started`. The camera has no stored `audio_detected`.
 
 ### D8.3 Tables (for the DBA review)
 
@@ -262,7 +267,6 @@ CREATE TABLE monitoring.cameras (
   retention_days      SMALLINT NOT NULL DEFAULT 7 CHECK (retention_days BETWEEN 1 AND 30),
   publish_secret_hash TEXT NOT NULL,
   secret_rotated_at   TIMESTAMPTZ NOT NULL,
-  audio_detected      BOOLEAN NOT NULL DEFAULT false,
   created_at          TIMESTAMPTZ NOT NULL,
   deleted_at          TIMESTAMPTZ,
   UNIQUE (id, company_id)
@@ -277,6 +281,7 @@ CREATE TABLE monitoring.camera_stream_events (
   kind        TEXT NOT NULL CHECK (kind IN ('publish_started', 'publish_stopped', 'publish_rejected')),
   reason      TEXT CHECK (reason IN ('invalid_credential', 'camera_removed', 'codec_not_supported', 'media_server_unreachable')),
   codec       TEXT,
+  has_audio   BOOLEAN,
   remote_ip   TEXT,
   occurred_at TIMESTAMPTZ NOT NULL,
   FOREIGN KEY (camera_id, company_id) REFERENCES monitoring.cameras (id, company_id),
@@ -284,15 +289,19 @@ CREATE TABLE monitoring.camera_stream_events (
     (kind = 'publish_started' AND reason IS NULL)
     OR (kind = 'publish_stopped' AND (reason IS NULL OR reason = 'media_server_unreachable'))
     OR (kind = 'publish_rejected' AND reason IN ('invalid_credential', 'camera_removed', 'codec_not_supported'))
-  )
+  ),
+  CHECK ((kind = 'publish_started') = (has_audio IS NOT NULL))
 );
-CREATE INDEX camera_stream_events_latest_idx ON monitoring.camera_stream_events (camera_id, occurred_at DESC, id DESC);
+CREATE INDEX camera_stream_events_state_idx ON monitoring.camera_stream_events (camera_id, occurred_at DESC, id DESC)
+  WHERE kind IN ('publish_started', 'publish_stopped');
+CREATE INDEX camera_stream_events_rejection_idx ON monitoring.camera_stream_events (camera_id, reason, occurred_at DESC, id DESC)
+  WHERE kind = 'publish_rejected';
 CREATE INDEX camera_stream_events_company_idx ON monitoring.camera_stream_events (company_id);
 ```
 
 Plus `monitoring.inbox`, the kernel's inbox table, as in every module that consumes events.
 
-The DBA reviews: the `kind`/`reason` `CHECK`; `remote_ip` as `TEXT` (as `audit` and `auth`); exact-name uniqueness (as `inventory`, `finance`); the "latest event per camera" query every 5 s (`DISTINCT ON` vs `LATERAL`); the auth route's "latest event of one camera" query; the prune's delete and `UPDATE` and their index use; whether `camera_stream_events_company_idx` is needed only for the purge (events deleted before cameras, in one transaction). The new schema is in the daily dump and the `backup-gate` automatically (`pg_dump` of the whole database; `backup-db.sh counts` lists every schema).
+The DBA reviews: the `kind`/`reason` and `has_audio` `CHECK`s; the two partial indexes (code review CR-1: the latest state event per camera, and the latest rejection per camera and reason, each read by the watcher, the auth route and the prune; whether a plain `(camera_id, occurred_at)` index is also needed for the event list); `remote_ip` as `TEXT` (as `audit` and `auth`); exact-name uniqueness (as `inventory`, `finance`); the "latest state event per camera" query every 5 s (`DISTINCT ON` vs `LATERAL`); the auth route's "latest rejection of one camera and reason" query under the per-camera advisory lock (D3); the prune's delete (keeping the latest state event and the latest rejection per reason) and `UPDATE` and their index use; whether `camera_stream_events_company_idx` is needed only for the purge (events deleted before cameras, in one transaction). The new schema is in the daily dump and the `backup-gate` automatically (`pg_dump` of the whole database; `backup-db.sh counts` lists every schema).
 
 ### D8.4 Public routes
 
@@ -310,6 +319,7 @@ All take the `Actor`, check the permission first, filter by `actor.company_id()`
 
 - `camera_name_in_use` 409: "Já existe uma câmera com este nome nesta companhia.", no `field` (as `integration_key_name_in_use`); a race still gets the generic 409 `conflict` from the index.
 - `publish` is beside `data` (as `key` on `POST /integration-keys`), so `data` stays the entity.
+- **`action` on `viewer-tokens`** (code review CR-13): the body type holds it as a `String`, not a Rust enum, so an unknown value isn't a deserialization error (which `ApiJson` answers 400 `bad_request`); the usecase checks it and answers 422 `invalid` with `field: action`, "Ação inválida." (provisional, UX). A missing `action` or a non-string one is still 400. Slice 2 adds `playback` to the accepted values without changing the body type.
 - Messages: "Informe o nome da câmera.", "O nome pode ter até 100 caracteres.", "O local pode ter até 100 caracteres.", "A retenção deve ser de 1 a 30 dias." (provisional, UX).
 - `whep_url` = `<MEDIA_PUBLIC_URL>/cam/<id>/whep`, `hls_url` = `<MEDIA_PUBLIC_URL>/cam/<id>/index.m3u8`. The client sends the token as `Authorization: Bearer`; Safari's native HLS appends `?vt=<token>`.
 
@@ -326,7 +336,7 @@ All take the `Actor`, check the permission first, filter by `actor.company_id()`
 | `AuthorizeMediaRequestUseCase` | `Caller::system(request_id)` | **the one System-only usecase with a route** (security review I8): the internal route, `Anonymous` for the audit (Q4), calls it as `System` after the service-auth layer checked MediaMTX's secret; no other route may call a System-only usecase. The decision table; finds the camera by the path's id across companies (the module's one cross-company lookup, as `auth::authenticate_key`); a `publish_rejected` it writes uses `Actor::system(request_id, camera.company_id)` and its `ActionPerformed` |
 | `WatchStreamsUseCase` | System (job) | D6; each event an `ActionPerformed` `monitoring.camera_stream_event.register` (shape pending Q-P1) |
 | `PruneStreamEventsUseCase` | System (job) | D6 (Q5, Q-S1) |
-| `RemoveCompanyCamerasUseCase` | System (`CompanyRemoved`, inbox) | removes all, kicks each; one `monitoring.company_removed` with counts |
+| `RemoveCompanyCamerasUseCase` | System (`CompanyRemoved`, inbox) | removes all; one `monitoring.company_removed` with counts. Kicks (code review CR-12): none while cameras are off (no gateway; the subscriber runs anyway, D9); when on, after the commit, each camera best effort, a failure logged and left to the watcher (a removed camera's connection, D6 step 1); a kick never fails the inbox message |
 | `PurgeCompanyUseCase` | System (`CompanyPurged`, inbox) | deletes events, then cameras; one `monitoring.company_purged` with counts; from slice 2 also the media artifacts (D12) |
 
 **Gateway** `MediaServer` (`application/gateways/media_server.rs`, a fake, `infra/gateways/mediamtx.rs`): `reqwest` through `MEDIA_PROXY_URL` when set, no redirects, connect 3 s, total 5 s; a failure is `UseCaseError::Gateway`, logged with the operation and status only.
@@ -349,16 +359,20 @@ The implementation maps `cam/<id>`, `in/<id>` and `in/<id>/<secret>` to `camera_
 ### D8.6 Tests that must exist
 
 - The decision table, one test per row (D4), the codec cooldown, the `publish_rejected` throttle.
-- Watcher, the order of D6 (security review M1): a rotation whose gateway kick failed, with the leaked-key publisher still on `in/<id>` **with an audio track** (and `cam/<id>` online), is kicked by the next poll (within 5 s), and `audio_detected` is still set; a removed camera's connection likewise.
+- Latest-event derivation (code review CR-1): the codec cooldown holds when an `invalid_credential` rejection or a state event came after the `codec_not_supported`; the throttle is per reason (an `invalid_credential` within the minute doesn't suppress a `camera_removed`, and a state event in between doesn't reset it); two concurrent auth calls for one camera write one `publish_rejected` (the advisory lock); a rejection during a live stream doesn't change the status (still `online`, same `since`); a stop after a rejection is still recorded (`publish_stopped`, status `offline`).
+- Audio (code review CR-3): `publish_started` stores `has_audio`; `audio_detected` follows the latest state event; the watcher makes no write without a stream event and its `ActionPerformed`.
+- Watcher, the order of D6 (security review M1): a rotation whose gateway kick failed, with the leaked-key publisher still on `in/<id>` **with an audio track** (and `cam/<id>` online), is kicked by the next poll (within 5 s), the audio track changing nothing; a removed camera's connection likewise. A connection whose `created` is up to 30 s after `secret_rotated_at` is kicked, one later than that isn't (code review CR-10).
 - Watcher: a refused codec on `in/<id>` with `cam/<id>` already online gives `publish_rejected` and a kick, and no `publish_started`; with `MEDIA_H265_ENABLED` on, H.265 gives `publish_started`; rotation and removal kick the `in/…` connection created before `secret_rotated_at`, not `cam/<id>`'s publisher, even when its `onlineTime` is later.
-- Prune: keeps each camera's latest, deletes the rest older than 90 days, erases the latest's IP after 90 days, one `ActionPerformed` per company.
+- Prune: keeps each camera's latest state event and latest rejection per reason, deletes the rest older than 90 days, erases the IP of those kept after 90 days, one `ActionPerformed` per company (code review CR-1).
+- `viewer-tokens` (code review CR-13): `action: "playback"` in slice 1, or any unknown string, is 422 `invalid` on `action`; a missing or non-string `action` is 400.
+- `CompanyRemoved` (code review CR-12): with cameras off, the cameras are removed and no gateway call is made; with them on, the kicks run after the commit and a failing gateway still acknowledges the message.
 - Isolation (AC-12, A12: an exception to "end-to-end later"): two companies over list, get, `PATCH`, `rotate-key`, `DELETE`, `viewer-tokens`, and the auth route refusing company A's token for company B's camera.
 - AC-6: every response type serialized has no `publish_secret_hash`; `Debug` of `PublishSecret`, `MediaPath`, the auth request type and `ViewerToken` has no secret.
 - AC-14: `auth` refuses `camera:*` on integration keys; `viewer-tokens` refuses an integration actor.
 - `app`: the viewer-token record is written before the response, and a failed write answers 500 without a token (D5).
 - The auth route's 200 for a read: `expireAt` is Go RFC 3339 (`to_rfc3339_opts(SecondsFormat::Secs, true)`, `Z`, no fraction), 15 minutes after the check (security review L3).
 - The gateway: a `/v3/rtmp/conns/list` answer whose `query` holds `pass=<secret>` leaves no trace of it in any `LivePath`, error or log line; a body that fails to parse is logged without its content (security review L1).
-- Configuration: `MEDIA_AUTH_SECRET`/`MEDIA_REMUX_SECRET` not hex or too short, `MEDIA_API_URL` outside `100.64.0.0/10` and `.ts.net`, `MEDIA_PROXY_URL` missing in production, and a `MEDIA_INTERNAL_NETWORKS` entry wider than one host each stop the startup (L2, M3, I5).
+- Configuration: `MEDIA_AUTH_SECRET`/`MEDIA_REMUX_SECRET` not hex or too short, `MEDIA_API_URL` outside `100.64.0.0/10` and `.ts.net`, `MEDIA_PROXY_URL` missing in production, a `MEDIA_RTMP_URL` that isn't `rtmp://` with a host and a port only, and a `MEDIA_INTERNAL_NETWORKS` (or, slice 2, `MEDIA_API_NETWORKS`) entry wider than one host each stop the startup (L2, M3, I5, code review CR-13); so does any two media secrets set to the same value, for every pair of the set in D9 (code review CR-4).
 
 ## D9. `app` wiring, configuration, and the assistant
 
@@ -371,52 +385,56 @@ The implementation maps `cam/<id>`, `in/<id>` and `in/<id>/<secret>` to `camera_
 | `MEDIA_REMUX_SECRET` | required: the `remuxer`'s password; the same value in the media `.env`; inside an RTSP URL, so hex, at least 64 characters; anything else stops the startup |
 | `MEDIA_VIEWER_TOKEN_SECRET` | required: the viewer tokens' HMAC key; hex, at least 64 characters, like the other media secrets; anything else stops the startup (N3) |
 | `MEDIA_PUBLIC_URL` | required: `https://media.<domínio>`; anything but `https://` stops the startup in production |
-| `MEDIA_RTMP_URL` | required: `rtmp://media.<domínio>:1935` |
+| `MEDIA_RTMP_URL` | required: `rtmp://media.<domínio>:1935`; anything but `rtmp://` with a host and a port, and nothing else (no user info, path, query or fragment), stops the startup (code review CR-13) |
 | `MEDIA_API_URL` | required: the Control API over the tailnet (WireGuard-encrypted): `http://` with a host that is an IP in `100.64.0.0/10` or a name ending in `.ts.net`, else the startup stops (security review M3) |
 | `MEDIA_PROXY_URL` | `http://tailscale:1055`; **required in production** (the API reaches the tailnet only through the sidecar), optional in development |
 | `MEDIA_ALERT_URL` | optional: `https://` in production, anything else stops the startup; called with connect 3 s, total 5 s, no redirects; the URL is never logged (a failure is logged with the operation and status only) (N3). A monitor URL pinged with `/fail` on the internal route's call-rate alert (D4) and, from slice 2, the disk alert (D12) |
 | `MEDIA_AUTH_ALERT_PER_MINUTE` | optional, 600 by default (D4); not a positive integer (0 included) stops the startup (N3) |
 | `MEDIA_DISK_REPORT_SECRET` | slice 2, required then: the disk timer's Basic password on `/internal/media/disk-usage` (D12); hex, at least 64 characters; equal to `MEDIA_AUTH_SECRET` (or to any other media secret) stops the startup; the host timer's copy lives in a root-only file with mode `0600` (N4) |
 | `MEDIA_MOTION_SECRET` | slice 2, required then: the motion service's Basic password on its route (D12); hex, at least 64 characters; distinct from every other media secret, or the startup stops (N4) |
+| `MEDIA_API_SECRET` | slice 2, required then: the `api_service` principal's password on playback `/list` (D4); the same value in the media `.env`; hex, at least 64 characters; anything else stops the startup (code review CR-13) |
+| `MEDIA_API_NETWORKS` | slice 2, required then: where `api_service` calls come from, as seen by MediaMTX (the API's Tailscale address); host addresses only (`/32`, `/128`), as `MEDIA_INTERNAL_NETWORKS`; anything wider stops the startup (code review CR-13) |
+| `MEDIA_ASSUMED_KBPS` | slice 2, optional, 512 by default: the bitrate of the disk estimate (D12); not a positive integer stops the startup (code review CR-13) |
 | `MEDIA_H265_ENABLED` | optional, `false` by default (D7, after the field test) |
 | `MEDIA_INTERNAL_READER_ENABLED`, `MEDIA_INTERNAL_READER_TOKEN`, `MEDIA_INTERNAL_NETWORKS` | optional; disabled by default; the token (hex, ≥ 64 characters) required only when enabled. `MEDIA_INTERNAL_NETWORKS` lists host addresses only (`/32`, `/128`: the fixed `ipv4_address` the Compose file gives each internal reader), never a subnet, so the bridge's gateway, which is where connections through a published port come from, is never inside it; anything wider stops the startup (security review L2, I5) |
 
+- **Every media secret is distinct** (code review CR-4): `MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`, `MEDIA_INTERNAL_READER_TOKEN`, and from slice 2 `MEDIA_API_SECRET`, `MEDIA_DISK_REPORT_SECRET` and `MEDIA_MOTION_SECRET`: any two of those that are set and equal stop the startup.
 - **Off:** the migrations, the `CompanyRemoved`/`CompanyPurged` subscribers, the export source and the prune job run; the camera routes aren't mounted (404, as the assistant's routes when it is off); no internal listener, no watcher.
 - **On:** also the `monitoring` router behind the company-kind check, the internal listener (second server in `server.rs`, same graceful shutdown), and the job "Stream watch" (every 5 s, first run one minute after startup).
 - **Jobs** (`app/docs/jobs.md`): "Stream watch" and "Stream event cleanup" (daily, 04:00 Brasília); lock keys come from the job names, as every job.
 - **Middleware:** D5's exception in the audit layer.
 - **OpenAPI:** the module's `ApiDoc` merged; the camera routes reference `XCompanyId`; `/internal/*` isn't in the spec; `openapi.json` regenerated.
 - **Permission catalog:** `monitoring::PERMISSIONS` added; the frontend adds the pt-BR labels.
-- **The assistant (MCP).** Every new operation needs a line in `backend/assistant-operations.txt` and its copy in `mcp`. Proposed, pending the user (Q-P3), all **`closed`**:
+- **The assistant (MCP).** Every new operation needs a line in `backend/assistant-operations.txt` and its copy in `mcp`. Pending the user (Q-P3, which merges this ADR's proposal and the spec's Q-A1 into one question; code review CR-8); recommended, as the PO's Q-A1, list and get `read`, the rest **`closed`**:
 
   ```
-  monitoring_camera_get                      closed     -        -
+  monitoring_camera_get                      read       -        Consultar câmera
   monitoring_camera_issue_viewer_token       closed     -        -
-  monitoring_camera_list                     closed     -        -
+  monitoring_camera_list                     read       -        Listar câmeras
   monitoring_camera_register                 closed     -        Cadastrar câmera
   monitoring_camera_remove                   closed     soft     Remover câmera
   monitoring_camera_rotate_key               closed     -        Gerar nova chave da câmera
   monitoring_camera_update                   closed     -        Atualizar câmera
   ```
 
-  Register and rotate return the publish secret, which must never reach the assistant, and a viewer token is useless to it. `closed` is fail-safe; opening list and get as `read` is the user's call.
+  Register and rotate return the publish secret, which must never reach the assistant, and a viewer token opens the video. List and get carry no secret and no IP (D8.4), and the assistant still needs the member's `camera:read`. If the user keeps everything closed, list and get become `closed     -        -`.
 
 ## D10. Lifecycle and LGPD
 
 - **Camera removed (soft):** its hash stops matching rows 1–2 at once (row 4); its `in/…` connection is kicked (gateway, then the watcher); the remux stops and readers end. Its recordings stay until their retention ends (B15).
-- **`CompanyRemoved`:** the module removes every camera of the company and kicks each (as `auth` revokes keys).
+- **`CompanyRemoved`:** the module removes every camera of the company (as `auth` revokes keys); while cameras are on, it then kicks each, after the commit and best effort, the watcher as backstop; while they are off, no kick (code review CR-12, D8.5).
 - **`CompanyPurged`** (after the export is ready, `party`'s flow): deletes the company's stream events and cameras; from slice 2, also each camera's media artifacts on the media server (D12). The export lists the cameras only (B14).
 - **`UserPurged`:** nothing: the module keeps no user id. Who registered or rotated is the actor of the change records, which `audit` anonymizes.
 - **LGPD controls:** watching is a permission; every view start is a request record, written before the token (Q3); live sessions end every 15 minutes (Q2); no sharing between companies; recordings kept `retention_days` (1–30) and deleted with the company; stream events hold the site's IP, 90 days (Q5, Q-S1); no audio anywhere (Q6); the media VPS's logs (which hold browsers' and cameras' IPs) kept under 90 days and never shipped, Caddy's without query strings (D2, security review L5). Signage and the employees' written notice (B6) are the company's, prompted by the checklist.
 
 ## D11. RTMP in clear: accepted risk
 
-RTMP between the site and the media VPS is clear text: anyone on the path can read the publish secret and the video. Accepted by the user for farm-yard cameras. The secret only publishes to its own camera's path, can't hijack a live stream (`overridePublisher: false`), shows as `publish_rejected` or an unexpected IP, rotates in one click, and never grants reading. **Upgrade path:** a small device at each site running Tailscale as a subnet router, the camera pushing to the media VPS's tailnet address, public 1935 closed; or RTMPS (`rtmpEncryption: optional`, port 1936) if the firmware supports it (field test).
+RTMP between the site and the media VPS is clear text: anyone on the path can read the publish secret and the video. Accepted by the user for farm-yard cameras. The secret only publishes to its own camera's path, can't hijack a live stream (`overridePublisher: false`), shows as `publish_rejected` (the "or an unexpected IP" half of this claim holds only if owners see a camera's last connection IP, which no response shows today: Q-P12, code review CR-9), rotates in one click, and never grants reading. **Upgrade path:** a small device at each site running Tailscale as a subnet router, the camera pushing to the media VPS's tailnet address, public 1935 closed; or RTMPS (`rtmpEncryption: optional`, port 1936) if the firmware supports it (field test).
 
 ## D12. Slice 2: recording, motion, playback, disk (designed now, built later)
 
 - **Recordings stay on the media VPS disk (A7), not in RustFS.** The kernel's `FileStorage` bucket is copied daily to R2 by `backup-files`; 24/7 video would multiply that copy and its cost, and MediaMTX's playback server reads its own disk. Recordings are therefore **not backed up** (Q-P4 confirms). Future snapshots of detection, small and few, may use `FileStorage` under `monitoring/<company_id>/`.
-- **Record continuously, delete what has no motion (Q7, decided):** `record: yes` on `cam/` only, `recordFormat: fmp4`, `recordSegmentDuration: 10m` (short, so deletion is fine-grained), `recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f`, `recordDeleteAfter: 30d` as a safety net. A segment without motion is deleted; the motion signal is open (Q-P5): the proposal is a small `motion` service on the media VPS (the D13 slot) that decodes each closed segment at 1–2 fps with FFmpeg's scene score and reports `{path, start, motion}` to the API's internal listener; an API job deletes the motion-less segments through the Control API.
+- **Record continuously, delete what has no motion (Q7, decided):** `record: yes` on `cam/` only, `recordFormat: fmp4`, `recordSegmentDuration: 10m` (short, so deletion is fine-grained; AC-23 says 1-hour segments: pending Q-P11, code review CR-7), `recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f`, `recordDeleteAfter: 30d` as a safety net. A segment without motion is deleted; the motion signal is open (Q-P5): the proposal is a small `motion` service on the media VPS (the D13 slot) that decodes each closed segment at 1–2 fps with FFmpeg's scene score and reports `{path, start, motion}` to the API's internal listener; an API job deletes the motion-less segments through the Control API.
 - **Per-camera retention:** a daily API job lists each camera's segments (`GET /v3/recordings/get/cam/<id>`) and deletes those older than `retention_days` (`DELETE /v3/recordings/segments/delete`). Never mirrored in Postgres (AC-24).
 - **Playback by time (AC-49):** `POST /cameras/{id}/viewer-tokens` with `action: playback` and `start`; the API checks `/list` (as `api_service`) covers `start` (else 422 `no_recording_at_time`, "Não há gravação neste horário.") and returns `https://media.<domínio>/playback/get?path=cam/<id>&start=…&duration=3600&format=mp4&vt=<token>`. Permission `camera_recording:read`.
 - **Media artifact kinds (AC-50):** the retention job and the company purge iterate a list of kinds (`Recording` only), so `Snapshot` is one more entry.
@@ -439,20 +457,24 @@ The user decided G1 (work reaches the production branch by direct push, so the g
 
 **Not ported here.** The old `.github/scripts/license-*` files and the workflow are gate files: adding them to this lineage needs the user's approval, stated in the task, and a QA [Security] review. Two facts of this lineage for that task: `backend/deny.toml`'s allow list has no MPL or LGPL (they **fail** today, where the old ADR said "reported only"), and the push to watch is the production branch `build/first-round`, not `main` (Q-P6).
 
+**When (code review CR-6): pending the user (Q-P10).** The spec's slice table and AC-54 put the gate in slice 1; this ADR doesn't schedule it. If the user keeps it in slice 1, it is slice S1-G of D16: its own owner, a QA [Security] review, and the gate files written only after the user's approval stated in that task. If deferred, AC-54's "the license gate records this image" waits for it, and the image check stays manual (D1, D15 item 10).
+
 ## D15. Deploy
 
 **EasyPanel stack (`deploy/docker-compose.yml`, `deploy/env.example`, `docs/deploy/easypanel.md`):**
 - `api`: the `MEDIA_*` variables as `${VAR:-}` (optional; D9), networks `default` and `media-link` (fixed `ipv4_address: 172.31.255.2` there).
-- `networks: media-link`: a bridge with `ipam.config: [{ subnet: 172.31.255.0/29 }]` (D2).
+- `networks: media-link`: a bridge with `ipam.config: [{ subnet: 172.31.255.0/29, ip_range: 172.31.255.4/30 }]` (D2, code review CR-2).
 - `tailscale`: profile `media`, network `media-link` only, volume `tsstate`, `TS_AUTHKEY`, no ports, no domain (D2).
 - `web`: build argument `NEXT_PUBLIC_MEDIA_URL: ${MEDIA_PUBLIC_URL:-}`; the frontend's CSP adds that origin to `connect-src` (WHEP, hls.js) and `media-src` (Safari's native HLS) in `next.config.ts`, the frontend slice's change.
 - `docs/deploy/easypanel.md` gains a "Câmeras" section (pt-BR, like the rest of it); `docs/deploy/media.md` (pt-BR) is the media VPS guide.
 
-**Media VPS (`deploy/media/`, new):** `docker-compose.yml` (`mediamtx` `1.21.4-ffmpeg` and `caddy`, both by digest, ports as D2, the commented `detector` slot, `mediamtx` on the bridge network), `mediamtx.yml` (D2–D7), `Caddyfile`, `env.example`. No Docker on the dev server: the stack is first brought up on the media VPS itself with test cameras, before go-live, with the user's "pode aplicar".
+**Media VPS (`deploy/media/`, new):** `docker-compose.yml` (`mediamtx` `1.21.4-ffmpeg` and `caddy`, both by digest, ports as D2 with 1935 as `0.0.0.0:1935:1935`, the commented `detector` slot, `mediamtx` on the bridge network), `mediamtx.yml` (D2–D7), `Caddyfile`, `env.example`. No Docker on the dev server: the stack is first brought up on the media VPS itself with test cameras, before go-live, with the user's "pode aplicar".
 
 **Checklist before go-live (with the user's "pode aplicar"):**
 1. Media VPS up; Tailscale on it (`tag:media`); the sidecar in EasyPanel (`tag:scvc-api`, `COMPOSE_PROFILES=rustfs,media`); ACL as D2.
-2. From the internet only 80, 443/tcp, 1935/tcp, 8189/udp answer on the media VPS (`nmap`); 8888, 8889, 8554, 9996, 9997 don't; the EasyPanel host still publishes nothing, and no domain points to `api:8082` (AC-21).
+   - **Clocks (code review CR-10):** NTP on both the media VPS and the EasyPanel host (`timedatectl` shows `System clock synchronized: yes` on each), so the rotation kick's 30 s margin (D3) holds.
+   - **1935 (code review CR-11):** `docker port` shows 1935 on `0.0.0.0` only; from an IPv6 address, 1935 doesn't answer.
+2. From the internet only 80, 443/tcp, 1935/tcp, 8189/udp answer on the media VPS (`nmap`); 8888, 8889, 8554, 9996, 9997 don't; the EasyPanel host still publishes nothing, and no domain points to the internal listener (8082) (AC-21).
 3. From the tailnet: the API reaches 9997; MediaMTX reaches `/internal/media/auth`; a call without the Basic credential gets 401.
    - **Tailnet policy (M2):** it has no `*:*` rule; from an untagged tailnet device, 9996 and 9997 of the media VPS don't answer.
    - **EasyPanel networks (M2):** `docker network inspect` of `media-link` shows only `api` and `tailscale`; `docker inspect` of `tailscale` shows only `media-link`; from `web`, `mcp`, `rustfs` and `backup`, neither `http://tailscale:1055`, nor `172.31.255.2:8082`, nor `api:8082` answers (no route to `media-link`; the listener isn't bound on `default`); inside `api`, the listener shows bound only to `172.31.255.2:8082` (N1).
@@ -460,8 +482,10 @@ The user decided G1 (work reaches the production branch by direct push, so the g
    - **Name resolution (M3):** from inside `mediamtx`, the name in `authHTTPAddress` resolves into `100.64.0.0/10` (or it is the IP literal).
    - **Media VPS network (M2):** no service but `caddy` on `mediamtx`'s Docker network, and Caddy has no route to 9996/9997.
 4. On the media VPS, with test cameras: both forms → remux → `cam/<id>` play; a publish with an AAC track gives `cam/<id>` no audio track (`/v3/paths/get`); the remux's CPU, RAM and latency measured; the remux without `MEDIA_REMUX_SECRET` refused on `in/` and `cam/`; MediaMTX expands the secret in the command.
-5. **A9 and Q7 field test:** paste the query-form URL in the camera (path form if it fails); can the camera push H.265 over RTMP, and do Chrome, Edge and Safari play it (WebRTC and HLS)? Set `MEDIA_H265_ENABLED` by the result; 512 kbps, no B-frames, microphone off, RTMPS support. Record the result in the module doc.
+5. **A9 and Q7 field test:** paste the query-form URL in the camera (path form if it fails); can the camera push H.265 over RTMP, and do Chrome, Edge and Safari play it (WebRTC and HLS)? Set `MEDIA_H265_ENABLED` by the result; 512 kbps, no B-frames, microphone off, RTMPS support. Record the result in `backend/crates/monitoring/docs/media-server.md` (S1-I).
 6. AC-1..AC-22 on the real stack: Online ≤ 10 s, latency < 2 s, Offline ≤ 30 s, rotation cuts the live publish, a refused codec, isolation between companies, the 15-minute renewal; a player that doesn't renew is cut at 15 minutes, over WHEP and over HLS (L3).
+   - **MediaMTX's auth behaviour (code review CR-18):** on 1.21.4, for each protocol (RTMP publish, RTSP remux, WHEP, HLS), what MediaMTX does on a 401 vs a 403 from the auth route (a retry with credentials, a closed connection, a loop); and the number of auth calls per WHEP session and per HLS session, with hls.js and with Safari's native player: **once per session**, as D4's volume, D5's token lifetime and the view-start record assume. If either differs, it goes back to the Architect before go-live.
+   - **WebRTC fallback (code review CR-15):** with UDP 8189 blocked, the player is on HLS within 5 s of the WHEP answer.
 7. No secret in the repository; `docker compose up` on a clean VPS with only the `.env` (AC-20).
 8. Loopback invariant: `docker compose config` shows `mediamtx` on the bridge network, no `network_mode: host`, no `network_mode: service:mediamtx`, 8554 not published.
 9. Process list: `hidepid=2` on `/proc` (a non-root `ps aux` shows no `ffmpeg` line); only this Compose, Tailscale and the OS on the VPS; no login user besides the administrator.
@@ -469,8 +493,10 @@ The user decided G1 (work reaches the production branch by direct push, so the g
    - **MediaMTX config (L4):** `hlsCDNSecret` is empty in the running config (`/v3/config/global/get` from the API).
    - **Logs (L5):** every service on the `local` driver with `max-size`/`max-file`; journald `MaxRetentionSec=90d`; a Caddy access line of an HLS request has no `vt` nor any query string.
    - **Images (L6):** `mediamtx` and `caddy` pinned by digest in `deploy/media/docker-compose.yml`.
-10. **Q9:** `ffmpeg -buildconf` of the pinned image shows no `--enable-nonfree`; the output is recorded in the module doc (I1).
+10. **Q9:** `ffmpeg -buildconf` of the pinned image shows no `--enable-nonfree`; the output is recorded, with the image digest, in `backend/crates/monitoring/docs/media-server.md` (I1; written by S1-I, D16).
 11. A Deploy of the EasyPanel stack with the `media` profile: `backup-gate` ok, `api` healthy, `tailscale` up, cameras back Online after the `api`'s restart.
+   - **Addresses (code review CR-2):** with `tailscale` started before `api`, `docker network inspect media-link` shows `api` on `172.31.255.2` and `tailscale` inside `172.31.255.4/30`.
+   - **Public API (code review CR-19):** after the `media-link` network is enabled, `curl https://api.<domínio>/health` from outside still answers 200 (Traefik still reaches `api` on `default`).
 
 ## D16. Slices and file ownership
 
@@ -479,19 +505,21 @@ One writer per file; `backend-qa` after each backend slice; `security-qa` on the
 | Slice | Owner | Depends on | Files |
 |---|---|---|---|
 | S0 | product-owner | this ADR, the user's answers | `backend/crates/monitoring/CLAUDE.md` and `docs/`, the rule B11 in `crates/auth/docs/integration-keys.md`, the spec |
-| S1-M | backend-dev A (`Owns: monitoring`) | S0, DBA review of D8.3 | `backend/crates/monitoring/**` except its docs; starts with the skeleton (`lib.rs` exports, gateway trait) so S1-A compiles |
-| S1-U | backend-dev B (`Owns: auth`) | S0 | `backend/crates/auth/src/**` (B11: no `camera:*` or `camera_recording:*` on keys, in `register` and `update`; message by the PO) |
-| S1-A | backend-dev C (Integration) | S1-M skeleton | `backend/app/**`, `backend/Cargo.toml`, `Cargo.lock`, `openapi.json`, `assistant-operations.txt` (and `mcp`'s copy), `backend/.env.example`, `backend/docs/authorization.md`, `crates/shared_kernel/docs/events.md`, `crates/data_export/docs/contents-and-format.md` |
-| S1-I | backend-dev C, after S1-A | S1-A | `deploy/docker-compose.yml`, `deploy/env.example`, `deploy/media/**`, `docs/deploy/easypanel.md`, `docs/deploy/media.md` |
-| S1-F | frontend-dev | the screens (ux-ui-designer), S1-A merged | `frontend/**` (camera screens, WHEP client, hls.js, CSP, `NEXT_PUBLIC_MEDIA_URL` in the Dockerfile) |
+| S1-M | backend-dev A (`Owns: monitoring`) | S0, DBA review of D8.3 | `backend/crates/monitoring/**` except its docs; starts with the skeleton (`lib.rs` exports, gateway trait) so S1-A compiles. Its **first commit** also adds the crate's lines to `backend/Cargo.toml` (`members`, `[workspace.dependencies]`) and updates `Cargo.lock`; it owns those two files until that commit is merged (code review CR-5) |
+| S1-U | backend-dev B (`Owns: auth`) | S0 | `backend/crates/auth/src/**` (B11: no `camera:*` or `camera_recording:*` on keys, in `register` and `update`; message by the PO) and, the wave's one owner of `crates/shared_kernel/src/**`, `value_objects/permission.rs` (`KEY_FORBIDDEN_PERMISSION_PREFIXES`, D8.1; code review CR-17) |
+| S1-A | backend-dev C (Integration) | S1-M skeleton (its first commit merged) | `backend/app/**`, `backend/Cargo.toml` and `Cargo.lock` (after S1-M's first commit), `openapi.json`, `assistant-operations.txt` (and `mcp`'s copy), `backend/.env.example`, `backend/docs/authorization.md`, `crates/shared_kernel/docs/events.md`, `crates/data_export/docs/contents-and-format.md` |
+| S1-I | backend-dev C, after S1-A | S1-A | `deploy/docker-compose.yml`, `deploy/env.example`, `deploy/media/**`, `docs/deploy/easypanel.md`, `docs/deploy/media.md`, and `backend/crates/monitoring/docs/media-server.md` (after S0: the FFmpeg `-buildconf` output with the image digest, and the field-test results, D1, D15 items 5 and 10; code review CR-17) |
+| UX | ux-ui-designer | S0 | `frontend/docs/design/**` (camera screens, the player's states, the WebRTC→HLS fallback message, D2) |
+| S1-F | frontend-dev | the screens (UX), S1-A merged | `frontend/**` (camera screens, WHEP client, hls.js, CSP, `NEXT_PUBLIC_MEDIA_URL` in the Dockerfile) |
+| S1-G | only if the user keeps the license gate in slice 1 (Q-P10, code review CR-6); owner named then | the user's approval of the gate files | `.github/workflows/license-gate.yml`, `.github/scripts/license-*`, `backend/deny.toml` as the user approves; QA [Security] review |
 
-Order: user answers → S0 → DBA → S1-M and S1-U in parallel → S1-A → S1-I → backend-qa → UX → S1-F → frontend-qa → security-qa → the checklist with the user. `backend/deny.toml` and `.github/` don't change (D14).
+Order: user answers → S0 → then in parallel: UX (code review CR-16), and DBA → S1-M and S1-U in parallel → S1-A → S1-I → backend-qa; S1-F after UX and S1-A → frontend-qa → security-qa → the checklist with the user. Unless S1-G is approved, `backend/deny.toml` and `.github/` don't change (D14).
 
 ## Port notes: what changed from the old lineage
 
 | Old ADR / contract | This lineage | Resolution |
 |---|---|---|
-| Internal listener on `api:8081` | 8081 is `mcp`'s | `api:8082` |
+| Internal listener on `api:8081` | 8081 is `mcp`'s | port 8082, bound to `172.31.255.2` on `media-link` (D2) |
 | "API on EasyPanel untouched", sidecar "in the same EasyPanel project" | the API is a service of the Compose stack `deploy/docker-compose.yml` | `tailscale` is a Compose service under profile `media`, on a network `media-link` with `api` only (new: keeps `web`, `mcp`, `rustfs` away from the unauthenticated Control API) |
 | All `MEDIA_*` required | production compose must keep deploying before go-live | all-or-none, off by default, like the assistant |
 | `infra/media/` and its `README.md` | no `infra/`; deploy files in `deploy/`, operator guides in `docs/deploy/` (pt-BR) | `deploy/media/` and `docs/deploy/media.md` |
@@ -510,6 +538,7 @@ Order: user answers → S0 → DBA → S1-M and S1-U in parallel → S1-A → S1
 | Recordings "on the media disk" | this lineage has RustFS and a daily R2 copy of it | still the media disk; not backed up (Q-P4) |
 | The license gate on `main`, MPL/LGPL "reported" | no gate here; `deny.toml` lacks MPL/LGPL; production branch `build/first-round` | not ported; noted for the gate task (Q-P6) |
 | Spec AC numbers off by one in the old contract (isolation "AC-11", keys "AC-13", infra "AC-19..21") | | cited as the spec has them: AC-12, AC-14, AC-20..AC-22 |
+| (new, code review of this port) | | CR-1 status, cooldown and throttle each from their own latest event, serialized per camera; CR-2 `ip_range`; CR-3 `has_audio` on `publish_started`; CR-4 distinct secrets; CR-5 workspace lines in S1-M's first commit; CR-10 NTP and the 30 s margin; CR-11 1935 on IPv4 only; CR-12 `CompanyRemoved` kicks; CR-13 cross-references, `since`, UTC times, D9 rows, `action` 422; CR-15 fallback timeout; CR-16 UX after S0; CR-17 key permission prefixes, kernel owner, results file; CR-18 MediaMTX auth behaviour; CR-19 `/health` |
 | `remote_ip` as personal data on a location field not marked | audit rule: every free text a user types is personal | `/location` marked personal |
 
 ## Consequences
@@ -526,12 +555,21 @@ Order: user answers → S0 → DBA → S1-M and S1-U in parallel → S1-A → S1
 ## Questions for the user
 
 - **Q-P1** O IP da câmera nos eventos de conexão: a decisão Q-S1 apaga o IP depois de 90 dias, mas o registro de auditoria de cada evento guardaria o IP até a companhia ser apagada. Recomendo não colocar o IP na auditoria desses eventos (ele fica só no evento, por 90 dias). Pode ser assim?
-- **Q-P2** H.265 com H.264 como alternativa por câmera (Q7): proponho que a alternativa seja a própria configuração da câmera (o fluxo extra trocado para H.264 no painel dela); o sistema aceita os dois e mostra qual chega. Ou você quer um campo no cadastro da câmera dizendo qual codec ela deve enviar?
-- **Q-P3** O assistente (Claude, pelo MCP) e as câmeras: proponho fechar todas as operações de câmera para o assistente (cadastrar e gerar chave mostram a senha da câmera; o token de visualização não serve a ele). Quer liberar ao menos listar e consultar câmeras (nome, local, online/offline)?
+- **Q-P2** H.265 com H.264 como alternativa por câmera (Q7): proponho que a alternativa seja a própria configuração da câmera (o fluxo extra trocado para H.264 no painel dela); o sistema aceita os dois e mostra qual chega. A especificação sugere outra coisa: a permissão `camera:update` inclui a "alternativa de codec" (B1), e o AC-5 diz que cada câmera pode ser configurada para H.264 e que uma conexão num codec que a câmera não está configurada para aceitar é recusada. Ou seja, um campo no cadastro da câmera dizendo qual codec ela deve enviar. Qual das duas você prefere? Recomendo a primeira (sem campo): menos uma configuração para manter igual na câmera e no sistema. Com ela, o PO ajusta o B1 e o AC-5; com o campo, eles ficam como estão.
+- **Q-P3** O assistente (Claude, pelo MCP) e as câmeras. Cadastrar câmera e gerar nova chave mostram a senha da câmera, e o token de visualização abre o vídeo: esses ficam fechados para o assistente. A dúvida é listar e consultar câmeras (nome, local, online/offline, sem senha e sem IP): liberar para o assistente, ou fechar tudo? Recomendo liberar listar e consultar, como o PO recomendou; o assistente continua precisando da permissão `camera:read` do membro. (Junta a pergunta Q-A1 da especificação com esta.)
 - **Q-P4** As gravações ficam só no disco do servidor de vídeo, sem backup (copiar vídeo 24h para o R2 multiplicaria o custo). Se o disco se perder, as gravações dos últimos dias se perdem. Pode ser assim?
 - **Q-P5** (fatia 2) Apagar gravações sem movimento: de onde vem o "movimento"? Proponho uma análise simples no servidor de vídeo (compara quadros de cada trecho de 10 minutos). E quando apagar: logo depois da análise, ou guardar tudo por algumas horas (por exemplo 24 h) antes?
 - **Q-P6** Verificação de licenças (G1): o código vai para produção pela branch `build/first-round`, não pela `main`. O alerta deve rodar em cada push nessa branch? E hoje a lista do Rust não aceita MPL nem LGPL (elas fariam o alerta disparar); quer aceitá-las como "só avisar", como estava decidido? Os arquivos do alerta só entram com a sua aprovação.
 - **Q-P7** (segurança, também para o PO) A API de controle do servidor de vídeo (a que lista as câmeras conectadas e derruba conexões) fica fora da autorização pela API do sistema e é protegida só pela rede privada (Tailscale e redes isoladas), para não gerar dois registros de auditoria a cada 5 segundos (~35 mil por dia). O critério AC-4 da especificação diz que toda ação `api` passa pela autorização. Aceita a exceção (com as verificações da lista de implantação), ou prefere a autorização também nessas chamadas, com esses registros a mais?
 - **Q-P8** (para o PO) O AC-6 diz que nenhum log carrega a senha de publicação. Na forma "senha no caminho" (a alternativa, se a câmera não aceitar a outra), a senha aparece nos logs do próprio servidor de vídeo, risco já aceito por você com o `hidepid=2` e o servidor dedicado. O AC-6 deve dizer "nenhum log fora do servidor de vídeo"?
 - **Q-P9** (fatia 2) As gravações são imagens de pessoas (LGPD). Quer o disco das gravações criptografado (custo de armazenamento criptografado do provedor, ou chave guardada fora do servidor)?
+- **Q-P10** Verificação de licenças (A14, G1–G3): a especificação (a tabela de fatias e o AC-54) coloca o alerta de licenças na fatia 1 das câmeras. Ele entra na fatia 1, ou fica para depois? Se entrar, vira uma etapa própria, com responsável e revisão de segurança, e os arquivos do alerta só entram com a sua aprovação (veja também Q-P6). Se ficar para depois, a imagem do servidor de vídeo continua conferida à mão a cada versão. Recomendo fazer na fatia 1, em paralelo com o resto, porque não depende do código das câmeras e o AC-54 conta com ele.
+- **Q-P11** (fatia 2) Tamanho dos trechos de gravação: o AC-23 diz trechos de 1 hora; o ADR propõe trechos de 10 minutos, para que apagar o que não tem movimento seja mais preciso (com 1 hora, um único movimento obriga a guardar a hora inteira). Qual você prefere? Recomendo 10 minutos.
+- **Q-P12** O ADR diz que uma senha de câmera vazada aparece como tentativa recusada "ou como um IP inesperado". Hoje nenhuma tela mostra o IP de onde a câmera se conectou, então essa segunda parte não vale. Quer que o dono da companhia veja o IP da última conexão de cada câmera (é dado pessoal, guardado por 90 dias), ou tiramos essa parte da frase? Recomendo tirar: a tentativa recusada e a troca de chave em um clique já cobrem o caso.
 - **Confirmação de leitura (Q1):** "nenhuma resposta visível no navegador carrega a senha de publicação" mantém a exceção do AC-1/AC-3: a URL com a senha aparece uma única vez, ao cadastrar a câmera e ao gerar nova chave, como no ADR antigo. Está certo?
+
+## Notes for the PO (not questions for the user)
+
+- **AC-18** (code review CR-14): the rotation's change record carries the rotating user as its **actor**, not in `subject_ids` (D10: the module keeps no user id; `audit` anonymizes the actor on `UserPurged`). AC-18 should be reworded so.
+- **AC-23** depends on Q-P11 (code review CR-7): its "1-hour fMP4 segments" changes if the user picks 10 minutes.
+- **AC-5 and B1** depend on Q-P2; **AC-4** on Q-P7; **AC-6** on Q-P8; **AC-54** on Q-P10.

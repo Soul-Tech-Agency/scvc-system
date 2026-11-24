@@ -1,7 +1,8 @@
 # OpenAPI 3.1 fragment for ADR 0033 (live cameras, slice 1), for the backend, MSW and the assistant catalog.
 # The camera routes are new, on the public listener, mounted only when the media settings are set (ADR 0033 D9; 404 otherwise),
 # behind the company-kind check (Farm, GrainMerchant). /internal/media/auth is on the internal listener only (MEDIA_INTERNAL_BIND_ADDRESS,
-# api:8082, reached through Tailscale); it is NOT in openapi.json nor in assistant-operations.txt. Synthetic ids and secrets.
+# 172.31.255.2:8082 on media-link, reached through the Tailscale sidecar); it is NOT in openapi.json nor in assistant-operations.txt.
+# Synthetic ids and secrets. Every date-time is UTC with a Z suffix (code review CR-13).
 openapi: 3.1.0
 info: { title: ADR 0033 live cameras (fragment), version: 0.1.0 }
 tags:
@@ -155,23 +156,27 @@ paths:
               example:
                 data:
                   token: "v1.eyJjYW0iOiIwYTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEifQ.c2lnbmF0dXJl"
-                  expires_at: "2026-11-24T10:01:00-03:00"
+                  expires_at: "2026-11-24T13:01:00Z"
                   session_seconds: 900
                   whep_url: "https://media.exemplo.com.br/cam/0a000000-0000-4000-8000-000000000001/whep"
                   hls_url: "https://media.exemplo.com.br/cam/0a000000-0000-4000-8000-000000000001/index.m3u8"
-                  status: { state: online, since: "2026-11-24T09:40:00-03:00", codec: H265 }
-        "400": { description: "bad_request (malformed body, unknown field)" }
+                  status: { state: online, since: "2026-11-24T12:40:00Z", codec: H265 }
+        "400": { description: "bad_request (malformed body, unknown field, action missing or not a string)" }
         "401": { description: unauthenticated }
         "403": { description: "Missing `camera:watch` (`forbidden`), or the caller is an integration key" }
         "404": { description: not_found }
-        "422": { description: "invalid on action (slice 1 accepts only read)" }
+        "422":
+          description: "invalid on action: any value but read in slice 1 (action is validated by the usecase, not by the body type; code review CR-13)"
+          content:
+            application/json:
+              example: { error: { code: invalid, field: action, message: "Ação inválida." } }
         "500": { description: "internal (the view start could not be recorded; no token was issued)" }
   /internal/media/auth:
     post:
       operationId: internal_media_auth
       tags: [internal]
       description: >-
-        Internal listener only (api:8082 through the Tailscale sidecar), never on the public router (404 there) nor in
+        Internal listener only (172.31.255.2:8082 on media-link, through the Tailscale sidecar), never on the public router (404 there) nor in
         openapi.json. Called by MediaMTX (authMethod http) for every publish, read and playback; HTTP Basic user mediamtx with
         MEDIA_AUTH_SECRET, else 401 with no body. Applies the decision table of ADR 0033 D4. Request record: actor Anonymous,
         no company (Q4). Never logs or Debug-prints password, token, query or path. Unknown fields are ignored, missing ones are empty.
@@ -227,8 +232,8 @@ components:
       required: [state, since, codec]
       properties:
         state: { type: string, enum: [online, offline] }
-        since: { type: [string, "null"], format: date-time, description: null for a camera that never connected }
-        codec: { type: [string, "null"], description: "video codec of the latest publish_started, as MediaMTX names it (H264, H265)" }
+        since: { type: [string, "null"], format: date-time, description: "online: occurred_at of the latest publish_started; offline: of the latest publish_stopped; null for a camera that never connected. Rejections never change it (ADR 0033 D6)" }
+        codec: { type: [string, "null"], description: "video codec of the latest publish_started, as MediaMTX names it (H264, H265); null if none" }
     LastRejection:
       type: object
       required: [reason, codec, occurred_at]
@@ -247,7 +252,7 @@ components:
         retention_days: { type: integer }
         status: { $ref: '#/components/schemas/CameraStatus' }
         last_rejection: { oneOf: [ { $ref: '#/components/schemas/LastRejection' }, { type: "null" } ], description: the latest publish_rejected after the latest publish_started }
-        audio_detected: { type: boolean, description: "the pushed stream carries audio (discarded); drives the microphone warning" }
+        audio_detected: { type: boolean, description: "online and the latest publish_started carried audio (discarded); false offline; drives the microphone warning (ADR 0033 D6, code review CR-3)" }
         created_at: { type: string, format: date-time }
         deleted_at: { type: [string, "null"], format: date-time }
     PublishUrls:
@@ -272,7 +277,7 @@ components:
       additionalProperties: false
       required: [action]
       properties:
-        action: { type: string, enum: [read], description: "slice 2 adds playback (with start)" }
+        action: { type: string, description: "read (slice 1). A string, not an enum: another value is 422 invalid, not 400 (code review CR-13). Slice 2 adds playback (with start)" }
     ViewerToken:
       type: object
       required: [token, expires_at, session_seconds, whep_url, hls_url, status]
