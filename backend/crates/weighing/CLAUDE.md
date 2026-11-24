@@ -202,6 +202,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | external_id | `String` | the discount's code in the scale; unique within the scale |
 | name | `String` | the latest name received for this code |
 | normalized_name | `String` | used only for searching (see Linking) |
+| is_moisture | `bool` | marked by a user: this discount kind is the moisture reading ("Umidade"), whose `measured_value` `finance` reads to bill drying per moisture point (decided 2026-11-24, #56 S11); default `false`; at most one per scale (a second one is `DomainError::Rule` with code `moisture_alias_exists`, text from `ux-ui-designer`); the scale never sets it |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ### Value objects
@@ -301,7 +302,7 @@ scale:create  scale:read  scale:update  scale:delete
 ticket:create  ticket:read  ticket:update  ticket:delete
 participant_alias:read  participant_alias:update
 product_alias:read  product_alias:update
-discount_alias:read
+discount_alias:read  discount_alias:update
 ```
 
 `ticket:update` covers `update` (correcting a ticket), `repost`, and `revert`.
@@ -355,7 +356,8 @@ discount_alias:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | get / list | owner or `discount_alias:read` | `list` filters: `scale_id` and a search by name |
-| register / update / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
+| update | owner or `discount_alias:update` | only `is_moisture` (#56 S11): marks or unmarks the alias as the scale's moisture reading; changes no ticket; `ActionPerformed` `weighing.discount_alias.update`, before and after |
+| register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
 ## Linking scale codes to the system
 
@@ -366,7 +368,7 @@ Each scale identifies participants, products, and discounts by its own code (`ex
 3. Aliases belong to one scale, because each scale has its own registries: code 15 in one scale and code 15 in another are different aliases. The same person in two scales means two aliases, both linked to the same partner.
 4. Participant aliases are also per partner type, because a scale's codes can repeat between its registries (code 15 can be a customer and also a different driver). If the same person appears under two types, both aliases are linked to the same partner.
 5. Linking or unlinking takes effect immediately in every search and filter, for past and future tickets (for the stock, see Stock). Linking never changes a ticket: it keeps the names as they came (only a correction changes a ticket; see Correcting a ticket).
-6. Discount aliases have nothing to link to. They exist so that every discount kind the scale uses is known to the system, and so that discounts can be totaled by kind.
+6. Discount aliases have nothing to link to. They exist so that every discount kind the scale uses is known to the system, and so that discounts can be totaled by kind. One alias per scale can be marked as moisture (`is_moisture`, #56 S11).
 7. `normalized_name` exists only for searching, so that "marco antonio" finds "MARCO ANTÔNIO": lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed.
 8. `weighing` stores only the `partner_id` and the `product_id`, and never reads `party`'s or `inventory`'s tables. It checks them through its ports (see Ports); the frontend gets names and lists from `party`'s and `inventory`'s APIs.
 
@@ -385,7 +387,8 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Query | Returns | Used by |
 |---|---|---|
-| `find_tickets(company_id, ids)` | `Vec<TicketSummary>` (`id`, `direction`, `net_weight_kg`, `carrier_id`: the partner linked to the `Carrier` participant, if any, `tractor_plate`, `trailer_plates`, and `second_weighing_at`) of the tickets that exist and are not removed | `finance` and `fiscal`, through their `TicketDirectory` ports |
+| `find_tickets(company_id, ids)` | `Vec<TicketSummary>` (`id`, `direction`, `net_weight_kg`, `carrier_id`: the partner linked to the `Carrier` participant, if any, `tractor_plate`, `trailer_plates`, and `second_weighing_at`) of the tickets that exist and are not removed; also `final_weight_kg`, `owner_id` (the partner linked to the `Producer` participant, `None` for `own_stock` or unlinked), `product_id` (the product linked to its product alias, if any), `third_party`, `stock_status`, and `moisture` (the `measured_value` of its discount whose alias `is_moisture`, if any) (#56; fields only added) | `finance` and `fiscal`, through their `TicketDirectory` ports |
+| `search_tickets(company_id, owner_id, product_id, from, until)` | the same `TicketSummary` for the inbound tickets not removed whose owner and product are those, with `second_weighing_at` between the two Brasília dates, ordered by `second_weighing_at, id`; at most 500 | `finance`, for service contract ticket suggestions (#56) |
 | `export_company(company_id)` | the company's files for its data export, in `balanca/`: `balancas.csv`, `tickets.csv` (with `third_party`, the stock status, and whether it was corrected), `participantes_dos_tickets.csv`, `descontos_dos_tickets.csv`, `correcoes_dos_tickets.csv`, and `codigos_da_balanca.csv` (the participant, product, and discount aliases), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company; none for a company without scales | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
@@ -425,7 +428,7 @@ All tables live in the `weighing` schema (see Migrations in `backend/CLAUDE.md`)
 | `weighing.ticket_discounts` | discounts of each ticket; primary key `(ticket_id, alias_id)`; `company_id`; index on `alias_id` |
 | `weighing.participant_aliases` | participants as registered in each scale; unique `(scale_id, partner_type, external_id)` |
 | `weighing.product_aliases` | products as registered in each scale; unique `(scale_id, external_id)` |
-| `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)` |
+| `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)`; `is_moisture BOOLEAN NOT NULL DEFAULT false` (#56, only added; every existing row reads `false`) with a partial unique index on `(scale_id) WHERE is_moisture` |
 | `weighing.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
 
 - The ticket's child tables (`ticket_products`, `ticket_participants`, `ticket_discounts`, `ticket_stock`, `ticket_corrections`) carry `company_id`, with composite foreign keys `(company_id, ticket_id)` → `tickets` and `(company_id, alias_id)` → the alias tables, each on `UNIQUE (company_id, id)`.

@@ -110,6 +110,7 @@ Precisamos saber quais notas a cerealista emite (ou recebe) no dia a dia, quem e
 1. Essas taxas exigem nota de serviço (NFS-e) da prefeitura?
 2. Se a taxa for paga em grão (o produtor deixa uma parte do grão como pagamento), em vez de dinheiro, muda a nota?
 3. Com a reforma, entra IBS/CBS sobre esse serviço?
+4. A cerealista também presta serviço de limpeza e secagem de grão de terceiros, com contrato e medição (backlog #56): quais impostos incidem sobre essa receita (ISS, PIS/COFINS no Lucro Real) e ela exige NFS-e? Por enquanto o sistema só registra a receita.
 
 ---
 
