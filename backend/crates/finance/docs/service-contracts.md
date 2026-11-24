@@ -1,6 +1,6 @@
 # Service contracts (cleaning and drying)
 
-A grain merchant also cleans and dries grain it doesn't own: the grain stays the client's (his balance in `inventory`), and the company charges a fee for the service. Decided by the user 2026-11-23/24 (backlog #84, answers S1–S19, S5, S9.1; `docs/delivery/decisions.md`); spec: `docs/product/features/service-contracts.md` (at the repository root). Not built.
+A grain merchant also cleans and dries grain it doesn't own: the grain stays the client's (his balance in `inventory`), and the company charges a fee for the service. Decided by the user 2026-11-23/24 (backlog #84, answers S1–S19, S5, S9.1; `docs/delivery/decisions.md`); spec: `docs/product/features/service-contracts.md` (at the repository root); design: ADR 0034 (proposed, Delta 1). Not built.
 
 ## Rules
 
@@ -8,10 +8,12 @@ A grain merchant also cleans and dries grain it doesn't own: the grain stays the
 - **Only grain merchants** (S15): the service routes answer a `Farm` 404. `finance` exports them in a router of their own, `finance::service_contracts_router`, with `SERVICE_COMPANY_KINDS: &[CompanyKind] = &[GrainMerchant]`; `app` mounts it as it mounts `finance`'s other routers, through its per-router company-kind gate (`company_kind::serving(router, kinds)`, which already exists; no middleware change). Only that router and the constant are new (ADR 0034 D2); the rest of `finance` keeps the rule of `docs/company-kinds.md`. Usecases still never check the kind; the withdrawal waiver runs in the inbox handler and needs none (only a grain merchant has service contracts). A per-kind permission catalog (refusing to grant `service_*` in a farm) doesn't exist yet: it comes with backlog #59.
 - **Prices are the user's** (S1): no price, default price, or base moisture exists in code, seeds, or migrations; every price is typed on the contract's service lines. Both per saca and per tonne are supported. Tests use example values.
 - **The weight loss stays the client's**: linking or billing a ticket never changes the ticket, the stock, or a balance. The client's balance is what the ticket posted: its final weight, after the scale's discounts (#45).
-- **Billed with statements, in money** (S4, S5): the user bills the linked tickets he chooses (or a date range) whenever he wants; each confirmed statement generates one receivable. A statement is never edited: a wrong one is reversed and billed again. v1 settles in money only (no client pays in grain, S5); the statement keeps its value apart from how it is paid, so a second settlement mode (the fee withheld in sacas, an `inventory` transfer with a purpose of its own) can be added later without changing a statement.
+- **Billed with statements, in money** (S4, S5): the user bills the linked tickets he chooses (or a date range) whenever he wants; each confirmed statement generates one receivable. A statement is never edited: a wrong one is reversed and billed again. v1 settles in money only (no client pays in grain, S5); how a statement is paid lives only in its title, so a second settlement mode (the fee withheld in sacas, an `inventory` transfer with a purpose of its own) can be added later without changing a statement. Nothing of it is built or reserved.
 - **Derived, never stored**: billed quantity, billed amount, received, open, and progress against the estimated quantity are computed in `get`/`list` from the statements and their titles.
-- **Withdrawal fee** (S7): a service contract has the option `waives_withdrawal_fee` ("Isenta taxa de retirada"), off by default. While on, the client's withdrawals of the contract's product dated in the contract's period are created with no fee (see Applying a movement, step 4, in `docs/stock-and-pricing.md`). Turning it on or off changes only withdrawals created from then on; existing ones change only through withdrawal `update` or `cancel`. When several contracts match a withdrawal, it names the oldest (`created_at, id`; ADR 0034 D6).
+- **Withdrawal fee** (S7): a service contract has the option `waives_withdrawal_fee` ("Isenta taxa de retirada"), off by default. While on, and while the contract is open, the client's withdrawals of the contract's product dated in the contract's period are created with no fee (see Applying a movement, step 4, in `docs/stock-and-pricing.md`). Only a withdrawal's creation reads the option: turning it on or off, closing the contract, or changing its dates never touches an existing withdrawal, which changes only through withdrawal `update` or `cancel`. When several contracts match a withdrawal, it names the oldest (`created_at, id`). Whether the waiver gets its own end date, independent of the period and of the contract being open: Pending 5.
 - **Number, signed mark, signed copy** (S9, S9.1): the same as purchase and sale contracts, no other field: the number follows Contract number in `docs/contracts.md` (sequence: Pending 2 in the module's `CLAUDE.md`), and the signed copies and the `signed` mark follow `docs/contract-attachments.md` (see Number and signed copy below). No existing contract is renumbered.
+- **Ticket data without `ticket:read`** (ADR 0034 security I4): `service_contract:read` and `service_statement:*` show a ticket's weights, moisture, and weighing time without `ticket:read`, always of the same company and only for tickets that can be or are linked. Accepted as part of those permissions, because the screens need it.
+- **Concurrency**: optimistic. Every write that touches the contract or what hangs on it (update, close, remove, link, unlink, statement confirm and reverse) bumps the contract's `version` with a compare-and-swap at commit; nothing takes `FOR UPDATE` (ADR 0034 D1, D5).
 - **Taxes and NFS-e** (S18): v1 only records the revenue; the service note and its taxes wait for the accountant (no backlog row yet).
 
 ## Entities
@@ -25,23 +27,23 @@ Aggregate: loaded and saved together with its lines, with a `version`.
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | number | `String` | required and typed by the user while Pending 2 is open (`TEXT NOT NULL`); see Number and signed copy |
-| partner_id | `Uuid` | the client; must exist in the company (`PartnerDirectory`) |
-| product_id | `Uuid` | a `Grain` product of the company (`product_not_grain` otherwise) |
+| partner_id | `Uuid` | the client; must exist in the company (`PartnerDirectory`); can't change while the contract has any link (`service_contract_in_use`) |
+| product_id | `Uuid` | a `Grain` product of the company (`product_not_grain` otherwise); can't change while the contract has any link (`service_contract_in_use`) |
 | harvest_id | `Uuid` | an `inventory` harvest of the company of the product's crop (`harvest_crop_mismatch`) |
 | estimated_quantity | `Option<i64>` | grams; greater than 0 when set; informational, for progress only |
 | billing_basis | `BillingBasis` | `NetBeforeDiscounts` (default: the ticket's `net_weight_kg`) or `FinalAfterDiscounts` (the ticket's final weight, net minus the scale's discounts, exact to the gram) (S3) |
-| payment_modality | `PaymentModality` | `Term` or `OnDelivery`; `OnFixation` is `DomainError::Invalid` on `payment_modality` (S16) |
-| payment_term_days / payment_due_on | `Option<i32>` / `Option<NaiveDate>` | as on `Contract`: for `Term`, exactly one of them, counted from or never before the statement's `issued_on`; absent for `OnDelivery` (due on `issued_on`) |
+| payment_modality | `PaymentModality` | `Term` or `OnDelivery`; `on_fixation` is 422 `invalid` on `payment_modality` (S16) |
+| payment_term_days / payment_due_on | `Option<i32>` / `Option<NaiveDate>` | as on `Contract`: for `Term`, exactly one of them (days ≥ 0), counted from or never before the statement's `issued_on`; absent for `OnDelivery` (due on `issued_on`) |
 | delivery_from / delivery_until | `NaiveDate` | the service period; `delivery_until` not before `delivery_from` |
 | waives_withdrawal_fee | `bool` | "Isenta taxa de retirada"; default `false` (S7) |
-| notes | `Option<String>` | the contract notes' rule; personal data: `/notes` in `personal_fields` |
-| lines | `Vec<ServiceLine>` | at least one; at most one per `service_type` |
-| closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new links or statements |
-| version | `i64` | concurrency control |
+| notes | `Option<String>` | the contract notes' rule; personal data |
+| lines | `Vec<ServiceLine>` | at least one; at most one per `service_type`; on update, `lines`, when sent, is the full new set (same rules as register), allowed only while the contract has no `Confirmed` statement (`service_contract_billed`) |
+| closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new links or statements (`service_contract_closed`); a statement of a closed contract can still be reversed (billing again on it: Pending 4) |
+| version | `i64` | optimistic concurrency; `PATCH` carries it, a stale one is 409 `conflict` |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-The trading fields of a `Contract` (`pricing`, `price_per_sack`, `premium`, `quantity` as a required amount, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, and `on_fixation`) don't exist on it: a register or update that sends any of them is 422 `invalid` with that field, never ignored; any other unknown field is 400 `bad_request` (ADR 0034 D1).
+The trading fields of a `Contract` (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, and `on_fixation`) don't exist on it: a register or update that sends any of them, an explicit `null` included, is 422 `invalid` with that field, never ignored. Any other unknown field, read-only ones included (`id`, `company_id`, `closed_at`, `deleted_at`, `status`, `figures`, `created_at`, and `version` on register), is 400 `bad_request` (ADR 0034 D1).
 
 ### ServiceLine
 
@@ -50,7 +52,7 @@ Exists only inside a `ServiceContract`.
 | Field | Type | Rules |
 |---|---|---|
 | service_type | `ServiceType` | `Cleaning` or `Drying`; values are only added (a storage fee, #24, may come later) |
-| pricing | `ServicePricing` | `PerSack(price)`: cents per saca of 60 kg of the basis weight; `PerTon(price)`: cents per tonne of the basis weight; `PerSackPerMoisturePoint { price, base_moisture }`: only for `Drying`, cents per saca per moisture point above `base_moisture` (a percentage, `rust_decimal`, at most 3 decimal places, between 0 and 100, typed by the user, no default). Every price greater than 0, capped as every money input. `PerSackPerMoisturePoint` on `Cleaning` is `DomainError::Invalid` on `pricing`. No moisture table (S2) |
+| pricing | `ServicePricing` | `PerSack(price)`: cents per saca of 60 kg of the basis weight; `PerTon(price)`: cents per tonne of the basis weight; `PerSackPerMoisturePoint { price, base_moisture }`: only for `Drying`, cents per saca per moisture point above `base_moisture` (a percentage, `rust_decimal`, at most 3 decimal places, between 0 and 100, typed by the user, no default). Every price greater than 0, capped as every money input. `PerSackPerMoisturePoint` on `Cleaning` is 422 `invalid` on `pricing`. No moisture table (S2) |
 
 ### ServiceTicketLink
 
@@ -61,11 +63,12 @@ A ticket of the client linked to a service contract (S19: a ticket is linked to 
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | service_contract_id | `Uuid` | an open service contract of the company |
-| ticket_id | `Uuid` | checked with `TicketDirectory`: an inbound ticket, not `third_party`, not removed, `Posted` in the stock, whose owner (the partner linked to its `Producer` participant) is the contract's client and whose product (the product linked to its product alias) is the contract's product (`DomainError::Rule` with code `ticket_not_linkable`); not linked to another service contract not removed (`ticket_already_linked`; a unique index on `ticket_id`, a second one is `RepositoryError::Conflict`). An id `weighing` doesn't answer (another company's, removed) is the same `ticket_not_linkable`, never 404 |
-| statement_id | `Option<Uuid>` | the `Confirmed` statement that billed the ticket: set by statement register, cleared by statement reverse; foreign key to `finance.service_statements`. With the unique `ticket_id`, it is the database's guarantee that a ticket is billed at most once (ADR 0034 D5) |
+| ticket_id | `Uuid` | linkable, checked in this order (ADR 0034 D3): (1) `TicketDirectory::service_tickets` answers it (another company's, removed, or nonexistent: `ticket_not_linkable`); (2) inbound, not `third_party`, `Posted` in the stock, its owner (the partner linked to its `Producer` participant) is the contract's client, and its product (the product linked to its product alias) is the contract's product, else `ticket_not_linkable`; (3) not linked to another service contract not removed (`ticket_already_linked`; a unique index on `ticket_id`, a race is 409 `conflict`). A foreign ticket, linked or not, and a nonexistent id answer identical bodies, with no weight or moisture |
+| statement_id | `Option<Uuid>` | the `Confirmed` statement that billed the ticket: set by statement confirm, cleared by statement reverse. With the unique `ticket_id`, it is the database's guarantee that a ticket is billed at most once |
 | created_at | `DateTime<Utc>` | set in `new` |
 
-A link is removed (a hard delete) only while `statement_id` is empty (`ticket_billed`). Link register takes 1 to 500 ticket ids, all or none: the first refused ticket answers its code with `ticket_id`.
+- Link register takes 1 to 500 ticket ids, all or none: the first refused ticket answers its code with `ticket_id`.
+- Unlink deletes the link only where `statement_id` is empty: none deleted is `ticket_billed`, or 404 when there is no link.
 
 ### ServiceStatement
 
@@ -75,26 +78,26 @@ A medição: the frozen bill of a set of linked tickets. Never edited.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| service_contract_id | `Uuid` | an open service contract |
+| service_contract_id | `Uuid` | an open service contract at confirmation |
 | issued_on | `NaiveDate` | not in the future; the receivable's due date counts from it |
-| category_id | `Uuid` | an `Income` category chosen by the user (S13; `category_kind_mismatch` otherwise); the screen proposes `Receita de limpeza` or `Receita de secagem` by the contract's lines |
-| items | `Vec<ServiceStatementItem>` | at least one; one per ticket and line: `ticket_id`, `service_type`, `basis_weight_grams` (the ticket's net or final weight in grams, by the contract's `billing_basis` at confirmation), `measured_moisture` and `moisture_points` (only for `PerSackPerMoisturePoint`), the line's pricing copied, and `value` |
-| total | `i64` | cents; the sum of the items' values |
+| category_id | `Uuid` | an `Income` category of the company, not removed, chosen by the user (S13; `category_kind_mismatch` otherwise; another company's id answers as a nonexistent one); the screen proposes `Receita de limpeza` or `Receita de secagem` by the contract's lines |
+| items | `Vec<ServiceStatementItem>` | at least one; one per ticket and line: `ticket_id`, `service_type`, `basis_weight_grams` (by the contract's `billing_basis` at confirmation), `measured_moisture` and `moisture_points` (only for `PerSackPerMoisturePoint`), the line's pricing copied, and `value` |
+| total | `i64` | cents; the sum of the items' values; an `i64` overflow is 422 `invalid` |
 | status | `ServiceStatementStatus` | `Confirmed` or `Reversed` |
 | reversed_at | `Option<DateTime<Utc>>` | set by `reverse` |
 | created_at | `DateTime<Utc>` | set in `new` |
 
-- Item values, each computed in `i128` and rounded half up to the cent: `PerSack`, `grams × price / 60_000`; `PerTon`, `grams × price / 1_000_000`; `PerSackPerMoisturePoint`, `grams × price × points / 60_000`, where `points` = measured moisture minus `base_moisture`, proportional, never below 0 (S12; 18,5% over 14% is 4,5 points). Example: a ticket at 18% with base 14% and R$ 1,00 per saca per point bills 4 × R$ 1,00 per saca of its basis weight.
-- The measured moisture is the `measured_value` of the ticket's discount whose alias is marked `moisture` in `weighing` (S11; see DiscountAlias in `crates/weighing/docs/linking.md`). A ticket on a `PerSackPerMoisturePoint` line without it can't be billed (`DomainError::Rule` with code `ticket_without_moisture`); the preview flags it, and the user corrects the ticket in `weighing` or leaves it out. A ticket with more than one marked discount carrying a value: Pending 3 in the module's `CLAUDE.md`; until answered, provisionally, it is flagged and refused with its own code `ticket_moisture_ambiguous` (proposed so the user knows to fix the marks or the ticket; the ADR builds it as `ticket_without_moisture`, so the code is confirmed with the UX texts).
-- The basis weight: `NetBeforeDiscounts`, `net_weight_kg × 1000` grams; `FinalAfterDiscounts`, `final_weight_grams`. A ticket without a final weight isn't billable on `FinalAfterDiscounts` (flagged `ticket_not_linkable`).
+- **Basis weight:** `NetBeforeDiscounts`, `net_weight_kg × 1000` grams; `FinalAfterDiscounts`, `final_weight_grams`. A basis weight missing or ≤ 0 is `ticket_not_linkable` (never billed).
+- **Values**, each computed in `i128` and rounded half up to the cent per ticket and line, then summed: `PerSack`, `grams × price / 60_000`; `PerTon`, `grams × price / 1_000_000`; `PerSackPerMoisturePoint`, `grams × price × points_milli / 60_000_000`, where `points_milli` = (measured moisture − `base_moisture`) × 1000, proportional, never below 0 (S12; 18,5% over 14% is 4,5 points). Example: a ticket at 18% with base 14% and R$ 1,00 per saca per point bills 4 × R$ 1,00 per saca of its basis weight.
+- **Moisture:** the `measured_value` of the ticket's discount whose alias is marked `moisture` in `weighing` (S11; DiscountAlias in `crates/weighing/docs/linking.md`). On a `PerSackPerMoisturePoint` line: none is `ticket_without_moisture`; more than one marked discount carrying a value (Pending 3) or a value above 100 (Pending 6) is provisionally `ticket_moisture_ambiguous`. Either way the ticket isn't billed, and the user corrects it in `weighing` or leaves it out.
 - A ticket is on at most one `Confirmed` statement (`ticket_billed`; its link's `statement_id`); a `Reversed` statement frees its tickets.
-- A `Confirmed` statement with `total` above 0 has one receivable from the client, with origin `ServiceStatement(id)`, the statement's category, described `Prestação de serviço de {product} em {dd/mm/aaaa}`, with one installment due by the contract's payment modality counted from `issued_on` (see Titles in `docs/stock-and-pricing.md`); a total of 0 generates no title.
-- A linked ticket later reverted in the stock, corrected, or removed in `weighing` never changes a statement (S10): contract `get` flags it (`ticket_changed_after_billing`: not found, not `Posted`, or a basis weight different from the item's), and the user reverses the statement and bills again. An unbilled linked ticket in that state can't be billed (`ticket_not_linkable`).
+- A `Confirmed` statement with `total` above 0 has one receivable from the client, with origin `ServiceStatement(id)`, the statement's category, described `Prestação de serviço de {product} em {dd/mm/aaaa}` (`issued_on`), with one installment due by the contract's payment modality counted from `issued_on` (see Titles in `docs/stock-and-pricing.md`); a total of 0 generates no title. These titles are generated titles (`docs/titles-and-settlements.md`): title `remove` refuses them (`title_generated`), only the statement's reverse removes one; `origin_status` is the statement's status.
+- **Changed after billing** (S10): a billed ticket later reverted in the stock, corrected, or removed in `weighing` never changes a statement. Computed on read for billed tickets only (not found, not `Posted`, or a basis weight different from the item's): contract `get` (`flagged_tickets`) and the links list (`changed_after_billing` per link) show it, and the user reverses the statement and bills again. It is never a preview or confirm flag; an unbilled ticket in that state is `ticket_not_linkable`.
 
 ### Number and signed copy
 
 - **Number:** the rules of Contract number in `docs/contracts.md` (trimmed, 1 to 30 characters, no control characters, unique among the company's service contracts not removed compared without case, changeable at any time, also when closed, never back to `null`; not personal data). A repeated number is 409 `service_contract_number_in_use`, with the pattern of `contract_number_in_use`. Which sequence it counts in is Pending 2; until answered, `register` requires a typed `number` (`TEXT NOT NULL`), and neither the suggestion (`NNN/AAAA`), `register` without `number`, nor `GET /service-contracts/next-number` is built (ADR 0034 D4).
-- **Signed copies and `signed`:** stored in a table of their own, `finance.service_contract_attachments`, with the columns, `CHECK`s, limits and rules of `finance.contract_attachments`, `original_name` included (ADR 0016 D14; ADR 0034 D4), keys `finance/<company_id>/<attachment_id>[.preview]`; the rules of `docs/contract-attachments.md` (types, limits, 10 per contract, `file_name` `contrato-<número>-<n>.<ext>`, sending, viewing, removal, the `signed` mark and the list filter `signed`, the home count pattern, audit `finance.service_contract_attachment.create`/`.remove`, personal data), applied to a service contract: sending and removing with owner or `service_contract:update`, viewing with owner or `service_contract:read`; removing the service contract removes its attachments as contract `remove` does; export under `financeiro/contratos-assinados/servico/`; the purge clears `finance/<company_id>/` as today.
+- **Signed copies and `signed`:** stored in a table of their own, `finance.service_contract_attachments`, with the columns, `CHECK`s, limits and rules of `finance.contract_attachments`, `original_name` included (ADR 0016 D14; ADR 0034 D4), keys `finance/<company_id>/<attachment_id>[.preview]`; the rules of `docs/contract-attachments.md` (types, limits, 10 per contract, `file_name` `contrato-<número>-<n>.<ext>`, sending, viewing, removal, the `signed` mark and the list filter `signed`, the home count pattern, audit `finance.service_contract_attachment.create`/`.remove`, personal data), applied to a service contract: sending and removing with owner or `service_contract:update`, viewing with owner or `service_contract:read`; removing the service contract removes its attachments as contract `remove` does; export under `financeiro/contratos-assinados/servico/`.
 
 ### Value objects
 
@@ -109,38 +112,69 @@ Routes: `/service-contracts`, `/service-contracts/{id}/tickets` (links), `/servi
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| service contract register | owner or `service_contract:create` | see ServiceContract and ServiceLine; the company's first one also creates `Receita de limpeza` and `Receita de secagem` in its transaction, each only if missing (`docs/categories-and-report.md`) |
-| service contract get / list | owner or `service_contract:read` | with the computed figures: billed quantity (the basis weight of the tickets on its `Confirmed` statements, each ticket counted once even when billed on two lines), billed amount, received (settled on their titles), open, progress against `estimated_quantity`, `signed`, and the tickets flagged `ticket_changed_after_billing`; filters: `partner_id`, `product_id`, `harvest_id`, open or closed, `number`, `signed`; ordered by `created_at DESC, id DESC` |
-| service contract update | owner or `service_contract:update` | the number at any time; while it has no `Confirmed` statement, every other field; after, only `notes`, `delivery_until` (not before `delivery_from`), `estimated_quantity`, and `waives_withdrawal_fee` (`DomainError::Rule` with code `service_contract_billed` otherwise) |
+| service contract register | owner or `service_contract:create` | see ServiceContract and ServiceLine; when the company has no service contract row at all (removed ones included), it also creates `Receita de limpeza` and `Receita de secagem` in its transaction (`docs/categories-and-report.md`) |
+| service contract get / list | owner or `service_contract:read` | with the computed figures: billed quantity (each billed ticket's basis weight, counted once even when billed on two lines), billed amount (the `Confirmed` statements' totals), received (settled on their titles), open, progress against `estimated_quantity`, `signed`; `get` also carries `flagged_tickets` (changed after billing), over at most the first 1 000 billed links by `(created_at, id)`, with `flagged_truncated` when it stopped early; filters: `partner_id`, `product_id`, `harvest_id`, open or closed, `number`, `signed`; ordered by `created_at DESC, id DESC` |
+| service contract update | owner or `service_contract:update` | carries `version`; the number at any time; `partner_id` and `product_id` only while it has no link (`service_contract_in_use`); while it has no `Confirmed` statement, every other field, `lines` as the full set; after, only `notes`, `delivery_until` (not before `delivery_from`), `estimated_quantity`, and `waives_withdrawal_fee` (`service_contract_billed` otherwise); an update that changes nothing writes nothing |
 | service contract close | owner or `service_contract:update` | `CloseServiceContractUseCase`: sets `closed_at`; allowed with linked unbilled tickets (the screen warns) |
 | service contract remove | owner or `service_contract:delete` | only with no linked ticket and no statement (`service_contract_in_use`) |
-| ticket link register | owner or `service_contract:update` | links one or more tickets at once (see ServiceTicketLink); all or none; on a closed contract, 422 `service_contract_closed` |
+| ticket link list | owner or `service_contract:read` | paginated (`per_page` ≤ 100); each link with `changed_after_billing` |
+| ticket link register | owner or `service_contract:update` | 1 to 500 ticket ids at once (see ServiceTicketLink); all or none; on a closed contract, 422 `service_contract_closed` |
 | ticket link remove | owner or `service_contract:update` | see ServiceTicketLink (`ticket_billed`) |
-| ticket suggestions | owner or `service_contract:read` | the client's tickets linkable to the contract, not linked to any service contract, with `second_weighing_at` in the contract's period (Brasília dates); changes nothing; nothing is linked until the user confirms |
-| statement preview | owner or `service_statement:create` | `PreviewServiceStatementUseCase`, `POST /service-statements/preview`: for the given contract and tickets (or a period: its linked unbilled tickets), the items, flags per ticket (`ticket_without_moisture`, `ticket_not_linkable`, `ticket_changed_after_billing`), the billable `ticket_ids`, and total, exactly as confirm would compute them; changes nothing |
-| statement register (confirm) | owner or `service_statement:create` | carries the contract, `ticket_ids` only (the preview's billable list; never a period, so confirm bills exactly what was seen), `issued_on`, `category_id`, and the preview's `total`; on a closed contract, 422 `service_contract_closed`; recomputes, and a different total or a ticket flagged now is `UseCaseError::Conflict` with code `statement_changed`, nothing written; sets the links' `statement_id`; saves the statement, its receivable, and an `ActionPerformed` (`finance.service_statement.register`, the client in `subject_ids`) in one transaction |
+| ticket suggestions | owner or `service_contract:read` | the client's linkable tickets (posted, filtered in `weighing`), not linked to any service contract, with `second_weighing_at` in the contract's period (Brasília dates); cursor paging (`after`, `limit` ≤ 100, `next_cursor`, `null` at the end; a page may be short, the cursor always moves on); changes nothing; nothing is linked until the user confirms |
+| statement preview | owner or `service_statement:create` | `PreviewServiceStatementUseCase`, `POST /service-statements/preview`: for the given contract and `ticket_ids` (1 to 500), or a period (its linked unbilled tickets weighed in it, Brasília dates, at most 500 by `(second_weighing_at, id)`, `truncated` when there are more): `contract_version`, the items, the flags per ticket (`ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`), the billable `ticket_ids`, and the total, exactly as confirm would compute them; changes nothing |
+| statement register (confirm) | owner or `service_statement:create` | carries the contract, `contract_version` (from the preview), `ticket_ids` only (1 to 500, the preview's billable list; never a period, so confirm bills exactly what was seen), `issued_on`, `category_id`, and the preview's `total`; recomputes; see Errors of preview, confirm, and link; in one commit: the contract's version CAS (open, not removed), the links' `statement_id` set (a row count different from the tickets is `statement_changed`), the statement and its items, its receivable, and an `ActionPerformed` |
 | statement get / list | owner or `service_statement:read` | filters: `service_contract_id`, `partner_id`, status, a period by `issued_on` |
-| statement reverse | owner or `service_statement:delete` | `ReverseServiceStatementUseCase`, `POST /service-statements/{id}/reverse`: only a `Confirmed` statement whose receivable has no settlement (`title_has_settlements`); becomes `Reversed` (kept), its title is removed, its links' `statement_id` is cleared, so its tickets are free to bill again |
+| statement reverse | owner or `service_statement:delete` | `ReverseServiceStatementUseCase`, `POST /service-statements/{id}/reverse`: a `Reversed` statement is 422 `statement_reversed`; a receivable with a settlement is 422 `title_has_settlements`; allowed on a closed contract; in one commit: the contract's version CAS, the title removed with its own version CAS (a settlement in between is 409 `conflict`), the statement `Reversed` (kept) with `reversed_at`, its links' `statement_id` cleared, so its tickets are free to bill again |
 
-`contract:*` gives no access to service contracts, and `service_*` none to purchase or sale contracts (S14). The codes `ticket_not_linkable`, `ticket_already_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous` (provisional, Pending 3), `service_contract_billed`, `service_contract_in_use`, `service_contract_closed`, and `title_has_settlements` (422), and `statement_changed` and `service_contract_number_in_use` (409) get their texts from `ux-ui-designer`, approved by the user before they are written here. Provisional proposals, not approved: `service_contract_closed` "Este contrato de serviço está encerrado e não aceita novos tickets nem medições."; `ticket_moisture_ambiguous` "Este ticket tem mais de um desconto marcado como umidade. Corrija as marcações da balança ou o ticket para cobrar a secagem."
+`contract:*` gives no access to service contracts, and `service_*` none to purchase or sale contracts (S14).
+
+### Errors of preview, confirm, and link
+
+- **409 `statement_changed`** only when the recomputed total differs from the preview's, or `contract_version` is stale (the contract, its links, or its statements changed since the preview). Nothing is written.
+- **Otherwise 422 with `error.ticket_id`** and the first refused ticket's code: `ticket_not_linkable`, `ticket_not_linked` (same company, but not linked to this contract), `ticket_already_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`, checked in the order of ServiceTicketLink.
+- **422 `service_contract_closed`** when the contract is closed.
+
+### Codes and texts
+
+422: `ticket_not_linkable`, `ticket_not_linked`, `ticket_already_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous` (provisional, Pending 3 and 6), `service_contract_billed`, `service_contract_in_use`, `service_contract_closed`, `statement_reversed`, `title_has_settlements`, and `invalid` with `field`. 409: `statement_changed`, `service_contract_number_in_use`, `conflict`. Texts come from `ux-ui-designer`, approved by the user before they are written here. Provisional proposals, not approved:
+
+| Code | Proposed text (pt-BR) |
+|---|---|
+| `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições." |
+| `ticket_moisture_ambiguous` | "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor passa de 100%. Corrija na balança para cobrar a secagem." |
+| `ticket_not_linked` | "Este ticket não está vinculado a este contrato de serviço." |
+| `statement_reversed` | "Esta medição já foi estornada." |
+| `service_contract_in_use` | "Este contrato de serviço tem tickets vinculados. Desvincule os tickets antes de trocar o cliente ou o produto, ou de remover o contrato." |
 
 ## Audit
 
-`finance.service_contract.*`, `finance.service_ticket_link.register`/`.remove`, `finance.service_statement.register`/`.reverse`, `finance.service_contract_attachment.*`: the client in `subject_ids`, `/notes` (`/before/notes`, `/after/notes` on update) and an attachment's `original_name` in `personal_fields`; the number and prices are not personal data. A link register or remove is one record per call, the ticket ids in `after`. The company's first register also records `finance.category.seed` when it creates a suggested category (`docs/categories-and-report.md`).
+Each in the write's transaction; the client in `subject_ids`; `/notes` in `personal_fields` on every record, `update` included (the convention of contract `update`), and an attachment's `/original_name`; the number and prices are not personal data.
+
+| Action | Entity (id) | Notes |
+|---|---|---|
+| `finance.service_contract.register` / `.update` / `.close` / `.remove` | `service_contract` | the full contract with its lines; `update` before and after (`waives_withdrawal_fee` included); a no-op writes nothing |
+| `finance.service_ticket_link.register` / `.remove` | `service_contract` (the contract's id) | one record per call, the ticket ids in `after` |
+| `finance.service_statement.register` / `.reverse` | `service_statement` | the statement with its items and the title's id |
+| `finance.service_contract_attachment.create` / `.remove` | `service_contract_attachment` | as `finance.contract_attachment.*` |
+| `finance.category.register_defaults` | `category` | the existing action; only for the suggested categories actually inserted (`docs/categories-and-report.md`) |
+
+A withdrawal's `finance.withdrawal.register` record carries `waived_by_service_contract_id`.
 
 ## Export and purge
 
-`export_company` adds `contratos_de_servico.csv`, `linhas_dos_contratos_de_servico.csv`, `tickets_dos_contratos_de_servico.csv`, `medicoes.csv`, `itens_das_medicoes.csv`, and the signed copies (see Number and signed copy); `retiradas.csv` carries `waived_by_service_contract_id`. `CompanyPurged` deletes the rows; `PartnerPurged` keeps them (ids only, as history).
+- `export_company` adds `contratos_de_servico.csv`, `linhas_dos_contratos_de_servico.csv`, `tickets_dos_contratos_de_servico.csv` (with `statement_id`), `medicoes.csv`, `itens_das_medicoes.csv`, `anexos_dos_contratos_de_servico.csv` and the signed copies (see Number and signed copy); `retiradas.csv` gains `waived_by_service_contract_id` as its last column. Stored data only, each table read in pages by keyset on its primary key.
+- `CompanyPurged` deletes `finance/<company_id>/` first, as today; then, after the withdrawals and before the categories, `service_statement_items`, `service_ticket_links`, `service_statements`, `service_contract_attachments`, `service_lines`, `service_contracts`, in that order. No withdrawal is updated (they are already deleted). The purge's counts include the six tables.
+- `PartnerPurged` is not consumed (`docs/integration.md`): the rows keep the partner id as history; the audit anonymizes.
 
 ## Tables
 
 | Table | Description |
 |---|---|
-| `finance.service_contracts` | service contracts; `version`; `number` unique `(company_id, lower(number))` among those not removed; `CHECK`s tying `payment_term_days` and `payment_due_on` to `payment_modality` (no `on_fixation`); indexes on `(company_id, created_at DESC, id DESC)` and `(company_id, partner_id)` |
-| `finance.service_lines` | the lines; primary key `(service_contract_id, service_type)`; `CHECK` tying `base_moisture` to `per_sack_per_moisture_point` and that model to `drying` |
-| `finance.service_ticket_links` | links; unique `ticket_id`; `statement_id` nullable, foreign key to `finance.service_statements` (set on confirm, cleared on reverse: a ticket is billed at most once by construction); index on `service_contract_id` |
-| `finance.service_statements` | statements; indexes on `(company_id, issued_on DESC, id DESC)` and `service_contract_id` |
-| `finance.service_statement_items` | the items; index on `ticket_id`. Confirm, reverse, link, and unlink take `FOR UPDATE` on the contract's row first, which serializes them per contract |
-| `finance.service_contract_attachments` | the signed copies; the columns, `CHECK`s, and limits of `finance.contract_attachments`, `original_name` included; foreign key `service_contract_id` |
+| `finance.service_contracts` | service contracts; `version`; `UNIQUE (id, company_id)`; `number` unique `(company_id, lower(number))` among those not removed, 1 to 30 characters; `CHECK`s on `billing_basis`, `payment_modality` (no `on_fixation`), the term (exactly one of days ≥ 0 or date for `term`, neither for `on_delivery`), the dates, and `estimated_quantity > 0`; indexes on `(company_id, created_at DESC, id DESC)`, `(company_id, partner_id)`, and the waiver's partial index `(company_id, partner_id, product_id)` |
+| `finance.service_lines` | the lines; `company_id`; primary key `(service_contract_id, service_type)`; foreign key `(service_contract_id, company_id)`; `CHECK`s on the type, the pricing, `price > 0`, and `base_moisture` (0 to 100, set only for `per_sack_per_moisture_point`, which only `drying` takes) |
+| `finance.service_ticket_links` | links; `company_id`; unique `ticket_id`; foreign key `(service_contract_id, company_id)`; `statement_id` nullable, foreign key `(statement_id, service_contract_id)` to the statements, so a link's statement belongs to its contract; indexes on `service_contract_id`, `statement_id`, and `service_contract_id` where `statement_id` is empty |
+| `finance.service_statements` | statements; `UNIQUE (id, company_id)` and `UNIQUE (id, service_contract_id)`; foreign keys `(service_contract_id, company_id)` and `category_id`; `CHECK`s on the status, `reversed_at` set iff reversed, `total >= 0`; indexes on `(company_id, issued_on DESC, id DESC)` and `service_contract_id` |
+| `finance.service_statement_items` | the items; `company_id`; primary key `(statement_id, ticket_id, service_type)`; foreign key `(statement_id, company_id)`; the line's `CHECK`s on the copied pricing; the moisture fields set iff per point, `moisture_points >= 0`; `basis_weight_grams > 0`, `value >= 0`; index on `ticket_id` |
+| `finance.service_contract_attachments` | the signed copies; `company_id`; foreign key `(service_contract_id, company_id)`; every `CHECK` of `finance.contract_attachments` (kind and content type, `sha256` format, `size_bytes > 0`, the removal pair, `original_name` 1 to 255 and cleared on removal); index on `service_contract_id`; unique `(service_contract_id, sha256)` among those not removed |
 
-All new tables, plus the new nullable column `finance.withdrawals.waived_by_service_contract_id`; `titles.origin` only gains `service_statement`. No existing table, row, or `CHECK` is narrowed.
+All new tables, plus the new nullable column `finance.withdrawals.waived_by_service_contract_id` (foreign key `(waived_by_service_contract_id, company_id)`); `titles.origin` only gains `service_statement`. No existing table, row, or `CHECK` is narrowed.
