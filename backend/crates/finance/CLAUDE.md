@@ -25,6 +25,7 @@ This file holds the rules every task in `finance` needs. The rest lives in `docs
 | `docs/input-purchases.md` | `InputPurchase`: supplies bought with their payable, and how one is undone | working on purchases of supplies |
 | `docs/employee-payments.md` | `EmployeePayment`: what is paid to each employee, by type and month of reference, with its payable, and its cancel | working on payments to employees |
 | `docs/partner-contracts.md` | `PartnerContract` (contrato de sócio, ADR 0019): a sócio's sale of his own grain in his name, its own numbering, the withdrawals linked to it, permissions, audit, export, purge | working on partner contracts, or on anything that must never count them |
+| `docs/service-contracts.md` | `ServiceContract`, `ServiceLine`, `ServiceTicketLink`, `ServiceStatement` (#84): cleaning and drying a client's grain, its tickets, statements (medições) and receivables, the withdrawal fee waiver, number and signed copy, `GrainMerchant`-only router | working on service contracts, or on anything that must never count them |
 | `docs/contract-attachments.md` | `ContractAttachment`: the signed copy (PDF or photo) attached to a contract, its file name, sending, viewing, removal, the `signed` mark and filter (the home screen's count), export, purge, audit | working on a contract's signed copy, its files, or the `signed` mark |
 | `docs/documents.md` | `Document`, its versions, links and typed fields on payables, receivables and settlements: the indicators and filters (sem comprovante, sem nota fiscal, divergência), payroll restriction, retention and purge job, export, audit (ADR 0016) | working on documents attached to titles or settlements, the titles' document filters, or `categories.is_payroll` |
 | `docs/purchase-request-expenses.md` | the expense of a `procurement` purchase request: an input purchase or a manual payable naming it, the checks, `PurchaseRequestExpenseChanged`, its errors and columns | working on input purchases or manual payables, or on what `procurement` learns of them |
@@ -76,7 +77,11 @@ receiving_capacity:read
 harvest_closing:create
 partner_contract:read  partner_contract:create  partner_contract:update
 shared_account:use
+service_contract:create  service_contract:read  service_contract:update  service_contract:delete
+service_statement:create  service_statement:read  service_statement:delete
 ```
+
+`service_*` and `contract:*` grant nothing on each other's contracts; `service_statement:delete` is a statement's reverse (see `docs/service-contracts.md`).
 
 `employee_payment:delete` is the cancel of a payment to an employee. `shared_account:use` ("Usar conta de outra companhia") lists the accounts other companies offer (`docs/sharing-links.md`) and, with `settlement:create` or `settlement:delete`, pays with them or reverses such a payment (`docs/intercompany-payments.md`); only an owner grants it (`OWNER_GRANTED_PERMISSIONS`). `partner_contract:*` grants nothing on company contracts, and `contract:*` nothing on partner contracts; a partner contract's remove follows `partner_contract:update` (see `docs/partner-contracts.md`).
 
@@ -107,4 +112,6 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 ## Pending (do not implement until defined)
 
 
-- Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.
+1. Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.
+2. **A service contract's number sequence (#84, S9.1 follow-up).** The user decided the service contract uses the existing contract number, `signed`, and signed copy, "the same sequence" as purchase and sale contracts, via `finance_contract_next_number`. Here the sequence is per kind and year (`GET /contracts/next-number?kind=purchase|sale`, gated by `contract:create`), so "the same sequence" is ambiguous: a sequence of its own per company and year (as each kind and as partner contracts), or shared with sale or purchase contracts. Nothing about the number's sequence is built until answered; the rest of the number's rules are in `docs/service-contracts.md`.
+3. **A ticket with more than one moisture discount (#84, S11).** The user decided one discount code per scale is marked "Umidade" (S11); here `weighing` already lets several codes of a scale be marked (#38, `crates/weighing/docs/linking.md`). Open: which `measured_value` a statement takes when a ticket carries two marked discounts (refuse the ticket as without a single moisture, or another rule), or whether marking becomes one per scale (a narrowing, if production has several marked). Until answered, the rule for such a ticket is not built (the preview flags it and confirm refuses it, as `ticket_without_moisture`), and the moisture mark stays as it is.

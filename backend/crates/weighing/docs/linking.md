@@ -60,7 +60,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | external_id | `String` | the discount's code in the scale; unique within the scale |
 | name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
 | normalized_name | `String` | used only for searching (see Linking) |
-| moisture | `bool` | the code means moisture (umidade); `false` when it arrives; a user marks it. `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer (see `crates/drying/docs/drying-cost.md`) |
+| moisture | `bool` | the code means moisture (umidade); `false` when it arrives; a user marks it. `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer (see `crates/drying/docs/drying-cost.md`); `finance`'s service contracts (#84, not built) bill drying per moisture point from the `measured_value` of the ticket's marked discount (S11, the user's decision of one marked code per scale; how it meets the several marks allowed here is Pending 3 in `crates/finance/CLAUDE.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ## Usecases
