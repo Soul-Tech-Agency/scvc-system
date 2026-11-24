@@ -521,3 +521,12 @@ Accepted as recommended: S2, S3, S4, S8, S10–S19. Changed by the user:
 - **S9:** contract number, signed flag and signed-copy attachment in v1, with the same sequence and fields as purchase and sale contracts. (Those fields don't exist in this repository today; follow-up question to the user.)
 - **S5:** not answered (template left blank); asked again.
 Canonical: `docs/product/features/service-contracts.md`, finance and weighing `CLAUDE.md` (PO writes).
+
+## 2026-11-24 — #55 Q7, Q9, Q-S1, publish secret form; #56 S5, S9.1 (user)
+
+- **#55 Q7:** field test first; if the camera pushes H.265 and the browsers decode it, (A) H.265 with (C) H.264 as a per-camera fallback; otherwise (C) H.264 at 512 kbps. Motion: record continuously and delete segments without motion from slice 2 (option ii). Rejected: (B).
+- **#55 Q9:** (a) accept `bluenviron/mediamtx:1.21.4-ffmpeg` (GPL FFmpeg as a separate program on our server), on two conditions: confirm the build has no `--enable-nonfree`; the ADR states the decision must be revisited if the system is ever installed on a customer's server instead of hosted by us.
+- **#55 Q-S1:** (a) approved explicitly: erase the IP of each camera's retained latest stream event after 90 days, keeping the event.
+- **#55 publish secret:** the protections applied stay (hidepid=2, single-purpose media VPS); the query form is the default whenever the camera accepts it.
+- **#56 S5:** (a) no client pays in grain; v1 in money only; the statement design must allow adding payment in grain later.
+- **#56 S9.1:** the user states production already has the contract number ("016/2026", per-company sequence via `finance_contract_next_number`), `signed`, and the signed copy (`finance_contract_attachment_remove`); the service contract uses those same fields and sequence; no new fields, no renumbering. The Maestro must confirm where they are on main first. Finding (Maestro, same day): they are not on main; they are on `origin/build/first-round`, a separate lineage (see the board).
