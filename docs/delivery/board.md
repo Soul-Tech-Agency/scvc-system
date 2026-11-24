@@ -4,6 +4,10 @@ Current state only. Finished slices leave this board once they appear in a [deli
 
 Status: specified · in progress · implemented · QA verified · reviewed · integrated · deployed · business accepted.
 
+## HOLD 2026-11-24: two lineages (user decision needed)
+
+Production runs from `origin/build/first-round` (last push 2026-11-19, ed520ad6; ~2,458 commits after 8d97ebdd, frontend, ADRs to 0032, backlog past #82, contract number/signed/attachments, MCP assistant). Our `main` restarted on 2026-11-20 from 8d97ebdd (2026-10-14) and holds ~640 commits that are not in production (slice #0, waves 1-3, #27, #32, #55 spec/ADR, #56 spec). No new design or code starts until the user decides which lineage is canonical. #55 Architect's last delta: agent/w81 55d3531b (not yet re-reviewed). Maestri bridge down at 01:45.
+
 | Slice | Owner | Status | Revision | Blockers | Next step |
 |---|---|---|---|---|---|
 | #0 S0 kernel + S3 app (carries S1, S2, QA tests, contract) | Backend Dev A (w9, account 2) | QA verified, reviewed (QA Backend, Code Reviewer, QA [Security] approved; delta 06cb802f approved) | agent/w9 06cb802f | — | in agent/w10 |
