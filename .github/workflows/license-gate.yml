@@ -100,4 +100,4 @@ jobs:
         working-directory: frontend
         run: |
           pnpm licenses list --json > "$RUNNER_TEMP/pnpm-licenses.json"
-          node ../.github/scripts/license-gate.mjs pnpm "$RUNNER_TEMP/pnpm-licenses.json"
+          node ../.github/scripts/license-gate.mjs pnpm "$RUNNER_TEMP/pnpm-licenses.json" ../backend/deny.toml

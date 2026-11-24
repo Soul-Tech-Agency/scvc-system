@@ -1,6 +1,6 @@
 # Cameras slice 1 contract: module `monitoring` (#55)
 
-What the `monitoring` crate, `app`, `auth`, `data_export`, and the media infrastructure promise each other for slice 1 (live view). The design and its reasons are in the [media architecture ADR](media-architecture-adr.md); the acceptance criteria in the [spec](../product/features/live-cameras.md); the user's decisions in [decisions, 2026-11-23](../delivery/decisions.md). Every convention of [backend](../../backend/CLAUDE.md), [app](../../backend/app/CLAUDE.md), and the earlier contracts ([slice 0](slice-0-contract.md), [wave 1](wave-1-contract.md), [wave 2](wave-2-contract.md)) holds: SQL from constants, runtime `FromRow` queries with `#[sqlx::test]` tests, composite FKs with `company_id` inside the module, schema-qualified names, `SET LOCAL lock_timeout = '5s'`, a down file per migration.
+What the `monitoring` crate, `app`, `auth`, `data_export`, and the media infrastructure promise each other for slice 1 (live view). The design and its reasons are in the [media architecture ADR](media-architecture-adr.md); the acceptance criteria in the [spec](../product/features/live-cameras.md); the user's decisions in [decisions, 2026-11-23 and 2026-11-24](../delivery/decisions.md). Every convention of [backend](../../backend/CLAUDE.md), [app](../../backend/app/CLAUDE.md), and the earlier contracts ([slice 0](slice-0-contract.md), [wave 1](wave-1-contract.md), [wave 2](wave-2-contract.md)) holds: SQL from constants, runtime `FromRow` queries with `#[sqlx::test]` tests, composite FKs with `company_id` inside the module, schema-qualified names, `SET LOCAL lock_timeout = '5s'`, a down file per migration.
 
 Before any code: the PO writes `backend/crates/monitoring/CLAUDE.md` from the spec, this contract, and the ADR (the module's rules live there, not here), and the Database Architect reviews section 4.
 
@@ -8,7 +8,7 @@ Before any code: the PO writes `backend/crates/monitoring/CLAUDE.md` from the sp
 
 | In slice 1 | Out (slice that brings it) |
 |---|---|
-| Camera `register`, `get`, `list`, `update`, `rotate_key`, `remove`; viewer token (`read`); the internal auth route (rows 1–13, 15–16 of the ADR's table); the stream watcher job; `CompanyRemoved`, `CompanyPurged` subscribers; `export_company` (cameras); `auth` refusing camera permissions on integration keys; the media Compose, MediaMTX and Caddy config for development and the deploy | recording, playback, `camera_recording:read`, viewer token `playback`, `api_service` principal, retention job, disk estimate and `/internal/media/disk-usage`, media artifact kinds (slice 2); offline alerts, `CameraOfflineDetected`, alert settings (slice 3); detection (never in this project) |
+| Camera `register`, `get`, `list`, `update`, `rotate_key`, `remove`; viewer token (`read`); the internal auth route (rows 1–13 with 12a, 15–16 of the ADR's table); the stream watcher job; the 90-day stream-event cleanup job (ADR Q5); the audio-dropping remux (ADR Q6); `CompanyRemoved`, `CompanyPurged` subscribers; `export_company` (cameras); `auth` refusing camera permissions on integration keys; the media Compose, MediaMTX and Caddy config for development and the deploy | recording, playback, `camera_recording:read`, viewer token `playback`, `api_service` principal, retention job, disk estimate and `/internal/media/disk-usage`, media artifact kinds (slice 2); offline alerts, `CameraOfflineDetected`, alert settings (slice 3); detection (never in this project) |
 
 No item of a "Pending" list is touched.
 
@@ -95,7 +95,7 @@ CREATE INDEX camera_stream_events_latest_idx ON monitoring.camera_stream_events 
 CREATE INDEX camera_stream_events_company_idx ON monitoring.camera_stream_events (company_id);
 ```
 
-The Database Architect reviews and may change: the `CHECK` tying `kind` and `reason`; `remote_ip` as `TEXT` vs `INET` (other modules keep IPs as text); case-insensitive name uniqueness (`lower(name)`, as other modules do or don't); the "latest event per camera" query the watcher runs every 5 s over all cameras (`DISTINCT ON (camera_id)` vs `LATERAL` with the index above); the "latest event of one camera" query of the auth route (throttle and cooldown); whether `camera_stream_events_company_idx` is needed for the purge only; the growth of events and the 90-day cleanup if the user approves ADR Q5; `ON DELETE` behavior (the purge deletes events before cameras, in one transaction). New tables only: nothing existing changes.
+The Database Architect reviews and may change: the `CHECK` tying `kind` and `reason`; `remote_ip` as `TEXT` vs `INET` (other modules keep IPs as text); case-insensitive name uniqueness (`lower(name)`, as other modules do or don't); the "latest event per camera" query the watcher runs every 5 s over all cameras (`DISTINCT ON (camera_id)` vs `LATERAL` with the index above); the "latest event of one camera" query of the auth route (throttle and cooldown); whether `camera_stream_events_company_idx` is needed for the purge only; the 90-day cleanup (ADR Q5, approved: delete events older than 90 days, keeping each camera's latest), its query and its index use; `ON DELETE` behavior (the purge deletes events before cameras, in one transaction). New tables only: nothing existing changes.
 
 ## 5. HTTP routes (public listener)
 
@@ -126,7 +126,7 @@ All take the `Actor` (active company), check the permission first, filter by `ac
 
 ```json
 "publish": {
-  "url": "rtmp://media.<domain>:1935/cam/<id>?user=scvc&pass=<secret>",
+  "url": "rtmp://media.<domain>:1935/in/<id>?user=scvc&pass=<secret>",
   "path_form_url": "rtmp://media.<domain>:1935/in/<id>/<secret>"
 }
 ```
@@ -134,14 +134,14 @@ All take the `Actor` (active company), check the permission first, filter by `ac
 - Both forms, once (ADR section 5); the field test (A9) only picks which one the user pastes. The frontend never stores them.
 - `whep_url` = `<MEDIA_PUBLIC_URL>/cam/<id>/whep`; `hls_url` = `<MEDIA_PUBLIC_URL>/cam/<id>/index.m3u8`. The client sends the token as `Authorization: Bearer` (WHEP, hls.js); Safari's native HLS appends `?vt=<token>`.
 - A token is issued for an offline camera too; the player shows the offline message from `status` (AC-8).
-- The request record of `viewer-tokens` is the view start (AC-15, B5 a; ADR Q3 asks to write it before the response).
+- The request record of `viewer-tokens` is the view start (AC-15, B5 a). `app` writes it before the response, as for GET (ADR Q3, decided): if it can't be written, the token isn't issued.
 
 ## 6. Viewer token
 
 - Format: `v1.<base64url(payload JSON)>.<base64url(HMAC-SHA256(MEDIA_VIEWER_TOKEN_SECRET, "v1." + payload part))>`.
 - Payload: `{ "cam": camera_id, "co": company_id, "sub": user_id, "act": "read", "iat", "exp" }`, `exp = iat + 60 s`.
 - Verified in constant time; `exp` checked with no leeway beyond 5 s of clock skew. Not single-use: MediaMTX asks once per WHEP or HLS session, and a 60 s window over HTTPS is accepted (ADR section 6).
-- The session it opens ends at `expireAt` = check time + 15 min (ADR Q2); the player asks a new token and reconnects before then.
+- The session it opens ends at `expireAt` = check time + 15 min (ADR Q2, decided); the player asks a new token and reconnects before then.
 - Never logged; never in an audit record (it travels in a body, which isn't recorded, or in `?vt=`, which only the media VPS sees: Caddy drops query strings from its logs).
 
 ## 7. Internal listener and route
@@ -154,7 +154,7 @@ All take the `Actor` (active company), check the permission first, filter by `ac
 { "user": "", "password": "", "token": "", "ip": "", "action": "", "path": "", "protocol": "", "id": "", "query": "", "userAgent": "" }
 ```
 
-Unknown fields are ignored and missing ones are empty (MediaMTX's payload may grow). It calls `monitoring`'s `AuthorizeMediaRequestUseCase` with a `Caller::system(request_id)`; the usecase finds the camera by the path's id across companies (ids are global; the one cross-company lookup of the module, as `auth::authenticate_key`) and applies the ADR's decision table, rows 1–13 and 15–16. Answers: 200 `{"expireAt": "..."}` (read) or 200 `{}` (publish); 401 empty when the request had no `user`, `password`, `token`, or `vt`; 403 empty otherwise. A `publish_rejected` it writes goes through the repository with its `ActionPerformed` like every write. The request type's `Debug` redacts `password`, `token`, `query`, and `path`.
+Unknown fields are ignored and missing ones are empty (MediaMTX's payload may grow). It calls `monitoring`'s `AuthorizeMediaRequestUseCase` with a `Caller::system(request_id)`; the usecase finds the camera by the path's id across companies (ids are global; the one cross-company lookup of the module, as `auth::authenticate_key`) and applies the ADR's decision table, rows 1–13 with 12a, and 15–16 (cameras publish only to `in/…`; `cam/<id>` is published and `in/…` read only by the loopback `remuxer`). Answers: 200 `{"expireAt": "..."}` (read) or 200 `{}` (publish); 401 empty when the request had no `user`, `password`, `token`, or `vt`; 403 empty otherwise. A `publish_rejected` it writes goes through the repository with its `ActionPerformed` like every write. The request type's `Debug` redacts `password`, `token`, `query`, and `path`.
 
 ## 8. Usecases (names for the module doc)
 
@@ -168,6 +168,7 @@ Unknown fields are ignored and missing ones are empty (MediaMTX's payload may gr
 | `IssueViewerTokenUseCase` | Actor, `camera:watch`, `require_user` | no write, no `ActionPerformed` |
 | `AuthorizeMediaRequestUseCase` | Caller system | the decision table; writes throttled `publish_rejected` |
 | `WatchStreamsUseCase` | System (job) | ADR section 7; each event an `ActionPerformed` `monitoring.camera_stream_event.register`, `personal_fields: ["/remote_ip"]` |
+| `PruneStreamEventsUseCase` | System (job) | ADR section 7 (Q5): deletes events older than 90 days except each camera's latest; one `ActionPerformed` `monitoring.camera_stream_events_pruned` with the count |
 | `RemoveCompanyCamerasUseCase` | System (`CompanyRemoved`, inbox) | removes all, kicks each; one `monitoring.company_removed` with counts |
 | `PurgeCompanyUseCase` | System (`CompanyPurged`, inbox) | deletes events then cameras; one `monitoring.company_purged` with counts |
 
@@ -182,7 +183,7 @@ pub trait MediaServer: Send + Sync {
 pub struct LivePath { pub camera_id: Uuid, pub online_since: DateTime<Utc>, pub video_codec: Option<String>, pub has_audio: bool, pub remote_ip: Option<String>, pub publisher_conn_id: Option<String> }
 ```
 
-The implementation maps both `cam/<id>` and `in/<id>/<secret>` to `camera_id` and never returns or logs the secret. `has_audio` feeds the microphone warning (ADR section 9): exposed in `Camera` as `"audio_detected": bool` while online.
+The implementation maps `cam/<id>`, `in/<id>`, and `in/<id>/<secret>` to `camera_id` and never returns or logs the secret. A camera is live when `cam/<id>` is online; `video_codec`, `has_audio`, `remote_ip`, and `publisher_conn_id` come from its `in/…` path and RTMP connection, and `kick_publisher` kicks that connection. `has_audio` feeds the microphone warning (ADR section 9, the audio itself is discarded): exposed in `Camera` as `"audio_detected": bool` while online.
 
 **Events:** consumes `CompanyRemoved`, `CompanyPurged` (both exist); publishes none in slice 1. No `shared_kernel` change.
 
@@ -192,6 +193,7 @@ The implementation maps both `cam/<id>` and `in/<id>/<secret>` to `camera_id` an
 
 - Decision table: one unit test per row, plus `internal_service` disabled/enabled/wrong network (AC-4, AC-45), H.265 cooldown, throttle of `publish_rejected` (one per camera, reason, minute).
 - AC-11 (Q-A12, an exception to "end-to-end later"): an integration test with two companies covering `GET /cameras`, `GET /cameras/{id}`, `PATCH`, `rotate-key`, `DELETE`, `viewer-tokens` (404 for the other company), and the auth route refusing company A's token for company B's camera.
+- Q6: in the dev Compose (ADR section 14, step 4), a publish with an AAC track gives `cam/<id>` no audio track.
 - AC-6: a test that serializes every response type and asserts no `publish_secret_hash`; `Debug` of `PublishSecret`, `MediaPath`, the auth request type, and `ViewerToken` contains no secret.
 - AC-13: `auth` refuses `camera:*` on integration keys (section 10), and `viewer-tokens` refuses an integration actor.
 
@@ -200,9 +202,9 @@ The implementation maps both `cam/<id>` and `in/<id>/<secret>` to `camera_id` an
 | Where | Change |
 |---|---|
 | `auth` | B11: an integration key can never carry `camera:*` or `camera_recording:*` (as `integration_key:*`), in `register` and `update`; a rule test. The PO adds the rule to `auth/CLAUDE.md` |
-| `app` | config (below); the internal listener and its layers; mounting the `monitoring` router with its `COMPANY_KINDS`; the `CompanyRemoved`/`CompanyPurged` subscribers; the `MediaServer` gateway; the job "Stream watch" (every 5 s, lock key `0x5343_5643_0017`); `MonitoringCompanyData` adapter for `data_export`; the permission catalog; OpenAPI merge (the `viewer-tokens` route gets `X-Company-Id`; `/internal/*` is not in the public spec); `app/CLAUDE.md` tables (variables, jobs, adapters) |
+| `app` | config (below); the internal listener and its layers; mounting the `monitoring` router with its `COMPANY_KINDS`; the `CompanyRemoved`/`CompanyPurged` subscribers; the `MediaServer` gateway; the job "Stream watch" (every 5 s, lock key `0x5343_5643_0017`); the job "Stream event cleanup" (daily, lock key `0x5343_5643_0018`); the request record of `POST /cameras/{id}/viewer-tokens` written before the response (Q3); `MonitoringCompanyData` adapter for `data_export`; the permission catalog; OpenAPI merge (the `viewer-tokens` route gets `X-Company-Id`; `/internal/*` is not in the public spec); `app/CLAUDE.md` tables (variables, jobs, adapters) |
 | `data_export` | Contents table row `cameras/` (doc, by the PO); no code beyond the new source |
-| `infra/media/` (new) | `docker-compose.yml` (mediamtx `1.21.4`, caddy, Tailscale-bound ports, commented `detector` slot), `mediamtx.yml` (ADR sections 4–7), `Caddyfile`, `.env.example`, `README.md` with the deploy checklist (ADR section 14); a `docker-compose.dev.yml` that runs the same stack locally without Tailscale for development and the checklist's step 4 |
+| `infra/media/` (new) | `docker-compose.yml` (mediamtx `1.21.4-ffmpeg`, caddy, Tailscale-bound ports, commented `detector` slot), `mediamtx.yml` (ADR sections 4–7 and 9: the `in/` path entry with the `runOnAvailable` remux, `cam/` paths without `runOnAvailable`), `Caddyfile`, `.env.example`, `README.md` with the deploy checklist (ADR section 14); a `docker-compose.dev.yml` that runs the same stack locally without Tailscale for development and the checklist's step 4 |
 
 **API environment variables** (all required; values only in EasyPanel or `.env`):
 
@@ -241,4 +243,4 @@ Section 4 as listed there, and that nothing outside the new `monitoring` schema 
 
 ## 13. Questions this contract leaves open
 
-The ADR's Q1–Q8, and: the 409 on a taken name is the generic `conflict`; if the UX wants "Já existe uma câmera com este nome.", the module returns `Conflict { code: "camera_name_taken" }` instead (decide with the UX spec).
+The ADR's open Q7 (codec and bitrate; it doesn't change slice 1's code, only the codec rule if the user moves to H.265) and Q9 (FFmpeg's license in the media image), and: the 409 on a taken name is the generic `conflict`; if the UX wants "Já existe uma câmera com este nome.", the module returns `Conflict { code: "camera_name_taken" }` instead (decide with the UX spec).
