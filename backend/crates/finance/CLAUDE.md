@@ -1,6 +1,6 @@
 # Module: finance
 
-The company's money: bank and cash accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
+The company's money: bank and cash accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, service contracts (cleaning and drying of a client's grain) with their statements, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
 
 **Not this module's responsibility:**
 - Stock quantities and balances: `inventory` module (`finance` follows its movements)
@@ -41,6 +41,12 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |
 | Frete / CIF / FOB | `Freight` / `FreightTerms::Cif` / `FreightTerms::Fob` |
+| Contrato de prestação de serviço (limpeza, secagem) | `ServiceContract` |
+| Linha de serviço / tipo de serviço | `ServiceLine` / `ServiceType` (`Cleaning` / `Drying`) |
+| Ticket vinculado ao contrato de serviço | `ServiceTicketLink` |
+| Medição (fechamento de serviço) / estorno da medição | `ServiceStatement` / `reverse` |
+| Base de cobrança: peso líquido / peso final | `BillingBasis::NetBeforeDiscounts` / `FinalAfterDiscounts` |
+| Isenta taxa de retirada | `ServiceContract.waives_withdrawal_fee` |
 | Categoria (setor) | `Category` |
 | Despesa / receita | `CategoryKind::Expense` / `Income` |
 
@@ -57,7 +63,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 - A producer's grain is just his balance in `inventory`, never split by ticket. He can sell to the company only what he has, but he can withdraw more, and his balance goes negative (decided 2026-11-23, #32; see Negative balances in `crates/inventory/CLAUDE.md`).
 - A `Purchase` (the company buying a producer's grain) is registered here, in one step, with its price (the lousa in effect plus an adicional, or the producer's purchase contract) and, optionally, the installments of its payable. Under a purchase contract a fixar (`PartialFixations`), each delivery is such a purchase, registered without a price (`Pending`): the grain becomes the company's on delivery, and the contract's fixations price it later; under a contract a fixar created before #29 (`PerPurchase`), each fixation is a purchase, and the grain becomes the company's when the producer fixes. `inventory` then moves the grain from the producer to the company's own stock with a `Purchase` transfer; if the producer no longer has it, the purchase is canceled.
-- An exit from a producer's balance is a `Withdrawal`: he takes his own grain and pays the drying and cleaning fee per saca (`drying_cleaning_fee_per_sack`), a receivable. One `Withdrawal` for the movement's whole quantity, also when it takes his balance below 0, with the fee on the whole quantity (#32 N8; when the fee is charged: Pending 2); no sale is created for the part above his balance (#32 N7).
+- An exit from a producer's balance is a `Withdrawal`: he takes his own grain and pays the drying and cleaning fee per saca (`drying_cleaning_fee_per_sack`), a receivable. One `Withdrawal` for the movement's whole quantity, also when it takes his balance below 0, with the fee on the whole quantity (#32 N8; when the fee is charged: Pending 2); no sale is created for the part above his balance (#32 N7). A client whose service contract has `waives_withdrawal_fee` on pays no withdrawal fee (see Service contracts).
 - An exit from the company's own stock is a `Sale` to the movement's buyer: priced by a typed price (the buyer's) or by the buyer's sale contract, it generates the receivable (for a sale contract a fixar, one receivable per fixation).
 - A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: grain he agrees to buy instead of owing it, optional since #32 N7 (a withdrawal above his balance no longer needs it), at the lousa in effect at that moment (`BoardPrice`) plus `withdrawal_markup_per_sack`.
 - A transfer with purpose `Correction` is neither a purchase nor a sale: it only fixes whose grain it is.
@@ -74,6 +80,20 @@ A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, i
 - If `inventory` can't register the entries (an item's product no longer exists in the company, or a quantity or cost it refuses), it registers none and answers `InputPurchaseRejected` with the code (decided 2026-11-22, board question 28). `finance` then cancels the input purchase (`Canceled`) and removes its payable (the screen shows only the cancellation text, not one per code); if the payable already has settlements, it keeps both, marked `Reverted`, as for a reversal.
 - A purchase typed wrong is undone in `inventory`, by reversing its entries (all at once, and only while the stock still has them). `finance` then cancels it and removes its payable; if the payable already has settlements, it keeps both, marked `Reverted`. To undo one already paid, remove the settlement first.
 - The payable is described as `Compra de insumos em {dd/mm/aaaa}`, or `Compra de insumos (NF {invoice_number}) em {dd/mm/aaaa}` with a nota.
+
+## Service contracts
+
+Decided 2026-11-24 (#56, answers S1–S19, `docs/product/features/service-contracts.md` at the repository root). A grain merchant also cleans and dries grain it doesn't own: the grain stays the client's (his balance in `inventory`), and the company charges a fee for the service.
+
+- **No ownership change.** A service contract never creates a purchase, a sale, a fixation, a stock movement, or a `ContractLink`. It is its own aggregate (`ServiceContract`), never a `Contract`: it never appears in contract `get`/`list`, `covered`/`uncovered`, links, margin, fixations, or the allocation of purchases and sales, nor in any position or totals read built later (#21).
+- **Only grain merchants** (S15): the service routes are gated to `GrainMerchant` by `app`, like `weighing`'s, although `finance` serves both kinds: `finance` exports them in a router of their own, with `SERVICE_COMPANY_KINDS: &[CompanyKind] = &[GrainMerchant]`, and `app` applies its company-kind gate to that router (the gate becomes per router, not only per module). Usecases still never check the kind.
+- **Prices are the user's** (S1): no price, default price, or base moisture exists in code, seeds, or migrations; every price is typed on the contract's service lines. Tests use example values.
+- **The weight loss stays the client's**: linking or billing a ticket never changes the ticket, the stock, or a balance. The client's balance is what the ticket posted (today the net weight; weighing Pending 1, B1.1).
+- **Billed with statements, in money** (S4): the user bills the linked tickets he chooses (or a date range) whenever he wants; each confirmed statement generates one receivable. A statement is never edited: a wrong one is reversed and billed again. Payment in grain: Pending 9.
+- **Derived, never stored**: billed quantity, billed amount, received, open, and progress against the estimated quantity are computed in `get`/`list` from the statements and their titles.
+- **Withdrawal fee** (S7): a service contract has the option `waives_withdrawal_fee` ("Isenta taxa de retirada"), off by default. While on, the client's withdrawals of the contract's product dated in the contract's period are created with no fee (see Applying a movement, step 4, in `docs/stock-and-pricing.md`). Turning it on or off changes only withdrawals created from then on; existing ones change only through withdrawal `update` or `cancel`.
+- **The drying and cleaning fee on receipt for every depositor** (#34, Pending 2) stays open: a service contract is the per-client mechanism (S8).
+- **Taxes and NFS-e** (S18): v1 only records the revenue; the service note and its taxes wait for the accountant (`fiscal` Pending 8, backlog #54).
 
 ## Entities
 
@@ -122,7 +142,7 @@ Aggregate: loaded and saved together with its installments, with a `version` (se
 | partner_id | `Uuid` | who pays or gets paid; must exist in the company (`PartnerDirectory`) |
 | description | `String` | required; personal data: `/description` is in the `personal_fields` of its `ActionPerformed`, with the partner in `subject_ids` |
 | category_id | `Uuid` | an `Expense` category for a payable, an `Income` one for a receivable (`DomainError::Rule` with code `category_kind_mismatch`); a generated title gets its system category (see Category) |
-| origin | `TitleOrigin` | `Manual`, or the operation that generated it: `Purchase(id)`, `Sale(id)`, `Fixation(id)` (a fixation of a sale contract or of a `PartialFixations` purchase contract; see Fixation), `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)` |
+| origin | `TitleOrigin` | `Manual`, or the operation that generated it: `Purchase(id)`, `Sale(id)`, `Fixation(id)` (a fixation of a sale contract or of a `PartialFixations` purchase contract; see Fixation), `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, or `ServiceStatement(id)` |
 | installments | `Vec<Installment>` | at least one |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -302,7 +322,8 @@ A producer taking his own grain out of the warehouse. He pays only the drying an
 | quantity | `i64` | grams |
 | withdrawn_on | `NaiveDate` | the date of the movement's `occurred_at` |
 | harvest_id | `Option<Uuid>` | the `inventory` harvest of the grain, from the movement; `None` = sem safra |
-| charge | `Option<WithdrawalCharge>` | the fee, once there is one: `fee_per_sack` (cents; starts as `drying_cleaning_fee_per_sack` from Settings, and can be changed while the receivable has no settlement, e.g., to leave out the grain he bought to withdraw) and `value` (the value of `quantity` at that fee) |
+| charge | `Option<WithdrawalCharge>` | the fee, once there is one: `fee_per_sack` (cents; starts as `drying_cleaning_fee_per_sack` from Settings, or 0 when a service contract waives it, and can be changed while the receivable has no settlement, e.g., to leave out the grain he bought to withdraw) and `value` (the value of `quantity` at that fee) |
+| waived_by_service_contract_id | `Option<Uuid>` | the service contract with `waives_withdrawal_fee` that set its fee to 0 when it was created (S7); `None` otherwise; kept as history even if the fee is changed later |
 | status | `CommercialStatus` | `Pending` (no fee yet), `Priced`, `Canceled`, or `Reverted`; once `Priced` with a value above 0, it has a receivable from the producer (a title with this withdrawal as origin) |
 
 ### InputPurchase
@@ -362,7 +383,7 @@ What a payable, a receivable, or a manual transaction is for (the sector of the 
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-The company's categories are created the first time they are read: the system ones, `Compra de grão` (`GrainPurchase`, expense), `Venda de grão` (`GrainSale`, income), `Frete` (`Freight`, expense), and `Taxa de secagem e limpeza` (`DryingCleaningFee`, income), and these suggestions: `Energia`, `Salários`, `Combustível`, `Manutenção`, `Impostos`, and `Outras despesas` (expenses), and `Outras receitas` (income).
+The company's categories are created the first time they are read: the system ones, `Compra de grão` (`GrainPurchase`, expense), `Venda de grão` (`GrainSale`, income), `Frete` (`Freight`, expense), and `Taxa de secagem e limpeza` (`DryingCleaningFee`, income), and these suggestions: `Energia`, `Salários`, `Combustível`, `Manutenção`, `Impostos`, and `Outras despesas` (expenses), and `Outras receitas`, `Receita de limpeza`, and `Receita de secagem` (income; S13, ordinary categories, not system ones). A company whose categories already exist gets the two new suggestions on the next read, only if no category with that name exists (not removed), recorded as `finance.category.seed`.
 
 ### Freight
 
@@ -381,6 +402,78 @@ The freight of a trip.
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
+### ServiceContract
+
+Aggregate: loaded and saved together with its lines, with a `version`.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| partner_id | `Uuid` | the client; must exist in the company (`PartnerDirectory`) |
+| product_id | `Uuid` | a `Grain` product of the company (`product_not_grain` otherwise) |
+| harvest_id | `Uuid` | an `inventory` harvest of the company of the product's crop (`harvest_crop_mismatch`) |
+| estimated_quantity | `Option<i64>` | grams; greater than 0 when set; informational, for progress only |
+| billing_basis | `BillingBasis` | `NetBeforeDiscounts` (default: the ticket's net weight) or `FinalAfterDiscounts` (the ticket's final weight, net minus the scale's discounts) (S3) |
+| payment_modality | `PaymentModality` | `Term` or `OnDelivery`; `OnFixation` is `DomainError::Invalid` on `payment_modality` (S16) |
+| payment_term_days / payment_due_on | `Option<i32>` / `Option<NaiveDate>` | as on `Contract`: for `Term`, exactly one of them, counted from or never before the statement's date; absent for `OnDelivery` (due on the statement's date) |
+| delivery_from / delivery_until | `NaiveDate` | the service period; `delivery_until` not before `delivery_from` |
+| waives_withdrawal_fee | `bool` | "Isenta taxa de retirada"; default `false` (S7; see Service contracts) |
+| notes | `Option<String>` | personal data when it names a person: `/notes` in `personal_fields` |
+| lines | `Vec<ServiceLine>` | at least one; at most one per `service_type` |
+| closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new links or statements |
+| version | `i64` | concurrency control |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+The trading fields of a `Contract` (`pricing`, `price_per_sack`, `premium`, `purchase_fixation_rule`, `fixation_deadline`, `quantity` as a required amount) don't exist on it: a request that sends any of them is `DomainError::Invalid` with that field, never ignored. The contract number, the signed flag, and the signed copy are decided for v1 (S9) but not specified: Pending 10.
+
+### ServiceLine
+
+Exists only inside a `ServiceContract`.
+
+| Field | Type | Rules |
+|---|---|---|
+| service_type | `ServiceType` | `Cleaning` or `Drying`; values are only added (a storage fee, #24, may come later) |
+| pricing | `ServicePricing` | `PerSack(price)`: cents per saca of 60 kg of the billing weight; `PerTon(price)`: cents per tonne of the billing weight; `PerSackPerMoisturePoint { price, base_moisture }`: only for `Drying`, cents per saca per moisture point above `base_moisture` (a percentage, `rust_decimal`, at most 3 decimal places, between 0 and 100, typed by the user, no default in code). Every price greater than 0 and typed by the user (S1). `PerSackPerMoisturePoint` on `Cleaning` is `DomainError::Invalid` on `pricing`. No moisture table (S2) |
+
+### ServiceTicketLink
+
+A ticket of the client linked to a service contract (S19: a ticket is linked to at most one service contract not removed).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| service_contract_id | `Uuid` | an open service contract of the company |
+| ticket_id | `Uuid` | checked with `TicketDirectory`: an inbound ticket, not `third_party`, `Posted` in the stock, whose owner (the partner linked to its `Producer` participant) is the contract's client and whose product is the contract's product (`DomainError::Rule` with code `ticket_not_linkable`); not linked to another service contract not removed (`ticket_already_linked`; a unique index on `ticket_id`, a second one is `RepositoryError::Conflict`) |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+A link is removed (a hard delete) only while its ticket is on no `Confirmed` statement (`ticket_billed`).
+
+### ServiceStatement
+
+A medição: the frozen bill of a set of linked tickets. Never edited.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| service_contract_id | `Uuid` | an open service contract |
+| issued_on | `NaiveDate` | the statement's date; not in the future; the receivable's due date counts from it |
+| category_id | `Uuid` | an `Income` category chosen by the user (S13; `category_kind_mismatch` otherwise); the screen proposes `Receita de limpeza` or `Receita de secagem` by the contract's lines |
+| items | `Vec<ServiceStatementItem>` | at least one; one per ticket and line: `ticket_id`, `service_type`, `basis_weight_grams` (the ticket's net or final weight × 1000, by the contract's `billing_basis` at confirmation), `measured_moisture` and `moisture_points` (only for `PerSackPerMoisturePoint`), the line's pricing copied, and `value` |
+| total | `i64` | cents; the sum of the items' values |
+| status | `ServiceStatementStatus` | `Confirmed` or `Reversed` |
+| reversed_at | `Option<DateTime<Utc>>` | set by `reverse` |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+- Item values, each computed in `i128` and rounded half up to the cent: `PerSack`, `grams × price / 60_000`; `PerTon`, `grams × price / 1_000_000`; `PerSackPerMoisturePoint`, `grams × price × points / 60_000`, where `points` = measured moisture minus `base_moisture`, proportional, never below 0 (S12; e.g., 18,5% over 14% is 4,5 points).
+- The measured moisture is the `measured_value` of the ticket's discount whose alias is marked as moisture in `weighing` (S11). A ticket on a `PerSackPerMoisturePoint` line without it can't be billed (`DomainError::Rule` with code `ticket_without_moisture`); the preview flags it, and the user corrects the ticket in `weighing` or leaves it out.
+- A ticket is on at most one `Confirmed` statement (`ticket_billed`); a `Reversed` statement frees its tickets.
+- A `Confirmed` statement with `total` above 0 has one receivable from the client, with origin `ServiceStatement(id)`, the statement's category, described `Prestação de serviço de {product} em {dd/mm/aaaa}`, with one installment due by the contract's payment modality counted from `issued_on` (see Titles in `docs/stock-and-pricing.md`); a total of 0 generates no title.
+- A linked ticket later reverted in the stock, corrected, or removed in `weighing` never changes a statement (S10): contract `get` flags it (`ticket_changed_after_billing`, from `TicketDirectory`: not found, not `Posted`, or a weight different from the item's), and the user reverses the statement and bills again. An unbilled linked ticket in that state can't be billed (`ticket_not_linkable`).
+
 ### Value objects
 
 - `AccountKind`: `Bank` or `Cash`. Stored as `bank` / `cash`.
@@ -393,7 +486,11 @@ The freight of a trip.
 - `CommercialStatus`: `Pending`, `Priced`, `Canceled`, or `Reverted`. Stored as `pending` / `priced` / `canceled` / `reverted`.
 - `InputPurchaseStatus`: `Registered`, `Canceled`, or `Reverted`. Stored as `registered` / `canceled` / `reverted`.
 - `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, or `Transfer(transfer_id)`. Stored as `origin` (`manual` / `settlement` / `transfer`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
-- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)`. Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase`) and `origin_id` (`NULL` for `manual`).
+- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, or `ServiceStatement(id)`. Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase` / `service_statement`) and `origin_id` (`NULL` for `manual`); `service_statement` is a value only added to the `CHECK`.
+- `ServiceType`: `Cleaning` or `Drying`. Stored as `cleaning` / `drying`.
+- `ServicePricing`: `PerSack(price)`, `PerTon(price)`, or `PerSackPerMoisturePoint { price, base_moisture }`. Stored as `pricing` (`per_sack` / `per_ton` / `per_sack_per_moisture_point`), `price`, and `base_moisture` (`NUMERIC(6,3)`, only for the last, tied by a `CHECK`).
+- `BillingBasis`: `NetBeforeDiscounts` or `FinalAfterDiscounts`. Stored as `net_before_discounts` / `final_after_discounts`.
+- `ServiceStatementStatus`: `Confirmed` or `Reversed`. Stored as `confirmed` / `reversed`.
 - `FreightTerms`: `Cif` or `Fob`. Stored as `cif` / `fob`.
 - `FreightMethod`: `PerKm`, `PerTon`, `PerHour`, or `Fixed`. Stored as `per_km` / `per_ton` / `per_hour` / `fixed`.
 - `CategoryKind`: `Expense` or `Income`. Stored as `expense` / `income`.
@@ -451,7 +548,11 @@ withdrawal:read  withdrawal:update
 input_purchase:create  input_purchase:read
 category:create  category:read  category:update  category:delete
 finance_report:read
+service_contract:create  service_contract:read  service_contract:update  service_contract:delete
+service_statement:create  service_statement:read  service_statement:delete
 ```
+
+`contract:*` gives no access to service contracts (S14). The `service_*` permissions belong to the `GrainMerchant`-only router: the catalog `app` builds lists them with `SERVICE_COMPANY_KINDS`, so granting them in a `Farm` is `permission_not_for_company_kind`.
 
 ## Usecases
 
@@ -509,6 +610,27 @@ finance_report:read
 | contract link get / list | owner or `contract_link:read` | filters: `sale_contract_id`, `purchase_contract_id` |
 | contract link update | owner or `contract_link:update` | only the quantity, with the same limits |
 | contract link remove | owner or `contract_link:delete` | a hard delete |
+
+### ServiceContract and ServiceStatement
+
+Routes: `/service-contracts`, `/service-contracts/{id}/tickets` (links), `/service-contracts/{id}/ticket-suggestions`, `/service-statements`; `GrainMerchant` only (see Service contracts).
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| service contract register | owner or `service_contract:create` | see ServiceContract and ServiceLine |
+| service contract get / list | owner or `service_contract:read` | with the computed figures: billed quantity (the basis weight of its `Confirmed` statements' tickets), billed amount, received (settled on their titles), open, progress against `estimated_quantity`, and the tickets flagged `ticket_changed_after_billing`; filters: `partner_id`, `product_id`, `harvest_id`, open or closed; ordered by `created_at DESC, id DESC` |
+| service contract update | owner or `service_contract:update` | while it has no `Confirmed` statement: every field; after: only `notes`, `delivery_until` (not before `delivery_from`), `estimated_quantity`, and `waives_withdrawal_fee` (`DomainError::Rule` with code `service_contract_billed` otherwise) |
+| service contract close | owner or `service_contract:update` | `CloseServiceContractUseCase`: sets `closed_at`; allowed with linked unbilled tickets (the screen warns) |
+| service contract remove | owner or `service_contract:delete` | only with no linked ticket and no statement (`service_contract_in_use`) |
+| ticket link register | owner or `service_contract:update` | links one or more tickets at once (see ServiceTicketLink); all or none |
+| ticket link remove | owner or `service_contract:update` | see ServiceTicketLink (`ticket_billed`) |
+| ticket suggestions | owner or `service_contract:read` | the client's tickets linkable to the contract (see ServiceTicketLink), not linked to any service contract, with `second_weighing_at` in the contract's period (Brasília dates); changes nothing; nothing is linked until the user confirms |
+| statement preview | owner or `service_statement:create` | `PreviewServiceStatementUseCase`, `POST /service-statements/preview`: for the given contract and tickets (or a period: its linked unbilled tickets), the items, flags (`ticket_without_moisture`, `ticket_not_linkable`), and total, exactly as confirm would compute them; changes nothing |
+| statement register (confirm) | owner or `service_statement:create` | the request carries the contract, the tickets, `issued_on`, `category_id`, and the preview's `total`; recomputes, and a different total is `UseCaseError::Conflict` with code `statement_changed`; saves the statement, its receivable, and an `ActionPerformed` (`finance.service_statement.register`, the client in `subject_ids`) in one transaction |
+| statement get / list | owner or `service_statement:read` | filters: `service_contract_id`, `partner_id`, status, a period by `issued_on` |
+| statement reverse | owner or `service_statement:delete` | `ReverseServiceStatementUseCase`, `POST /service-statements/{id}/reverse`: only a `Confirmed` statement whose receivable has no settlement (`title_has_settlements`); becomes `Reversed` (kept), its title is removed, its tickets are free to bill again |
+
+The rule texts (`ticket_not_linkable`, `ticket_already_linked`, `ticket_billed`, `ticket_without_moisture`, `service_contract_billed`, `service_contract_in_use`, `statement_changed`) come from `ux-ui-designer` and are approved by the user before they are written here.
 
 ### Purchase and Sale
 
@@ -573,7 +695,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 |---|---|---|
 | `PartnerDirectory` | `exists(company_id, partner_id)` | `party::find_partners` |
 | `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, `category`, and `subcategory` (a `Grain` product's crop, to check harvests) of the products that exist | `inventory::find_products` |
-| `TicketDirectory` | `find(company_id, ids)`: the `direction`, `net_weight_kg`, `carrier_id` (the partner linked to the `Carrier` participant, if any), and `second_weighing_at` of the tickets that exist | `weighing::find_tickets` |
+| `TicketDirectory` | `find(company_id, ids)`: the `direction`, `net_weight_kg`, `carrier_id` (the partner linked to the `Carrier` participant, if any), and `second_weighing_at` of the tickets that exist; for service contracts also `final_weight_kg`, `owner_id` (the partner linked to the `Producer` participant), `product_id` (the product linked to its product alias), `third_party`, `stock_status`, and `moisture` (the `measured_value` of its discount whose alias is marked as moisture, if any); `search(company_id, owner_id, product_id, from, until)`: the inbound tickets of that owner and product weighed in the period | `weighing::find_tickets`, `weighing::search_tickets` |
 | `HarvestCatalog` | `find(company_id, ids)`: the `crop` of the harvests that exist and aren't removed | `inventory::find_harvests` |
 | `StockDirectory` | `quantity(company_id, product_id, owner_id, harvest_id)`: the balance's quantity, 0 if there is none | `inventory::find_balances` |
 
@@ -583,7 +705,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 |---|---|---|
 | `find_sales(company_id, ids)` | `Vec<SaleSummary>`: `id`, `buyer_id`, `product_id`, `quantity`, `sold_on`, `ticket_id`, the priced items (`quantity`, `price_per_sack`, `value`), `value`, the installments of its receivable (for a sale priced by fixations, one per item: its fixation's due date and the item's value), and, when a freight exists for its ticket, the freight's `terms` and `carrier_id` | `fiscal`, through its `FinanceDirectory` port |
 | `find_operation_ids(company_id, kind, ids)` | the ids, among `ids`, of the purchases, sales, input purchases, or freights (`kind`) that exist | `fiscal`, through its `FinanceDirectory` port |
-| `export_company(company_id)` | the company's files for its data export, in `financeiro/`: `contas.csv`, `lancamentos.csv`, `categorias.csv`, `titulos.csv`, `parcelas.csv`, `baixas.csv`, `contratos.csv`, `fixacoes.csv` (sale and purchase fixations), `ligacoes_entre_contratos.csv`, `compras.csv` (with the purchase's `rejection_code`, decided 2026-11-22), `itens_das_compras.csv`, `vendas.csv`, `itens_das_vendas.csv`, `retiradas.csv`, `compras_de_insumos.csv`, `itens_das_compras_de_insumos.csv`, `lousas.csv`, `fretes.csv`, `configuracoes.csv`, in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `financeiro/`: `contas.csv`, `lancamentos.csv`, `categorias.csv`, `titulos.csv`, `parcelas.csv`, `baixas.csv`, `contratos.csv`, `fixacoes.csv` (sale and purchase fixations), `ligacoes_entre_contratos.csv`, `compras.csv` (with the purchase's `rejection_code`, decided 2026-11-22), `itens_das_compras.csv`, `vendas.csv`, `itens_das_vendas.csv`, `retiradas.csv`, `contratos_de_servico.csv`, `linhas_dos_contratos_de_servico.csv`, `tickets_dos_contratos_de_servico.csv`, `medicoes.csv`, `itens_das_medicoes.csv`, `compras_de_insumos.csv`, `itens_das_compras_de_insumos.csv`, `lousas.csv`, `fretes.csv`, `configuracoes.csv`, in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -633,9 +755,15 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 | `finance.withdrawal_charges` | the fee of each withdrawal that has one, 1:1 (primary key `withdrawal_id`) |
 | `finance.input_purchases` | input purchases; indexes on `(company_id, purchased_on DESC, id DESC)` and `(company_id, supplier_id)` |
 | `finance.input_purchase_items` | the items of each input purchase |
+| `finance.service_contracts` | service contracts; `version`; `CHECK`s tying `payment_term_days` and `payment_due_on` to `payment_modality` (no `on_fixation`); indexes on `(company_id, created_at DESC, id DESC)` and `(company_id, partner_id)` |
+| `finance.service_lines` | the lines of each service contract; primary key `(service_contract_id, service_type)`; `CHECK` tying `base_moisture` to `per_sack_per_moisture_point` and that model to `drying` |
+| `finance.service_ticket_links` | links; unique `ticket_id`; index on `service_contract_id` |
+| `finance.service_statements` | statements; index on `(company_id, issued_on DESC, id DESC)` and `service_contract_id` |
+| `finance.service_statement_items` | the items of each statement; index on `ticket_id`. That a ticket is on at most one `confirmed` statement is checked by the usecase under `FOR UPDATE` on the contract's row, which every statement register and reverse takes first |
 | `finance.categories` | categories; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
 | `finance.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
 
+- `finance.withdrawals.waived_by_service_contract_id` is a new nullable column (S7); existing rows stay `NULL`. The service tables are new; no existing table, row, or `CHECK` is narrowed; `titles.origin` only gains `service_statement`.
 - `finance.sales` also keeps `source` (`exit` or `transfer`, the movement that created it) and `occurred_at` (the movement's moment, whose lousa prices a sale to a producer), with an index on `(company_id, product_id, occurred_at)` among the `pending` sales from a `transfer`. Both are read-only in the API (`source`, `occurred_at`): a `pending` sale with `source = transfer` waits for a lousa in effect at `occurred_at`.
 - `contracts`, `fixations`, and `contract_links` are created by the migration of contracts (backlog #10), not before; until then `purchases.contract_id`, `sales.contract_id`, and `sale_items.fixation_id` are always `NULL` and have no foreign key.
 - How the contracts that existed before #29 are told apart (#29 F11; only adds data, no existing row changes): the migration adds `finance.contracts.purchase_fixation_rule TEXT NOT NULL DEFAULT 'per_purchase'` with a `CHECK` on its two values, so every existing row reads `per_purchase`, then sets the column's default to `partial_fixations`; `register` always writes it (`partial_fixations`). `fixation_deadline DATE` is nullable (the existing rows, and every contract that isn't `PartialFixations`, have none); the entity requires it on a `PartialFixations` contract (#29 G3), and no `CHECK` ties the two columns, since adding one over existing rows needs the user's approval (see Changing what is already in production in `backend/CLAUDE.md`). `finance.fixations.board_price_id`, `board_price`, and `finance.purchase_items.fixation_id` are nullable new columns. No migration rewrites a contract, a purchase, a fixation, or a title.
@@ -655,7 +783,7 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
    - G6: what fixation remove does to the items it priced on a `Reverted` purchase (the rule today sends their purchases back to `Pending`).
    - G7: a reverted delivery whose fixation's payable already has a settlement, which fixation remove refuses (`title_has_settlements`): what the user does then.
    G1 itself is built (`ApplyMovementUseCase` makes such a purchase `Reverted` and changes nothing else); what G5–G7 ask is not, until decided.
-2. **When the drying and cleaning fee is charged, follow-up of #32 N8** (`docs/product/features/negative-grain-balance.md`, at the repository root): N8 decided the fee stays on the whole withdrawn quantity, as built, including the part above the producer's balance. Still open: whether the business charges it when the grain enters (a fee on delivery) or when it leaves (today). Nothing changes until decided. **Rules review 2026-11-23 (PENDENTE — decisão do Luan; B1.2, backlog #34):** proposes charging it on receipt, tiered by moisture band, in kg (a transfer to the company's own stock with a purpose of its own) or in R$ (a receivable per ticket), so a producer who sells to the company pays it too and grain he bought to withdraw doesn't. That answers this item and also changes N8's base (withdrawn quantity → received quantity), so it is a reopening proposal of N8. It needs the moisture measured on the ticket (`weighing` discounts, which `finance` doesn't read today) and a transition rule (proposed: per harvest, since balances aren't split by ticket).
+2. **When the drying and cleaning fee is charged, follow-up of #32 N8** (`docs/product/features/negative-grain-balance.md`, at the repository root): N8 decided the fee stays on the whole withdrawn quantity, as built, including the part above the producer's balance. Still open: whether the business charges it when the grain enters (a fee on delivery) or when it leaves (today). Nothing changes until decided. **Rules review 2026-11-23 (PENDENTE — decisão do Luan; B1.2, backlog #34):** proposes charging it on receipt, tiered by moisture band, in kg (a transfer to the company's own stock with a purpose of its own) or in R$ (a receivable per ticket), so a producer who sells to the company pays it too and grain he bought to withdraw doesn't. That answers this item and also changes N8's base (withdrawn quantity → received quantity), so it is a reopening proposal of N8. It needs the moisture measured on the ticket (`weighing` discounts, which `finance` doesn't read today) and a transition rule (proposed: per harvest, since balances aren't split by ticket). Decided 2026-11-24 (#56 S8): a service contract (see Service contracts) is the per-client way to charge cleaning and drying on receipt; this item stays open for the default fee of every other depositor.
 
 Items 3 to 8 come from the same review. Options, recommendation, and impact for each are in `docs/product/decisoes-para-o-luan.md` (at the repository root), under the item's code. Until each one is decided, the rules above stand.
 
@@ -665,3 +793,5 @@ Items 3 to 8 come from the same review. Options, recommendation, and impact for 
 6. **One lousa per product (PENDENTE — decisão do Luan; B2.7, backlog #39):** already recorded as "not now" for #10 (BoardPrice; `docs/product/features/contract-payment-modalities.md`, Decisions). The review asks to confirm it before #10 is built, or to add an optional harvest on an entry now.
 7. **Average cost of the company's own grain (PENDENTE — decisão do Luan; B2.8, backlog #40):** grain has no cost anywhere (`inventory` values only products outside `Grain`), so there is no cost of grain sold, real margin, or stock value. Proposed: a derived figure here, per product and harvest, from priced purchases, with grain still a fixar estimated at the day's lousa and marked partial, as part of the position per harvest (backlog #21); nothing stored, `inventory` unchanged.
 8. **"Margem bruta" on screen (PENDENTE — decisão do Luan; B4.18, backlog #50):** the margin is gross (see ContractLink). Proposed: screens label it "Margem bruta", with help saying what it leaves out; a net margin is future work under #21 (#26 Q13, provisional). The text comes from `ux-ui-designer`.
+9. **Payment of a service statement in grain (#56 S5, not answered; asked again):** whether any client pays the cleaning or drying fee in sacks withheld from his balance. v1 bills in money only; nothing about payment in grain is built or assumed. If decided, it would be a second settlement mode of a statement and an `inventory` transfer with a purpose of its own (see `crates/inventory/CLAUDE.md` Pending 1).
+10. **Contract number, signed flag, and signed copy (#56 S9 follow-up):** the user decided they come in v1 for service contracts "with the same sequence and fields as purchase and sale contracts", but purchase and sale contracts have none of them in this repository. Open: whether they are added to every contract or only to service contracts, how existing contracts are numbered, and where the signed copy is stored (attachments are `fiscal`'s today). Nothing is built until answered.

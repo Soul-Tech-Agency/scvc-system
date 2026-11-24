@@ -1,8 +1,10 @@
 # Service contracts (cleaning and drying)
 
-**Status:** specified, awaiting decision (S1–S19 below are with the user; S6 touches production data and nothing runs until the user says "pode aplicar") · **Backlog:** #56 · **Modules:** `finance` (the contract, its lines, ticket links, statements, receivables, categories, permissions, export), `weighing` (a public query for the tickets finance links; the moisture kind of a discount alias, S11), `app` (port adapter, permission catalog, the company-kind gate, S15), frontend (contracts screens), `fiscal` (no change in v1; NFS-e is #54) · **Company kinds:** `GrainMerchant` (S15)
+**Status:** decided 2026-11-24 (S1–S19 answered, [decisions](../../delivery/decisions.md) "2026-11-24 — #56 service contracts: answers S1–S19"), except S5 (not answered, asked again) and the S9 follow-up (below); S6 runs only after the user registers the Porto Cereais contract and says "pode aplicar" · **Backlog:** #56 · **Modules:** `finance` (the contract, its lines, ticket links, statements, receivables, categories, permissions, export, the withdrawal fee waiver), `weighing` (ticket queries; the moisture discount alias, S11), `app` (port adapter, permission catalog, the per-router company-kind gate, S15), frontend (contracts screens), `fiscal` (no change in v1; NFS-e is #54) · **Company kinds:** `GrainMerchant` (S15)
 
 Source: the user's request of 2026-11-23 (`.maestri/inbox/2026-11-23-service-contracts-request.md` in the main checkout), written with names from another system; repository conventions and the module docs take precedence (see Conflicts).
+
+Rules (written 2026-11-24): [finance, Service contracts](../../../backend/crates/finance/CLAUDE.md#service-contracts), ServiceContract, ServiceLine, ServiceTicketLink, ServiceStatement, their usecases, Pending 9–10; [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md) step 4 and Titles; [weighing, DiscountAlias](../../../backend/crates/weighing/CLAUDE.md#discountalias) (`is_moisture`) and Public queries.
 
 Rules this spec is checked against: [backend](../../../backend/CLAUDE.md) (Company kinds, Authorization, Changing what is already in production, Table design); [finance](../../../backend/crates/finance/CLAUDE.md) (The stock and the money, Contract, ContractLink, Withdrawal, Settings, Category, Title, permissions, Pending 2); [finance, stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md) (Applying a movement, step 4; Titles); [weighing](../../../backend/crates/weighing/CLAUDE.md) (Ticket, Discount, DiscountAlias, Stock, Correcting a ticket, Pending 1); [inventory](../../../backend/crates/inventory/CLAUDE.md) (Stock and owners, Pending 1–3); [party](../../../backend/crates/party/CLAUDE.md) (permission catalog); [fiscal](../../../backend/crates/fiscal/CLAUDE.md) (Pending 8); [negative grain balance](negative-grain-balance.md) (N8); [home dashboard](home-dashboard.md); [decisoes-para-o-luan](../decisoes-para-o-luan.md) B1.1, B1.2.
 
@@ -28,46 +30,53 @@ A cerealista also cleans and dries grain it does not own. Real case now: Porto C
 
 ## Acceptance criteria
 
-Each AC is subject to the decisions S1–S19; where an AC depends on one, it names it.
-
 **Contract**
 
-- **AC-1** Given a `GrainMerchant` company, a user with `service_contract:create` (S14) registers a service contract with: client (`partner_id`, a partner of the company), a `Grain` product, a harvest of the product's crop, a service period (`delivery_from` ≤ `delivery_until`), optional estimated quantity (grams, > 0 when given), payment modality and term (S16), billing basis (`net_before_discounts` default, or `final_after_discounts`, S3), notes, and at least one service line. A `Farm` company gets 404 on these routes (S15).
-- **AC-2** A service line has `service_type` (`cleaning` or `drying`, an enum that only grows; `storage` is future, #24) and a pricing model: `per_sack` (cents per 60 kg sack), `per_ton` (cents per tonne), or, only for `drying`, `per_sack_per_moisture_point` (cents per sack per point above `base_moisture`, a percentage with up to 3 decimals, required, no hardcoded default; the form proposes 14). A fourth model `moisture_table` only if S2 says so. At most one line per `service_type` in a contract. Prices > 0. Otherwise 422 `invalid` with the field.
-- **AC-3** Trading fields (pricing fixed/to-fix, `price_per_sack`, `premium`, `fixation_deadline`, `purchase_fixation_rule`, `OnFixation`) sent on a service contract are 422 `invalid` with the field, never ignored.
-- **AC-4** A service contract can be updated (lines, prices, billing basis, period, estimated quantity, terms, notes) only while it has no confirmed statement that isn't reversed; after that only the notes, the period end, and the estimated quantity (422 `service_contract_billed` otherwise; text from `ux-ui-designer`). Closed with `close` (no new links or statements after); removed only with no linked ticket and no statement.
-- **AC-5** Service contracts never appear in, and never change: purchase or sale contract `list`/`get` and their `kind` filter, `covered`/`uncovered`, `ContractLink` register (a service contract on either side is 404), margin, fixations, purchase or sale allocation. Each of these reads has a test with a service contract present.
+- **AC-1** Given a `GrainMerchant` company, a user with `service_contract:create` (S14) registers a service contract with: client (a partner of the company), a `Grain` product, a harvest of the product's crop, a service period (`delivery_from` ≤ `delivery_until`), optional estimated quantity (grams, > 0 when given), payment modality `Term` (days or a date) or `OnDelivery` (S16), billing basis (`net_before_discounts` default, or `final_after_discounts`, S3), `waives_withdrawal_fee` (default off, S7), notes, and at least one service line. A `Farm` company gets 404 on these routes, and granting a `service_*` permission there is `permission_not_for_company_kind` (S15).
+- **AC-2** A service line has `service_type` (`cleaning` or `drying`, an enum that only grows) and a pricing model: `per_sack` (cents per 60 kg sack), `per_ton` (cents per tonne), or, only for `drying`, `per_sack_per_moisture_point` (cents per sack per point above `base_moisture`, a percentage with up to 3 decimals). Both `per_sack` and `per_ton` are supported (S1). No moisture table (S2). At most one line per `service_type`. Otherwise 422 `invalid` with the field.
+- **AC-3** No price, default price, or base moisture exists in code, seeds, or migrations: every price and the base moisture are typed by the user, required, > 0 (base moisture between 0 and 100); the form starts empty (S1). Tests use example values.
+- **AC-4** Trading fields (`pricing`, `price_per_sack`, `premium`, `fixation_deadline`, `purchase_fixation_rule`, `quantity`, `OnFixation`) sent on a service contract are 422 `invalid` with the field, never ignored.
+- **AC-5** While the contract has no `Confirmed` statement, every field can be updated; after, only notes, `delivery_until`, estimated quantity, and `waives_withdrawal_fee` (422 `service_contract_billed`). `close` sets it closed (no new links or statements); `remove` only with no linked ticket and no statement (422 `service_contract_in_use`).
+- **AC-6** Service contracts never appear in, and never change: purchase or sale contract `list`/`get`, `covered`/`uncovered`, `ContractLink` register (a service contract id on either side is 404), margin, fixations, purchase or sale allocation. Each of these reads has a test with a service contract present.
+- **AC-7** Contract number, signed flag, and signed-copy attachment are in v1 (S9); their rules wait for the S9 follow-up question (finance Pending 10). Nothing about them is built until it is answered.
 
 **Linking tickets**
 
-- **AC-6** Only inbound tickets that are not `third_party`, are `Posted` in the stock, whose `Producer` participant is linked to the contract's client, and whose product alias is linked to the contract's product, can be linked; anything else is 422 `ticket_not_linkable`. Linking a ticket already linked to another open or closed service contract that has a line of the same `service_type` is 422 `ticket_already_linked` (as asked; with S19 (b), linked to any other service contract).
-- **AC-7** "Sugerir tickets" lists the client's linkable, unlinked inbound tickets of the product with `second_weighing_at` in the service period (Brasília dates); nothing is linked until the user confirms. A ticket can be unlinked while it is not on a confirmed statement.
-- **AC-8** Linking a ticket doesn't change the ticket, the stock, or any balance: the client's balance stays exactly as the ticket posted it (today the net weight; B1.1 / #33 may change that for every ticket, independently).
+- **AC-8** Only inbound tickets that are not `third_party`, are `Posted`, whose `Producer` participant is linked to the client, and whose product alias is linked to the contract's product, can be linked (422 `ticket_not_linkable` otherwise). A ticket is linked to at most one service contract (S19; 422 `ticket_already_linked`).
+- **AC-9** "Sugerir tickets" lists the client's linkable, unlinked inbound tickets of the product with `second_weighing_at` in the service period (Brasília dates); nothing is linked until the user confirms. A link is removed only while its ticket is on no `Confirmed` statement (422 `ticket_billed`).
+- **AC-10** Linking or billing a ticket changes neither the ticket, the stock, nor any balance: the client keeps what the ticket posted (today the net weight; #33 may change that for every ticket).
 
 **Statement (medição)**
 
-- **AC-9** Preview: for the chosen linked, unbilled tickets (default: those of a date range), each ticket's basis weight (net, or final after discounts, per the contract), sacks (`grams / 60 000`), tonnes, and for a moisture line the measured moisture and points above base; each line's amount and the total. Amounts: `per_sack` = `grams × price / 60 000`; `per_ton` = `grams × price / 1 000 000`; `per_sack_per_moisture_point` = `grams × price × points / 60 000`; computed in `i128` per ticket and line, rounded half up to the cent, summed. Points below base are 0. Fractional points per S12.
-- **AC-10** A ticket on a moisture line without a measured moisture (no discount of the moisture kind, S11, or `measured_value` empty) is flagged in the preview and can't be confirmed in that statement (422 `ticket_without_moisture`) until the ticket is corrected (a weighing correction) or left out.
-- **AC-11** Confirm returns exactly the preview's amounts (the confirm request carries the tickets and the preview's total; a different total, because a price or a ticket changed in between, is 409 `statement_changed` and the user previews again). On confirm, in one transaction: the statement is frozen (tickets, weights, moisture, prices, amounts per line), and one receivable title from the client is created with origin `ServiceStatement(id)`, the category chosen per S13, due per the contract's terms counted from the statement date, with an `ActionPerformed` and the client in `subject_ids`. A statement of R$ 0,00 creates no title.
-- **AC-12** A confirmed statement is never edited. Reverse: allowed only while its receivable has no settlement (`title_has_settlements` otherwise, "O título já tem baixas. Estorne-as antes."); the statement becomes `Reversed` (kept, never deleted), its title is removed, and its tickets are free to bill again.
-- **AC-13** The billed quantity, billed amount, received, open, and the contract's progress against the estimated quantity are computed in `get`/`list`, never stored.
-- **AC-14** Drying per moisture point: a ticket at 18% with base 14% and R$ 1,00 per sack per point bills `4 × R$ 1,00 × sacks` of its basis weight.
-- **AC-15** A linked ticket that is reverted in the stock, corrected, or removed after being billed doesn't change the statement; the contract's detail flags it ("Ticket alterado depois da medição") for the user to reverse the statement (S10). An unbilled linked ticket that is reverted or removed leaves the suggestions and can't be billed.
+- **AC-11** The user bills whenever he wants, choosing tickets or a date range of linked unbilled tickets (S4). Preview: per ticket and line, the basis weight, sacks, tonnes, measured moisture and points, the value; and the total. Values: `per_sack` = `grams × price / 60 000`; `per_ton` = `grams × price / 1 000 000`; `per_sack_per_moisture_point` = `grams × price × points / 60 000`; `i128`, half up to the cent, per ticket and line, then summed. Points are proportional (18,5% over 14% = 4,5, S12) and never below 0.
+- **AC-12** The moisture is the `measured_value` of the ticket's discount whose alias is marked "Umidade" (S11; one per scale, set by a user with `discount_alias:update`, 422 `moisture_alias_exists` for a second). A ticket without it, on a moisture line, is flagged in the preview and confirm refuses it (422 `ticket_without_moisture`).
+- **AC-13** Confirm carries the tickets, `issued_on`, an income category chosen by the user (S13; "Receita de limpeza" and "Receita de secagem" are seeded as suggestions, ordinary categories), and the preview's total; a different recomputed total is 409 `statement_changed`. In one transaction: the statement is frozen and one receivable from the client is created (origin `ServiceStatement`, `Prestação de serviço de {produto} em {dd/mm/aaaa}`, due per the contract's terms from `issued_on`); total 0 creates no title. Preview equals confirmed amounts.
+- **AC-14** A confirmed statement is never edited. Reverse only while its receivable has no settlement (422 `title_has_settlements`); it becomes `Reversed` (kept), its title is removed, and its tickets can be billed again.
+- **AC-15** Billed quantity, billed amount, received, open, and progress are computed in `get`/`list`, never stored.
+- **AC-16** Drying per moisture point: a ticket at 18% with base 14% and R$ 1,00 per sack per point bills `4 × R$ 1,00 × sacks` of its basis weight.
+- **AC-17** A billed ticket later reverted, corrected, or removed never changes its statement; the contract shows it flagged ("Ticket alterado depois da medição") for the user to reverse and bill again (S10). An unbilled one in that state can't be billed.
 
 **Withdrawal fee (S7)**
 
-- **AC-16** Per S7: the client's outbound tickets of the contract's product in the service period never charge the withdrawal fee twice (recommended: the withdrawal is created with `fee_per_sack` 0, `Priced`, no title, and its detail names the service contract).
+- **AC-18** With `waives_withdrawal_fee` off (default), withdrawals behave exactly as today.
+- **AC-19** With it on, a withdrawal created from then on whose producer is the client, of the contract's product, dated in the contract's period, gets fee 0, `Priced`, no title, and names the contract (`waived_by_service_contract_id`); without the Settings fee set, it doesn't wait as `Pending`. Turning the option on or off never changes existing withdrawals.
 
 **Reads, export, audit**
 
-- **AC-17** `GET /titles/summary` (dashboard #27) counts service receivables like any receivable; no new dashboard metric in v1 (S17).
-- **AC-18** `export_company` adds `contratos_de_servico.csv`, `linhas_dos_contratos_de_servico.csv`, `tickets_dos_contratos_de_servico.csv`, `medicoes.csv`, `itens_das_medicoes.csv`; the category report shows the service revenue category.
-- **AC-19** Every write is audited (`finance.service_contract.*`, `finance.service_statement.*`), with the client in `subject_ids` and `/notes` in `personal_fields` when it holds text.
-- **AC-20** Backend tests first (domain and usecases with fakes, then API); frontend texts in pt-BR.
+- **AC-20** Receivables count in `GET /titles/summary` like any receivable; no new dashboard metric; #32 unchanged (S17).
+- **AC-21** `export_company` adds `contratos_de_servico.csv`, `linhas_dos_contratos_de_servico.csv`, `tickets_dos_contratos_de_servico.csv`, `medicoes.csv`, `itens_das_medicoes.csv`.
+- **AC-22** Every write is audited (`finance.service_contract.*`, `finance.service_statement.*`, `finance.service_ticket_link.*`, `weighing.discount_alias.update`), with the client in `subject_ids` and `/notes` in `personal_fields`.
+- **AC-23** New permissions only: `service_contract:create/read/update/delete`, `service_statement:create/read/delete` (reverse = delete), `discount_alias:update`; `contract:*` gives no access (S14).
+- **AC-24** v1 records the revenue only: no NFS-e, no tax (S18; the accountant question goes with #54).
+- **AC-25** Backend tests first (domain and usecases with fakes, then API); frontend texts in pt-BR; rule texts from `ux-ui-designer`, approved by the user.
 
-**Screens** (after the decisions, through `ux-ui-designer`)
+**Screens** (through `ux-ui-designer`)
 
-- **AC-21** Contracts list: a tab "Prestação de serviço" with client, product, harvest, period, lines, billed volume, billed, received, open; no coverage or margin columns. Form: kind "Prestação de serviço" shows the lines editor and hides trading fields. Detail: linked tickets (with "Sugerir tickets"), statements, receivables. "Gerar medição" flow with preview and confirm.
+- **AC-26** Contracts list: a tab "Prestação de serviço" with client, product, harvest, period, lines, billed volume, billed, received, open; no coverage or margin. Form: the lines editor, the billing basis, and the "Isenta taxa de retirada" switch; no trading fields. Detail: linked tickets (with "Sugerir tickets"), statements, receivables, flagged tickets. "Gerar medição" flow with preview and confirm. Discount aliases screen: mark one as "Umidade" per scale.
+
+**Porto Cereais, November 2026 (S6, production data)**
+
+- **AC-27** Prepared, not run: the list of Porto Cereais' inbound soybean tickets of November 2026 linkable to its contract, and of its November withdrawals that charged the withdrawal fee (with their status and whether their receivable has a settlement). It runs only after the user has registered the Porto contract with its price and says "pode aplicar": the tickets are linked with ticket link register, and the unpaid withdrawal fees are cancelled with `withdrawal cancel` (or set to 0 with `withdrawal update`), all through usecases, audited. Paid ones are listed for the user to decide; nothing is recalculated by a migration.
 
 ## Conflicts with the repository and module rules
 
@@ -87,41 +96,50 @@ Each AC is subject to the decisions S1–S19; where an AC depends on one, it nam
 | C12 | Receivable revenue categories "Receita de limpeza" / "Receita de secagem" | A system income category `Taxa de secagem e limpeza` (`DryingCleaningFee`) already exists for withdrawals | S13 |
 | C13 | Pipeline: Software Architect → Database Architect | The repository's order is product-owner → ux-ui-designer → backend-dev/qa → frontend-dev/qa → security-qa; previous features had an ADR first (#55) | An ADR for C8, C9, C11 before backend-dev |
 | C14 | Taxes on service revenue | NFS-e and service taxes wait for the accountant (fiscal Pending 8, #54); v1 only records revenue | S18; no change in `fiscal` |
-| C15 | Request's AC "tickets → one contract; at most one per service type" | A ticket can then be on two contracts (cleaning on A, drying on B) | Kept as asked (AC-6); S19 confirms |
+| C15 | Request's AC "tickets → one contract; at most one per service type" | A ticket can then be on two contracts (cleaning on A, drying on B) | Decided S19: one service contract per ticket (AC-8) |
 
-## Open questions for the user
+## Decisions (2026-11-24)
 
-The request's section 5 (S1–S6) plus the ones found here. Each has a recommendation; nothing is built until answered.
+| # | Decision |
+|---|---|
+| S1 | No price in code, seed, or migration; the price is a field of the service line, typed by the user. Per sack and per tonne both required. Tests use example values |
+| S2 | Per moisture point above a base, and flat per sack or per tonne; no moisture table |
+| S3 | Billing basis per contract, default net weight before discounts |
+| S4 | Free cadence: the user bills the tickets or period he chooses |
+| S5 | **Not answered; asked again.** Nothing assumed: v1 bills in money; finance Pending 9 |
+| S6 | The list of Porto Cereais tickets and withdrawals is prepared; it runs only after the user registers the Porto contract with its price and says "pode aplicar" (AC-27) |
+| S7 | No automatic zero fee: a per-contract option "Isenta taxa de retirada", off by default; the user turns it on for Porto Cereais |
+| S8 | Service contracts are the per-client mechanism; #34 stays open for the default fee |
+| S9 | Contract number, signed flag, and signed copy in v1, "with the same sequence and fields as purchase and sale contracts"; those don't exist (C5): follow-up question below, finance Pending 10 |
+| S10 | A billed ticket changed later is flagged; the user reverses the statement |
+| S11 | A user marks one discount alias per scale as "Umidade" |
+| S12 | Proportional moisture points |
+| S13 | One title per statement, in an income category the user picks; "Receita de limpeza" and "Receita de secagem" seeded as suggestions |
+| S14 | New `service_contract:*` and `service_statement:*` permissions |
+| S15 | Service routes only for `GrainMerchant` (per-router gate in `app`) |
+| S16 | `Term` (days or a date) or `OnDelivery`; no `OnFixation` |
+| S17 | No dashboard change; #32 unchanged |
+| S18 | v1 records revenue only; taxes and NFS-e with the accountant (#54) |
+| S19 | One service contract per ticket |
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| S1 | How is Porto Cereais charged today, and how much? | (a) R$ per sack; (b) R$ per tonne; (c) other | the user's value; v1 supports (a) and (b) |
-| S2 | Drying: per moisture point, a moisture table (faixas), or flat? | (a) per point above a base moisture; (b) a table of moisture bands; (c) flat per sack | the real practice; (a) and (c) are in v1, (b) adds a fourth model and a bands editor |
-| S3 | Billing basis for the current clients | (a) net weight before discounts; (b) final weight after discounts | (a) as the default, kept as a per-contract setting |
-| S4 | Billing cadence | (a) free: the clerk picks the tickets or a date range whenever he bills; (b) fixed per contract (per ticket, weekly, monthly, at the end) | (a): one flow covers every cadence; a reminder per cadence can come later |
-| S5 | Is payment in grain (fee withheld in sacks) needed now for any client? | (a) no, v1 in money only; (b) yes, it moves into v1 | (a) unless a current client pays in grain; (b) adds an `inventory` transfer with a purpose of its own and a price per sack |
-| S6 | Link Porto Cereais' November 2026 tickets to a new service contract retroactively? Their November outbound tickets may already have withdrawals charging the withdrawal fee (see S7) | (a) yes: register the contract, link the tickets, and cancel those withdrawal fees with the existing `withdrawal cancel` (only unpaid ones), all through usecases, audited; (b) only from now on | (a), **only after the user says "pode aplicar"**, showing first the list of tickets and withdrawals affected |
-| S7 | Double charge with the withdrawal fee (C1) | (a) while the client has a service contract for the product covering the date, his withdrawals are created with fee 0 automatically (no title), naming the contract; (b) the clerk cancels each withdrawal by hand; (c) charge both | (a): automatic, audited, and forward only |
-| S8 | Relationship with #34 (fee on receipt by moisture band, for every depositor) | (a) service contracts are the per-client mechanism; #34 stays open for the default fee; (b) decide #34 now as "a depositor is charged only through a service contract"; (c) drop service contracts and do #34 | (a): ships Porto Cereais now without deciding the general rule |
-| S9 | Contract number, "signed" flag, and signed-copy attachment (C5) | (a) leave out of v1; (b) add to service contracts only; (c) add to every contract (a separate backlog item) | (a) for v1, and a backlog item for (c) if wanted |
-| S10 | A billed ticket later reverted, corrected, or removed | (a) flag it on the contract; the user reverses the statement and bills again; (b) block the weighing change (couples `weighing` to `finance`) | (a) |
-| S11 | How the system knows which discount is moisture (C4) | (a) the user marks a discount alias as "Umidade" once per scale (a new field on `DiscountAlias`, only added); (b) match by the alias name; (c) the clerk types the moisture per ticket | (a) |
-| S12 | Fractional moisture points (18,5% over 14%) | (a) proportional (4,5 points); (b) round up; (c) round down | (a) |
-| S13 | Revenue category of the receivable | (a) two new system categories, "Receita de limpeza" and "Receita de secagem", and one title per line; (b) one title per statement in the existing "Taxa de secagem e limpeza"; (c) one title per statement in an income category the user picks, with (a)'s two seeded as suggestions | (c) |
-| S14 | Permissions | (a) new `service_contract:create/read/update/delete` and `service_statement:create/read/delete` (reverse = delete); (b) reuse `contract:*` | (a): a member allowed trading contracts doesn't get billing by surprise |
-| S15 | Farm companies (C9) | (a) the service routes only for `GrainMerchant` (an `app` change: company kinds per router, not only per module); (b) visible to farms too (no tickets there, so unused); (c) a new module | (a) |
-| S16 | Payment terms | (a) `Term` with days or a date, and `OnDelivery` = due on the statement date; no `OnFixation`; (b) only days after the statement | (a) |
-| S17 | Dashboard #27 and negative balance #32 | (a) nothing new: receivables already count in "a receber", and a client shipping more than he delivered goes negative like any depositor; (b) a new metric "serviços a faturar" | (a) in v1 |
-| S18 | Taxes on service revenue (ISS, PIS/COFINS) and NFS-e | (a) v1 records revenue only; the question goes to the accountant with #54; (b) wait for the accountant before building | (a) |
-| S19 | A ticket on two contracts (cleaning on one, drying on another) (C15) | (a) allowed, as asked; (b) one service contract per ticket | (b), simpler and one client per ticket; (a) only if it really happens |
+## Follow-up question S9.1 (with the user)
+
+Purchase and sale contracts have no number, no signed flag, and no attachment in this repository. Options:
+
+| | Option | Notes |
+|---|---|---|
+| (a) | Number, signed flag, and signed copy on **every** contract (purchase, sale, service), one number sequence per company | existing contracts: (a1) stay without a number, or (a2) get numbers by creation order, which changes production data and runs only after "pode aplicar" |
+| (b) | Only on service contracts now; purchase and sale later, as a backlog item | two sequences later, or renumbering |
+
+Where the signed copy lives: (i) in `fiscal`'s attachment storage, extended to contracts; (ii) a storage of `finance`'s own. **Recommended:** (a) with (a1) (new numbers from now on, old contracts without a number, no production change), and (i), reusing the storage that already exists.
 
 ## Out of scope (v1)
 
-- Payment in grain (fee withheld in sacks): a future second settlement mode of a statement; it will be an `inventory` transfer with a purpose of its own (inventory Pending 1 pattern). Moves into v1 only if S5 says a current client pays that way.
+- Payment in grain (fee withheld in sacks): a future second settlement mode of a statement; it will be an `inventory` transfer with a purpose of its own (inventory Pending 1 pattern). Waits for S5 (finance Pending 9).
 - Storage fee as a service type (#24); `service_type` only grows.
 - NFS-e and service taxes (#54, fiscal Pending 8).
 - Per-contract profitability with drying costs.
 
 ## Production data
 
-No migration or recalculation changes existing rows. New tables only. Existing withdrawals keep their fees unless the user decides S6 (a) and says "pode aplicar"; then the clerk's actions go through `withdrawal cancel` and the new usecases, audited.
+No migration or recalculation changes existing rows. New tables and nullable or defaulted columns only (`finance.withdrawals.waived_by_service_contract_id`, `weighing.discount_aliases.is_moisture`); `finance.titles.origin` only gains a value. Existing withdrawals keep their fees until AC-27 runs after "pode aplicar". S9.1 (a2) would also need "pode aplicar".
