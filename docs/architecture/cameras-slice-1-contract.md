@@ -53,7 +53,7 @@ No item of a "Pending" list is touched.
 | remote_ip | `Option<String>` | personal data (Q-A13) |
 | occurred_at | `DateTime<Utc>` | |
 
-**Value objects:** `PublishSecret` (generate, hash, constant-time verify; `Debug` prints `[redacted]`), `ViewerToken` (section 6), `MediaPath` (parses `cam/<uuid>` and `in/<uuid>/<secret>`; `Debug` redacts the secret).
+**Value objects:** `PublishSecret` (generate, hash, constant-time verify; `Debug` prints `[redacted]`), `ViewerToken` (section 6), `MediaPath` (parses `cam/<uuid>`, `in/<uuid>`, and `in/<uuid>/<secret>` with the secret exactly 43 base64url characters, anything else is invalid; `Debug` redacts the secret).
 
 **Derived, never stored:** `CameraStatus { state: online | offline, since: Option<DateTime<Utc>> }` from the latest event (ADR section 7); `last_rejection` = the latest `publish_rejected` after the latest `publish_started`, if any.
 
@@ -163,7 +163,7 @@ Unknown fields are ignored and missing ones are empty (MediaMTX's payload may gr
 | `RegisterCameraUseCase` | Actor, `camera:create` | generates the secret; audit `monitoring.camera.register` (after: id, name, location, retention_days) |
 | `GetCameraUseCase`, `ListCamerasUseCase` | Actor, `camera:read` | status and `last_rejection` derived in the repository query |
 | `UpdateCameraUseCase` | Actor, `camera:update` | audit `monitoring.camera.update` (before/after) |
-| `RotateCameraKeyUseCase` | Actor, `camera:update` | new hash and `secret_rotated_at` in one write; audit `monitoring.camera.rotate_key` (after: `secret_rotated_at` only); then `MediaServer::kick_publisher(camera_id)`, a failure logged (no secret) and left to the watcher |
+| `RotateCameraKeyUseCase` | Actor, `camera:update` | new hash and `secret_rotated_at` in one write; audit `monitoring.camera.rotate_key` (after: `secret_rotated_at` only); then `MediaServer::kick_publisher(camera_id)` (the camera's RTMP connection on `in/…`, never the remux on `cam/<id>`), a failure logged (no secret) and left to the watcher |
 | `RemoveCameraUseCase` | Actor, `camera:delete` | audit `monitoring.camera.remove`; then kick, as above |
 | `IssueViewerTokenUseCase` | Actor, `camera:watch`, `require_user` | no write, no `ActionPerformed` |
 | `AuthorizeMediaRequestUseCase` | Caller system | the decision table; writes throttled `publish_rejected` |
@@ -180,10 +180,10 @@ pub trait MediaServer: Send + Sync {
     async fn live_paths(&self) -> Result<Vec<LivePath>, UseCaseError>;
     async fn kick_publisher(&self, camera_id: Uuid) -> Result<(), UseCaseError>;
 }
-pub struct LivePath { pub camera_id: Uuid, pub online_since: DateTime<Utc>, pub video_codec: Option<String>, pub has_audio: bool, pub remote_ip: Option<String>, pub publisher_conn_id: Option<String> }
+pub struct LivePath { pub camera_id: Uuid, pub online_since: DateTime<Utc>, pub publisher_since: Option<DateTime<Utc>>, pub video_codec: Option<String>, pub has_audio: bool, pub remote_ip: Option<String>, pub publisher_conn_id: Option<String> }
 ```
 
-The implementation maps `cam/<id>`, `in/<id>`, and `in/<id>/<secret>` to `camera_id` and never returns or logs the secret. A camera is live when `cam/<id>` is online; `video_codec`, `has_audio`, `remote_ip`, and `publisher_conn_id` come from its `in/…` path and RTMP connection, and `kick_publisher` kicks that connection. `has_audio` feeds the microphone warning (ADR section 9, the audio itself is discarded): exposed in `Camera` as `"audio_detected": bool` while online.
+The implementation maps `cam/<id>`, `in/<id>`, and `in/<id>/<secret>` to `camera_id` and never returns or logs the secret. A camera is live when `cam/<id>` is online; `video_codec`, `has_audio`, `remote_ip`, and `publisher_conn_id` come from its `in/…` path and its RTMP connection (`/v3/rtmp/conns/list`, matched by `path`), and `publisher_since` is that connection's `created` time. `kick_publisher` kicks that RTMP connection (`/v3/rtmp/conns/kick/{id}`), never the remux's RTSP session on `cam/<id>`. The watcher compares `publisher_since` with `secret_rotated_at`, never the `onlineTime` of `cam/<id>` (it resets on every remux restart). Per camera, the codec rule runs first: a non-H.264 `in/…` gives `publish_rejected` and a kick, and `publish_started` is written only when `cam/<id>` is online and the `in/…` codec is H.264 (ADR section 7). `has_audio` feeds the microphone warning (ADR section 9, the audio itself is discarded): exposed in `Camera` as `"audio_detected": bool` while online.
 
 **Events:** consumes `CompanyRemoved`, `CompanyPurged` (both exist); publishes none in slice 1. No `shared_kernel` change.
 
@@ -191,7 +191,8 @@ The implementation maps `cam/<id>`, `in/<id>`, and `in/<id>/<secret>` to `camera
 
 ## 9. Isolation, audit, and secrets: tests that must exist
 
-- Decision table: one unit test per row, plus `internal_service` disabled/enabled/wrong network (AC-4, AC-45), H.265 cooldown, throttle of `publish_rejected` (one per camera, reason, minute).
+- Watcher: an H.265 `in/<id>` with `cam/<id>` already online gives `publish_rejected` and a kick, and no `publish_started`; rotation and removal kick the `in/…` RTMP connection created before `secret_rotated_at`, not the `cam/<id>` publisher, even when `cam/<id>`'s `onlineTime` is later.
+- Decision table: one unit test per row (row 2: a suffix that is a prefix of, or longer than, the secret is refused; rows 6 and 12: the `remuxer` without `MEDIA_REMUX_SECRET`, or from a non-loopback IP, is refused), plus `internal_service` disabled/enabled/wrong network (AC-4, AC-45), H.265 cooldown, throttle of `publish_rejected` (one per camera, reason, minute).
 - AC-11 (Q-A12, an exception to "end-to-end later"): an integration test with two companies covering `GET /cameras`, `GET /cameras/{id}`, `PATCH`, `rotate-key`, `DELETE`, `viewer-tokens` (404 for the other company), and the auth route refusing company A's token for company B's camera.
 - Q6: in the dev Compose (ADR section 14, step 4), a publish with an AAC track gives `cam/<id>` no audio track.
 - AC-6: a test that serializes every response type and asserts no `publish_secret_hash`; `Debug` of `PublishSecret`, `MediaPath`, the auth request type, and `ViewerToken` contains no secret.
@@ -204,7 +205,7 @@ The implementation maps `cam/<id>`, `in/<id>`, and `in/<id>/<secret>` to `camera
 | `auth` | B11: an integration key can never carry `camera:*` or `camera_recording:*` (as `integration_key:*`), in `register` and `update`; a rule test. The PO adds the rule to `auth/CLAUDE.md` |
 | `app` | config (below); the internal listener and its layers; mounting the `monitoring` router with its `COMPANY_KINDS`; the `CompanyRemoved`/`CompanyPurged` subscribers; the `MediaServer` gateway; the job "Stream watch" (every 5 s, lock key `0x5343_5643_0017`); the job "Stream event cleanup" (daily, lock key `0x5343_5643_0018`); the request record of `POST /cameras/{id}/viewer-tokens` written before the response (Q3); `MonitoringCompanyData` adapter for `data_export`; the permission catalog; OpenAPI merge (the `viewer-tokens` route gets `X-Company-Id`; `/internal/*` is not in the public spec); `app/CLAUDE.md` tables (variables, jobs, adapters) |
 | `data_export` | Contents table row `cameras/` (doc, by the PO); no code beyond the new source |
-| `infra/media/` (new) | `docker-compose.yml` (mediamtx `1.21.4-ffmpeg`, caddy, Tailscale-bound ports, commented `detector` slot), `mediamtx.yml` (ADR sections 4–7 and 9: the `in/` path entry with the `runOnAvailable` remux, `cam/` paths without `runOnAvailable`), `Caddyfile`, `.env.example`, `README.md` with the deploy checklist (ADR section 14); a `docker-compose.dev.yml` that runs the same stack locally without Tailscale for development and the checklist's step 4 |
+| `infra/media/` (new) | `docker-compose.yml` (mediamtx `1.21.4-ffmpeg`, caddy, Tailscale-bound ports, commented `detector` slot), `mediamtx.yml` (ADR sections 4–7 and 9: the `in/` path entry `~^in/([0-9a-f-]{36})(/[A-Za-z0-9_-]{43})?$` with the `runOnAvailable` remux and `MEDIA_REMUX_SECRET`, `cam/` paths without `runOnAvailable`; `mediamtx` on the bridge network, never `network_mode: host`, `8554` never published), `Caddyfile`, `.env.example`, `README.md` with the deploy checklist (ADR section 14); a `docker-compose.dev.yml` that runs the same stack locally without Tailscale for development and the checklist's step 4 |
 
 **API environment variables** (all required; values only in EasyPanel or `.env`):
 
@@ -212,6 +213,7 @@ The implementation maps `cam/<id>`, `in/<id>`, and `in/<id>/<secret>` to `camera
 |---|---|
 | `MEDIA_INTERNAL_BIND_ADDRESS` | the internal listener (e.g., `0.0.0.0:8081`) |
 | `MEDIA_AUTH_SECRET` | Basic password MediaMTX sends to `/internal/media/auth`; ≥ 32 random bytes |
+| `MEDIA_REMUX_SECRET` | the `remuxer` principal's password (ADR sections 4, 6, 9); the same value in the media `.env`; ≥ 32 random bytes |
 | `MEDIA_VIEWER_TOKEN_SECRET` | HMAC key of viewer tokens; ≥ 32 random bytes |
 | `MEDIA_PUBLIC_URL` | `https://media.<domain>` (WHEP/HLS URLs) |
 | `MEDIA_RTMP_URL` | `rtmp://media.<domain>:1935` (publish URLs) |

@@ -2,6 +2,24 @@ const STRONG = [/\bAGPL/i, /(^|[^A-Z])GPL/i, /\bSSPL/i];
 const WEAK = [/\bLGPL/i, /\bMPL/i];
 const UNKNOWN = /^$|unknown|unlicensed|see license in/i;
 const RANK = { permissive: 0, weak: 1, strong: 2, denied: 3 };
+const EXCEPTIONS = new Set(
+  [
+    "LLVM-exception",
+    "Classpath-exception-2.0",
+    "GCC-exception-2.0",
+    "GCC-exception-3.1",
+    "Autoconf-exception-2.0",
+    "Autoconf-exception-3.0",
+    "Bison-exception-2.2",
+    "Font-exception-2.0",
+    "Linux-syscall-note",
+    "OpenJDK-assembly-exception-1.0",
+    "Qt-LGPL-exception-1.1",
+    "Swift-exception",
+    "Universal-FOSS-exception-1.0",
+    "WxWindows-exception-3.1",
+  ].map((id) => id.toUpperCase()),
+);
 
 const classifyId = (id) => {
   if (STRONG.some((p) => p.test(id.replace(/\bLGPL/gi, "")))) return "strong";
@@ -30,7 +48,8 @@ const parse = (expression, leaf) => {
     const kind = leaf(token);
     if (peek() === "WITH") {
       i += 1;
-      if (tokens[i++] === undefined) fail();
+      const exception = tokens[i++];
+      if (exception === undefined || !EXCEPTIONS.has(exception.toUpperCase())) fail();
     }
     return kind;
   };
@@ -83,11 +102,94 @@ export const classifyAllowed = (expression, allowed) => {
   }
 };
 
+const tomlTokens = (text) => {
+  const tokens = [];
+  let i = 0;
+  const fail = (why) => {
+    throw new Error(`deny.toml: ${why}`);
+  };
+  const until = (close, escapes) => {
+    let value = "";
+    while (i < text.length) {
+      if (escapes && text[i] === "\\") {
+        value += text[i + 1] ?? "";
+        i += 2;
+        continue;
+      }
+      if (text.startsWith(close, i)) {
+        i += close.length;
+        return value;
+      }
+      if (close.length === 1 && text[i] === "\n") fail("unterminated string");
+      value += text[i++];
+    }
+    return fail("unterminated string");
+  };
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "#") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+    } else if (c === "\n") {
+      tokens.push({ type: "newline" });
+      i += 1;
+    } else if (/\s/.test(c)) {
+      i += 1;
+    } else if (text.startsWith('"""', i)) {
+      i += 3;
+      tokens.push({ type: "string", value: until('"""', true) });
+    } else if (text.startsWith("'''", i)) {
+      i += 3;
+      tokens.push({ type: "string", value: until("'''", false) });
+    } else if (c === '"' || c === "'") {
+      i += 1;
+      tokens.push({ type: "string", value: until(c, c === '"') });
+    } else if ("[]=,{}".includes(c)) {
+      tokens.push({ type: "punct", value: c });
+      i += 1;
+    } else {
+      const start = i;
+      while (i < text.length && !/[\s#"'[\]=,{}]/.test(text[i])) i += 1;
+      tokens.push({ type: "bare", value: text.slice(start, i) });
+    }
+  }
+  return tokens;
+};
+
 export const denyAllowList = (toml) => {
-  const section = toml.match(/^\[licenses\][^\n]*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1] ?? "";
-  const list = section.match(/^allow\s*=\s*\[([\s\S]*?)\]/m)?.[1] ?? "";
-  const ids = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-  if (!ids.length) throw new Error("No [licenses] allow list found in deny.toml");
+  const tokens = tomlTokens(toml);
+  const fail = (why) => {
+    throw new Error(`deny.toml: ${why}`);
+  };
+  const isPunct = (t, v) => t?.type === "punct" && t.value === v;
+  const headers = [];
+  tokens.forEach((t, i) => {
+    const lineStart = i === 0 || tokens[i - 1].type === "newline";
+    if (lineStart && isPunct(t, "[")) {
+      const name = isPunct(tokens[i + 1], "[") ? null : tokens[i + 1];
+      headers.push({ at: i, name: name?.type === "bare" && isPunct(tokens[i + 2], "]") ? name.value : null });
+    }
+  });
+  const licenses = headers.filter((h) => h.name === "licenses");
+  if (licenses.length !== 1) fail(`expected one [licenses] table, found ${licenses.length}`);
+  const start = licenses[0].at + 3;
+  const end = headers.find((h) => h.at > licenses[0].at)?.at ?? tokens.length;
+  let ids = null;
+  for (let i = start; i < end; i += 1) {
+    const lineStart = tokens[i - 1].type === "newline";
+    if (!(lineStart && tokens[i].type === "bare" && tokens[i].value === "allow")) continue;
+    if (ids) fail("duplicate licenses.allow");
+    if (!isPunct(tokens[i + 1], "=") || !isPunct(tokens[i + 2], "[")) fail("licenses.allow is not an array");
+    ids = [];
+    let j = i + 3;
+    for (; j < end && !isPunct(tokens[j], "]"); j += 1) {
+      const t = tokens[j];
+      if (t.type === "string") ids.push(t.value);
+      else if (!(t.type === "newline" || isPunct(t, ","))) fail("licenses.allow holds something other than strings");
+    }
+    if (j >= end) fail("licenses.allow is not closed");
+    i = j;
+  }
+  if (!ids?.length) fail("no licenses.allow list");
   return ids;
 };
 
