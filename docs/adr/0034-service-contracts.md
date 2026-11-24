@@ -2,7 +2,8 @@
 
 **Status:** **proposed** (2026-11-24), for the user's approval.
 - **Reviews approved:** Code Review, QA [Security] and the Database Architect approved Delta 1 (08c942a2). Their first-round findings are folded in Delta 1 (Code Review CR-1..CR-16, security M1..M3, L1..L6, I1..I4, DBA DB-1..DB-9), and their re-check notes in Delta 2 (marked "code review re-check N-n", "security re-check N-n", "DBA re-check"). Each fix is marked where it lands.
-- **Pending only:** the user's answers to #84 Q-1..Q-7 ("Questions for the user").
+- **Delta 3 (2026-11-24, D13):** the read additions the screens need (design 6420ed3e, `frontend/docs/design/screens/finance/service-contract-messages.md` §4–§5). Items marked **re-check** in D13 change something the reviewers approved and need their re-check: Code Review on D13.1, D13.4, D13.5, D13.6 and D13.9; QA [Security] on D13.1, D13.4 and D13.6; the Database Architect on D13.1. The other items need none.
+- **Pending:** those re-checks, and the user's answers to #84 Q-1..Q-7 ("Questions for the user").
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
 **User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), recorded in `docs/delivery/decisions.md`. Open with the user: **#84 Q-1..Q-7** (code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1). Nothing that depends on them is decided here: each is built provisionally as recommended, or not built, as stated where it lands.
@@ -35,6 +36,8 @@
 - **Any other unknown field is 400 `bad_request`.** That includes read-only fields: `id`, `company_id`, `closed_at`, `deleted_at`, `status`, `figures`, `created_at`, and `version` on register. Each has a test.
 - **`PATCH` lines** replace the whole set: `lines`, when sent, is the full new list, with the same rules as register. It is allowed only while the contract has no `Confirmed` statement (`service_contract_billed`).
 - **`partner_id` or `product_id`** can't change while the contract has any link: 422 `service_contract_in_use` (provisional text; code review CR-14, security M2). Re-validating every linked ticket was rejected as heavier, for a change the user can make by removing the links first.
+
+**A closed contract** (designer's D-2, Delta 3; **re-check**: Code Review). `PATCH` on a closed contract changes only `number`, which the number rules let change also when closed (D4). Any other field sent is 422 `service_contract_closed`, as partner contracts refuse changes once closed (`partner_contract_closed`). The form is read-only on a closed contract. Under #84 Q-6 (b), the waiver's end date is set before closing (D13.8).
 
 **Optimistic version** (ADR 0019 Note 3; code review CR-2). `ServiceContract.version` is bumped by every write that touches the contract or what hangs on it: update, close, remove, link, unlink, statement confirm and reverse. `PATCH` carries `version`, and a stale one is 409 `conflict`.
 
@@ -283,7 +286,7 @@ Every route takes the `Actor`, checks the permission first, filters by `actor.co
 | `POST /service-contracts/{id}/close` | `finance_service_contract_close` | `service_contract:update` |
 | `DELETE /service-contracts/{id}` | `finance_service_contract_remove` | `service_contract:delete` |
 | `GET /service-contracts/next-number` | `finance_service_contract_next_number` | `service_contract:create`; **only after #84 Q-1** |
-| `GET /service-contracts/{id}/tickets` | `finance_service_ticket_link_list` | `service_contract:read`; paginated, ≤ 100 |
+| `GET /service-contracts/{id}/tickets` | `finance_service_ticket_link_list` | `service_contract:read`; paginated, ≤ 100; `billed=true\|false` (D13.3) |
 | `POST /service-contracts/{id}/tickets` | `finance_service_ticket_link_register` | `service_contract:update` |
 | `DELETE /service-contracts/{id}/tickets/{ticket_id}` | `finance_service_ticket_link_remove` | `service_contract:update` |
 | `GET /service-contracts/{id}/ticket-suggestions` | `finance_service_contract_ticket_suggestions` | `service_contract:read`; cursor |
@@ -381,6 +384,7 @@ New tables, one nullable column, and one widened `CHECK`. Nothing existing is na
   - the line's `CHECK`s on the copied `service_type`, `pricing`, `price > 0`;
   - `base_moisture`, `measured_moisture NUMERIC(9,3)` and `moisture_points NUMERIC(9,3)` all set iff `per_sack_per_moisture_point`, with `moisture_points >= 0`;
   - `basis_weight_grams > 0`, `value >= 0`;
+  - `scale_code TEXT NOT NULL` and `second_weighing_at TIMESTAMPTZ NOT NULL`, the ticket's, copied at confirm (D13.1, Delta 3);
   - index on `ticket_id`.
 - **`service_ticket_links`**:
   - `company_id NOT NULL`;
@@ -451,6 +455,55 @@ Backend, UX and the frontend's MSW start in parallel once this contract is accep
 **Note for UX and the frontend** (code review re-check N6): any link, unlink, confirm, reverse, update or close bumps the contract's `version`. An open form (`PATCH`) or a preview read before it gets 409 (`conflict` or `statement_changed`) on submit. Plan a message that reloads the contract or redoes the preview and lets the user retry, as on other versioned screens.
 
 **Order:** accepted ADR → in parallel S0, DBA, UX, S1-W, S1-K → S1-F → S1-A (with S1-F) → backend-qa + Code Review → S2-FE → frontend-qa → QA [Security] on the whole → release (with S1-N, once #84 Q-1 is answered) → S6.
+
+## D13. Read additions for the screens (Delta 3)
+
+These come from the designer's list (6420ed3e, `service-contract-messages.md` §4–§5). Each says whether it changes something the reviewers approved; those marked **re-check** need it.
+
+**D13.1 Tickets named by their scale code** (blocking). **Re-check: Code Review, QA [Security], Database Architect.**
+- `StatementItem` carries `scale_code` and `second_weighing_at`. They are **copied into `service_statement_items` at confirm**, two new `NOT NULL` columns of a new table (D10). They are not read live, so a statement keeps naming a ticket that `weighing` later removed (S10).
+- The export `itens_das_medicoes.csv` gains both. The audit's `finance.service_statement.register` snapshot of the items gains them too; neither is personal data.
+- **Preview flags** carry `scale_code` and `second_weighing_at` from `service_tickets`, **only for tickets of the company** (steps 2–5 of D3). A `ticket_not_linkable` from step 1 (another company's, removed, nonexistent) carries `null` for both, so the bodies stay identical (security L1).
+- **Link and confirm 422s** keep only `ticket_id`. The screen names the ticket from the preview it already has.
+
+**D13.2 Contract `get`'s `flagged_tickets`** carry `scale_code` (from the item's copy, D13.1) and `statement_id` (the link's). Read from `finance`'s own tables. No re-check.
+
+**D13.3 `billed=true|false` on `GET /service-contracts/{id}/tickets`**: `statement_id IS NOT NULL` or `IS NULL`, served by the partial index of D10. No re-check.
+
+**D13.4 A statement shows its receivable.** **Re-check: Code Review, QA [Security].**
+- `Statement` carries `title_status` (`open`, `partial`, `settled`; `null` with no title), `title_overdue`, `title_next_due_on` and `received_amount`, read in `finance` from the title found by its `origin`, as a withdrawal's answer does.
+- **What changes:** `service_statement:read` now shows the receivable's status and settled amount without `title:read`. The withdrawal precedent already does this, and the contract's derived `received`/`open` (D5) already showed the same totals.
+
+**D13.5 The contract list item names its partner, product and harvest.** **Re-check: Code Review.**
+- `partner_name`, `product_name`, `harvest_name` beside the ids, and `lines[]` (already in the shape).
+- Read through the existing ports `PartnerDirectory.names`, `ProductCatalog.find` and `HarvestCatalog.find`: one batched call each per page, as other finance lists do. No new cross-module query or join, and no audit change.
+
+**D13.6 The withdrawal names the waiving contract** (AC-20, design §5). **Re-check: Code Review, QA [Security].**
+- Withdrawal `get` and `list` carry `waived_by_service_contract: { id, number } | null`, read from `finance`'s own table, a removed contract included (history).
+- The client's name is not added: the client is the withdrawal's producer, whose name the answer already has.
+- **What changes:** `withdrawal:read` shows a service contract's id and number without `service_contract:read`. The number is a document number, not personal data. The screen's "Ver o contrato" link shows only with `service_contract:read`.
+- No audit change: `withdrawal_json` already carries the id (D6). `retiradas.csv` keeps only the id.
+- The withdrawal routes are in `finance`'s main router (both company kinds). The field is always `null` for a farm, which can't have a service contract.
+
+**D13.7 Reopen** (design #6). **Built only if the user answers #84 Q-5 (b).**
+- `POST /service-contracts/{id}/reopen` with `{ version }`, owner or `service_contract:update`.
+- It clears `closed_at` and bumps `version`. It is audited `finance.service_contract.reopen` (the contract before and after, the client in `subject_ids`, `/notes` personal).
+- A contract not closed is 422 `service_contract_open` (new; text by UX).
+- Assistant line, under #84 Q-4: `finance_service_contract_reopen  write  -  Reabrir contrato de serviço`, or `closed`.
+- Its delta is re-checked by Code Review when written.
+
+**D13.8 The waiver's own end date** (design #7). **Built only if the user answers #84 Q-6 (b).**
+- New nullable column `waives_withdrawal_fee_until DATE` on `service_contracts` (a new table, so no production data).
+- `CHECK (waives_withdrawal_fee_until IS NULL OR waives_withdrawal_fee_until >= delivery_from)`, and set iff `waives_withdrawal_fee`.
+- The screen proposes `delivery_until` when the switch is turned on.
+- D6's lookup becomes `delivery_from ≤ withdrawn_on ≤ waives_withdrawal_fee_until`, with no `closed_at` condition. The partial index drops `closed_at IS NULL`.
+- On a closed contract (D1), `PATCH` also accepts the end date and the switch.
+- Audited in the contract's snapshots. `contratos_de_servico.csv` gains the column.
+- Its delta is re-checked by Code Review, QA [Security] and the Database Architect when written.
+
+**D13.9 `PATCH` on a closed contract** (designer's D-2): refused except `number` (D1). **Re-check: Code Review.**
+
+**D-3, unlinking** (designer's D-3): one ticket per `DELETE` in v1, as D8 has it. A bulk unlink (1 to 500 ids, all or none, one audit record) is a later addition, only if the first month shows wrong links by the dozen. No change.
 
 ## Consequences
 
@@ -532,3 +585,12 @@ Doc changes Delta 1 needs (the PO owns these files; cdad0afb aligned them with t
 - **Spec questions:** add #84 Q-5 (reopen), Q-6 (the waiver's end date) and Q-7 (moisture above 100) once the user answers. The questions are numbered #84 Q-n to avoid clashing with #85's.
 - **AC-24 / authorization:** service permissions show ticket weights and moisture without `ticket:read`, same company (security I4).
 - **AC-28:** the read-only query's rules of D11 (security I3).
+- **Delta 3 (D13):**
+  - `service-contracts.md`:
+    - the items' copied `scale_code` and `second_weighing_at`;
+    - `PATCH` on a closed contract changes only `number` (else `service_contract_closed`);
+    - the links list's `billed` filter;
+    - the statement's title fields;
+    - the list's names.
+  - `purchases-sales-withdrawals.md`: the withdrawal's answer carries `waived_by_service_contract { id, number }`. The withdrawal screen's texts are in design §5.
+  - The conditional D13.7 (reopen, a new code `service_contract_open`) and D13.8 (`waives_withdrawal_fee_until`) go into the docs only with the user's answers to #84 Q-5 and Q-6.

@@ -103,7 +103,7 @@ paths:
       responses:
         "200": { description: The contract as saved., content: { application/json: { schema: { $ref: '#/components/schemas/ServiceContractBody' } } } }
         "409": { description: "conflict (stale version) or service_contract_number_in_use" }
-        "422": { description: "invalid; service_contract_billed; service_contract_in_use (partner or product with links)" }
+        "422": { description: "invalid; service_contract_billed; service_contract_in_use (partner or product with links); service_contract_closed (any field but number on a closed contract, D13.9)" }
     delete:
       operationId: finance_service_contract_remove
       tags: [finance]
@@ -128,6 +128,7 @@ paths:
       tags: [finance]
       description: The contract's linked tickets, paginated (per_page ≤ 100), with their summary, statement_id and changed_after_billing. Requires service_contract:read.
       parameters:
+        - { name: billed, in: query, schema: { type: boolean }, description: "true: statement_id set; false: unbilled (ADR 0034 D13.3)" }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
@@ -248,9 +249,11 @@ paths:
                         type: array
                         items:
                           type: object
-                          required: [ticket_id, code]
+                          required: [ticket_id, code, scale_code, second_weighing_at]
                           properties:
                             ticket_id: { type: string, format: uuid }
+                            scale_code: { type: [string, "null"], description: "null for a ticket_not_linkable of another company, removed or nonexistent (D13.1)" }
+                            second_weighing_at: { type: [string, "null"], format: date-time }
                             code: { type: string, enum: [ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous], description: "ticket_moisture_ambiguous is provisional (#84 Q-2, Q-7)" }
                       billable_ticket_ids: { type: array, items: { type: string, format: uuid } }
                       total: { type: integer, description: cents }
@@ -417,6 +420,11 @@ components:
       description: Response shape; never carries a trading field.
       allOf:
         - type: object
+          properties:
+            partner_name: { type: [string, "null"], description: "D13.5; null when the partner is no longer found" }
+            product_name: { type: [string, "null"] }
+            harvest_name: { type: [string, "null"] }
+        - type: object
           required: [number, partner_id, product_id, harvest_id, estimated_quantity, delivery_from, delivery_until, billing_basis, payment_modality, payment_term_days, payment_due_on, waives_withdrawal_fee, notes, lines]
           properties:
             number: { type: string }
@@ -456,7 +464,14 @@ components:
             flagged_tickets:
               type: array
               description: get only; at most the first 1000 billed links are checked
-              items: { type: object, properties: { ticket_id: { type: string, format: uuid }, code: { type: string, enum: [ticket_changed_after_billing] } } }
+              items:
+                type: object
+                required: [ticket_id, scale_code, statement_id, code]
+                properties:
+                  ticket_id: { type: string, format: uuid }
+                  scale_code: { type: string, description: "the statement item's copy (D13.2)" }
+                  statement_id: { type: string, format: uuid }
+                  code: { type: string, enum: [ticket_changed_after_billing] }
             attachments: { type: array, description: "get and write answers only; as contract attachments", items: { type: object } }
     ServiceContractBody:
       type: object
@@ -484,9 +499,11 @@ components:
         ticket: { oneOf: [ { $ref: '#/components/schemas/TicketSummary' }, { type: "null" } ], description: null when the ticket no longer exists }
     StatementItem:
       type: object
-      required: [ticket_id, service_type, pricing, price, basis_weight_grams, value]
+      required: [ticket_id, scale_code, second_weighing_at, service_type, pricing, price, basis_weight_grams, value]
       properties:
         ticket_id: { type: string, format: uuid }
+        scale_code: { type: string, description: "copied at confirm (D13.1)" }
+        second_weighing_at: { type: string, format: date-time, description: "copied at confirm (D13.1)" }
         service_type: { type: string, enum: [cleaning, drying] }
         pricing: { type: string, enum: [per_sack, per_ton, per_sack_per_moisture_point] }
         price: { type: integer }
@@ -497,7 +514,7 @@ components:
         value: { type: integer, description: "cents, half up per ticket and line" }
     Statement:
       type: object
-      required: [id, service_contract_id, partner_id, issued_on, category_id, total, status, reversed_at, title_id, items, created_at]
+      required: [id, service_contract_id, partner_id, issued_on, category_id, total, status, reversed_at, title_id, title_status, title_overdue, title_next_due_on, received_amount, items, created_at]
       properties:
         id: { type: string, format: uuid }
         service_contract_id: { type: string, format: uuid }
@@ -508,8 +525,21 @@ components:
         status: { type: string, enum: [confirmed, reversed] }
         reversed_at: { type: [string, "null"], format: date-time }
         title_id: { type: [string, "null"], format: uuid, description: "null for total 0 or once reversed" }
+        title_status: { type: [string, "null"], enum: [open, partial, settled, null], description: "D13.4; null without a title" }
+        title_overdue: { type: [boolean, "null"] }
+        title_next_due_on: { type: [string, "null"], format: date }
+        received_amount: { type: integer, description: "cents settled on its title; 0 without one" }
         items: { type: array, items: { $ref: '#/components/schemas/StatementItem' } }
         created_at: { type: string, format: date-time }
+    WithdrawalWaiver:
+      description: >-
+        Added to the existing withdrawal get and list answers as waived_by_service_contract (ADR 0034 D13.6); null when the
+        withdrawal was not waived. The client's name is the withdrawal's producer, already in that answer.
+      type: [object, "null"]
+      required: [id, number]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
     StatementBody:
       type: object
       required: [data]
