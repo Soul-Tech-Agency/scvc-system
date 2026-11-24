@@ -1,4 +1,4 @@
-# Decisions: open, part 2 (14.2, Q67 to Q107, Q152 to Q156)
+# Decisions: open, part 2 (14.2, Q67 to Q107, Q152 to Q160)
 
 ### 14.2 Open (continued)
 
@@ -30,4 +30,8 @@ Left out on purpose, because they belong to other backlog items or to "Pending" 
 | Q154 | An admin who loses the authenticator app | A) the operator runs `grant-admin` again in the console (new secret, AC-4) · B) recovery codes printed by `grant-admin` and accepted on the code step | A, designed so: the code step says "O código só é cadastrado de novo no console do servidor."; B is one more secret to keep and a new API path |
 | Q155 | A restore test names which backup was tested | A) as the spec: date, result, notes · B) also "O que foi testado" (Banco de dados, Arquivos), with the 90-day reminder per backup | B (one `RadioGroup`; the two restores are different procedures); designed as A until the product owner adds it to AC-12 |
 | Q156 | The support contact on the sign-in pages, for a person who cannot sign in | A) only inside the app (AC-14) · B) also a line "Não consegue entrar? Fale com o suporte." on `/entrar` and `/confirmar`, opening the same dialog (`GET /support-contact` public) | B: the person who lost access is the one who most needs it (Q12); designed as A |
+| Q157 | Service contracts (#84): where the list lives | A) a second tab of "Contratos" (`SectionNav`, `/comercial/contratos/servico`) · B) an entry of its own in the sidebar, as "Contratos de sócios" | A, designed so (AC-27 says "tab"; a service contract is a contract of the cerealista and the clerk looks for it where the others are). Nothing else depends on it (`screens/finance/service-contracts.md`) |
+| Q158 | Service contracts: the pricing model of a line has no default | A) no model chosen at the start; the price field waits for it (one more tap) · B) "Por saca" preselected | A, designed so: a price typed as per saca that is per tonne is a thousand-fold error in money, and the user asked that nothing be prefilled (`service-contract-form.md`) |
+| Q159 | Service contracts: leaving a ticket out of a preview ("Tirar da medição") | A) a row action that asks the preview again with the other tickets · B) none: the clerk narrows the period or picks the tickets | A, designed so; it only builds a new `ticket_ids` (`service-statement-form.md`) |
+| Q160 | Service contracts: a list of every statement across contracts | A) none in v1: the contract's page lists its own and the contas a receber list the money · B) a "Medições" tab | A, designed so (`service-contract-messages.md`, D-5) |
 
