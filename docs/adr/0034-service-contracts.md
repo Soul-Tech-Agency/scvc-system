@@ -1,8 +1,8 @@
 # ADR 0034: Service contracts (cleaning and drying) in `finance`
 
 **Status:** **proposed** (2026-11-24), for the user's approval.
-- **Reviews folded (Delta 1, 2026-11-24):** Code Review (changes requested: CR-1..CR-16), QA [Security] (approve with changes: M1..M3, L1..L6, I1..I4), Database Architect (changes requested: DB-1..DB-9). Each fix is marked "code review CR-n", "security M/L/I-n" or "DBA DB-n" where it lands. A re-check by all three follows.
-- **Gates before acceptance:** that re-check, and the user's answers to "Questions for the user".
+- **Reviews approved:** Code Review, QA [Security] and the Database Architect approved Delta 1 (08c942a2). Their first-round findings are folded in Delta 1 (Code Review CR-1..CR-16, security M1..M3, L1..L6, I1..I4, DBA DB-1..DB-9), and their re-check notes in Delta 2 (marked "code review re-check N-n", "security re-check N-n", "DBA re-check"). Each fix is marked where it lands.
+- **Pending only:** the user's answers to #84 Q-1..Q-7 ("Questions for the user").
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
 **User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), recorded in `docs/delivery/decisions.md`. Open with the user: **#84 Q-1..Q-7** (code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1). Nothing that depends on them is decided here: each is built provisionally as recommended, or not built, as stated where it lands.
@@ -62,11 +62,14 @@
 - `GET /service-contracts/{id}/ticket-suggestions?after=&limit=` (`limit` up to 100).
 - `finance` pages through `search_service_tickets` over the contract's period. It drops tickets already linked to any service contract (one lookup by `ticket_id`, filtered by `company_id`) and fills the page from the following weighing pages, reading at most 5 of them per request.
 - The answer is the page plus `next_cursor` (`null` at the end). A run of linked tickets can make a page short, but the cursor always moves on, so the list never gets stuck.
+- **The cursor is parsed strictly** (security re-check N3): an opaque encoding of `(second_weighing_at, id)`. A malformed, tampered or out-of-range one is 422 `invalid` on `after`, never a 500. It carries no company or contract and is applied only inside the caller's company and contract.
 
 **Linkable (AC-8)** is decided in `finance` from the summary, in this order (security L1):
 1. `service_tickets(company_id, ids)`. A ticket it doesn't return (another company's, removed, nonexistent) is `ticket_not_linkable`.
-2. `direction = inbound`, not `third_party`, `stock_status = posted`, `owner_id = contract.partner_id`, `product_id = contract.product_id`; otherwise `ticket_not_linkable`.
-3. Only then, the "already linked" lookup, filtered by `company_id`: `ticket_already_linked`.
+2. Preview and confirm only: a ticket of the company not linked to this contract is `ticket_not_linked` (security re-check N1). It comes after step 1, so a foreign ticket never reaches it.
+3. `direction = inbound`, not `third_party`, `stock_status = posted`, `owner_id = contract.partner_id`, `product_id = contract.product_id`; otherwise `ticket_not_linkable`.
+4. Link only: the "already linked" lookup, filtered by `company_id`: `ticket_already_linked`. Preview and confirm instead check the link's `statement_id`: `ticket_billed`.
+5. Preview and confirm only: the basis weight and the moisture (below).
 
 A foreign ticket, linked or not, and a nonexistent id give **identical 422 bodies** on link, preview and confirm, with no weight or moisture in them. Tests cover all three.
 
@@ -106,7 +109,7 @@ A foreign ticket, linked or not, and a nonexistent id give **identical 422 bodie
 - **ADR 0019 Note 4 applies:** this is the third attachment parent. Slice S1-K first extracts the `AttachmentParent` use case and moves contract and partner-contract attachments onto it. Their existing tests must pass unchanged. No third copy of `send`.
 - **Upload limits** (code review CR-4, security M1):
   - The service router keeps `DefaultBodyLimit` = `contract_attachment::BODY_LIMIT` on the upload route.
-  - `app/src/middleware/timeout.rs`'s `is_attachment_upload`, which `upload_limit.rs`'s `is_upload` also uses, gains the anchored prefix `/service-contracts/`. Tests mirror the `/partner-contracts/` ones in both files.
+  - In `app/src/middleware/timeout.rs`, the private `is_attachment_upload` feeds the `pub fn`s `is_media_upload` and `is_upload`. `upload_limit.rs` imports `is_media_upload` (and `is_file_upload`) from there. `is_attachment_upload` gains the anchored prefix `/service-contracts/`, so both middlewares see the route (code review re-check N5). Tests mirror the `/partner-contracts/` ones in `timeout.rs` and `upload_limit.rs`.
   - `app/docs/middleware.md` says so.
   - DevOps extends the reverse proxy's upload body-timeout and min-rate rule to `/service-contracts/*/attachments`.
 - `signed`, the `signed=` filter, the permissions (send and remove with `service_contract:update`, view with `:read`), removal with the contract, the file name `contrato-<número>-<n>.<ext>`, and the export at `financeiro/contratos-assinados/servico/` all follow #68.
@@ -115,7 +118,8 @@ A foreign ticket, linked or not, and a nonexistent id give **identical 422 bodie
 
 **Preview** (`POST /service-statements/preview`).
 - It takes `service_contract_id` and either `ticket_ids` (1..500) or a period `{from, until}` (code review CR-12, security L3).
-- A period resolves to the contract's linked, unbilled tickets weighed in it (Brasília dates), at most 500 by `(second_weighing_at, id)`, with `truncated: true` when there are more.
+- A period resolves to the contract's linked, unbilled tickets weighed in it (Brasília dates), at most 500 by `(second_weighing_at, id)`, with `truncated: true` when there are more. Their links come from `finance`'s own table, and their summaries from `service_tickets`, called in batches of at most 500 ids. With the 500-ticket cap, that is one `weighing` call per preview (code review re-check N3).
+- A missing, removed or other company's contract is 404 on preview and confirm (code review re-check N4).
 - **The answer** has:
   - `contract_version`;
   - the items;
@@ -133,8 +137,13 @@ A foreign ticket, linked or not, and a nonexistent id give **identical 422 bodie
 - `total`.
 
 **Error mapping, one for preview, confirm and link** (code review CR-5):
-- **409 `statement_changed`** only when the recomputed total differs, or `contract_version` is stale (the contract, its links or its statements changed since the preview).
-- **Otherwise 422**, with `error.ticket_id` and the ticket's code from the list above, in the order of D3 (security L1). Confirm reports the first refused ticket.
+- **The preview never refuses a ticket** (code review re-check N1). It answers 200 and reports each refused ticket in `flags`. **Link and confirm** answer 422 for the first refused ticket.
+- **Confirm's check order** (code review re-check N2):
+  1. the contract: 404, or 422 `service_contract_closed`;
+  2. a stale `contract_version`: 409 `statement_changed`;
+  3. each ticket in the order of D3: 422 with `error.ticket_id` and its code (security L1);
+  4. a recomputed total different from the preview's: 409 `statement_changed`.
+- **409 `statement_changed`** therefore means only a stale version or a different total (the contract, its links or its statements changed since the preview). Every other refusal is 422.
 - **422 `service_contract_closed`** when the contract is closed.
 - `ticket_changed_after_billing` belongs to billed tickets only (contract `get`, the links list), never to a preview or confirm.
 
@@ -397,7 +406,9 @@ New tables, one nullable column, and one widened `CHECK`. Nothing existing is na
 **4. `validate_service_contract_constraints`**, run outside busy hours:
 - `VALIDATE CONSTRAINT titles_origin_check`;
 - `VALIDATE` the withdrawals' foreign key;
-- then, as its last statement, `CREATE INDEX withdrawals_waived_by_service_contract_idx ON finance.withdrawals (waived_by_service_contract_id) WHERE waived_by_service_contract_id IS NOT NULL`. The DBA may move this to its own `-- no-transaction` migration with `CONCURRENTLY`.
+- then, as its last statement, `CREATE INDEX withdrawals_waived_by_service_contract_idx ON finance.withdrawals (waived_by_service_contract_id) WHERE waived_by_service_contract_id IS NOT NULL`.
+- **The order is fixed** (DBA re-check N3): both `VALIDATE`s first, then the index.
+- **Condition** (DBA re-check): DevOps reports the row count of production's `finance.withdrawals` before S1-F's migrations are written. Above about 1 million rows, the index moves to its own migration: `-- no-transaction`, the single statement `CREATE INDEX CONCURRENTLY IF NOT EXISTS …`, with a down of `DROP INDEX CONCURRENTLY IF EXISTS …`.
 
 **For the DBA, still:** whether the suggestion query on `weighing.tickets` (owner alias, product alias, posted, `(second_weighing_at, id)`) needs an index. If it does, `weighing`'s slice adds it with `CREATE INDEX CONCURRENTLY` in its own migration.
 
@@ -436,6 +447,8 @@ Backend, UX and the frontend's MSW start in parallel once this contract is accep
 | S6 | backend-dev (read-only query), then the user | deployed, the user's go and "pode aplicar" | none in the repository |
 
 **S1-F and S1-A integrate together** (code review CR-6). S1-F's port methods and routes don't build or pass `app`'s tests (the adapter, the `openapi.json` snapshot, the operations coverage, `NEVER_GRANTED`) without S1-A. So S1-A works on S1-F's branch, merged into its worktree, and DevOps integrates them as one merge after `backend-qa` and Code Review pass on both.
+
+**Note for UX and the frontend** (code review re-check N6): any link, unlink, confirm, reverse, update or close bumps the contract's `version`. An open form (`PATCH`) or a preview read before it gets 409 (`conflict` or `statement_changed`) on submit. Plan a message that reloads the contract or redoes the preview and lets the user retry, as on other versioned screens.
 
 **Order:** accepted ADR → in parallel S0, DBA, UX, S1-W, S1-K → S1-F → S1-A (with S1-F) → backend-qa + Code Review → S2-FE → frontend-qa → QA [Security] on the whole → release (with S1-N, once #84 Q-1 is answered) → S6.
 

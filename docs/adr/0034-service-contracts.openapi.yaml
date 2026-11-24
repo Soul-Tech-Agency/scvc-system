@@ -180,6 +180,7 @@ paths:
         - { name: ticket_id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         "204": { description: Removed. }
+        "404": { description: "not_found: no such contract in the company, or the ticket isn't linked to it" }
         "422": { description: ticket_billed }
   /service-contracts/{id}/ticket-suggestions:
     get:
@@ -192,7 +193,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/XCompanyId' }
         - { $ref: '#/components/parameters/Id' }
-        - { name: after, in: query, schema: { type: string }, description: "opaque cursor from next_cursor" }
+        - { name: after, in: query, schema: { type: string }, description: "opaque cursor from next_cursor; parsed strictly, a malformed one is 422 invalid on after, never 500" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
         "200":
@@ -253,7 +254,8 @@ paths:
                             code: { type: string, enum: [ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous], description: "ticket_moisture_ambiguous is provisional (#84 Q-2, Q-7)" }
                       billable_ticket_ids: { type: array, items: { type: string, format: uuid } }
                       total: { type: integer, description: cents }
-        "422": { description: "invalid; service_contract_closed" }
+        "404": { description: "not_found: no such contract in the company, or removed" }
+        "422": { description: "invalid (body, period); service_contract_closed. Tickets are never refused here: they are reported in flags (200)" }
   /service-statements:
     post:
       operationId: finance_service_statement_register
@@ -281,7 +283,8 @@ paths:
                 total: { type: integer, description: "the preview's total, in cents" }
       responses:
         "201": { description: The statement., content: { application/json: { schema: { $ref: '#/components/schemas/StatementBody' } } } }
-        "409": { description: statement_changed }
+        "404": { description: "not_found: no such contract in the company, or removed" }
+        "409": { description: "statement_changed: a stale contract_version (checked before the tickets) or a different total (checked after them)" }
         "422":
           description: "per ticket (error.ticket_id): ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous; service_contract_closed; invalid (category_id, issued_on)"
           content:
