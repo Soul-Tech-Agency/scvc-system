@@ -252,7 +252,7 @@ paths:
                           required: [ticket_id, code, scale_code, second_weighing_at]
                           properties:
                             ticket_id: { type: string, format: uuid }
-                            scale_code: { type: [string, "null"], description: "null for a ticket_not_linkable of another company, removed or nonexistent (D13.1)" }
+                            scale_code: { type: [string, "null"], description: "only for tickets linked to this contract; null for any other id (another company's, removed, nonexistent, not linked) (D13.1)" }
                             second_weighing_at: { type: [string, "null"], format: date-time }
                             code: { type: string, enum: [ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous], description: "ticket_moisture_ambiguous is provisional (#84 Q-2, Q-7)" }
                       billable_ticket_ids: { type: array, items: { type: string, format: uuid } }
@@ -420,6 +420,7 @@ components:
       description: Response shape; never carries a trading field.
       allOf:
         - type: object
+          required: [partner_name, product_name, harvest_name]
           properties:
             partner_name: { type: [string, "null"], description: "D13.5; null when the partner is no longer found" }
             product_name: { type: [string, "null"] }
@@ -514,7 +515,7 @@ components:
         value: { type: integer, description: "cents, half up per ticket and line" }
     Statement:
       type: object
-      required: [id, service_contract_id, partner_id, issued_on, category_id, total, status, reversed_at, title_id, title_status, title_overdue, title_next_due_on, received_amount, items, created_at]
+      required: [id, service_contract_id, partner_id, issued_on, category_id, total, status, reversed_at, title_id, title_description, title_amount, title_status, title_overdue, title_next_due_on, title_installments_count, title_has_settlements, received_amount, items, created_at]
       properties:
         id: { type: string, format: uuid }
         service_contract_id: { type: string, format: uuid }
@@ -525,16 +526,21 @@ components:
         status: { type: string, enum: [confirmed, reversed] }
         reversed_at: { type: [string, "null"], format: date-time }
         title_id: { type: [string, "null"], format: uuid, description: "null for total 0 or once reversed" }
-        title_status: { type: [string, "null"], enum: [open, partial, settled, null], description: "D13.4; null without a title" }
+        title_description: { type: [string, "null"], description: "TitleSummaryData (D13.4); every title_* field is null without a title" }
+        title_amount: { type: [integer, "null"] }
+        title_status: { type: [string, "null"], enum: [open, partial, settled, null] }
         title_overdue: { type: [boolean, "null"] }
         title_next_due_on: { type: [string, "null"], format: date }
+        title_installments_count: { type: [integer, "null"] }
+        title_has_settlements: { type: [boolean, "null"] }
         received_amount: { type: integer, description: "cents settled on its title; 0 without one" }
         items: { type: array, items: { $ref: '#/components/schemas/StatementItem' } }
         created_at: { type: string, format: date-time }
     WithdrawalWaiver:
       description: >-
         Added to the existing withdrawal get and list answers as waived_by_service_contract (ADR 0034 D13.6); null when the
-        withdrawal was not waived. The client's name is the withdrawal's producer, already in that answer.
+        withdrawal was not waived, when the caller lacks service_contract:read, and always on an assistant connection until
+        the #84 Q-4 delta (as partner_contract). The client's name is the withdrawal's producer, already in that answer.
       type: [object, "null"]
       required: [id, number]
       properties:

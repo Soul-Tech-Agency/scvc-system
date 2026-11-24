@@ -3,7 +3,8 @@
 **Status:** **proposed** (2026-11-24), for the user's approval.
 - **Reviews approved:** Code Review, QA [Security] and the Database Architect approved Delta 1 (08c942a2). Their first-round findings are folded in Delta 1 (Code Review CR-1..CR-16, security M1..M3, L1..L6, I1..I4, DBA DB-1..DB-9), and their re-check notes in Delta 2 (marked "code review re-check N-n", "security re-check N-n", "DBA re-check"). Each fix is marked where it lands.
 - **Delta 3 (2026-11-24, D13):** the read additions the screens need (design 6420ed3e, `frontend/docs/design/screens/finance/service-contract-messages.md` §4–§5). Items marked **re-check** in D13 change something the reviewers approved and need their re-check: Code Review on D13.1, D13.4, D13.5, D13.6 and D13.9; QA [Security] on D13.1, D13.4 and D13.6; the Database Architect on D13.1. The other items need none.
-- **Pending:** those re-checks, and the user's answers to #84 Q-1..Q-7 ("Questions for the user").
+- **Delta 4 (2026-11-24):** the re-checks of Delta 3 (02b793c2): QA [Security] and the Database Architect approved; Code Review asked for N1..N6, folded here (marked "code review D3 re-check N-n"), with the DBA's optional D3-2 and a security test note. Code Review re-checks this delta.
+- **Pending:** that re-check, and the user's answers to #84 Q-1..Q-7 ("Questions for the user").
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
 **User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), recorded in `docs/delivery/decisions.md`. Open with the user: **#84 Q-1..Q-7** (code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1). Nothing that depends on them is decided here: each is built provisionally as recommended, or not built, as stated where it lands.
@@ -37,7 +38,7 @@
 - **`PATCH` lines** replace the whole set: `lines`, when sent, is the full new list, with the same rules as register. It is allowed only while the contract has no `Confirmed` statement (`service_contract_billed`).
 - **`partner_id` or `product_id`** can't change while the contract has any link: 422 `service_contract_in_use` (provisional text; code review CR-14, security M2). Re-validating every linked ticket was rejected as heavier, for a change the user can make by removing the links first.
 
-**A closed contract** (designer's D-2, Delta 3; **re-check**: Code Review). `PATCH` on a closed contract changes only `number`, which the number rules let change also when closed (D4). Any other field sent is 422 `service_contract_closed`, as partner contracts refuse changes once closed (`partner_contract_closed`). The form is read-only on a closed contract. Under #84 Q-6 (b), the waiver's end date is set before closing (D13.8).
+**A closed contract** (designer's D-2, Delta 3). `PATCH` on a closed contract changes only `number`, which the number rules let change also when closed (D4). Any other field **whose value changes** is 422 `service_contract_closed`; a field echoed with its current value is accepted and changes nothing, so a form that sends the whole contract works (code review D3 re-check N4). Partner contracts refuse changes once closed the same way (`partner_contract_closed`). The form is read-only on a closed contract. Under #84 Q-6 (b), the waiver's end date is set before closing (D13.8).
 
 **Optimistic version** (ADR 0019 Note 3; code review CR-2). `ServiceContract.version` is bumped by every write that touches the contract or what hangs on it: update, close, remove, link, unlink, statement confirm and reverse. `PATCH` carries `version`, and a stale one is 409 `conflict`.
 
@@ -391,7 +392,7 @@ New tables, one nullable column, and one widened `CHECK`. Nothing existing is na
   - `ticket_id` unique;
   - foreign key `(service_contract_id, company_id)` → contracts;
   - `statement_id` nullable, foreign key `(statement_id, service_contract_id)` → `service_statements (id, service_contract_id)` (`MATCH SIMPLE`: no check while `NULL`);
-  - indexes: partial `(service_contract_id) WHERE statement_id IS NULL`, `(service_contract_id)`, and `(statement_id)`.
+  - indexes: `(service_contract_id, created_at, id)`, partial `(service_contract_id, created_at, id) WHERE statement_id IS NULL`, and `(statement_id)`. They serve the links list's sort and its `billed` filter (DBA D3-2).
 - **`service_contract_attachments`**:
   - `company_id NOT NULL`;
   - foreign key `(service_contract_id, company_id)` → contracts;
@@ -463,7 +464,9 @@ These come from the designer's list (6420ed3e, `service-contract-messages.md` §
 **D13.1 Tickets named by their scale code** (blocking). **Re-check: Code Review, QA [Security], Database Architect.**
 - `StatementItem` carries `scale_code` and `second_weighing_at`. They are **copied into `service_statement_items` at confirm**, two new `NOT NULL` columns of a new table (D10). They are not read live, so a statement keeps naming a ticket that `weighing` later removed (S10).
 - The export `itens_das_medicoes.csv` gains both. The audit's `finance.service_statement.register` snapshot of the items gains them too; neither is personal data.
-- **Preview flags** carry `scale_code` and `second_weighing_at` from `service_tickets`, **only for tickets of the company** (steps 2–5 of D3). A `ticket_not_linkable` from step 1 (another company's, removed, nonexistent) carries `null` for both, so the bodies stay identical (security L1).
+- **Preview flags** carry `scale_code` and `second_weighing_at` from `service_tickets` **only for tickets that pass D3's step 2**, that is, tickets linked to this contract, which are the client's and of the product by construction (step 3 was checked at link time, and D1 refuses a partner or product change while links exist). Steps 2–3 are where these fields can appear (code review D3 re-check N2).
+- **Every other id gets `null` for both**: another company's, removed (the company's own included), nonexistent, and a company ticket not linked to this contract (`ticket_not_linked`). So the preview shows no ticket data beyond what security I4 accepted, and the bodies of step 1 stay identical (security L1).
+- **The L1 test** covers another company's ticket (linked or not), a nonexistent id, **and the company's own removed ticket**: same code, `null` fields, identical bodies (security D3 re-check).
 - **Link and confirm 422s** keep only `ticket_id`. The screen names the ticket from the preview it already has.
 
 **D13.2 Contract `get`'s `flagged_tickets`** carry `scale_code` (from the item's copy, D13.1) and `statement_id` (the link's). Read from `finance`'s own tables. No re-check.
@@ -471,7 +474,10 @@ These come from the designer's list (6420ed3e, `service-contract-messages.md` §
 **D13.3 `billed=true|false` on `GET /service-contracts/{id}/tickets`**: `statement_id IS NOT NULL` or `IS NULL`, served by the partial index of D10. No re-check.
 
 **D13.4 A statement shows its receivable.** **Re-check: Code Review, QA [Security].**
-- `Statement` carries `title_status` (`open`, `partial`, `settled`; `null` with no title), `title_overdue`, `title_next_due_on` and `received_amount`, read in `finance` from the title found by its `origin`, as a withdrawal's answer does.
+- `Statement` reuses `TitleSummaryData` (`infra/http/common.rs`), as a withdrawal's answer does (code review D3 re-check N3):
+  - its fields are `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count` and `title_has_settlements`, all `null` without a title;
+  - the statement adds `received_amount` (cents settled on the title; 0 without one).
+- **The lookup is batched** (DBA D3-2): a list page reads its titles with one query, `origin = 'service_statement' AND origin_id = ANY($ids)`.
 - **What changes:** `service_statement:read` now shows the receivable's status and settled amount without `title:read`. The withdrawal precedent already does this, and the contract's derived `received`/`open` (D5) already showed the same totals.
 
 **D13.5 The contract list item names its partner, product and harvest.** **Re-check: Code Review.**
@@ -480,8 +486,9 @@ These come from the designer's list (6420ed3e, `service-contract-messages.md` §
 
 **D13.6 The withdrawal names the waiving contract** (AC-20, design §5). **Re-check: Code Review, QA [Security].**
 - Withdrawal `get` and `list` carry `waived_by_service_contract: { id, number } | null`, read from `finance`'s own table, a removed contract included (history).
+- **It is `null` when the caller lacks `service_contract:read`**, and always `null` on an assistant connection until the #84 Q-4 delta. This mirrors how the withdrawal answer hides `partner_contract` (`withdrawal.rs`, around lines 104–127). The fee of 0 and the status still show (code review D3 re-check N1).
 - The client's name is not added: the client is the withdrawal's producer, whose name the answer already has.
-- **What changes:** `withdrawal:read` shows a service contract's id and number without `service_contract:read`. The number is a document number, not personal data. The screen's "Ver o contrato" link shows only with `service_contract:read`.
+- **What changes:** nothing beyond `service_contract:read`. A caller with it sees the waiving contract's id and number. The screen shows "Isenta pelo contrato…" and "Ver o contrato" only when the field is set. A caller without the permission sees the fee of 0 and the status only.
 - No audit change: `withdrawal_json` already carries the id (D6). `retiradas.csv` keeps only the id.
 - The withdrawal routes are in `finance`'s main router (both company kinds). The field is always `null` for a farm, which can't have a service contract.
 
@@ -493,7 +500,14 @@ These come from the designer's list (6420ed3e, `service-contract-messages.md` §
 - Its delta is re-checked by Code Review when written.
 
 **D13.8 The waiver's own end date** (design #7). **Built only if the user answers #84 Q-6 (b).**
-- New nullable column `waives_withdrawal_fee_until DATE` on `service_contracts` (a new table, so no production data).
+- New nullable column `waives_withdrawal_fee_until DATE` on `service_contracts`.
+- **When it ships** (code review D3 re-check N5, DBA D3-1):
+  - **If #84 Q-6 is answered before release**, the column goes into migration 1, in the same release, while the table has no production rows. No backfill is needed.
+  - **If it is answered after release**, it is a later migration that changes data, so it **needs the user's explicit approval**: from then on, closed contracts with the waiver on would start waiving again. The migration:
+    1. adds the column;
+    2. backfills `waives_withdrawal_fee_until = delivery_until` where `waives_withdrawal_fee`, with a `DO` block that proves the counts (rows updated = contracts with the waiver on) and raises otherwise;
+    3. adds the `CHECK`s below;
+    4. swaps the partial index (the new one first, then the old one dropped).
 - `CHECK (waives_withdrawal_fee_until IS NULL OR waives_withdrawal_fee_until >= delivery_from)`, and set iff `waives_withdrawal_fee`.
 - The screen proposes `delivery_until` when the switch is turned on.
 - D6's lookup becomes `delivery_from ≤ withdrawn_on ≤ waives_withdrawal_fee_until`, with no `closed_at` condition. The partial index drops `closed_at IS NULL`.
@@ -501,7 +515,8 @@ These come from the designer's list (6420ed3e, `service-contract-messages.md` §
 - Audited in the contract's snapshots. `contratos_de_servico.csv` gains the column.
 - Its delta is re-checked by Code Review, QA [Security] and the Database Architect when written.
 
-**D13.9 `PATCH` on a closed contract** (designer's D-2): refused except `number` (D1). **Re-check: Code Review.**
+**D13.9 `PATCH` on a closed contract** (designer's D-2): only `number` may change; any other field whose value changes is 422 `service_contract_closed`, and echoed unchanged fields are accepted (D1).
+- **Test** (code review D3 re-check N4): on a closed contract, a `PATCH` that echoes every field unchanged and changes `number` answers 200. Changing any one other field is 422 `service_contract_closed` with that field.
 
 **D-3, unlinking** (designer's D-3): one ticket per `DELETE` in v1, as D8 has it. A bulk unlink (1 to 500 ids, all or none, one audit record) is a later addition, only if the first month shows wrong links by the dozen. No change.
 
