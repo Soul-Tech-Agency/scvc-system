@@ -502,3 +502,22 @@ All as the PO recommended (see `docs/product/features/live-cameras.md`), except:
 - **A14:** GitHub Actions on PRs to main, configured by the Architect. Fail on AGPL, GPL, SSPL. Weak copyleft (LGPL, MPL) report-only; each new one needs the user's approval.
 
 Slice 1 starts with the ADR. The user authorized pushing the spec (main) so CI can run.
+
+## 2026-11-24 — #55 ADR Q1–Q8 and license gate G1–G3 (user)
+
+Accepted as recommended: Q1 (AC-6 reworded: no browser-visible response, URL or log carries a publish credential; `cam/<id>` holds no secret), Q2 (15 min live session, renewed by the player), Q3 (`app` writes the viewer-token request record before answering), Q4 (internal route stays `Anonymous`), Q8 (Tailscale as a sidecar container next to the API on EasyPanel); G1 (b) for now: direct push to main, gate as an alert after the push; changing the gate files (`.github/`, `backend/deny.toml`) needs the user's approval and a QA [Security] review; (a) PRs with GitHub Pro/Team and a required check when there are paying customers; G2 (a) frontend allow-list like `deny.toml`, anything outside fails until the user approves it; G3 (a) 0BSD allowed in the frontend.
+Changed by the user:
+- **Q5:** approved explicitly: a daily job deletes stream events older than 90 days, keeping each camera's latest.
+- **Q6:** do not refuse cameras with audio. The media server discards audio on ingest (never recorded nor relayed), and the microphone is turned off at installation. Rejected: refuse the publish; record audio.
+- **Q7:** 512 kbps in H.265, and motion-based recording if the camera allows it. If the image is not good enough to identify, revisit the retention days or the disk size, never the bitrate. (Conflicts with the ADR's H.264-only live path; the Architect assesses.)
+Canonical: `docs/architecture/media-architecture-adr.md` (Architect updates), `docs/product/features/live-cameras.md`.
+
+## 2026-11-24 — #56 service contracts: answers S1–S19 (user)
+
+Accepted as recommended: S2, S3, S4, S8, S10–S19. Changed by the user:
+- **S1:** no price in code, seed or migration; the price is a field of the service line, filled by the user when registering the contract. Both per sack and per tonne are required. Tests use example values.
+- **S6:** the PO/dev may prepare the list of Porto Cereais tickets and withdrawals; it runs only after the user has registered the Porto contract with its price and says "pode aplicar".
+- **S7:** no automatic zero fee. A service contract option "isenta taxa de retirada" (off by default); the user turns it on for Porto Cereais.
+- **S9:** contract number, signed flag and signed-copy attachment in v1, with the same sequence and fields as purchase and sale contracts. (Those fields don't exist in this repository today; follow-up question to the user.)
+- **S5:** not answered (template left blank); asked again.
+Canonical: `docs/product/features/service-contracts.md`, finance and weighing `CLAUDE.md` (PO writes).
