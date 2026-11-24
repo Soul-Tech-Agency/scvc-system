@@ -13,7 +13,7 @@ paths:
       operationId: finance_service_contract_register
       tags: [finance]
       description: >-
-        Registers a service contract with its lines. Requires service_contract:create. Until Q-S1 is answered, number is
+        Registers a service contract with its lines. Requires service_contract:create. Until #84 Q-1 is answered, number is
         required (no suggestion). Trading fields (pricing, price_per_sack, premium, quantity, brokerage, quality_items,
         additional_buyer_ids, barter, on_fixation) are 422 invalid with the field; any other unknown field is 400.
         The company's first register also creates the categories "Receita de limpeza" and "Receita de secagem" if missing.
@@ -99,11 +99,11 @@ paths:
             schema:
               allOf:
                 - { $ref: '#/components/schemas/ServiceContractPatch' }
-                - { type: object, required: [version], properties: { version: { type: integer } } }
+                - { type: object, required: [version] }
       responses:
         "200": { description: The contract as saved., content: { application/json: { schema: { $ref: '#/components/schemas/ServiceContractBody' } } } }
         "409": { description: "conflict (stale version) or service_contract_number_in_use" }
-        "422": { description: "invalid; service_contract_billed" }
+        "422": { description: "invalid; service_contract_billed; service_contract_in_use (partner or product with links)" }
     delete:
       operationId: finance_service_contract_remove
       tags: [finance]
@@ -126,17 +126,28 @@ paths:
     get:
       operationId: finance_service_ticket_link_list
       tags: [finance]
-      description: The contract's linked tickets with their summary and statement_id. Requires service_contract:read.
+      description: The contract's linked tickets, paginated (per_page ≤ 100), with their summary, statement_id and changed_after_billing. Requires service_contract:read.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
         "200":
-          description: Links.
+          description: A page of links.
           content:
             application/json:
-              schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/ServiceTicketLink' } } } }
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ServiceTicketLink' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
     post:
       operationId: finance_service_ticket_link_register
       tags: [finance]
-      description: Links 1 to 500 tickets, all or none. Requires service_contract:update.
+      description: >-
+        Links 1 to 500 tickets, all or none; the first refused ticket answers its code with error.ticket_id. A ticket of
+        another company, linked or not, and a nonexistent id get identical ticket_not_linkable bodies (ADR 0034 D3, security L1).
+        Requires service_contract:update.
       requestBody:
         required: true
         content:
@@ -162,7 +173,7 @@ paths:
     delete:
       operationId: finance_service_ticket_link_remove
       tags: [finance]
-      description: Hard delete of the link, only while the ticket is on no confirmed statement (422 ticket_billed). Requires service_contract:update.
+      description: Hard delete of the link, only while statement_id is null (422 ticket_billed); 404 when the ticket isn't linked to this contract. Requires service_contract:update.
       parameters:
         - { $ref: '#/components/parameters/XCompanyId' }
         - { $ref: '#/components/parameters/Id' }
@@ -175,9 +186,14 @@ paths:
       operationId: finance_service_contract_ticket_suggestions
       tags: [finance]
       description: >-
-        The client's linkable inbound tickets of the product, linked to no service contract, with second_weighing_at in the
-        contract's period (Brasília dates). Changes nothing. At most 1000; truncated says if there were more. Requires service_contract:read.
-      parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
+        The client's posted inbound tickets of the product, linked to no service contract, with second_weighing_at in the
+        contract's period (Brasília dates), ordered by (second_weighing_at, id), keyset-paged (ADR 0034 D3, code review CR-1).
+        A page may hold fewer than limit; next_cursor is null only at the end. Changes nothing. Requires service_contract:read.
+      parameters:
+        - { $ref: '#/components/parameters/XCompanyId' }
+        - { $ref: '#/components/parameters/Id' }
+        - { name: after, in: query, schema: { type: string }, description: "opaque cursor from next_cursor" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
         "200":
           description: Suggestions.
@@ -185,10 +201,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data, truncated]
+                required: [data, next_cursor]
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/TicketSummary' } }
-                  truncated: { type: boolean }
+                  next_cursor: { type: [string, "null"] }
   /service-statements/preview:
     post:
       operationId: finance_service_statement_preview
@@ -207,10 +223,10 @@ paths:
               required: [service_contract_id]
               properties:
                 service_contract_id: { type: string, format: uuid }
-                ticket_ids: { type: array, items: { type: string, format: uuid } }
+                ticket_ids: { type: array, minItems: 1, maxItems: 500, items: { type: string, format: uuid } }
                 from: { type: string, format: date }
                 until: { type: string, format: date }
-              description: exactly one of ticket_ids and (from, until)
+              description: "exactly one of ticket_ids and (from, until); a period takes at most 500 tickets, then truncated is true"
       responses:
         "200":
           description: The preview.
@@ -222,8 +238,10 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [items, flagged, billable_ticket_ids, total]
+                    required: [contract_version, items, flagged, billable_ticket_ids, total, truncated]
                     properties:
+                      contract_version: { type: integer, description: "sent back on confirm; a stale one is 409 statement_changed" }
+                      truncated: { type: boolean }
                       items: { type: array, items: { $ref: '#/components/schemas/StatementItem' } }
                       flagged:
                         type: array
@@ -232,7 +250,7 @@ paths:
                           required: [ticket_id, code]
                           properties:
                             ticket_id: { type: string, format: uuid }
-                            code: { type: string, enum: [ticket_without_moisture, ticket_not_linkable, ticket_changed_after_billing] }
+                            code: { type: string, enum: [ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous], description: "ticket_moisture_ambiguous is provisional (#84 Q-2, Q-7)" }
                       billable_ticket_ids: { type: array, items: { type: string, format: uuid } }
                       total: { type: integer, description: cents }
         "422": { description: "invalid; service_contract_closed" }
@@ -241,8 +259,10 @@ paths:
       operationId: finance_service_statement_register
       tags: [finance]
       description: >-
-        Confirms a statement: recomputes, and a different total or a ticket flagged now is 409 statement_changed. In one
-        transaction: the statement, its items, the links' statement_id, and one receivable when total > 0. Requires service_statement:create.
+        Confirms a statement. Recomputes: a different total or a stale contract_version is 409 statement_changed; a ticket
+        refused now is 422 with its code and error.ticket_id. At commit: the contract's version CAS, the links' statement_id
+        (WHERE statement_id IS NULL, row count checked), the statement and items, one receivable when total > 0 (ADR 0034 D5).
+        Requires service_statement:create.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
         required: true
@@ -251,17 +271,22 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [service_contract_id, ticket_ids, issued_on, category_id, total]
+              required: [service_contract_id, contract_version, ticket_ids, issued_on, category_id, total]
               properties:
                 service_contract_id: { type: string, format: uuid }
-                ticket_ids: { type: array, minItems: 1, items: { type: string, format: uuid } }
+                contract_version: { type: integer, description: "the preview's" }
+                ticket_ids: { type: array, minItems: 1, maxItems: 500, items: { type: string, format: uuid } }
                 issued_on: { type: string, format: date, description: not in the future }
-                category_id: { type: string, format: uuid, description: an Income category }
+                category_id: { type: string, format: uuid, description: "an Income category of the company, not removed; another company's id answers as a nonexistent one" }
                 total: { type: integer, description: "the preview's total, in cents" }
       responses:
         "201": { description: The statement., content: { application/json: { schema: { $ref: '#/components/schemas/StatementBody' } } } }
         "409": { description: statement_changed }
-        "422": { description: "invalid (category_kind_mismatch on category_id, issued_on in the future); service_contract_closed" }
+        "422":
+          description: "per ticket (error.ticket_id): ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous; service_contract_closed; invalid (category_id, issued_on)"
+          content:
+            application/json:
+              example: { error: { code: ticket_without_moisture, ticket_id: "0c000000-0000-4000-8000-000000000001", message: "O ticket não tem umidade medida." } }
     get:
       operationId: finance_service_statement_list
       tags: [finance]
@@ -305,7 +330,8 @@ paths:
       parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
       responses:
         "200": { description: The statement, reversed., content: { application/json: { schema: { $ref: '#/components/schemas/StatementBody' } } } }
-        "422": { description: "title_has_settlements; invalid (already reversed)" }
+        "409": { description: "conflict (the title changed, e.g. a settlement, during the reverse)" }
+        "422": { description: "title_has_settlements; statement_reversed" }
 components:
   parameters:
     XCompanyId: { name: X-Company-Id, in: header, required: true, schema: { type: string, format: uuid } }
@@ -326,9 +352,11 @@ components:
         base_moisture: { type: [string, "null"], description: "percentage, up to 3 decimals, 0..100; required only for per_sack_per_moisture_point" }
     ServiceContractInput:
       type: object
+      additionalProperties: false
+      description: "Any undeclared field (id, company_id, version, status, closed_at, deleted_at, created_at, figures...) is 400 bad_request (ADR 0034 D1)"
       required: [number, partner_id, product_id, harvest_id, delivery_from, delivery_until, payment_modality, lines]
       properties:
-        number: { type: string, minLength: 1, maxLength: 30, description: "required until Q-S1 (no suggestion yet)" }
+        number: { type: string, minLength: 1, maxLength: 30, description: "required until #84 Q-1 (no suggestion yet)" }
         partner_id: { type: string, format: uuid }
         product_id: { type: string, format: uuid }
         harvest_id: { type: string, format: uuid }
@@ -342,10 +370,23 @@ components:
         waives_withdrawal_fee: { type: boolean, default: false }
         notes: { type: [string, "null"] }
         lines: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/ServiceLine' } }
+        pricing: { description: "trading field: present (even null) is 422 invalid" }
+        price_per_sack: { description: "trading field: present (even null) is 422 invalid" }
+        premium: { description: "trading field: present (even null) is 422 invalid" }
+        quantity: { description: "trading field: present (even null) is 422 invalid" }
+        brokerage: { description: "trading field: present (even null) is 422 invalid" }
+        quality_items: { description: "trading field: present (even null) is 422 invalid" }
+        additional_buyer_ids: { description: "trading field: present (even null) is 422 invalid" }
+        barter: { description: "trading field: present (even null) is 422 invalid" }
+        on_fixation: { description: "trading field: present (even null) is 422 invalid; payment_modality on_fixation is 422 on payment_modality" }
     ServiceContractPatch:
       type: object
-      description: Any field of ServiceContractInput; the same trading-field rule as register.
+      additionalProperties: false
+      description: >-
+        Any field of ServiceContractInput plus version; the same trading-field and unknown-field rules. lines replaces the whole
+        set. partner_id or product_id with links is 422 service_contract_in_use.
       properties:
+        version: { type: integer }
         number: { type: string }
         partner_id: { type: string, format: uuid }
         product_id: { type: string, format: uuid }
@@ -359,10 +400,36 @@ components:
         payment_due_on: { type: [string, "null"], format: date }
         waives_withdrawal_fee: { type: boolean }
         notes: { type: [string, "null"] }
-        lines: { type: array, items: { $ref: '#/components/schemas/ServiceLine' } }
+        lines: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/ServiceLine' } }
+        pricing: { description: "trading field: present (even null) is 422 invalid" }
+        price_per_sack: { description: "trading field: present (even null) is 422 invalid" }
+        premium: { description: "trading field: present (even null) is 422 invalid" }
+        quantity: { description: "trading field: present (even null) is 422 invalid" }
+        brokerage: { description: "trading field: present (even null) is 422 invalid" }
+        quality_items: { description: "trading field: present (even null) is 422 invalid" }
+        additional_buyer_ids: { description: "trading field: present (even null) is 422 invalid" }
+        barter: { description: "trading field: present (even null) is 422 invalid" }
+        on_fixation: { description: "trading field: present (even null) is 422 invalid; payment_modality on_fixation is 422 on payment_modality" }
     ServiceContract:
+      description: Response shape; never carries a trading field.
       allOf:
-        - { $ref: '#/components/schemas/ServiceContractInput' }
+        - type: object
+          required: [number, partner_id, product_id, harvest_id, estimated_quantity, delivery_from, delivery_until, billing_basis, payment_modality, payment_term_days, payment_due_on, waives_withdrawal_fee, notes, lines]
+          properties:
+            number: { type: string }
+            partner_id: { type: string, format: uuid }
+            product_id: { type: string, format: uuid }
+            harvest_id: { type: string, format: uuid }
+            estimated_quantity: { type: [integer, "null"] }
+            delivery_from: { type: string, format: date }
+            delivery_until: { type: string, format: date }
+            billing_basis: { type: string, enum: [net_before_discounts, final_after_discounts] }
+            payment_modality: { type: string, enum: [term, on_delivery] }
+            payment_term_days: { type: [integer, "null"] }
+            payment_due_on: { type: [string, "null"], format: date }
+            waives_withdrawal_fee: { type: boolean }
+            notes: { type: [string, "null"] }
+            lines: { type: array, items: { $ref: '#/components/schemas/ServiceLine' } }
         - type: object
           required: [id, version, status, closed_at, created_at, deleted_at, signed, figures]
           properties:
@@ -382,9 +449,10 @@ components:
                 received: { type: integer }
                 open: { type: integer }
                 progress: { type: [string, "null"], description: "billed_grams / estimated_quantity as a decimal string; null without an estimate" }
+            flagged_truncated: { type: boolean, description: "get only; true when more than 1000 billed links were not checked" }
             flagged_tickets:
               type: array
-              description: get only
+              description: get only; at most the first 1000 billed links are checked
               items: { type: object, properties: { ticket_id: { type: string, format: uuid }, code: { type: string, enum: [ticket_changed_after_billing] } } }
             attachments: { type: array, description: "get and write answers only; as contract attachments", items: { type: object } }
     ServiceContractBody:
@@ -403,8 +471,9 @@ components:
         moisture_values: { type: array, items: { type: string }, description: "measured_value of each discount marked moisture" }
     ServiceTicketLink:
       type: object
-      required: [id, ticket_id, statement_id, created_at, ticket]
+      required: [id, ticket_id, statement_id, changed_after_billing, created_at, ticket]
       properties:
+        changed_after_billing: { type: boolean, description: "billed tickets only (ADR 0034 D3)" }
         id: { type: string, format: uuid }
         ticket_id: { type: string, format: uuid }
         statement_id: { type: [string, "null"], format: uuid, description: the confirmed statement that billed it }
