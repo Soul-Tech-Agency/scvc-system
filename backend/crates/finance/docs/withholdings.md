@@ -96,10 +96,11 @@ The month a purchase's withholdings count in: the month the producer's NF was is
 
 | Field | Rules |
 |---|---|
-| competence | the first day of the month; set at `register`, kept while the purchase is unpriced, used when it is priced |
-| competence_source | `fiscal_invoice`, `access_key`, or `purchased_on` (see Resolving it) |
-| competence_pending | the resolved month while a move to it is held by a guard (see Moves); `None` otherwise |
-| competence_warnings | e.g. notes in different months (see Resolving it) |
+| competence | the first day of the month; per purchase, so all its taxes move together; set at `register`, resolved again while the purchase is unpriced, used when it is priced |
+| competence_source | `fiscal_invoice`, `access_key`, or `purchased_on` (see Resolving it); `document` is reserved (Pending Q-3) |
+| competence_pending | the resolved month while a move to it is not made (see Moves); `None` otherwise |
+| competence_pending_reason | `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, or `awaiting_recompute`; set exactly when `competence_pending` is |
+| competence_warnings | each a code with its months, e.g. `notes_in_different_months` (see Resolving it) |
 
 ### Resolving it
 
@@ -107,36 +108,46 @@ In this order; the first source that gives a month wins:
 
 | # | Source | `competence_source` | Month |
 |---|---|---|---|
-| a | the received invoices in `fiscal` linked to the purchase (operation `Purchase(id)`, active in `fiscal_notes`) | `fiscal_invoice` | of their `issued_on` |
-| b | the nota fiscal documents with a visible link to the purchase's producer payable (see `docs/documents.md`): the satellite's `access_key`, or a 44-digit sequence in the current version's original file name | `access_key` | the key's AAMM (positions 3 to 6) |
+| a | the received invoices active in `fiscal_notes` linked to the purchase (`operation = 'purchase'`, its id) or to its producer payable (`title_id`: the same NF reached through the account) | `fiscal_invoice` | of their `issued_on` |
+| b | the nota fiscal documents, not purged, with a visible link to the purchase's producer payable (see `docs/documents.md`): the satellite's `access_key`; when it is empty, the keys in the current version's original file name | `access_key` | the key's AAMM (positions 3 to 6) |
 | c | the purchase | `purchased_on` | of `purchased_on` |
 
 - Only the issue date counts: never the date a note was typed, uploaded, or imported.
-- A key counts only when valid (check digit and model 55, `shared_kernel::nfe::AccessKey`); an invalid one is ignored and listed in the recompute's dry run (`ignored_keys`). The original name is personal free text: read only to find the key, never logged or answered.
+- **A key in a file name** is a maximal run of exactly 44 ASCII digits, bounded by non-digits or the ends of the name: 43, 45 or 48 digits give nothing, other digits (fullwidth) are not digits, and each distinct valid run is one note. A key with an alphanumeric CNPJ is found only when typed. The original name is personal free text: read only to find the key, never logged, audited, or answered.
+- **A note counts** only when its key is valid (check digit, model 55, month 01 to 12; `shared_kernel::nfe::AccessKey`), a file-name key agrees with the typed one, and its month is plausible: not after the current month (Brasília, the injected clock) and not before `purchased_on`'s month − 12, for fiscal dates and keys alike (default, Pending Q-A4). Otherwise it is ignored, the next source is used, and the dry run lists it in `ignored_notes` (`purchase_id`, `document_id` or `invoice_id`, and the reason: `check_digit`, `model`, `month`, `conflicts_with_typed_key`, `out_of_range`). The same key through two documents, or an NF both in fiscal and as a document, counts once.
+- **Unknown issue date:** when the winning source would be (a) and an active linked fiscal note still has no `issued_on` in `fiscal_notes`, the resolution is unknown: the purchase keeps its month, nothing moves, no pending is stored (dry-run outcome `issue_date_unknown`).
 - Several notes of the winning source in different months: the earliest month wins, and the purchase carries the warning `notes_in_different_months` ("Esta compra tem notas fiscais de meses diferentes ({mm/aaaa} e {mm/aaaa}). A competência usa a mais antiga."; code and text proposed).
 - A document's typed issue date is not a source (Pending: ADR 0028 Amendment 1 put it between (a) and (b), not confirmed by the user).
 
 ### When it is resolved
 
-- At a purchase `register`, and whenever a source of it changes: an invoice linked, unlinked, changed, removed, or purged in `fiscal` (`FiscalNoteChanged`), a nota fiscal document linked, unlinked, edited, or replaced on the producer's payable. A replay of fiscal snapshots at startup never resolves it again (team default, Pending), so a release moves nothing.
+- At a purchase `register`, at an `update` of an unpriced purchase, and whenever a source of it changes, in that write's transaction: an invoice linked, unlinked, or whose status, link, or `issued_on` changed in `fiscal` (`FiscalNoteChanged`), a nota fiscal document created with a link, linked, unlinked, edited, replaced, or purged on the producer's payable. Never on a tax's update, a migration, or a read.
+- **The startup replay** of fiscal snapshots moves nothing (team default, Pending Q-1): when it changes a note's link or date and the resolved month now differs, the purchase only stores `competence_pending` with reason `awaiting_recompute`, for the owner's recompute.
+- **A canceled purchase** has its competence and source updated, with no money moved and never a pending (dry-run outcome `competence_only`); canceling a purchase clears its pending.
+- **During an apply** (see Recompute), a document link is never refused: its competence is resolved right after the apply; a purchase update, pricing, or undo inside the apply's scope waits up to 10 s and may answer 409 `conflict`.
 - At the release that adds it, every existing purchase gets the month its withholdings are in (`purchased_on`) with source `purchased_on`; nothing moves; only the owner's recompute moves history.
 
 ### Moves
 
 A purchase whose resolved month differs from its `competence` moves its `Withheld` amounts from the old month's payable to the new one's (created as in The payable to the government when missing; the old one removed at 0 without a settlement), in the transaction that resolved it. A `Reverted` withholding never moves. The guards apply only to moves; a new purchase or a pricing still grows a paid month (see The payable to the government):
 
-- **Leaving:** a move that would leave a month's payable below what was already paid on it is held. The check sums everything leaving that month in the same transaction or run, never one purchase alone.
-- **Entering:** a move into a month whose payable has a settlement is held (team default: any settlement; Pending).
-- **Held:** the change of the source is never refused (the link stays); the purchase keeps its `competence`, and `competence_pending` holds the resolved month until the owner's recompute moves it.
+One pass decides, per tax and month:
+
+- **Entering:** a move into a month whose payable has a settlement is held, `held_entering_settled` (team default: any settlement; Pending Q-4).
+- **Leaving:** for each month left, the moves out of it are taken in `(purchased_on, purchase id)` order with a running total per tax; a purchase passes when, for every tax, the month's withheld total minus the running total stays at or above what was paid on its payable and the payable's last installment can take it; otherwise it is held, `held_leaving_settled`, and skipped (later, smaller ones may still pass). Moves into that month are not counted for its leaving guard. A held purchase gives up its entry too.
+- **Emptying:** a month whose payable has a settlement and whose withheld total would end at 0 marks its leaving moves `emptying_settled_month` (held, unforced).
+- **Held:** the change of the source is never refused (the link stays); the purchase keeps its `competence`, and `competence_pending` holds the resolved month with its reason until a later resolution gives the stored month again (`pending_cleared`) or the owner's recompute moves it.
+- No unforced change ever leaves a month's withheld total below what was paid for it.
 
 ### Recompute
 
-`POST /purchase-withholdings/recompute-competence`, owner only (a member who isn't the owner, whatever his permissions, and an integration key: 403); not offered to the assistant, not even the dry run.
+`POST /purchase-withholdings/recompute-competence`, owner only (a member who isn't the owner, whatever his permissions, an integration key, and an owner through the assistant: 403); not offered to the assistant, not even the dry run. The assistant's previews of a document link or a purchase update show whether it moves the withholding or leaves it pending; it can never force. Body: `mode` (`dry_run` or `apply`), optional `from` and `to` on `purchased_on` (both or neither), optional `purchase_ids` (up to 500), `force` (default false), `note`, and, for `apply`, the dry run's `plan_digest` (contract: ADR 0028).
 
-- **Dry run** (writes nothing): per purchase whose resolved month differs from `competence`: the current and the resolved month, the source, the warnings, `ignored_keys`, each tax's amount, and the outcome (`move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`); per tax and month: the payable's total before and after, what was paid, and what would be paid above the total.
-- **Apply**: resolves again and applies every move not held in one transaction, all or nothing; held ones stay pending.
-- **Forced apply**: with a `note` (required, `invalid` on `note`; trimmed, up to 200 characters), also moves the held ones. A leaving month may then fall below what was paid on it: its payable shrinks below what was settled on it (`force_shrink`, mechanism in ADR 0028), and the payable shows the difference as paid above its total ("pago a mais"), left as is: nothing refunds it or takes it off another month. Only these payables can be paid above their total. The note goes in the run's audit record.
-- **A paid month emptied:** a move that would leave a month whose payable has a settlement with no `Withheld` amount is refused, even forced: 422 `withholding_month_emptied`, nothing written; the dry run shows it as `emptying_settled_month` (team default, Pending: the alternative is a payable of 0 marked as paid above, which needs a change to the installments' `amount > 0` CHECK).
+- **Scope:** the company's purchases with withholdings in the window, canceled ones included; up to 5.000 (else 422 `recompute_too_large`). Every one is resolved; those whose resolved month differs from `competence`, or with a pending, are answered.
+- **Dry run** (writes nothing): per purchase: the current and the resolved month, the source, the warnings, each tax's amount, and the outcome (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `pending_cleared`, `competence_only`, `issue_date_unknown`); `ignored_notes`; per tax and month: the withheld total and the payable before and after, what was paid, and the overpaid amount after; and the `plan_digest`. With `force: true` it shows the forced outcome.
+- **Apply**: plans again under the locks; a plan that differs from the dry run's digest answers 409 `recompute_plan_changed`, writing nothing. Otherwise every `move` is applied in one transaction, all or nothing; held ones store or keep their pending.
+- **Forced apply** (`force: true` with a `note`, required: `invalid` on `note`; trimmed, 1 to 200 characters, no control characters): also applies the held moves (`forced_move`). A month left may then have a withheld total below what was paid for it: the difference is the overpaid amount ("pago a mais", derived, never stored), left as is: nothing refunds it or takes it off another month. Only the monthly withheld-tax payables can have it, and only through this. What the month's payable shows is Pending (Q-A2): (a) it keeps what was paid, the withheld total and the overpaid amount beside it, and a later growth of the month first absorbs the overpaid amount; (b) it falls to the withheld total. The note goes only in the run's audit record.
+- **A paid month emptied:** with `force`, a plan holding any `emptying_settled_month` answers 422 `withholding_month_emptied` for the whole call, nothing written (team default, Pending Q-2); without force those moves are only held.
 - In production it runs only after the user's explicit "pode aplicar" on the dry run's result.
 
 ## The payable to the government
@@ -171,8 +182,9 @@ Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) a
 ## Routes
 
 - `/withholding-taxes` (the standard routes). `GET` and `PATCH /producer-withholdings/{producer_id}`: the `PATCH` takes `taxes: [{ tax_id, withheld }]`, where `withheld` is `true`, `false`, or `null` (back to the tax's default); both answer `{ producer_id, producer_name, taxes: [{ tax_id, name, rate, active, withheld_by_default, setting, withheld }] }`, one per tax not removed, where `setting` is the producer's own (`true`, `false`, or `null` for none) and `withheld` whether a new purchase of his takes the tax (`false` for an inactive one). `GET /purchase-withholdings?from=&to=` (both required) answers one row per withholding, with `purchase_id`, `purchased_on`, `producer_id`, `producer_name`, `product_id`, `product_name`, `gross_value` (the purchase's), `tax_id`, `tax_name` (the name copied on the purchase), `rate` (copied, a decimal string), `amount`, `status`, and its month's payable as `title_id` and `title_status` (`null` while the month has none), ordered newest first: `purchased_on DESC`, then the purchase's `created_at DESC, id DESC`, then `tax_name`; its `meta` adds `totals`, one per tax: `tax_id`, `name` (the tax's current name in the registry, while each row keeps the name copied on its purchase), `amount` (the `Withheld` and `Reverted` ones), and `reverted`.
-- `POST /purchases` takes `withholding_tax_ids` (optional); `PATCH /purchases/{id}` takes `withholding_tax_ids` and, with it, `installments`. A purchase carries `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value` (the sum of its withholdings' amounts, whatever their status, so a canceled purchase still shows what it had withheld), and `net_value` (the last three `null` while unpriced), and `competence`, `competence_source`, `competence_pending`, `competence_warnings` (see Competence); each row of `GET /purchase-withholdings` adds `competence` and `competence_source` (its period stays by `purchased_on`: Pending).
-- `POST /purchase-withholdings/recompute-competence`: the dry run, the apply, and the forced apply with `note` (body and answer in ADR 0028).
+- `POST /purchases` takes `withholding_tax_ids` (optional); `PATCH /purchases/{id}` takes `withholding_tax_ids` and, with it, `installments`. A purchase carries `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value` (the sum of its withholdings' amounts, whatever their status, so a canceled purchase still shows what it had withheld), and `net_value` (the last three `null` while unpriced), and `competence`, `competence_source`, `competence_pending`, `competence_pending_reason`, `competence_warnings` (see Competence); each row of `GET /purchase-withholdings` adds `competence`, `competence_source` and `competence_pending`; the list takes an optional `period=purchased_on|competence`, whose default stays `purchased_on` (Pending Q-5).
+- `POST /purchase-withholdings/recompute-competence`: the dry run, the apply, and the forced apply (`force: true` with `note`); body and answer in ADR 0028.
+- Export: `financeiro/compras.csv` adds the columns "Competência", "Origem da competência" and "Competência pendente".
 - A tax carries `payee_name` (`PartnerDirectory.names`).
 
 ## Errors
@@ -183,9 +195,11 @@ Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) a
 | `withholding_tax_inactive` | 422 | O imposto {nome} está inativo e não é retido em novas compras. | a purchase `register` naming an inactive or removed tax, or a purchase `update` adding one the purchase didn't have |
 | `withholding_tax_in_use` | 422 | Este imposto já foi retido em compras. Desative-o em vez de removê-lo. | tax `remove` of a tax some purchase withheld |
 | `withholding_month_settled` | 422 | O {imposto} de {mm/aaaa} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra. | purchase `update` lowering a month's payable below what was already paid on it |
-| `withholding_month_emptied` | 422 | O {imposto} de {mm/aaaa} já foi pago e ficaria sem nenhuma retenção. Acerte com o contador antes de mover. (proposed) | competence recompute apply, even forced, that would leave a month whose payable has a settlement with no withholding (team default, Pending) |
+| `withholding_month_emptied` | 422 | O {imposto} de {mm/aaaa} já foi pago e ficaria sem nenhuma retenção. Acerte com o contador antes de mover. (proposed) | competence recompute forced apply whose plan would leave a month whose payable has a settlement with no withheld amount (team default, Pending Q-2) |
+| `recompute_plan_changed` | 409 | Os dados mudaram desde a simulação. Simule de novo antes de aplicar. | competence recompute apply whose plan differs from the dry run's `plan_digest` |
+| `recompute_too_large` | 422 | Há compras demais para recalcular de uma vez ({n}). Informe um período menor. | competence recompute over 5.000 purchases |
 
-A forced recompute without a note is `invalid` on `note` ("Informe o motivo para mover meses já pagos.", proposed).
+A forced recompute without a note is `invalid` on `note` ("Informe o motivo para mover meses já pagos.", proposed); an apply without `plan_digest` is `invalid` on `plan_digest` ("Simule antes de aplicar.").
 
 A rate out of range or with more than 2 decimal places is `invalid` on `rate` ("Informe um percentual maior que 0 e até 100, com até 2 casas decimais."); a `due_day` outside 1 to 31 is `invalid` on `due_day` ("Informe um dia de vencimento de 1 a 31.").
 
@@ -198,4 +212,4 @@ A rate out of range or with more than 2 decimal places is `invalid` on `rate` ("
 | `finance.purchase_withholdings` | each purchase's withholdings; primary key `(purchase_id, tax_id)`; `amount` is the only nullable column |
 | `finance.monthly_withholdings` | the months; unique `(company_id, tax_id, month)` |
 
-The competence columns are additive (ADR 0028); the column `NOT NULL` comes only in the release after the one that adds and fills it (two-release rollout, `backend/docs/production-data.md`).
+The competence columns on `finance.purchases` and `finance.fiscal_notes.issued_on` are additive (ADR 0028, M-A to M-D); `NOT NULL` on `competence` and `competence_source` comes only in the next release, with the user's approval (Pending Q-A1; `backend/docs/production-data.md`). Release N is forward-fix only: a rollback after the first move is unsafe.

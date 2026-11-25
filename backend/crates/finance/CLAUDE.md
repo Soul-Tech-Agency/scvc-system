@@ -106,12 +106,15 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 ## Pending (do not implement until defined)
 
-Withholding competence (`docs/withholdings.md`, Competence; spec `withholding-competence-by-nf.md` Q-1 to Q-5). The first three are team defaults the lost build had approved: build them as written until the user answers, as the reversible default.
+Withholding competence (`docs/withholdings.md`, Competence; spec `withholding-competence-by-nf.md` Q-1 to Q-5, Q-A1, Q-A2, Q-A4; ADR 0028 Delta 1). Each is built on its default until the user answers, except Q-A2's option-specific code.
 
-- Q-1: no competence resolution on the startup replay of fiscal snapshots (nothing moves on deploy). Default: as written.
+- Q-1: the startup replay of fiscal snapshots moves nothing (it only stores `awaiting_recompute` pendings). Default: as written.
 - Q-2: emptying a paid month refused even forced (`withholding_month_emptied`), or a 0 payable marked as paid above. Default: refused.
-- Q-3: whether a document's typed issue date is a source between (a) and (b) (ADR 0028 Amendment 1). Default: not a source (the user's order).
+- Q-3: whether a document's typed issue date is a source between (a) and (b) (ADR 0028 Amendment 1). Default: not a source (the user's order); `document` reserved in the column.
 - Q-4: the entering guard: any settlement on the month's payable, or only paid in full. Default: any settlement.
-- Q-5: whether `GET /purchase-withholdings` filters its period by competence instead of `purchased_on`. Default: `purchased_on`, as today.
+- Q-5: whether `GET /purchase-withholdings` filters its period by competence instead of `purchased_on` by default. Default: `purchased_on`, with `period=competence` as an option.
+- Q-A1: `NOT NULL` on `purchases.competence` and `competence_source` in the next release (narrows existing rows: the user's approval). Default: nullable in release N, read through `COALESCE`; no `NOT NULL` migration until approved.
+- Q-A2: after a forced move out of a paid month, (a) the month's payable keeps what was paid and the overpaid amount is derived beside it (`force_shrink`), or (b) the payable falls to the withheld total (widens the installments' `settled <= amount` CHECK). Default: none; the parts both share are built, the option-specific code waits.
+- Q-A4: plausibility of a note's month: (a) between `purchased_on`'s month − 12 and the current month, else `out_of_range`; (b) also the key's issuer must be the producer or the company; (c) no bounds. Default: (a).
 
 - Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.
