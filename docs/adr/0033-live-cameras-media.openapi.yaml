@@ -15,7 +15,7 @@ paths:
       tags: [monitoring]
       description: >-
         Registers a camera of the active company and generates its publish secret, returned this once only in `publish`
-        (both URL forms, ADR 0033 D3). Requires camera:create. Assistant: closed (proposed, Q-P3).
+        (both URL forms, ADR 0033 D3). Requires camera:create. Assistant: closed (Q-P3, decided 2026-11-25).
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
         required: true
@@ -49,7 +49,7 @@ paths:
     get:
       operationId: monitoring_camera_list
       tags: [monitoring]
-      description: The company's cameras not removed, ordered by created_at DESC, id DESC. Requires camera:read. Assistant closed (proposed).
+      description: "The company's cameras not removed, ordered by created_at DESC, id DESC. Requires camera:read. Assistant read, with the member's camera:read (Q-P3, decided 2026-11-25)."
       parameters:
         - { $ref: '#/components/parameters/XCompanyId' }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -75,7 +75,7 @@ paths:
     get:
       operationId: monitoring_camera_get
       tags: [monitoring]
-      description: One camera of the company, not removed. Requires camera:read.
+      description: "One camera of the company, not removed. Requires camera:read. Assistant read (Q-P3)."
       responses:
         "200": { description: The camera., content: { application/json: { schema: { $ref: '#/components/schemas/CameraBody' } } } }
         "401": { description: unauthenticated }
