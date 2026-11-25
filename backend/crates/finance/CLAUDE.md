@@ -113,4 +113,3 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 
 1. Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.
-2. **Listing the service clients left out of the receiving capacity (#84 Q-3.1).** The exclusion itself is decided and described in `docs/receiving-capacity.md`. Open: whether the answer and the panel list what was left out (each client and product with its sacas, as the sócios are listed). Until answered, no such figure or list is built.
