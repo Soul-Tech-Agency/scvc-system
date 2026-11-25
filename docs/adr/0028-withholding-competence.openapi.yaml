@@ -1,7 +1,7 @@
 # OpenAPI 3.1 fragment for ADR 0028 (withholding competence by NF), for the backend, MSW and the MCP catalog.
 # New: POST /purchase-withholdings/recompute-competence. Deltas: purchase fields, GET /purchase-withholdings rows and period.
 # Money in cents. Synthetic ids, names and figures; pt-BR texts provisional (aligned with the PO's spec).
-# Delta 1 (2026-11-25): outcomes, pending reasons, ignored_notes, kernel 403s, list schema, consistent example.
+# Delta 2 (2026-11-25): held_installments, summary counts. Delta 1 (2026-11-25): outcomes, pending reasons, ignored_notes, kernel 403s, list schema, consistent example.
 openapi: 3.1.0
 info: { title: ADR 0028 withholding competence (fragment), version: 0.1.0 }
 paths:
@@ -43,7 +43,7 @@ paths:
                   force: false
                   applied: false
                   plan_digest: "9f2c7e0a4b1d3c5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6"
-                  summary: { moves: 1, forced: 0, held: 1, emptying: 0 }
+                  summary: { moves: 1, forced: 0, held: 1, emptying: 0, held_installments: 0, competence_only: 0, issue_date_unknown: 0, pending_cleared: 0 }
                   items:
                     - purchase_id: 01000000-0000-4000-8000-000000000001
                       purchased_on: "2026-08-29"
@@ -130,7 +130,7 @@ components:
         note: { type: [string, "null"], maxLength: 200, description: "required when force; trimmed, no control characters; personal field in the audit" }
         plan_digest: { type: [string, "null"], pattern: "^[0-9a-f]{64}$", description: "required for apply: the dry run's digest with the same scope and force" }
     CompetenceSource: { type: string, enum: [fiscal_invoice, access_key, purchased_on], description: "document is reserved (spec Q-3) and not emitted" }
-    CompetencePendingReason: { type: [string, "null"], enum: [held_leaving_settled, held_entering_settled, emptying_settled_month, awaiting_recompute, null] }
+    CompetencePendingReason: { type: [string, "null"], enum: [held_leaving_settled, held_entering_settled, held_installments, emptying_settled_month, awaiting_recompute, null] }
     CompetenceWarning:
       type: object
       required: [code, message]
@@ -148,8 +148,16 @@ components:
         plan_digest: { type: string, pattern: "^[0-9a-f]{64}$" }
         summary:
           type: object
-          required: [moves, forced, held, emptying]
-          properties: { moves: { type: integer }, forced: { type: integer }, held: { type: integer }, emptying: { type: integer } }
+          required: [moves, forced, held, emptying, held_installments, competence_only, issue_date_unknown, pending_cleared]
+          properties:
+            moves: { type: integer }
+            forced: { type: integer }
+            held: { type: integer }
+            emptying: { type: integer }
+            held_installments: { type: integer }
+            competence_only: { type: integer }
+            issue_date_unknown: { type: integer }
+            pending_cleared: { type: integer }
         items:
           type: array
           items:
@@ -170,7 +178,7 @@ components:
                   type: object
                   required: [tax_id, tax_name, amount]
                   properties: { tax_id: { type: string, format: uuid }, tax_name: { type: string }, amount: { type: integer } }
-              outcome: { type: string, enum: [move, forced_move, held_leaving_settled, held_entering_settled, emptying_settled_month, pending_cleared, competence_only, issue_date_unknown] }
+              outcome: { type: string, enum: [move, forced_move, held_leaving_settled, held_entering_settled, held_installments, emptying_settled_month, pending_cleared, competence_only, issue_date_unknown] }
         months:
           type: array
           items:

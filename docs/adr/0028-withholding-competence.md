@@ -1,6 +1,6 @@
 # ADR 0028: Withholding competence by NF (Funrural)
 
-**Status:** **proposed** (2026-11-25), with **Delta 1** (2026-11-25, end of this file), which answers the reviews of dad5944d. Where Delta 1 and D1–D11 differ, Delta 1 wins. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
+**Status:** **proposed** (2026-11-25), with **Delta 1** and **Delta 2** (2026-11-25, end of this file), which answer the reviews of dad5944d and 36f78afb. The later text wins: Delta 2 over Delta 1, and both over D1–D11. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
 
 **Sources:** only what survived.
 - `docs/delivery/decisions.md`: the user's spec (2026-11-18 ~14:10), his decision (~15:20), and two team decisions that still wait for his confirmation (2026-11-19 ~04:35 and ~07:20).
@@ -566,3 +566,164 @@ Uma nota (no fiscal, digitada ou no nome do arquivo) pode trazer um mês estranh
 - (c) Sem limites.
 
 **Recomendação: (a).** (b) protege mais, mas recusa notas emitidas por terceiros em nome do produtor (por exemplo, nota de entrada emitida pela empresa com outro CNPJ). Fica (a) até a sua resposta.
+
+## Delta 2 (2026-11-25): answers to the Code Review re-check of 36f78afb
+
+These are small edits, with no redesign. Item ids are given in brackets.
+
+### 1. The `UnitOfWork` never moves competence [H-1, M-4, I-1]
+
+- **`Changes.competence` is dropped** (this replaces Delta 1 §2's trigger list).
+  - **The `UnitOfWork` never takes lock 1** and never plans a move.
+  - Moves happen only in the documents write, in the two finance subscribers (`FiscalNoteChanged`, `WithholdingCompetenceStale`), and in the route.
+- **Pricing an unpriced purchase** (spec AC-11):
+  1. The use case resolves the competence **before** building `Changes`, through a read port `CompetenceReader::resolve(company_id, purchase_id) -> Resolution`. It reads without locks, with the same resolver and bounds.
+  2. It sets `competence`, `competence_source` and the warnings on the entity, and clears any pending.
+  3. It writes the amounts **directly into the resolved month** through `month_changes`.
+  - **This is growth, not a move.** No guard applies (spec AC-10), and nothing is written into `M` first.
+  - If a move commits in between, it bumps `purchases.version`. The optimistic write then fails, and the request answers 409 `conflict`.
+- **Register** resolves the same way: in practice `purchased_on`.
+- **Cancel** clears the pending through the entity (`Purchase::cancel_withholdings` sets `competence_pending = None`), inside the existing transaction. It takes no lock 1 and moves nothing.
+- **M-4:**
+  - F1 adds `SET LOCAL lock_timeout = '10s'` at the start of `PgUnitOfWork::apply` whenever `changes.purchases` or `changes.monthly_withholdings` is not empty.
+  - SQLSTATE 55P03 maps to 409 `conflict` through `contention_is_conflict`.
+  - There is a database test, and it is in F1's ownership.
+- **I-1:** F1 checks that `UnitOfWork` writes `changes.titles` in id order, sorting them if it doesn't. The Code Reviewer verifies this.
+
+### 2. Lock 1: shared and exclusive; subscribers never wait [M-5, L-4]
+
+**Lock 1 has two modes:**
+- **Shared** (`pg_try_advisory_xact_lock_shared`): the live paths, that is the documents write and both subscribers.
+- **Exclusive** (`pg_advisory_xact_lock`, under the 10 s `lock_timeout`): the route's apply only.
+
+Two document writes don't serialize on lock 1. They meet at the purchases, in id order.
+
+**When the lock is busy:**
+- **Documents write:** it saves without the competence step, and in the same transaction enqueues `WithholdingCompetenceStale` for the purchases it would have resolved.
+- **`FiscalNoteChanged` subscriber:**
+  - It writes the projection (DB-5) and commits.
+  - If the change is relevant, it enqueues `WithholdingCompetenceStale` in that same transaction.
+  - It never waits on lock 1.
+- **`WithholdingCompetenceStale` subscriber:** it tries lock 1 shared. If that fails, it returns an error at once, and the outbox retries with its backoff.
+
+**`WithholdingCompetenceStale` (L-4)** is a kernel event that finance publishes and finance consumes:
+
+```rust
+pub struct WithholdingCompetenceStale {
+    pub company_id: Uuid,
+    pub purchase_ids: Vec<Uuid>,
+    pub cause: String,
+    pub requested_by: Option<Uuid>,
+    pub request_id: Option<Uuid>,
+}
+```
+
+- `cause` is `document`, `fiscal_note` or `apply_busy`.
+- `purchase_ids` holds at most 500, so a larger set is split.
+- `requested_by` is the user behind the trigger, `None` for the system or an integration key. The subscriber's audit uses `Actor::system`, with `requested_by` in `after`.
+- After 10 failed attempts, the dispatcher dead-letters it.
+  - The affected purchases keep their stored month. **The dry run shows them**, because the route resolves everything in scope.
+  - The recovery is to requeue the event, or simply to run the route.
+- **The subscriber is idempotent:** resolving again gives the same result.
+
+### 3. The documents write: re-reading targets, and where its checks go [M-1, M-2]
+
+- **Lock 1's "When"** (replaces Delta 1 §1's row) covers every documents write whose visible targets, read before the transaction, include a purchase payable:
+  - create with links;
+  - link;
+  - unlink, **the purging unlink of an `outro` included**;
+  - field update;
+  - replace;
+  - the **daily purge job**, per document.
+- **Re-read under the lock (M-1):** after locking the document row, the write re-reads the document's visible targets. If a purchase payable appears that the pre-read did not cover, that purchase is not resolved in this transaction. Lock 1 may not have been taken, and purchase locks after the document row would break the order. Instead, `WithholdingCompetenceStale` is enqueued for it in the same transaction. Nothing goes silently stale.
+- **The split (M-2):** `run_competence` becomes two infra functions.
+  - **`lock_and_plan(tx, request, extra_title_ids, pending_links) -> LockedPlan`:**
+    - It takes locks 4 to 6: purchases; month rows; and **all** titles in one id-ordered `FOR UPDATE`, which includes `extra_title_ids` (the document's own target titles).
+    - It resolves with `pending_links`: the links this transaction adds or removes, so the resolution sees the in-flight state.
+    - It plans.
+    - Locks 1 to 3 are the caller's.
+  - **`write(tx, &LockedPlan)`:** purchases (with the version bump), month rows, titles, audit, events.
+- **Order inside the documents write:**
+  1. locks 1 and 2;
+  2. the document row;
+  3. `lock_and_plan`, which replaces the documents write's own title lock: its titles are in `extra_title_ids`;
+  4. the documents' existing checks and inserts: idempotency row, targets alive, the 10-link limit, the document, version, satellite, links and their audit;
+  5. `write(plan)`;
+  6. `enqueue`.
+- The route and the subscribers call `lock_and_plan`, then `write`, with nothing in between.
+- **Tests:**
+  - A database test runs a concurrent link and `purchase update` on the same purchase. Either both commit in some order, with the month consistent, or one gets 409. There is never a deadlock, and never a lost move.
+  - A second test races the purge job against a link.
+
+### 4. `force_shrink` over every installment [M-3]
+
+**Option (a)** (replaces Delta 1 §3's `force_shrink`).
+
+- **Invariant:** `P = max(W, S)`, the open amount is `max(0, W − S)`, and every installment keeps `amount ≥ max(settled, 1)`.
+- **Shrinking by `v`:**
+  1. Take `v` from the **open parts** (`amount − settled`) of **every** installment, last to first.
+  2. An installment whose open part goes to 0:
+     - with `settled > 0`: it stays at its settled amount;
+     - with `settled = 0`: it is **removed**. That is allowed only when no settlement row references it (soft-deleted and reversed ones included) and it is not the title's only installment. Removal may leave a gap in the numbers: the remaining installments keep theirs, so settlement references stay valid.
+  3. F1 tests that the title's read, settle, list and export work with a gap. If some consumer needs contiguous numbers, the CR names it, and step 4 applies to gapped titles too.
+  4. **When the open parts can't be taken off cleanly** (an installment that would reach 0 cannot be removed), the forced leave of that month is **refused for that month only**. Its items are held with the new outcome and pending reason **`held_installments`**. The owner fixes the installments by hand and runs again. The rest of the apply goes on.
+  5. Whatever is left after the open parts is the new overpaid amount `O`.
+- **DB-4 tests add:**
+  - `[#1 = 100 open, #2 = 100 settled]` shrunk by 100: #1 is removed, and `P = 100 = S`;
+  - the same, but #1 has a reversed settlement: `held_installments`;
+  - an open part spread over three installments;
+  - a single unsettled installment, emptied: `emptying_settled_month` does not apply, because nothing is paid, so the title is removed by `adjust` as today;
+  - a fully settled title: `O` grows and no installment changes.
+
+**Option (b), the mirror:**
+1. Take `v` from the open parts first, with the same removal and refusal rules.
+2. Only then lower settled installments below their settled amount, last to first, setting `overpaid_allowed`, never below 1 centavo.
+- So no open amount ever remains on a month whose total is below what was paid.
+- Invariant: `P = W` and the open amount is `max(0, W − S)`.
+
+### 5. Migration and deploy [L-1, L-2]
+
+- **M-B** starts with `LOCK TABLE finance.purchases IN SHARE ROW EXCLUSIVE MODE` under the migration's 5 s `lock_timeout`. No other writer can add or change a purchase between the `UPDATE` and the `DO` checks; the old container's writes wait a moment or fail with a conflict. The checks stay as in Delta 1 §6.
+- **Deploy mode for release N (L-2): stop, then start.**
+  - The old container must be stopped before the new one serves, so no old process writes purchases while live triggers can move months.
+  - On EasyPanel, this means turning off the zero-downtime overlap for this deploy. The user does the deploy; the Maestro gives him this condition with the release.
+  - If an overlap still happens:
+    - Purchases the old process writes get a null competence. They are read through `COALESCE`, and M-E fills them.
+    - What the old process writes always goes to the `purchased_on` month. That is wrong only for a purchase the new process already moved in the same seconds; the dry run shows such a purchase.
+
+### 6. Replay, outcomes, the clock [L-3, L-5, I-2, I-3]
+
+**Replay (L-3; rewords Delta 1 §5):** when a replayed `FiscalNoteChanged` changes a projection row, finance resolves the linked purchases again, without moving money:
+- a priced purchase with counted amounts whose resolved month differs from its stored one gets `competence_pending = resolved` with reason `awaiting_recompute`;
+- a `Canceled` purchase, or one with nothing counted, gets its competence and source updated directly (`competence_only`), with no pending;
+- an unknown issue date changes nothing.
+
+**The marks are visible (L-5):** each `awaiting_recompute` mark bumps the purchase's version, writes an audit record (`trigger: fiscal_note`, `replay: true`), and shows as the pending badge. The first restart after the release therefore produces a batch of these marks. The PO lists this so the user expects it.
+
+**Summary counts (I-2):** `summary` gains `competence_only`, `issue_date_unknown`, `pending_cleared` and `held_installments`, next to `moves`, `forced`, `held` and `emptying`.
+
+**The clock (I-3):**
+- The upper bound ("not after the current month") moves with time. A note dated next month is `out_of_range` today and valid next month.
+- Nothing triggers on the turn of a month, so such a purchase keeps its month until a later trigger or the route. The dry run always uses today's bounds.
+- This is accepted and documented in `withholdings.md`.
+
+### 7. Ownership updates
+
+| Slice | Changes |
+|---|---|
+| K | the kernel struct of §2 (`WithholdingCompetenceStale`, with its fields) |
+| F1 | `CompetenceReader` and its fake; the removal of `Changes.competence`; `lock_and_plan` and `write`; the documents-write reorder and re-read; the M-4 timeout; the I-1 check; the gap test |
+| F2 | the outcome `held_installments` in the fragment; the extra summary counts |
+
+### 8. Changes for the PO (in addition to Delta 1 §11)
+
+1. Pricing an unpriced purchase writes straight into the resolved month (growth, not a move): AC-11 wording.
+2. Cancelling a purchase clears its pending.
+3. The new outcome and pending reason `held_installments`, and the text proposed for it: "As parcelas da conta de {mm/aaaa} não permitem mover sem ajuste. Acerte as parcelas e simule de novo."
+4. Lock 1 and the `WithholdingCompetenceStale` retries: a link made during an apply is resolved a little later, never refused.
+5. The first restart after the release marks `awaiting_recompute` on purchases whose fiscal note gives another month. They show as pending, no money moves, and the audit and version change. The user should be told before the deploy.
+6. Deploy condition: stop, then start (no overlap).
+7. The bounds' drift with the clock (I-3).
+8. The summary counts of I-2.
+
+**Migration note:** M-A's CHECK on `competence_pending_reason` also accepts `held_installments`. This adds to Delta 1 §6.
