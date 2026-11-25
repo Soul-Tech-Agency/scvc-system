@@ -54,7 +54,7 @@ pub use infra::database::queries::{
     find_salary_payments_since, find_sales, find_scheduled_salary_payment_states, find_settings,
     find_title_partner_id,
 };
-pub use infra::events::{fiscal_note_subscriber, subscribers};
+pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
     ApiDoc, DocumentsApiDoc, attach_targets_router, documents_router, router, sharing_router,

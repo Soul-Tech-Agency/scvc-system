@@ -432,6 +432,13 @@ async fn seed_every_stored_value(pool: &PgPool, company: Uuid) -> Vec<Expected> 
         "Motivo da recusa",
         purchases.map(|(id, _, _, _, text)| (id, text)).to_vec(),
     ));
+    expected.push((
+        "financeiro/compras.csv",
+        "Origem da competência",
+        purchases
+            .map(|(id, _, _, _, _)| (id, "Data da compra"))
+            .to_vec(),
+    ));
 
     let sales = [
         (id(), "exit", "pending", "Saída", "Pendente"),

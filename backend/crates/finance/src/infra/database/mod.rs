@@ -4,6 +4,7 @@ pub mod brokerage_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod competence;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
@@ -117,6 +118,7 @@ pub fn repositories(pool: &PgPool) -> Repositories {
             pool.clone(),
         )),
         sharing: Arc::new(sharing_repository::PgSharingRepository::new(pool.clone())),
+        competence: Arc::new(competence::PgCompetence::new(pool.clone())),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }

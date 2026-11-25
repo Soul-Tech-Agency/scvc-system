@@ -1695,7 +1695,8 @@ const LINKS_HEADER: &str =
 const PURCHASES_HEADER: &str = "Id;Id do produtor;Id do produto;Quantidade (kg);Data da compra;\
                                 Id da safra;Id da lousa;Preço da lousa por saca;\
                                 Adicional por saca;Id do contrato;Situação;\
-                                Id do movimento do estoque;Motivo da recusa;Criada em";
+                                Id do movimento do estoque;Motivo da recusa;Criada em;\
+                                Competência;Origem da competência;Competência pendente";
 const PURCHASE_ITEMS_HEADER: &str =
     "Id da compra;Linha;Quantidade (kg);Preço por saca;Id da lousa;Valor";
 const SALES_HEADER: &str = "Id;Id do movimento;Tipo do movimento;Id do ticket;Id do comprador;\

@@ -596,6 +596,39 @@ impl Title {
         Ok(())
     }
 
+    /// ADR 0028 Delta 2 §4, option (a) (user, F-7): takes `value` off the open parts of every
+    /// installment, last to first; an installment left at 0 is removed only when nothing was
+    /// ever settled on it (`referenced` holds the numbers any settlement row names, reversed
+    /// ones included) and it is not the only one left. Returns what it could not take off (the
+    /// new overpaid amount), or an error when an installment that would reach 0 can't go.
+    pub fn force_shrink(&mut self, value: i64, referenced: &[i16]) -> Result<i64, DomainError> {
+        let mut left = value.max(0);
+        let mut installments = self.installments.clone();
+        let mut index = installments.len();
+        while index > 0 && left > 0 {
+            index -= 1;
+            let installment = &mut installments[index];
+            let take = installment.open().min(left);
+            if take == 0 {
+                continue;
+            }
+            left -= take;
+            if installment.amount - take > 0 {
+                installment.amount -= take;
+                continue;
+            }
+            if referenced.contains(&installment.number) || installments.len() == 1 {
+                return Err(DomainError::Rule {
+                    code: "held_installments",
+                    message: "As parcelas da conta não permitem mover sem ajuste.".to_string(),
+                });
+            }
+            installments.remove(index);
+        }
+        self.installments = installments;
+        Ok(left)
+    }
+
     pub fn remove(&mut self) {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(Utc::now());
@@ -1296,5 +1329,85 @@ mod tests {
             title.set_payee(Some(partner)).unwrap();
             assert_eq!(title.partner_id(), Some(partner));
         }
+    }
+
+    fn paid_payable(installments: &[(i64, i64)]) -> Title {
+        let mut title = Title::new(TitleDraft {
+            company_id: Uuid::now_v7(),
+            kind: TitleKind::Payable,
+            partner_id: Some(Uuid::now_v7()),
+            description: "Funrural retido em 09/2026",
+            category_id: Uuid::now_v7(),
+            origin: TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+            installments: installments
+                .iter()
+                .enumerate()
+                .map(|(index, (amount, _))| InstallmentDraft {
+                    due_on: date("2026-10-20") + chrono::Days::new(index as u64),
+                    amount: *amount,
+                })
+                .collect(),
+        })
+        .unwrap();
+        for (index, (_, settled)) in installments.iter().enumerate() {
+            if *settled > 0 {
+                title.settle(index as i16 + 1, *settled).unwrap();
+            }
+        }
+        title
+    }
+
+    fn shape(title: &Title) -> Vec<(i16, i64, i64)> {
+        title
+            .installments()
+            .iter()
+            .map(|installment| (installment.number(), installment.amount(), installment.settled()))
+            .collect()
+    }
+
+    #[test]
+    fn force_shrink_removes_an_open_installment_and_keeps_what_was_paid() {
+        let mut title = paid_payable(&[(100, 0), (100, 100)]);
+
+        let overpaid = title.force_shrink(100, &[2]).unwrap();
+
+        assert_eq!(overpaid, 0);
+        assert_eq!(shape(&title), [(2, 100, 100)]);
+        assert_eq!(title.amount(), title.settled());
+    }
+
+    #[test]
+    fn force_shrink_refuses_an_installment_a_reversed_settlement_names() {
+        let mut title = paid_payable(&[(100, 0), (100, 100)]);
+
+        assert!(title.force_shrink(100, &[1, 2]).is_err());
+        assert_eq!(title.amount(), 200);
+    }
+
+    #[test]
+    fn force_shrink_takes_the_open_parts_of_every_installment_last_to_first() {
+        let mut title = paid_payable(&[(100, 40), (100, 30), (100, 50)]);
+
+        let overpaid = title.force_shrink(150, &[1, 2, 3]).unwrap();
+
+        assert_eq!(overpaid, 0);
+        assert_eq!(shape(&title), [(1, 70, 40), (2, 30, 30), (3, 50, 50)]);
+    }
+
+    #[test]
+    fn force_shrink_of_a_fully_paid_title_only_grows_the_overpaid_amount() {
+        let mut title = paid_payable(&[(100, 100)]);
+
+        let overpaid = title.force_shrink(30, &[1]).unwrap();
+
+        assert_eq!(overpaid, 30);
+        assert_eq!(shape(&title), [(1, 100, 100)]);
+    }
+
+    #[test]
+    fn force_shrink_never_removes_the_only_installment() {
+        let mut title = paid_payable(&[(100, 0)]);
+
+        assert!(title.force_shrink(100, &[]).is_err());
     }
 }

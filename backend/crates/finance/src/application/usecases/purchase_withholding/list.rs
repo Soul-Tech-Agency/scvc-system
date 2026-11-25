@@ -19,6 +19,7 @@ pub struct ListPurchaseWithholdingsRequest {
     pub tax_id: Option<Uuid>,
     pub producer_id: Option<Uuid>,
     pub status: Option<String>,
+    pub period: Option<String>,
 }
 
 pub struct ListPurchaseWithholdingsResponse {
@@ -31,6 +32,14 @@ pub struct ListPurchaseWithholdingsResponse {
 pub struct ListPurchaseWithholdingsUseCase {
     repositories: Repositories,
     ports: Ports,
+}
+
+fn by_competence(value: Option<&str>) -> Result<bool, UseCaseError> {
+    match value.filter(|value| !value.is_empty()) {
+        Some("purchased_on") => Ok(false),
+        None | Some("competence") => Ok(true),
+        Some(_) => Err(invalid("period", "Período inválido.")),
+    }
 }
 
 fn listed_status(value: Option<&str>) -> Result<Option<WithholdingStatus>, UseCaseError> {
@@ -59,6 +68,7 @@ impl ListPurchaseWithholdingsUseCase {
         let page = page(request.page, request.per_page)?;
         let filter = PurchaseWithholdingFilter {
             period: DatePeriod::new(Some(request.from), Some(request.to))?,
+            by_competence: by_competence(request.period.as_deref())?,
             tax_id: request.tax_id,
             producer_id: request.producer_id,
             status: listed_status(request.status.as_deref())?,
@@ -129,6 +139,7 @@ mod tests {
             tax_id: None,
             producer_id: None,
             status: None,
+            period: None,
         }
     }
 
@@ -442,6 +453,55 @@ mod tests {
                 )
                 .await,
             Err(UseCaseError::Forbidden("purchase:read"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_period_follows_the_competence_by_default_and_rows_carry_it() {
+        use crate::enterprise::value_objects::competence::{
+            Competence, CompetenceSource, Resolution,
+        };
+
+        let kit = Kit::new();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let mut moved = purchase(&kit, "2026-09-28", std::slice::from_ref(&funrural), true);
+        moved.set_competence(Competence::resolved(&Resolution {
+            month: date("2026-10-01"),
+            source: CompetenceSource::FiscalInvoice,
+            warnings: vec![],
+            ignored: vec![],
+        }));
+        kit.store.seed(|state| state.purchases[0] = moved.clone());
+        let usecase =
+            ListPurchaseWithholdingsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let october = |period: Option<&str>| ListPurchaseWithholdingsRequest {
+            period: period.map(str::to_string),
+            ..request("2026-10-01", "2026-10-31")
+        };
+
+        let by_purchase = usecase
+            .handle(&kit.owner(), october(Some("purchased_on")))
+            .await
+            .unwrap();
+        let by_competence = usecase.handle(&kit.owner(), october(None)).await.unwrap();
+        let named = usecase
+            .handle(&kit.owner(), october(Some("competence")))
+            .await
+            .unwrap();
+        let wrong = usecase.handle(&kit.owner(), october(Some("month"))).await;
+
+        assert!(by_purchase.data.is_empty());
+        assert_eq!(by_competence.data.len(), 1);
+        assert_eq!(named.data.len(), 1);
+        assert_eq!(by_competence.data[0].competence, date("2026-10-01"));
+        assert_eq!(
+            by_competence.data[0].competence_source,
+            CompetenceSource::FiscalInvoice
+        );
+        assert_eq!(by_competence.data[0].competence_pending, None);
+        assert!(matches!(
+            wrong,
+            Err(UseCaseError::Domain(DomainError::Invalid { field: "period", .. }))
         ));
     }
 }

@@ -4,6 +4,8 @@ pub mod brokerage_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod competence_mover;
+pub mod competence_reader;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
@@ -100,6 +102,13 @@ pub struct State {
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub intercompany_payments:
         Vec<crate::enterprise::entities::intercompany_payment::IntercompanyPayment>,
+    pub competence_sources: std::collections::HashMap<
+        Uuid,
+        (
+            Vec<crate::enterprise::value_objects::competence::FiscalDate>,
+            Vec<crate::enterprise::value_objects::competence::DocumentKeys>,
+        ),
+    >,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

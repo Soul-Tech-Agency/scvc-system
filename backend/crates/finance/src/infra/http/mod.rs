@@ -84,6 +84,7 @@ pub fn router(
             plantings,
         },
         file_storage,
+        competence: Arc::new(crate::infra::database::competence::PgCompetence::new(pool.clone())),
     };
 
     Router::new()
@@ -307,6 +308,10 @@ pub fn router(
             get(withholding::producer_get).patch(withholding::producer_update),
         )
         .route("/purchase-withholdings", get(withholding::purchase_list))
+        .route(
+            "/purchase-withholdings/recompute-competence",
+            post(withholding::recompute_competence),
+        )
         .route("/commissions", get(commission::list))
         .route("/commissions/{id}", get(commission::get))
         .route("/quality-standards", get(quality_standard::list))
@@ -581,6 +586,7 @@ pub struct DocumentsApiDoc;
         withholding::producer_get,
         withholding::producer_update,
         withholding::purchase_list,
+        withholding::recompute_competence,
         commission::list,
         commission::get,
         quality_standard::list,
@@ -816,6 +822,15 @@ pub struct DocumentsApiDoc;
         withholding::WithheldTotalData,
         withholding::WithheldAmountListMeta,
         withholding::WithheldAmountListBody,
+        withholding::RecomputeCompetenceBody,
+        withholding::RecomputeAmountData,
+        withholding::RecomputeItemData,
+        withholding::RecomputeMonthData,
+        withholding::IgnoredNoteData,
+        withholding::RecomputeSummaryData,
+        withholding::RecomputeCompetenceData,
+        withholding::RecomputeCompetenceResultBody,
+        purchase::CompetenceWarningData,
         commission::CommissionData,
         commission::CommissionBody,
         commission::CommissionTotalsData,

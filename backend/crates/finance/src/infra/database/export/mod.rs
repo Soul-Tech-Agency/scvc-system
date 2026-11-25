@@ -20,6 +20,7 @@ use crate::enterprise::value_objects::calendar::format_month;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::competence::CompetenceSource;
 use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
 use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -820,6 +821,9 @@ struct PurchaseRow {
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
     created_at: DateTime<Utc>,
+    competence: NaiveDate,
+    competence_source: String,
+    competence_pending: Option<NaiveDate>,
 }
 
 async fn purchases(
@@ -841,12 +845,19 @@ async fn purchases(
         "Id do movimento do estoque",
         "Motivo da recusa",
         "Criada em",
+        "Competência",
+        "Origem da competência",
+        "Competência pendente",
     ]);
     each_row(
         conn,
         "SELECT p.id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.harvest_id,
                 s.board_price_id, s.board_price, s.premium, p.contract_id, p.status,
-                p.stock_movement_id, p.rejection_code, p.created_at
+                p.stock_movement_id, p.rejection_code, p.created_at,
+                COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
+                  AS competence,
+                COALESCE(p.competence_source, 'purchased_on') AS competence_source,
+                p.competence_pending
          FROM finance.purchases p
          LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
          WHERE p.company_id = $1 AND p.id > $2
@@ -857,6 +868,7 @@ async fn purchases(
         |row: &PurchaseRow| row.id,
         |row: PurchaseRow| {
             let status: CommercialStatus = row.status.parse().map_err(corrupt)?;
+            let source: CompetenceSource = row.competence_source.parse().map_err(corrupt)?;
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.producer_id),
@@ -877,6 +889,11 @@ async fn purchases(
                     .map(|code| CsvField::text(labels::rejection(code)))
                     .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                CsvField::text(format_month(row.competence)),
+                CsvField::text(source.label()),
+                row.competence_pending
+                    .map(|month| CsvField::text(format_month(month)))
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },

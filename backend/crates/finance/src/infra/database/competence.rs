@@ -1,0 +1,1129 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use serde_json::{Value, json};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, WithholdingCompetenceStale};
+use shared_kernel::{Caller, RepositoryError};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::monthly_withholding_repository::MonthRow;
+use super::title_repository::{TitleRow, assemble};
+use super::unit_of_work::{apply_months, enqueue, referenced_installments, withheld_total};
+use super::{conflict, corrupt};
+use crate::application::repositories::traits::competence_mover::{
+    ApplyRequest, CompetenceMover, PlanRequest, Planned, RecomputeScope, Recomputed,
+    RefreshRequest, Refreshed,
+};
+use crate::application::repositories::traits::competence_reader::CompetenceReader;
+use crate::application::repositories::traits::unit_of_work::{
+    MonthPayable, MonthlyWithholdingChange,
+};
+use crate::application::usecases::withholding::months_json;
+use crate::application::usecases::withholding_competence::{
+    CompetenceAudit, CompetenceTrigger, competence_action, plan_digest,
+};
+use crate::enterprise::entities::monthly_withholding::{
+    MonthlyWithholding, MonthlyWithholdingRecord, describe, due_date,
+};
+use crate::enterprise::value_objects::calendar::first_of_month;
+use crate::enterprise::value_objects::competence::{
+    Competence, CompetenceSource, CompetenceWarning, DocumentKeys, FiscalDate, IgnoredNote,
+    PendingCompetence, PendingReason, Resolved, WarningCode, key_month, keys_in_name, resolve,
+};
+use crate::enterprise::value_objects::competence_plan::{
+    Plan, PlanMode, PlanMonth, PlanPurchase, plan,
+};
+
+const BATCH: usize = 500;
+pub(super) const MAX_SCOPE: i64 = 5_000;
+
+type Sources = HashMap<Uuid, (Vec<FiscalDate>, Vec<DocumentKeys>)>;
+
+fn bad(message: &str) -> RepositoryError {
+    corrupt(shared_kernel::DomainError::Invalid {
+        field: "competence",
+        message: message.to_string(),
+    })
+}
+
+pub(super) fn warnings_json(warnings: &[CompetenceWarning]) -> Value {
+    json!(
+        warnings
+            .iter()
+            .map(|warning| json!({
+                "code": warning.code().as_str(),
+                "months": warning.months(),
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn warnings_of(value: &Value) -> Result<Vec<CompetenceWarning>, RepositoryError> {
+    let Some(items) = value.as_array() else {
+        return Err(bad("Avisos da competência inválidos."));
+    };
+    items
+        .iter()
+        .map(|item| {
+            let code = item
+                .get("code")
+                .and_then(Value::as_str)
+                .and_then(WarningCode::from_text)
+                .ok_or_else(|| bad("Aviso da competência inválido."))?;
+            let months: Vec<NaiveDate> = serde_json::from_value(
+                item.get("months").cloned().unwrap_or(Value::Array(vec![])),
+            )
+            .map_err(|_| bad("Meses do aviso inválidos."))?;
+            Ok(CompetenceWarning::new(code, &months))
+        })
+        .collect()
+}
+
+pub(super) fn competence_of(
+    month: NaiveDate,
+    source: &str,
+    pending: Option<NaiveDate>,
+    reason: Option<&str>,
+    warnings: &Value,
+) -> Result<Competence, RepositoryError> {
+    let pending = match (pending, reason) {
+        (Some(month), Some(reason)) => Some(
+            PendingCompetence::new(month, reason.parse::<PendingReason>().map_err(corrupt)?)
+                .map_err(corrupt)?,
+        ),
+        _ => None,
+    };
+    Competence::restore(
+        month,
+        source.parse::<CompetenceSource>().map_err(corrupt)?,
+        pending,
+        warnings_of(warnings)?,
+    )
+    .map_err(corrupt)
+}
+
+
+
+
+pub(super) async fn try_lock_shared(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock_shared(
+           hashtextextended('finance-wh-competence:' || $1::text, 0))",
+    )
+    .bind(company_id)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+async fn lock_exclusive(conn: &mut PgConnection, company_id: Uuid) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('finance-wh-competence:' || $1::text, 0))",
+    )
+    .bind(company_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The purchases whose producer payable is among the titles.
+pub(super) async fn purchases_behind_titles(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+) -> Result<Vec<Uuid>, RepositoryError> {
+    if title_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT origin_id FROM finance.titles
+         WHERE company_id = $1 AND id = ANY($2) AND origin = 'purchase' AND origin_id IS NOT NULL
+         ORDER BY origin_id",
+    )
+    .bind(company_id)
+    .bind(title_ids)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The purchases behind the document's visible links (its links to their producer payables).
+pub(super) async fn purchases_of_document(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    document_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT t.origin_id FROM finance.document_visible_links l
+         JOIN finance.titles t ON t.id = l.owner_title_id AND t.company_id = l.company_id
+         WHERE l.company_id = $1 AND l.document_id = $2 AND t.origin = 'purchase'
+           AND t.origin_id IS NOT NULL
+         ORDER BY t.origin_id",
+    )
+    .bind(company_id)
+    .bind(document_id)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The titles a document's targets name (a settlement's title included).
+pub(super) async fn titles_of_targets(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+    settlement_ids: &[Uuid],
+) -> Result<Vec<Uuid>, RepositoryError> {
+    let mut ids = title_ids.to_vec();
+    if !settlement_ids.is_empty() {
+        ids.extend(
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT title_id FROM finance.settlements WHERE company_id = $1 AND id = ANY($2)",
+            )
+            .bind(company_id)
+            .bind(settlement_ids)
+            .fetch_all(&mut *conn)
+            .await?,
+        );
+    }
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
+#[derive(sqlx::FromRow)]
+struct FiscalRow {
+    purchase_id: Uuid,
+    invoice_id: Uuid,
+    issued_on: Option<NaiveDate>,
+}
+
+#[derive(sqlx::FromRow)]
+struct DocumentRow {
+    purchase_id: Uuid,
+    document_id: Uuid,
+    access_key: Option<String>,
+    original_name: Option<String>,
+    issued_on: Option<NaiveDate>,
+}
+
+/// Every source of the purchases (ADR 0028 D2 and the user's F-3), always filtered by company.
+/// The original name is read only to find a key: never logged, audited, or answered.
+async fn sources(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    purchase_ids: &[Uuid],
+) -> Result<Sources, RepositoryError> {
+    let mut found: Sources = HashMap::new();
+    for batch in purchase_ids.chunks(BATCH) {
+        for row in sqlx::query_as::<_, FiscalRow>(
+            "SELECT DISTINCT p.id AS purchase_id, fn.invoice_id, fn.issued_on
+             FROM finance.purchases p
+             JOIN finance.fiscal_notes fn
+               ON fn.company_id = p.company_id AND fn.direction = 'received'
+              AND fn.status = 'active'
+              AND ((fn.operation = 'purchase' AND fn.operation_id = p.id)
+                OR fn.title_id IN (
+                  SELECT t.id FROM finance.titles t
+                  WHERE t.company_id = p.company_id AND t.origin = 'purchase'
+                    AND t.origin_id = p.id AND t.deleted_at IS NULL))
+             WHERE p.company_id = $1 AND p.id = ANY($2)
+             ORDER BY p.id, fn.invoice_id",
+        )
+        .bind(company_id)
+        .bind(batch)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            found.entry(row.purchase_id).or_default().0.push(FiscalDate {
+                invoice_id: row.invoice_id,
+                issued_on: row.issued_on,
+            });
+        }
+        for row in sqlx::query_as::<_, DocumentRow>(
+            "SELECT DISTINCT t.origin_id AS purchase_id, d.id AS document_id, di.access_key,
+                    v.original_name, di.issued_on
+             FROM finance.titles t
+             JOIN finance.document_visible_links l
+               ON l.owner_title_id = t.id AND l.company_id = t.company_id
+             JOIN finance.documents d
+               ON d.id = l.document_id AND d.doc_type = 'nota_fiscal' AND d.purged_at IS NULL
+             LEFT JOIN finance.document_invoices di ON di.document_id = d.id
+             LEFT JOIN finance.document_versions v
+               ON v.document_id = d.id AND v.superseded_at IS NULL AND v.purged_at IS NULL
+             WHERE t.company_id = $1 AND t.origin = 'purchase' AND t.origin_id = ANY($2)
+               AND t.deleted_at IS NULL
+             ORDER BY t.origin_id, d.id",
+        )
+        .bind(company_id)
+        .bind(batch)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            found.entry(row.purchase_id).or_default().1.push(DocumentKeys {
+                document_id: row.document_id,
+                typed_key: row.access_key,
+                original_name: row.original_name,
+                issued_on: row.issued_on,
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// What a documents write is about to store, before it is written (Delta 3 §1).
+#[derive(Debug, Default, Clone)]
+pub(super) struct Incoming {
+    pub keys: Vec<String>,
+    pub names: Vec<String>,
+    pub issued_on: Vec<NaiveDate>,
+}
+
+/// Delta 4 §1: the union of every month any source gives the purchases, before and after
+/// this write, plus their purchase months. Unvalidated: a superset is only more locks.
+async fn candidate_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    purchase_ids: &[Uuid],
+    incoming: &Incoming,
+) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+    let mut months = BTreeSet::new();
+    for (fiscal, documents) in sources(conn, company_id, purchase_ids).await?.values() {
+        months.extend(fiscal.iter().filter_map(|note| note.issued_on).map(first_of_month));
+        for document in documents {
+            months.extend(document.typed_key.as_deref().and_then(key_month));
+            if let Some(name) = document.original_name.as_deref() {
+                months.extend(keys_in_name(name).into_iter().filter_map(key_month));
+            }
+            months.extend(document.issued_on.map(first_of_month));
+        }
+    }
+    months.extend(incoming.keys.iter().filter_map(|key| key_month(key)));
+    for name in &incoming.names {
+        months.extend(keys_in_name(name).into_iter().filter_map(key_month));
+    }
+    months.extend(incoming.issued_on.iter().copied().map(first_of_month));
+    let purchased: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT DISTINCT date_trunc('month', purchased_on::timestamp)::date
+         FROM finance.purchases WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(purchase_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    months.extend(purchased);
+    Ok(months)
+}
+
+#[derive(sqlx::FromRow)]
+struct PurchaseRow {
+    id: Uuid,
+    producer_id: Uuid,
+    purchased_on: NaiveDate,
+    status: String,
+    version: i64,
+    competence: NaiveDate,
+    competence_source: String,
+    competence_pending: Option<NaiveDate>,
+    competence_pending_reason: Option<String>,
+    competence_warnings: Value,
+}
+
+#[derive(sqlx::FromRow)]
+struct WithholdingRow {
+    purchase_id: Uuid,
+    tax_id: Uuid,
+    amount: Option<i64>,
+    status: String,
+}
+
+struct LockedPurchase {
+    id: Uuid,
+    producer_id: Uuid,
+    purchased_on: NaiveDate,
+    canceled: bool,
+    version: i64,
+    competence: Competence,
+    counted: Vec<(Uuid, i64)>,
+    taxes: Vec<Uuid>,
+}
+
+/// Locks 4 to 6 taken (or, for the dry run, the same rows read in one snapshot).
+pub(super) struct Locked {
+    company_id: Uuid,
+    purchases: Vec<LockedPurchase>,
+    months: BTreeSet<NaiveDate>,
+}
+
+impl Locked {
+    pub(super) fn purchase_ids(&self) -> Vec<Uuid> {
+        self.purchases.iter().map(|purchase| purchase.id).collect()
+    }
+}
+
+async fn load_purchases(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    purchase_ids: &[Uuid],
+    for_update: bool,
+) -> Result<Vec<LockedPurchase>, RepositoryError> {
+    let mut found = Vec::new();
+    let query = if for_update {
+        "SELECT id, producer_id, purchased_on, status, version,
+                COALESCE(competence, date_trunc('month', purchased_on::timestamp)::date)
+                  AS competence,
+                COALESCE(competence_source, 'purchased_on') AS competence_source,
+                competence_pending, competence_pending_reason, competence_warnings
+         FROM finance.purchases WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY id FOR UPDATE"
+    } else {
+        "SELECT id, producer_id, purchased_on, status, version,
+                COALESCE(competence, date_trunc('month', purchased_on::timestamp)::date)
+                  AS competence,
+                COALESCE(competence_source, 'purchased_on') AS competence_source,
+                competence_pending, competence_pending_reason, competence_warnings
+         FROM finance.purchases WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY id"
+    };
+    for batch in purchase_ids.chunks(BATCH) {
+        let rows = sqlx::query_as::<_, PurchaseRow>(query)
+            .bind(company_id)
+            .bind(batch)
+            .fetch_all(&mut *conn)
+            .await?;
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let mut withholdings: HashMap<Uuid, Vec<WithholdingRow>> = HashMap::new();
+        for row in sqlx::query_as::<_, WithholdingRow>(
+            "SELECT purchase_id, tax_id, amount, status FROM finance.purchase_withholdings
+             WHERE purchase_id = ANY($1) ORDER BY purchase_id, tax_id",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            withholdings.entry(row.purchase_id).or_default().push(row);
+        }
+        for row in rows {
+            let own = withholdings.remove(&row.id).unwrap_or_default();
+            found.push(LockedPurchase {
+                id: row.id,
+                producer_id: row.producer_id,
+                purchased_on: row.purchased_on,
+                canceled: row.status == "canceled",
+                version: row.version,
+                competence: competence_of(
+                    row.competence,
+                    &row.competence_source,
+                    row.competence_pending,
+                    row.competence_pending_reason.as_deref(),
+                    &row.competence_warnings,
+                )?,
+                counted: own
+                    .iter()
+                    .filter(|withholding| withholding.status == "withheld")
+                    .filter_map(|withholding| Some((withholding.tax_id, withholding.amount?)))
+                    .filter(|(_, amount)| *amount > 0)
+                    .collect(),
+                taxes: own.iter().map(|withholding| withholding.tax_id).collect(),
+            });
+        }
+    }
+    found.sort_by_key(|purchase| purchase.id);
+    Ok(found)
+}
+
+async fn lock(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    purchase_ids: &[Uuid],
+    candidates: &BTreeSet<NaiveDate>,
+    extra_title_ids: &[Uuid],
+    for_update: bool,
+) -> Result<Locked, RepositoryError> {
+    let purchases = load_purchases(conn, company_id, purchase_ids, for_update).await?;
+    let mut months = candidates.clone();
+    months.extend(purchases.iter().map(|purchase| purchase.competence.month()));
+    let mut taxes: Vec<Uuid> = purchases
+        .iter()
+        .flat_map(|purchase| purchase.taxes.iter().copied())
+        .collect();
+    taxes.sort();
+    taxes.dedup();
+    if for_update {
+        let mut keys_tax = Vec::new();
+        let mut keys_month = Vec::new();
+        for tax_id in &taxes {
+            for month in &months {
+                keys_tax.push(*tax_id);
+                keys_month.push(*month);
+            }
+        }
+        let month_ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT m.id FROM finance.monthly_withholdings m
+             JOIN unnest($2::uuid[], $3::date[]) AS k (tax_id, month)
+               ON k.tax_id = m.tax_id AND k.month = m.month
+             WHERE m.company_id = $1
+             ORDER BY m.id
+             FOR UPDATE OF m",
+        )
+        .bind(company_id)
+        .bind(&keys_tax)
+        .bind(&keys_month)
+        .fetch_all(&mut *conn)
+        .await?;
+        sqlx::query(
+            "SELECT id FROM finance.titles
+             WHERE company_id = $1 AND (id = ANY($2)
+               OR (origin = 'monthly_withholding' AND origin_id = ANY($3) AND deleted_at IS NULL))
+             ORDER BY id FOR UPDATE",
+        )
+        .bind(company_id)
+        .bind(extra_title_ids)
+        .bind(&month_ids)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(Locked {
+        company_id,
+        purchases,
+        months,
+    })
+}
+
+pub(super) struct LockedPlan {
+    pub plan: Plan,
+    pub ignored: Vec<(Uuid, IgnoredNote)>,
+    pub stale: Vec<Uuid>,
+    producers: HashMap<Uuid, Uuid>,
+    versions: HashMap<Uuid, i64>,
+}
+
+async fn month_inputs(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    keys: &BTreeSet<(Uuid, NaiveDate)>,
+) -> Result<Vec<PlanMonth>, RepositoryError> {
+    let mut inputs = Vec::with_capacity(keys.len());
+    for (tax_id, month) in keys {
+        let withheld = withheld_total(conn, company_id, *tax_id, *month).await?;
+        let rows = sqlx::query_as::<_, TitleRow>(
+            "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
+                    t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version,
+                    t.created_at, t.deleted_at
+             FROM finance.titles t
+             JOIN finance.monthly_withholdings m
+               ON m.id = t.origin_id AND m.company_id = t.company_id
+             WHERE t.company_id = $1 AND t.origin = 'monthly_withholding'
+               AND t.deleted_at IS NULL AND m.tax_id = $2 AND m.month = $3",
+        )
+        .bind(company_id)
+        .bind(tax_id)
+        .bind(month)
+        .fetch_all(&mut *conn)
+        .await?;
+        let payable = assemble(conn, rows).await?.into_iter().next();
+        let referenced = match &payable {
+            Some(title) => referenced_installments(conn, title.id()).await?,
+            None => Vec::new(),
+        };
+        inputs.push(PlanMonth {
+            tax_id: *tax_id,
+            month: *month,
+            withheld,
+            payable,
+            referenced,
+        });
+    }
+    Ok(inputs)
+}
+
+/// Delta 3 §1 step 4: resolves inside the transaction, so it sees this transaction's own
+/// writes. A purchase whose month to move into was not locked is left out and goes stale.
+async fn plan_locked(
+    conn: &mut PgConnection,
+    locked: &Locked,
+    mode: PlanMode,
+    today: NaiveDate,
+) -> Result<LockedPlan, RepositoryError> {
+    let ids = locked.purchase_ids();
+    let mut found = sources(conn, locked.company_id, &ids).await?;
+    let mut inputs = Vec::new();
+    let mut stale = Vec::new();
+    let mut ignored = Vec::new();
+    let mut keys: BTreeSet<(Uuid, NaiveDate)> = BTreeSet::new();
+    for purchase in &locked.purchases {
+        let (fiscal, documents) = found.remove(&purchase.id).unwrap_or_default();
+        let resolved = resolve(purchase.purchased_on, today, &fiscal, &documents);
+        ignored.extend(resolved.ignored().iter().map(|note| (purchase.id, *note)));
+        if let Resolved::Known(resolution) = &resolved
+            && !locked.months.contains(&resolution.month)
+        {
+            stale.push(purchase.id);
+            continue;
+        }
+        if let Some(resolution) = resolved.resolution() {
+            for (tax_id, _) in &purchase.counted {
+                keys.insert((*tax_id, purchase.competence.month()));
+                keys.insert((*tax_id, resolution.month));
+            }
+        }
+        inputs.push(PlanPurchase {
+            id: purchase.id,
+            producer_id: purchase.producer_id,
+            purchased_on: purchase.purchased_on,
+            canceled: purchase.canceled,
+            stored: purchase.competence.clone(),
+            resolved,
+            counted: purchase.counted.clone(),
+        });
+    }
+    let months = month_inputs(conn, locked.company_id, &keys).await?;
+    Ok(LockedPlan {
+        plan: plan(&inputs, &months, mode),
+        ignored,
+        stale,
+        producers: locked
+            .purchases
+            .iter()
+            .map(|purchase| (purchase.id, purchase.producer_id))
+            .collect(),
+        versions: locked
+            .purchases
+            .iter()
+            .map(|purchase| (purchase.id, purchase.version))
+            .collect(),
+    })
+}
+
+#[derive(sqlx::FromRow)]
+struct TaxRow {
+    id: Uuid,
+    name: String,
+    payee_id: Uuid,
+    due_day: i16,
+}
+
+async fn withheld_tax_category(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM finance.categories
+         WHERE company_id = $1 AND system_key = 'withheld_tax' AND deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+async fn month_rows(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    keys: &BTreeSet<(Uuid, NaiveDate)>,
+) -> Result<HashMap<(Uuid, NaiveDate), MonthlyWithholding>, RepositoryError> {
+    let taxes: Vec<Uuid> = keys.iter().map(|(tax_id, _)| *tax_id).collect();
+    let months: Vec<NaiveDate> = keys.iter().map(|(_, month)| *month).collect();
+    Ok(sqlx::query_as::<_, MonthRow>(
+        "SELECT m.id, m.company_id, m.tax_id, m.month, m.payee_id, m.due_on
+         FROM finance.monthly_withholdings m
+         JOIN unnest($2::uuid[], $3::date[]) AS k (tax_id, month)
+           ON k.tax_id = m.tax_id AND k.month = m.month
+         WHERE m.company_id = $1",
+    )
+    .bind(company_id)
+    .bind(&taxes)
+    .bind(&months)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(MonthRow::into_month)
+    .map(|month| ((month.tax_id(), month.month()), month))
+    .collect())
+}
+
+/// Writes the plan: the purchases (each with its version bump), the month rows and payables,
+/// and one audit record per purchase changed. Returns false, writing nothing, when a new month
+/// payable is needed and the company has no `Impostos retidos` category yet.
+async fn write(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    planned: &LockedPlan,
+    audit: &CompetenceAudit,
+    category_id: Option<Uuid>,
+) -> Result<bool, RepositoryError> {
+    let moving: Vec<_> = planned.plan.items.iter().filter(|item| item.moves_money()).collect();
+    let mut keys: BTreeSet<(Uuid, NaiveDate)> = BTreeSet::new();
+    let mut tax_ids: BTreeSet<Uuid> = BTreeSet::new();
+    for item in &moving {
+        for (tax_id, _) in &item.amounts {
+            tax_ids.insert(*tax_id);
+            keys.insert((*tax_id, item.competence));
+            if let Some(resolved) = item.resolved {
+                keys.insert((*tax_id, resolved));
+            }
+        }
+    }
+    let category_id = match category_id {
+        Some(id) => Some(id),
+        None if moving.is_empty() => None,
+        None => withheld_tax_category(conn, company_id).await?,
+    };
+    if !moving.is_empty() && category_id.is_none() {
+        return Ok(false);
+    }
+    let ids: Vec<Uuid> = tax_ids.iter().copied().collect();
+    let taxes: HashMap<Uuid, TaxRow> = sqlx::query_as::<_, TaxRow>(
+        "SELECT id, name, payee_id, due_day FROM finance.withholding_taxes
+         WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.id, row))
+    .collect();
+    let existing = month_rows(conn, company_id, &keys).await?;
+    let month_of = |tax_id: Uuid, month: NaiveDate| -> Result<MonthlyWithholding, RepositoryError> {
+        if let Some(found) = existing.get(&(tax_id, month)) {
+            return Ok(*found);
+        }
+        let tax = taxes.get(&tax_id).ok_or_else(|| conflict("withholding_taxes"))?;
+        Ok(MonthlyWithholding::restore(MonthlyWithholdingRecord {
+            id: Uuid::now_v7(),
+            company_id,
+            tax_id,
+            month,
+            payee_id: tax.payee_id,
+            due_on: due_date(month, tax.due_day),
+        }))
+    };
+    let mut created: HashMap<(Uuid, NaiveDate), MonthlyWithholding> = HashMap::new();
+    let mut per_item: BTreeMap<Uuid, Vec<MonthlyWithholdingChange>> = BTreeMap::new();
+    for item in &moving {
+        let Some(target) = item.resolved else {
+            continue;
+        };
+        for (tax_id, amount) in &item.amounts {
+            let tax = taxes.get(tax_id).ok_or_else(|| conflict("withholding_taxes"))?;
+            for (month, delta) in [(item.competence, -amount), (target, *amount)] {
+                let row = match created.get(&(*tax_id, month)) {
+                    Some(row) => *row,
+                    None => {
+                        let row = month_of(*tax_id, month)?;
+                        created.insert((*tax_id, month), row);
+                        row
+                    }
+                };
+                per_item.entry(item.purchase_id).or_default().push(MonthlyWithholdingChange {
+                    month: row,
+                    delta,
+                    payable: category_id.filter(|_| delta > 0).map(|category_id| MonthPayable {
+                        description: describe(&tax.name, month),
+                        category_id,
+                    }),
+                });
+            }
+        }
+    }
+    for item in planned.plan.changed() {
+        let Some(after) = &item.after else {
+            continue;
+        };
+        let version = planned
+            .versions
+            .get(&item.purchase_id)
+            .copied()
+            .ok_or_else(|| conflict("purchases"))?;
+        let pending = after.pending();
+        let updated = sqlx::query(
+            "UPDATE finance.purchases
+             SET competence = $4, competence_source = $5, competence_pending = $6,
+                 competence_pending_reason = $7, competence_warnings = $8,
+                 version = version + 1
+             WHERE id = $1 AND company_id = $2 AND version = $3",
+        )
+        .bind(item.purchase_id)
+        .bind(company_id)
+        .bind(version)
+        .bind(after.month())
+        .bind(after.source().as_str())
+        .bind(pending.map(|pending| pending.month()))
+        .bind(pending.map(|pending| pending.reason().as_str()))
+        .bind(warnings_json(after.warnings()))
+        .execute(&mut *conn)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(conflict("purchases"));
+        }
+    }
+    let changes: Vec<MonthlyWithholdingChange> = per_item.values().flatten().cloned().collect();
+    apply_months(conn, &changes, audit.forced).await?;
+    let mut actions: Vec<ActionPerformed> = Vec::new();
+    for item in planned.plan.changed() {
+        let months = per_item.get(&item.purchase_id).cloned().unwrap_or_default();
+        let mut subjects: Vec<Uuid> = planned
+            .producers
+            .get(&item.purchase_id)
+            .copied()
+            .into_iter()
+            .chain(months.iter().map(|change| change.month.payee_id()))
+            .collect();
+        subjects.sort();
+        subjects.dedup();
+        actions.extend(competence_action(audit, item, months_json(&months), subjects));
+    }
+    if !actions.is_empty() {
+        enqueue(conn, &actions, &[]).await?;
+    }
+    Ok(true)
+}
+
+/// Enqueues `WithholdingCompetenceStale` for purchases this transaction could not resolve,
+/// in batches of 500 (Delta 2 §2).
+pub(super) async fn enqueue_stale(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    company_id: Uuid,
+    purchase_ids: &[Uuid],
+    cause: &str,
+    replay: bool,
+) -> Result<(), RepositoryError> {
+    let mut ids = purchase_ids.to_vec();
+    ids.sort();
+    ids.dedup();
+    let events: Vec<EventEnvelope> = ids
+        .chunks(WithholdingCompetenceStale::MAX_PURCHASES)
+        .map(|batch| {
+            EventEnvelope::new(
+                caller,
+                &WithholdingCompetenceStale {
+                    company_id,
+                    purchase_ids: batch.to_vec(),
+                    cause: cause.to_string(),
+                    requested_by: caller.user_id(),
+                    request_id: caller.request_id(),
+                    replay,
+                },
+            )
+        })
+        .collect();
+    if events.is_empty() {
+        return Ok(());
+    }
+    enqueue(conn, &[], &events).await
+}
+
+/// A live trigger (documents write, the two subscribers): locks 4 to 6, plans, writes, and
+/// sends what it could not resolve to `WithholdingCompetenceStale`. Locks 0 to 3 are the
+/// caller's; lock 1 is already held (shared).
+pub(super) struct Live {
+    locked: Locked,
+}
+
+impl Live {
+    pub(super) async fn lock(
+        conn: &mut PgConnection,
+        company_id: Uuid,
+        purchase_ids: &[Uuid],
+        incoming: &Incoming,
+        extra_title_ids: &[Uuid],
+    ) -> Result<Self, RepositoryError> {
+        let candidates = candidate_months(conn, company_id, purchase_ids, incoming).await?;
+        Ok(Self {
+            locked: lock(conn, company_id, purchase_ids, &candidates, extra_title_ids, true).await?,
+        })
+    }
+
+    pub(super) fn covers(&self, purchase_id: Uuid) -> bool {
+        self.locked.purchases.iter().any(|purchase| purchase.id == purchase_id)
+    }
+
+    pub(super) async fn finish(
+        self,
+        conn: &mut PgConnection,
+        audit: &CompetenceAudit,
+        mode: PlanMode,
+        category_id: Option<Uuid>,
+        late: &[Uuid],
+        today: NaiveDate,
+    ) -> Result<(), RepositoryError> {
+        let company_id = self.locked.company_id;
+        let planned = plan_locked(conn, &self.locked, mode, today).await?;
+        let mut stale: Vec<Uuid> = planned.stale.clone();
+        stale.extend(late.iter().copied().filter(|id| !self.covers(*id)));
+        if !write(conn, company_id, &planned, audit, category_id).await? {
+            stale.extend(self.locked.purchase_ids());
+        }
+        enqueue_stale(
+            conn,
+            &audit.caller,
+            company_id,
+            &stale,
+            audit.trigger.as_str(),
+            audit.replay,
+        )
+        .await
+    }
+}
+
+pub struct PgCompetence {
+    pool: PgPool,
+}
+
+impl PgCompetence {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CompetenceReader for PgCompetence {
+    async fn resolve(
+        &self,
+        company_id: Uuid,
+        purchase_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<Resolved, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let purchased_on: NaiveDate = sqlx::query_scalar(
+            "SELECT purchased_on FROM finance.purchases WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company_id)
+        .bind(purchase_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| conflict("purchases"))?;
+        let (fiscal, documents) = sources(&mut conn, company_id, &[purchase_id])
+            .await?
+            .remove(&purchase_id)
+            .unwrap_or_default();
+        Ok(resolve(purchased_on, today, &fiscal, &documents))
+    }
+}
+
+async fn scope_ids(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    scope: &RecomputeScope,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT p.id FROM finance.purchases p
+         WHERE p.company_id = $1
+           AND ($2::date IS NULL OR p.purchased_on >= $2)
+           AND ($3::date IS NULL OR p.purchased_on <= $3)
+           AND (cardinality($4::uuid[]) = 0 OR p.id = ANY($4))
+           AND EXISTS (SELECT 1 FROM finance.purchase_withholdings w WHERE w.purchase_id = p.id)
+         ORDER BY p.id",
+    )
+    .bind(company_id)
+    .bind(scope.from)
+    .bind(scope.to)
+    .bind(&scope.purchase_ids)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+async fn scope_count(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    scope: &RecomputeScope,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM finance.purchases p
+         WHERE p.company_id = $1
+           AND ($2::date IS NULL OR p.purchased_on >= $2)
+           AND ($3::date IS NULL OR p.purchased_on <= $3)
+           AND (cardinality($4::uuid[]) = 0 OR p.id = ANY($4))
+           AND EXISTS (SELECT 1 FROM finance.purchase_withholdings w WHERE w.purchase_id = p.id)",
+    )
+    .bind(company_id)
+    .bind(scope.from)
+    .bind(scope.to)
+    .bind(&scope.purchase_ids)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+async fn all_named_exist(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    scope: &RecomputeScope,
+) -> Result<bool, RepositoryError> {
+    if scope.purchase_ids.is_empty() {
+        return Ok(true);
+    }
+    let found: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.purchases WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(&scope.purchase_ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(found == scope.purchase_ids.len() as i64)
+}
+
+/// The route's candidate months: every month the scope resolves to, read before the locks.
+async fn resolved_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    ids: &[Uuid],
+    today: NaiveDate,
+) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+    let purchases = load_purchases(conn, company_id, ids, false).await?;
+    let mut found = sources(conn, company_id, ids).await?;
+    Ok(purchases
+        .iter()
+        .filter_map(|purchase| {
+            let (fiscal, documents) = found.remove(&purchase.id).unwrap_or_default();
+            resolve(purchase.purchased_on, today, &fiscal, &documents)
+                .resolution()
+                .map(|resolution| resolution.month)
+        })
+        .collect())
+}
+
+enum Scoped {
+    Ids(Vec<Uuid>),
+    Refused(Recomputed),
+}
+
+async fn scoped(
+    conn: &mut PgConnection,
+    request: &PlanRequest,
+) -> Result<Scoped, RepositoryError> {
+    if !all_named_exist(conn, request.company_id, &request.scope).await? {
+        return Ok(Scoped::Refused(Recomputed::NotFound));
+    }
+    let count = scope_count(conn, request.company_id, &request.scope).await?;
+    if count > MAX_SCOPE {
+        return Ok(Scoped::Refused(Recomputed::TooLarge(count)));
+    }
+    Ok(Scoped::Ids(scope_ids(conn, request.company_id, &request.scope).await?))
+}
+
+fn mode_of(request: &PlanRequest) -> PlanMode {
+    PlanMode::Recompute {
+        force: request.force,
+    }
+}
+
+#[async_trait]
+impl CompetenceMover for PgCompetence {
+    async fn dry_run(&self, request: &PlanRequest) -> Result<Recomputed, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SET LOCAL statement_timeout = '60s'")
+            .execute(&mut *tx)
+            .await?;
+        let ids = match scoped(&mut tx, request).await? {
+            Scoped::Ids(ids) => ids,
+            Scoped::Refused(refused) => return Ok(refused),
+        };
+        let candidates = resolved_months(&mut tx, request.company_id, &ids, request.today).await?;
+        let locked = lock(&mut tx, request.company_id, &ids, &candidates, &[], false).await?;
+        let planned = plan_locked(&mut tx, &locked, mode_of(request), request.today).await?;
+        tx.rollback().await?;
+        Ok(Recomputed::Planned(Planned {
+            digest: plan_digest(request, &planned.plan),
+            plan: planned.plan,
+            ignored: planned.ignored,
+        }))
+    }
+
+    async fn apply(&self, request: &ApplyRequest) -> Result<Recomputed, RepositoryError> {
+        let plan_request = &request.plan;
+        let company_id = plan_request.company_id;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SET LOCAL statement_timeout = '60s'")
+            .execute(&mut *tx)
+            .await?;
+        lock_exclusive(&mut tx, company_id).await?;
+        let ids = match scoped(&mut tx, plan_request).await? {
+            Scoped::Ids(ids) => ids,
+            Scoped::Refused(refused) => return Ok(refused),
+        };
+        let candidates = resolved_months(&mut tx, company_id, &ids, plan_request.today).await?;
+        let locked = lock(&mut tx, company_id, &ids, &candidates, &[], true).await?;
+        let planned = plan_locked(&mut tx, &locked, mode_of(plan_request), plan_request.today).await?;
+        let digest = plan_digest(plan_request, &planned.plan);
+        if digest != request.plan_digest || !planned.stale.is_empty() {
+            return Ok(Recomputed::PlanChanged);
+        }
+        let audit = CompetenceAudit {
+            caller: request.actor.caller().clone(),
+            company_id,
+            assistant_connection_id: request.actor.caller().assistant_connection_id(),
+            trigger: CompetenceTrigger::Recompute,
+            run_id: Some(request.run_id),
+            forced: plan_request.force,
+            replay: false,
+            requested_by: None,
+        };
+        if !write(&mut tx, company_id, &planned, &audit, Some(request.category_id)).await? {
+            return Err(conflict("categories"));
+        }
+        let run = crate::application::usecases::withholding_competence::recompute::run_action(
+            &request.actor,
+            request,
+            &planned.plan,
+        );
+        enqueue(&mut tx, &[run], &[]).await?;
+        tx.commit().await?;
+        Ok(Recomputed::Planned(Planned {
+            digest,
+            plan: planned.plan,
+            ignored: planned.ignored,
+        }))
+    }
+
+    async fn refresh(&self, request: &RefreshRequest) -> Result<Refreshed, RepositoryError> {
+        let company_id = request.actor.company_id();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        if !try_lock_shared(&mut tx, company_id).await? {
+            return Ok(Refreshed::Busy);
+        }
+        let live = Live::lock(&mut tx, company_id, &request.purchase_ids, &Incoming::default(), &[])
+            .await?;
+        let audit = CompetenceAudit {
+            caller: request.actor.caller().clone(),
+            company_id,
+            assistant_connection_id: None,
+            trigger: if request.replay {
+                CompetenceTrigger::FiscalNote
+            } else {
+                CompetenceTrigger::Document
+            },
+            run_id: None,
+            forced: false,
+            replay: request.replay,
+            requested_by: request.requested_by,
+        };
+        let mode = if request.replay {
+            PlanMode::Replay
+        } else {
+            PlanMode::Live
+        };
+        live.finish(
+            &mut tx,
+            &audit,
+            mode,
+            Some(request.category_id),
+            &[],
+            request.today,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Refreshed::Done)
+    }
+}

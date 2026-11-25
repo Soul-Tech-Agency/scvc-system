@@ -20,6 +20,7 @@ use crate::application::usecases::purchase::update::{
     UpdatePurchaseRequest, UpdatePurchaseUseCase,
 };
 use crate::application::usecases::purchase::{ContractInput, SpotPriceInput};
+use crate::enterprise::value_objects::competence::CompetenceWarning;
 use crate::enterprise::entities::purchase::Purchase;
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
@@ -181,7 +182,38 @@ pub struct PurchaseData {
     title: TitleSummaryData,
     #[schema(required = true)]
     commission: Option<DeliveryCommissionData>,
+    #[schema(example = "2026-10-01")]
+    competence: NaiveDate,
+    #[schema(example = "fiscal_invoice")]
+    competence_source: String,
+    #[schema(required = true, example = "2026-11-01")]
+    competence_pending: Option<NaiveDate>,
+    #[schema(required = true, example = "held_leaving_settled")]
+    competence_pending_reason: Option<String>,
+    competence_warnings: Vec<CompetenceWarningData>,
     created_at: DateTime<Utc>,
+}
+
+/// A note about how the competence was resolved, with its pt-BR text (ADR 0028 Delta 1 §6).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CompetenceWarningData {
+    #[schema(example = "notes_in_different_months")]
+    code: String,
+    months: Vec<NaiveDate>,
+    #[schema(
+        example = "Esta compra tem notas fiscais de meses diferentes (09/2026 e 10/2026). A competência usa a mais antiga."
+    )]
+    message: String,
+}
+
+impl CompetenceWarningData {
+    pub fn of(warning: &CompetenceWarning) -> Self {
+        Self {
+            code: warning.code().as_str().to_string(),
+            months: warning.months().to_vec(),
+            message: warning.message(),
+        }
+    }
 }
 
 impl PurchaseData {
@@ -240,6 +272,19 @@ impl PurchaseData {
             net_value: purchase.net_value(),
             title: TitleSummaryData::from_labels(labels, purchase.id()),
             commission: DeliveryCommissionData::of(labels, purchase.id()),
+            competence: purchase.competence().month(),
+            competence_source: purchase.competence().source().as_str().to_string(),
+            competence_pending: purchase.competence().pending().map(|pending| pending.month()),
+            competence_pending_reason: purchase
+                .competence()
+                .pending()
+                .map(|pending| pending.reason().as_str().to_string()),
+            competence_warnings: purchase
+                .competence()
+                .warnings()
+                .iter()
+                .map(CompetenceWarningData::of)
+                .collect(),
             created_at: purchase.created_at(),
         }
     }

@@ -22,7 +22,9 @@ use crate::application::usecases::{
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::competence::{Competence, Resolved};
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -158,6 +160,16 @@ impl UpdatePurchaseUseCase {
         if !unchanged && payable.as_ref().is_some_and(Title::has_settlements) {
             return Err(title_has_settlements().into());
         }
+        if !unchanged
+            && stored.status() == CommercialStatus::Pending
+            && let Resolved::Known(resolution) = self
+                .repositories
+                .competence
+                .resolve(actor.company_id(), stored.id(), today())
+                .await?
+        {
+            purchase.set_competence(Competence::resolved(&resolution));
+        }
 
         let (title, deltas) = if unchanged {
             (None, Vec::new())
@@ -185,7 +197,13 @@ impl UpdatePurchaseUseCase {
 
         if purchase != stored || title.is_some() {
             let months =
-                month_changes(&self.repositories, actor, purchase.purchased_on(), &deltas).await?;
+                month_changes(
+                &self.repositories,
+                actor,
+                purchase.competence().month(),
+                &deltas,
+            )
+            .await?;
             let mut books = Vec::new();
             if let Some(contract) = &contract {
                 books.extend(
@@ -604,6 +622,72 @@ mod tests {
         assert_eq!(priced.withholdings()[0].amount(), Some(9_780));
         assert_eq!(kit.payable_of(priced.id()).amount(), 590_220);
         assert_eq!(kit.month_payables()[0].amount(), 9_780);
+    }
+
+    #[tokio::test]
+    async fn pricing_a_purchase_linked_to_an_april_note_writes_straight_into_april() {
+        use crate::enterprise::value_objects::competence::{CompetenceSource, FiscalDate};
+
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        registered(&kit, "2026-03-10", None, None).await;
+        settle(&kit, kit.month_payables()[0].clone(), 48_900);
+        let mut purchase = pending(&kit, Some(kit.harvest.id));
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        kit.store.seed(|state| {
+            state.purchases.retain(|stored| stored.id() != purchase.id());
+            state.purchases.push(purchase.clone());
+            state.competence_sources.insert(
+                purchase.id(),
+                (
+                    vec![FiscalDate {
+                        invoice_id: Uuid::now_v7(),
+                        issued_on: Some(date("2026-04-02")),
+                    }],
+                    vec![],
+                ),
+            );
+        });
+
+        let priced = update(
+            &kit,
+            UpdatePurchaseRequest {
+                id: purchase.id(),
+                spot_price: Some(SpotPriceInput {
+                    board_price_id: None,
+                    premium: None,
+                }),
+                ..UpdatePurchaseRequest::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(priced.competence().month(), date("2026-04-01"));
+        assert_eq!(
+            priced.competence().source(),
+            CompetenceSource::FiscalInvoice
+        );
+        let rows: Vec<(chrono::NaiveDate, Uuid)> = kit
+            .store
+            .state()
+            .monthly_withholdings
+            .iter()
+            .map(|month| (month.month(), month.id()))
+            .collect();
+        let payables = kit.month_payables();
+        let months: Vec<(chrono::NaiveDate, i64)> = rows
+            .into_iter()
+            .map(|(month, id)| {
+                let amount = payables
+                    .iter()
+                    .find(|title| title.origin() == TitleOrigin::MonthlyWithholding(id))
+                    .map_or(0, Title::amount);
+                (month, amount)
+            })
+            .collect();
+        assert!(months.contains(&(date("2026-03-01"), 48_900)), "{months:?}");
+        assert!(months.contains(&(date("2026-04-01"), 9_780)), "{months:?}");
     }
 
     #[tokio::test]

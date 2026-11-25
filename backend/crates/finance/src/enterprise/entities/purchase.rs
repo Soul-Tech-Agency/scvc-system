@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::money::{cents, value_of};
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
@@ -203,6 +204,7 @@ pub struct Purchase {
     status: CommercialStatus,
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
+    competence: Competence,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -231,6 +233,7 @@ pub struct PurchaseRecord {
     pub status: CommercialStatus,
     pub stock_movement_id: Option<Uuid>,
     pub rejection_code: Option<String>,
+    pub competence: Competence,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -269,6 +272,7 @@ impl Purchase {
             status: CommercialStatus::Pending,
             stock_movement_id: None,
             rejection_code: None,
+            competence: Competence::of_purchase(draft.purchased_on),
             version: 0,
             created_at: shared_kernel::now(),
         })
@@ -297,6 +301,7 @@ impl Purchase {
             status: record.status,
             stock_movement_id: record.stock_movement_id,
             rejection_code: record.rejection_code,
+            competence: record.competence,
             version: record.version,
             created_at: record.created_at,
         })
@@ -356,6 +361,14 @@ impl Purchase {
 
     pub fn version(&self) -> i64 {
         self.version
+    }
+
+    pub fn competence(&self) -> &Competence {
+        &self.competence
+    }
+
+    pub fn set_competence(&mut self, competence: Competence) {
+        self.competence = competence;
     }
 
     #[cfg(test)]
@@ -460,6 +473,7 @@ impl Purchase {
     }
 
     pub fn cancel_withholdings(&mut self, reverted: &[Uuid]) {
+        self.competence = self.competence.without_pending();
         for withholding in &mut self.withholdings {
             if withholding.status != WithholdingStatus::Withheld {
                 continue;
@@ -919,5 +933,41 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_new_purchase_counts_in_its_purchase_month() {
+        use crate::enterprise::value_objects::competence::CompetenceSource;
+
+        let purchase = purchase(1_000);
+
+        assert_eq!(purchase.competence().month(), "2026-03-01".parse().unwrap());
+        assert_eq!(purchase.competence().source(), CompetenceSource::PurchasedOn);
+        assert_eq!(purchase.competence().pending(), None);
+    }
+
+    #[test]
+    fn canceling_the_withholdings_clears_a_pending_competence() {
+        use crate::enterprise::value_objects::competence::{
+            CompetenceSource, PendingReason, Resolution,
+        };
+
+        let mut purchase = priced_at_60(10);
+        purchase.withhold(&[tax("Funrural", 163)]).unwrap();
+        let resolution = Resolution {
+            month: "2026-04-01".parse().unwrap(),
+            source: CompetenceSource::AccessKey,
+            warnings: vec![],
+            ignored: vec![],
+        };
+        let held = purchase
+            .competence()
+            .held(&resolution, PendingReason::HeldLeavingSettled);
+        purchase.set_competence(held);
+
+        purchase.cancel_withholdings(&[]);
+
+        assert_eq!(purchase.competence().pending(), None);
+        assert_eq!(purchase.competence().month(), "2026-03-01".parse().unwrap());
     }
 }

@@ -219,6 +219,7 @@ fn subscribers(
         gateways.file_storage.clone(),
     ));
     subscribers.push(finance::fiscal_note_subscriber(pool.clone()));
+    subscribers.push(finance::withholding_competence_subscriber(pool.clone()));
     subscribers.extend(fiscal::subscribers(
         pool.clone(),
         gateways.file_storage.clone(),
