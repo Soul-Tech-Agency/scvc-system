@@ -684,8 +684,11 @@ mod tests {
             title
         };
 
-        assert_eq!(settle_to(&paid, 130.max(150), &[1]), Some(150));
-        assert_eq!(settle_to(&paid, 180.max(150), &[1]), Some(180));
+        let settled = paid.settled();
+        let target = |withheld_after: i64| withheld_after.max(settled);
+
+        assert_eq!(settle_to(&paid, target(100 + 30), &[1]), Some(150));
+        assert_eq!(settle_to(&paid, target(100 + 80), &[1]), Some(180));
     }
 
     #[test]

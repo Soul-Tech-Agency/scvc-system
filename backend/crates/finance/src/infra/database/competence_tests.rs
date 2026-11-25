@@ -794,3 +794,74 @@ async fn the_withheld_list_follows_the_stored_competence(pool: PgPool) {
     assert!(by_competence.items[0].title_id.is_some());
     assert!(by_purchase.items.is_empty());
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_link_racing_a_purchase_update_never_deadlocks_and_keeps_the_months_consistent(
+    pool: PgPool,
+) {
+    use crate::application::usecases::purchase::update::{
+        UpdatePurchaseRequest, UpdatePurchaseUseCase,
+    };
+
+    let case = Case::new(&pool).await;
+    let owner = case.docs.owner();
+    let updater =
+        UpdatePurchaseUseCase::new(case.docs.repositories.clone(), case.docs.kit.ports.clone());
+    for round in 0..4 {
+        let purchase = case.purchase("2026-09-28").await;
+        let key = nfe_key("2610", "55");
+        let marker = format!("{key}-{round}");
+        let payable = case.payable_of(&purchase).await;
+        let link = case.docs.create(
+            &owner,
+            crate::application::usecases::document::create::CreateForm {
+                fields: fields(&[("access_key", &key)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(payable)])
+            },
+            pdf(&marker),
+        );
+        let update = updater.handle(
+            &owner,
+            UpdatePurchaseRequest {
+                id: purchase.id(),
+                withholding_tax_ids: Some(vec![]),
+                ..UpdatePurchaseRequest::default()
+            },
+        );
+        let (linked, updated) = tokio::join!(link, update);
+        for result in [linked.err(), updated.err()].into_iter().flatten() {
+            assert!(
+                matches!(
+                    result,
+                    shared_kernel::UseCaseError::Repository(
+                        shared_kernel::RepositoryError::Conflict(_)
+                    ) | shared_kernel::UseCaseError::Domain(
+                        shared_kernel::DomainError::Rule { .. }
+                    )
+                ),
+                "{result:?}"
+            );
+        }
+        sqlx::query("DELETE FROM finance.document_invoices")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let inconsistent: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.monthly_withholdings m
+         LEFT JOIN finance.titles t ON t.origin = 'monthly_withholding' AND t.origin_id = m.id
+           AND t.deleted_at IS NULL
+         LEFT JOIN LATERAL (SELECT COALESCE(SUM(amount), 0)::bigint AS amount
+                            FROM finance.installments WHERE title_id = t.id) i ON true
+         WHERE COALESCE(i.amount, 0) <> (
+           SELECT COALESCE(SUM(w.amount), 0) FROM finance.purchase_withholdings w
+           JOIN finance.purchases p ON p.id = w.purchase_id
+           WHERE w.tax_id = m.tax_id AND w.status IN ('withheld', 'reverted')
+             AND w.amount IS NOT NULL AND p.competence = m.month)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(inconsistent, 0);
+}
