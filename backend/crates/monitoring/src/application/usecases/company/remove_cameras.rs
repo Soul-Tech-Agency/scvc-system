@@ -54,14 +54,16 @@ impl RemoveCompanyCamerasUseCase {
             return Ok(RemoveCompanyCamerasResponse { data: ids });
         }
 
-        let action = ActionPerformed::new(
-            actor,
-            "monitoring.company_removed",
-            "company",
-            actor.company_id(),
-        )
-        .after(json!({ "cameras": ids.len() }));
-        let processed = self
+        let action = |removed: u64| {
+            ActionPerformed::new(
+                actor,
+                "monitoring.company_removed",
+                "company",
+                actor.company_id(),
+            )
+            .after(json!({ "cameras": removed }))
+        };
+        let removed = self
             .camera_repository
             .remove_all(
                 actor.company_id(),
@@ -71,7 +73,7 @@ impl RemoveCompanyCamerasUseCase {
                 &request.inbox,
             )
             .await?;
-        if !processed {
+        if removed.is_none() {
             return Ok(RemoveCompanyCamerasResponse { data: Vec::new() });
         }
 
@@ -196,7 +198,10 @@ mod tests {
             .await
             .unwrap();
         repository
-            .register(&camera(company_id, "Silo"), &repository.actions()[0])
+            .register(
+                &camera(company_id, "Silo"),
+                &repository.actions()[0].clone(),
+            )
             .await
             .unwrap();
         let again = usecase

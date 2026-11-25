@@ -10,6 +10,7 @@ use crate::application::usecases::fixtures::{
     READER_TOKEN, REMUX_SECRET, camera, secret, viewer_key,
 };
 use crate::application::usecases::viewer_token::ViewerClaims;
+use crate::enterprise::entities::camera::Camera;
 use crate::enterprise::value_objects::stream_event_kind::StreamEventKind;
 
 const CAMERA_IP: &str = "198.51.100.20";

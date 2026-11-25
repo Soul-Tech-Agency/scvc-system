@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{INBOX, corrupt, latest_rejection_of, latest_state};
 use crate::application::repositories::traits::camera_repository::{
-    CameraRepository, CompanyCounts,
+    CameraCredential, CameraRepository, CompanyCounts, CompanyRemovedAction,
 };
 use crate::enterprise::entities::camera::{Camera, CameraRecord};
 use crate::enterprise::value_objects::camera_stream::{
@@ -111,6 +111,19 @@ impl CameraRow {
     }
 }
 
+async fn finish(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    rows_affected: u64,
+    action: &ActionPerformed,
+) -> Result<(), RepositoryError> {
+    if rows_affected != 1 {
+        return Err(RepositoryError::Conflict("monitoring.cameras".to_string()));
+    }
+    outbox::enqueue(&mut tx, action, &[]).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub struct PgCameraRepository {
     pool: PgPool,
 }
@@ -140,13 +153,23 @@ impl CameraRepository for PgCameraRepository {
         .transpose()
     }
 
-    async fn find_any(&self, id: Uuid) -> Result<Option<Camera>, RepositoryError> {
-        sqlx::query_as::<_, CameraRow>(concat!(select_cameras!(), " WHERE c.id = $1"))
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(CameraRow::into_camera)
-            .transpose()
+    async fn find_credential(&self, id: Uuid) -> Result<Option<CameraCredential>, RepositoryError> {
+        let row: Option<(Uuid, Uuid, String, bool)> = sqlx::query_as(
+            "SELECT id, company_id, publish_secret_hash, deleted_at IS NOT NULL
+             FROM monitoring.cameras WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|(id, company_id, hash, removed)| {
+            Ok(CameraCredential {
+                id,
+                company_id,
+                publish_secret_hash: PublishSecretHash::restore(&hash).map_err(corrupt)?,
+                removed,
+            })
+        })
+        .transpose()
     }
 
     async fn list(
@@ -225,12 +248,14 @@ impl CameraRepository for PgCameraRepository {
         Ok(())
     }
 
-    async fn save(&self, camera: &Camera, action: &ActionPerformed) -> Result<(), RepositoryError> {
+    async fn update(
+        &self,
+        camera: &Camera,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let updated = sqlx::query(
-            "UPDATE monitoring.cameras
-             SET name = $3, location = $4, retention_days = $5, publish_secret_hash = $6,
-                 secret_rotated_at = $7, deleted_at = $8
+            "UPDATE monitoring.cameras SET name = $3, location = $4, retention_days = $5
              WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
         )
         .bind(camera.id())
@@ -238,17 +263,49 @@ impl CameraRepository for PgCameraRepository {
         .bind(camera.name())
         .bind(camera.location())
         .bind(camera.retention_days())
+        .execute(&mut *tx)
+        .await?;
+        finish(tx, updated.rows_affected(), action).await
+    }
+
+    async fn rotate_key(
+        &self,
+        camera: &Camera,
+        previous_hash: &PublishSecretHash,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE monitoring.cameras SET publish_secret_hash = $3, secret_rotated_at = $4
+             WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+               AND publish_secret_hash = $5",
+        )
+        .bind(camera.id())
+        .bind(camera.company_id())
         .bind(camera.publish_secret_hash().as_str())
         .bind(camera.secret_rotated_at())
+        .bind(previous_hash.as_str())
+        .execute(&mut *tx)
+        .await?;
+        finish(tx, updated.rows_affected(), action).await
+    }
+
+    async fn remove(
+        &self,
+        camera: &Camera,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE monitoring.cameras SET deleted_at = $3
+             WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(camera.id())
+        .bind(camera.company_id())
         .bind(camera.deleted_at())
         .execute(&mut *tx)
         .await?;
-        if updated.rows_affected() != 1 {
-            return Err(RepositoryError::Conflict("monitoring.cameras".to_string()));
-        }
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await?;
-        Ok(())
+        finish(tx, updated.rows_affected(), action).await
     }
 
     async fn active_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
@@ -266,12 +323,12 @@ impl CameraRepository for PgCameraRepository {
         company_id: Uuid,
         ids: &[Uuid],
         removed_at: DateTime<Utc>,
-        action: &ActionPerformed,
+        action: &CompanyRemovedAction<'_>,
         entry: &InboxEntry,
-    ) -> Result<bool, RepositoryError> {
+    ) -> Result<Option<u64>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
-            return Ok(false);
+            return Ok(None);
         }
         let removed = sqlx::query(
             "UPDATE monitoring.cameras SET deleted_at = $3
@@ -282,11 +339,12 @@ impl CameraRepository for PgCameraRepository {
         .bind(removed_at)
         .execute(&mut *tx)
         .await?;
-        if removed.rows_affected() > 0 {
-            outbox::enqueue(&mut tx, action, &[]).await?;
+        let removed = removed.rows_affected();
+        if removed > 0 {
+            outbox::enqueue(&mut tx, &action(removed), &[]).await?;
         }
         tx.commit().await?;
-        Ok(true)
+        Ok(Some(removed))
     }
 
     async fn counts_of_company(&self, company_id: Uuid) -> Result<CompanyCounts, RepositoryError> {
@@ -410,18 +468,14 @@ mod tests {
                 .unwrap(),
             None
         );
-        assert_eq!(
-            repository.find_any(stored.id()).await.unwrap(),
-            Some(stored.clone())
-        );
-        assert!(
-            repository
-                .find_any(stored.id())
-                .await
-                .unwrap()
-                .unwrap()
-                .credential_matches(secret(5).as_str())
-        );
+        let credential = repository
+            .find_credential(stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(credential.company_id, company_id);
+        assert!(!credential.removed);
+        assert!(credential.matches(secret(5).as_str()));
         assert_eq!(outbox_actions(&pool).await.len(), 1);
     }
 
@@ -443,7 +497,7 @@ mod tests {
         }
         removed.remove(now);
         repository
-            .save(&removed, &action(removed.id()))
+            .remove(&removed, &action(removed.id()))
             .await
             .unwrap();
 
@@ -463,11 +517,11 @@ mod tests {
         );
         assert!(
             repository
-                .find_any(removed.id())
+                .find_credential(removed.id())
                 .await
                 .unwrap()
                 .unwrap()
-                .is_removed()
+                .removed
         );
     }
 
@@ -508,7 +562,10 @@ mod tests {
             .unwrap();
 
         first.remove(shared_kernel::now());
-        repository.save(&first, &action(first.id())).await.unwrap();
+        repository
+            .remove(&first, &action(first.id()))
+            .await
+            .unwrap();
         assert!(
             !repository
                 .name_taken(company_id, "Portaria", None)
@@ -522,7 +579,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn save_changes_a_camera_not_removed_of_its_company_only(pool: PgPool) {
+    async fn update_changes_only_the_names_location_and_retention(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgCameraRepository::new(pool.clone());
         let company_id = Uuid::now_v7();
@@ -533,10 +590,10 @@ mod tests {
             .unwrap();
         stored.rename("Entrada").unwrap();
         stored.relocate(None).unwrap();
-        stored.rotate_key(&secret(6), shared_kernel::now());
+        stored.keep_recordings_for(3).unwrap();
 
         repository
-            .save(&stored, &action(stored.id()))
+            .update(&stored, &action(stored.id()))
             .await
             .unwrap();
 
@@ -546,16 +603,129 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(saved, stored);
-        assert!(saved.credential_matches(secret(6).as_str()));
-        stored.remove(shared_kernel::now());
+        assert!(saved.credential_matches(secret(5).as_str()));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stale_update_after_a_rotation_does_not_revert_the_secret(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCameraRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stored = camera(company_id, "Portaria", shared_kernel::now());
         repository
-            .save(&stored, &action(stored.id()))
+            .register(&stored, &action(stored.id()))
             .await
             .unwrap();
+        let mut stale = repository
+            .find_by_id(company_id, stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut rotated = stale.clone();
+        let rotated_at = shared_kernel::now() + TimeDelta::seconds(1);
+        rotated.rotate_key(&secret(6), rotated_at);
+        repository
+            .rotate_key(&rotated, stored.publish_secret_hash(), &action(stored.id()))
+            .await
+            .unwrap();
+        stale.rename("Entrada").unwrap();
+
+        repository
+            .update(&stale, &action(stored.id()))
+            .await
+            .unwrap();
+
+        let saved = repository
+            .find_by_id(company_id, stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.name(), "Entrada");
+        assert!(saved.credential_matches(secret(6).as_str()));
+        assert!(!saved.credential_matches(secret(5).as_str()));
+        assert_eq!(saved.secret_rotated_at(), rotated_at);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn of_two_rotations_from_the_same_read_only_the_first_wins(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCameraRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stored = camera(company_id, "Portaria", shared_kernel::now());
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        let mut first = stored.clone();
+        first.rotate_key(&secret(6), shared_kernel::now());
+        let mut second = stored.clone();
+        second.rotate_key(&secret(7), shared_kernel::now());
+
+        let (first_action, second_action) = (action(stored.id()), action(stored.id()));
+        let (one, two) = tokio::join!(
+            repository.rotate_key(&first, stored.publish_secret_hash(), &first_action),
+            repository.rotate_key(&second, stored.publish_secret_hash(), &second_action),
+        );
+
+        assert_eq!(
+            [one.is_ok(), two.is_ok()].iter().filter(|ok| **ok).count(),
+            1
+        );
         assert!(matches!(
-            repository.save(&stored, &action(stored.id())).await,
+            one.err().or(two.err()),
+            Some(RepositoryError::Conflict(_))
+        ));
+        let saved = repository
+            .find_credential(stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(saved.matches(secret(6).as_str()) != saved.matches(secret(7).as_str()));
+        assert_eq!(outbox_actions(&pool).await.len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn writes_touch_only_a_camera_not_removed_of_its_company(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCameraRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = camera(company_id, "Portaria", shared_kernel::now());
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        let foreign = Camera::restore(CameraRecord {
+            id: stored.id(),
+            company_id: Uuid::now_v7(),
+            name: "Fora".to_string(),
+            location: None,
+            retention_days: 7,
+            publish_secret_hash: stored.publish_secret_hash().clone(),
+            secret_rotated_at: stored.secret_rotated_at(),
+            created_at: stored.created_at(),
+            deleted_at: None,
+            stream: CameraStream::default(),
+        })
+        .unwrap();
+        assert!(matches!(
+            repository.update(&foreign, &action(stored.id())).await,
             Err(RepositoryError::Conflict(_))
         ));
+
+        stored.remove(shared_kernel::now());
+        repository
+            .remove(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        for result in [
+            repository.remove(&stored, &action(stored.id())).await,
+            repository.update(&stored, &action(stored.id())).await,
+            repository
+                .rotate_key(&stored, stored.publish_secret_hash(), &action(stored.id()))
+                .await,
+        ] {
+            assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -574,29 +744,27 @@ mod tests {
         let inbox = entry("monitoring.CompanyRemoved");
         let ids = repository.active_ids(company_id).await.unwrap();
 
-        assert!(
+        let removal = |_: u64| action(company_id);
+        let foreign_id = foreign.id();
+        assert_eq!(
             repository
                 .remove_all(
                     company_id,
-                    &ids,
+                    &[ids[0], foreign_id],
                     shared_kernel::now(),
-                    &action(company_id),
+                    &removal,
                     &inbox
                 )
                 .await
-                .unwrap()
+                .unwrap(),
+            Some(1)
         );
-        assert!(
-            !repository
-                .remove_all(
-                    company_id,
-                    &ids,
-                    shared_kernel::now(),
-                    &action(company_id),
-                    &inbox
-                )
+        assert_eq!(
+            repository
+                .remove_all(company_id, &ids, shared_kernel::now(), &removal, &inbox)
                 .await
-                .unwrap()
+                .unwrap(),
+            None
         );
 
         assert_eq!(ids, vec![stored.id()]);

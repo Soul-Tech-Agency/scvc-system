@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LivePath {
     pub camera_id: Uuid,
     pub online_since: Option<DateTime<Utc>>,
@@ -12,6 +12,21 @@ pub struct LivePath {
     pub has_audio: bool,
     pub remote_ip: Option<String>,
     pub publisher_conn_id: Option<String>,
+}
+
+impl std::fmt::Debug for LivePath {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LivePath")
+            .field("camera_id", &self.camera_id)
+            .field("online_since", &self.online_since)
+            .field("publisher_since", &self.publisher_since)
+            .field("video_codec", &self.video_codec)
+            .field("has_audio", &self.has_audio)
+            .field("remote_ip", &self.remote_ip.as_ref().map(|_| "[redacted]"))
+            .field("publisher_conn_id", &self.publisher_conn_id)
+            .finish()
+    }
 }
 
 #[async_trait]

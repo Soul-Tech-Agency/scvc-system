@@ -68,7 +68,10 @@ impl ViewerKey {
         let issued_at = DateTime::from_timestamp(payload.iat, 0)?;
         let expires_at = DateTime::from_timestamp(payload.exp, 0)?;
         let skew = TimeDelta::seconds(SKEW_SECONDS);
-        if now > expires_at + skew || issued_at > now + skew {
+        if now > expires_at + skew
+            || issued_at > now + skew
+            || expires_at - issued_at > TimeDelta::seconds(TOKEN_SECONDS)
+        {
             return None;
         }
         Some(ViewerClaims {
@@ -204,6 +207,14 @@ mod tests {
         for garbage in ["", "v1", "v1..", "v1.a.b", "a.b.c.d"] {
             assert!(key(1).verify(garbage, now()).is_none(), "{garbage}");
         }
+    }
+
+    #[test]
+    fn refuses_a_signed_token_that_lives_longer_than_60_seconds() {
+        let mut claims = claims(now());
+        claims.expires_at = claims.issued_at + TimeDelta::seconds(61);
+
+        assert!(key(1).verify(&key(1).sign(&claims), now()).is_none());
     }
 
     #[test]

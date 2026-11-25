@@ -56,12 +56,15 @@ impl RotateCameraKeyUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("camera"))?;
         let secret = random_secret()?;
+        let previous_hash = camera.publish_secret_hash().clone();
         camera.rotate_key(&secret, self.clock.now());
 
         let action =
             ActionPerformed::new(actor, "monitoring.camera.rotate_key", "camera", camera.id())
                 .after(json!({ "secret_rotated_at": camera.secret_rotated_at() }));
-        self.camera_repository.save(&camera, &action).await?;
+        self.camera_repository
+            .rotate_key(&camera, &previous_hash, &action)
+            .await?;
 
         kick_best_effort(self.media_server.as_ref(), camera.id(), "rotate_key").await;
 

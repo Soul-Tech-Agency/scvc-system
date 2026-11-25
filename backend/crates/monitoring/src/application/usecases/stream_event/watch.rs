@@ -88,11 +88,20 @@ impl WatchStreamsUseCase {
         let ids: Vec<Uuid> = ids.into_iter().collect();
 
         let mut summary = WatchSummary::default();
+        let mut first_error = None;
         for camera in self.stream_event_repository.watched(&ids).await? {
-            self.watch(caller, &camera, paths.get(&camera.camera_id), &mut summary)
-                .await?;
+            if let Err(error) = self
+                .watch(caller, &camera, paths.get(&camera.camera_id), &mut summary)
+                .await
+            {
+                tracing::warn!(camera_id = %camera.camera_id, %error, "stream watch failed for a camera");
+                first_error.get_or_insert(error);
+            }
         }
-        Ok(WatchStreamsResponse { data: summary })
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(WatchStreamsResponse { data: summary }),
+        }
     }
 
     async fn stop_all(&self, caller: &Caller) -> Result<(), UseCaseError> {
@@ -142,13 +151,14 @@ impl WatchStreamsUseCase {
         let now = self.clock.now();
         let mut outcome = WatchSummary::default();
 
-        let kicked = path.is_some_and(|path| Self::must_kick(camera, path));
-        if kicked && self.kick(camera.camera_id).await {
+        let must_kick = path.is_some_and(|path| Self::must_kick(camera, path));
+        let mut kicked = must_kick && self.kick(camera.camera_id).await;
+        if kicked {
             outcome.kicked += 1;
         }
 
         let refused_codec = path
-            .filter(|_| !kicked)
+            .filter(|_| !must_kick)
             .and_then(|path| path.video_codec.as_deref())
             .filter(|codec| !self.codecs.allows(codec));
 
@@ -156,6 +166,7 @@ impl WatchStreamsUseCase {
         if let (Some(codec), Some(path)) = (refused_codec, path) {
             if self.kick(camera.camera_id).await {
                 outcome.kicked += 1;
+                kicked = true;
             }
             let already = match (camera.latest_codec_rejection, path.publisher_since) {
                 (Some(latest), Some(created)) => latest.occurred_at >= created,
@@ -176,13 +187,15 @@ impl WatchStreamsUseCase {
             }
         }
 
-        let usable = path.filter(|path| {
-            path.online_since.is_some() && !kicked && refused_codec.is_none() && !camera.removed
-        });
-        let startable = usable.filter(|path| {
-            path.video_codec
-                .as_deref()
-                .is_some_and(|codec| self.codecs.allows(codec))
+        let online = path.filter(|path| path.online_since.is_some());
+        let startable = online.filter(|path| {
+            !must_kick
+                && refused_codec.is_none()
+                && !camera.removed
+                && path
+                    .video_codec
+                    .as_deref()
+                    .is_some_and(|codec| self.codecs.allows(codec))
         });
 
         if let Some(path) = startable.filter(|_| !camera.is_live()) {
@@ -196,7 +209,7 @@ impl WatchStreamsUseCase {
             );
             writes.push(self.with_action(caller, camera, event));
             outcome.started += 1;
-        } else if camera.is_live() && usable.is_none() {
+        } else if camera.is_live() && (online.is_none() || kicked) {
             let event = StreamEvent::stopped(camera.company_id, camera.camera_id, false, now);
             writes.push(self.with_action(caller, camera, event));
             outcome.stopped += 1;
@@ -235,6 +248,7 @@ mod tests {
     use crate::application::gateways::fakes::media_server::FakeMediaServer;
     use crate::application::ports::fakes::clock::FixedClock;
     use crate::application::repositories::fakes::camera_repository::FakeCameraRepository;
+    use crate::application::repositories::traits::camera_repository::CameraRepository;
     use crate::application::usecases::fixtures::{camera_at, live, secret};
     use crate::enterprise::entities::camera::Camera;
     use crate::enterprise::value_objects::camera_stream::StreamState;
@@ -530,6 +544,56 @@ mod tests {
             kinds(&setup).last(),
             Some(&(StreamEventKind::Stopped, None))
         );
+    }
+
+    #[tokio::test]
+    async fn a_failed_kick_blocks_the_start_but_stops_nothing_until_a_kick_succeeds() {
+        let setup = rotated(&setup());
+        setup.repository.add_event(StreamEvent::started(
+            setup.camera.company_id(),
+            setup.camera.id(),
+            Some("H264"),
+            false,
+            None,
+            setup.camera.secret_rotated_at() - TimeDelta::minutes(5),
+        ));
+        let mut path = path(&setup);
+        path.publisher_since = Some(setup.camera.secret_rotated_at() - TimeDelta::minutes(10));
+        setup.media_server.set_paths(vec![path]);
+        setup.media_server.fail_kicks(true);
+
+        poll(&setup).await.unwrap();
+        assert_eq!(kinds(&setup), vec![(StreamEventKind::Started, None)]);
+
+        setup.media_server.fail_kicks(false);
+        poll(&setup).await.unwrap();
+        assert_eq!(
+            kinds(&setup).last(),
+            Some(&(StreamEventKind::Stopped, None))
+        );
+    }
+
+    #[tokio::test]
+    async fn one_camera_failing_does_not_stop_the_others() {
+        let setup = setup();
+        let created = setup.camera.created_at();
+        let other = camera_at(setup.camera.company_id(), "Silo", &secret(1), created);
+        let action = ActionPerformed::new(
+            &Caller::system(None),
+            "monitoring.camera.test",
+            "camera",
+            other.id(),
+        );
+        setup.repository.register(&other, &action).await.unwrap();
+        let mut other_path = path(&setup);
+        other_path.camera_id = other.id();
+        setup.media_server.set_paths(vec![path(&setup), other_path]);
+        setup.repository.fail_appends_of(setup.camera.id());
+
+        assert!(poll(&setup).await.is_err());
+
+        assert!(setup.repository.events_of(setup.camera.id()).is_empty());
+        assert_eq!(setup.repository.events_of(other.id()).len(), 1);
     }
 
     #[tokio::test]

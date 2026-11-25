@@ -76,6 +76,24 @@ async fn insert(conn: &mut PgConnection, event: &StreamEvent) -> Result<(), Repo
     Ok(())
 }
 
+async fn rejected_since(
+    conn: &mut PgConnection,
+    event: &StreamEvent,
+    unless_since: DateTime<Utc>,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM monitoring.camera_stream_events
+           WHERE camera_id = $1 AND kind = 'publish_rejected' AND reason = $2
+             AND occurred_at > $3)",
+    )
+    .bind(event.camera_id())
+    .bind(event.reason().map(StreamEventReason::as_str))
+    .bind(unless_since)
+    .fetch_one(conn)
+    .await?)
+}
+
 async fn marker(conn: &mut PgConnection, camera_id: Uuid) -> Result<StreamMarker, RepositoryError> {
     let (latest_state, latest_codec_rejection): (Option<Uuid>, Option<Uuid>) =
         sqlx::query_as(concat!(
@@ -129,20 +147,14 @@ impl StreamEventRepository for PgStreamEventRepository {
         action: &ActionPerformed,
         unless_since: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        if rejected_since(&mut conn, event, unless_since).await? {
+            return Ok(false);
+        }
+        drop(conn);
         let mut tx = self.pool.begin().await?;
         lock_camera(&mut tx, event.camera_id()).await?;
-        let recent: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM monitoring.camera_stream_events
-               WHERE camera_id = $1 AND kind = 'publish_rejected' AND reason = $2
-                 AND occurred_at > $3)",
-        )
-        .bind(event.camera_id())
-        .bind(event.reason().map(StreamEventReason::as_str))
-        .bind(unless_since)
-        .fetch_one(&mut *tx)
-        .await?;
-        if recent {
+        if rejected_since(&mut tx, event, unless_since).await? {
             return Ok(false);
         }
         insert(&mut tx, event).await?;
@@ -216,6 +228,13 @@ impl StreamEventRepository for PgStreamEventRepository {
                CROSS JOIN LATERAL (",
             latest_state!("c.id"),
             ") st
+               UNION ALL
+               SELECT ls.id FROM monitoring.cameras c
+               CROSS JOIN LATERAL (
+                 SELECT e.id FROM monitoring.camera_stream_events e
+                 WHERE e.camera_id = c.id AND e.kind = 'publish_started'
+                 ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+               ) ls
                UNION ALL
                SELECT r.id FROM monitoring.cameras c
                CROSS JOIN LATERAL (",
@@ -397,7 +416,11 @@ mod tests {
         )
         .await;
 
-        let live = cameras.find_any(camera.id()).await.unwrap().unwrap();
+        let live = cameras
+            .find_by_id(camera.company_id(), camera.id())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(live.status().state, StreamState::Online);
         assert_eq!(live.status().since, Some(started.occurred_at()));
         assert_eq!(live.status().codec.as_deref(), Some("H265"));
@@ -407,7 +430,11 @@ mod tests {
 
         let stopped = StreamEvent::stopped(camera.company_id(), camera.id(), false, at(5));
         add(&repository, &stopped).await;
-        let offline = cameras.find_any(camera.id()).await.unwrap().unwrap();
+        let offline = cameras
+            .find_by_id(camera.company_id(), camera.id())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(offline.status().state, StreamState::Offline);
         assert_eq!(offline.status().since, Some(stopped.occurred_at()));
         assert_eq!(offline.status().codec.as_deref(), Some("H265"));
@@ -422,7 +449,11 @@ mod tests {
             at(1),
         );
         add(&repository, &restarted).await;
-        let again = cameras.find_any(camera.id()).await.unwrap().unwrap();
+        let again = cameras
+            .find_by_id(camera.company_id(), camera.id())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(again.last_rejection(), None);
     }
 
@@ -787,8 +818,8 @@ mod tests {
         let mut expected = vec![
             PruneCount {
                 company_id: company_a,
-                deleted: 1,
-                ips_erased: 0,
+                deleted: 0,
+                ips_erased: 1,
             },
             PruneCount {
                 company_id: company_b,
@@ -803,12 +834,58 @@ mod tests {
             .into_iter()
             .map(|(id, _)| id)
             .collect();
-        assert_eq!(ids, vec![last_stop.id(), other_last.id()]);
+        assert_eq!(ids, vec![old_start.id(), last_stop.id(), other_last.id()]);
         let actions = prune_actions(&pool).await;
         assert_eq!(actions.len(), 2);
         for action in &actions {
             assert!(!action.to_string().contains(IP));
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn prune_keeps_the_latest_start_so_an_offline_camera_keeps_its_codec(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgStreamEventRepository::new(pool.clone());
+        let cameras = PgCameraRepository::new(pool.clone());
+        let camera = registered(&pool, Uuid::now_v7(), "Portaria").await;
+        let days = |n: i64| shared_kernel::now() - TimeDelta::days(n);
+        let start = StreamEvent::started(
+            camera.company_id(),
+            camera.id(),
+            Some("H265"),
+            false,
+            Some(IP),
+            days(200),
+        );
+        let stop = StreamEvent::stopped(camera.company_id(), camera.id(), false, days(150));
+        add(&repository, &start).await;
+        add(&repository, &stop).await;
+        let make = |count: PruneCount| {
+            ActionPerformed::new(
+                &Actor::system(None, count.company_id),
+                "monitoring.camera_stream_event.prune",
+                "company",
+                count.company_id,
+            )
+        };
+
+        repository.prune(days(90), &make).await.unwrap();
+
+        let offline = cameras
+            .find_by_id(camera.company_id(), camera.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(offline.status().state, StreamState::Offline);
+        assert_eq!(offline.status().codec.as_deref(), Some("H265"));
+        let ip: Option<String> = sqlx::query_scalar(
+            "SELECT remote_ip FROM monitoring.camera_stream_events WHERE id = $1",
+        )
+        .bind(start.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ip, None);
     }
 
     #[sqlx::test(migrations = false)]
