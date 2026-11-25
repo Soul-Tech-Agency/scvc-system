@@ -6,11 +6,12 @@
 - **Delta 4 (2026-11-24):** the re-checks of Delta 3 (02b793c2): QA [Security] and the Database Architect approved; Code Review asked for N1..N6, folded here (marked "code review D3 re-check N-n"), with the DBA's optional D3-2 and a security test note. Code Review approved it; its one nit (D13.1's wording) is folded.
 - **All reviews approved:** Code Review, QA [Security] and the Database Architect, through Delta 4.
 - **Delta 5 (2026-11-25, wording only, no decision change):** after S1-W was built and approved, D3 states that only tickets and aliases carry `company_id` (the child tables are reached through the company-filtered ticket), and corrects the `final_weight_grams` note.
-- **Delta 6 (2026-11-25, the user's answers):** Q-1 (a) the number's own sequence (D4, built in S1-F); Q-2 and Q-7 final (D3); **Q-3 changed: the receiving capacity leaves out the balances of clients with an open service contract** (D14, slice S1-C); Q-4 the assistant follows the purchase and sale contract rules (D9 final, D7, D13.6); Q-5 (b) "Reabrir contrato" (D13.7, built); Q-6 (b) the waiver's own end date "Isenta até" (D13.8, built in migration 1; D6). **Re-check:** Code Review on D4, D9, D13.7, D13.8 and D14; QA [Security] on D9 and D13.8; the Database Architect on D13.8 (migration 1, the waiver index) and D14's query. The PO's open Q-3.1 (whether the panel lists the service clients left out) is built as "no list" until answered (D14).
+- **Delta 6 (2026-11-25, the user's answers):** Q-1 (a) the number's own sequence (D4, built in S1-F); Q-2 and Q-7 final (D3); **Q-3 changed: the receiving capacity leaves out the balances of clients with an open service contract** (D14, slice S1-C); Q-4 the assistant follows the purchase and sale contract rules (D9 final, D7, D13.6); Q-5 (b) "Reabrir contrato" (D13.7, built); Q-6 (b) the waiver's own end date "Isenta até" (D13.8, built in migration 1; D6). **Re-check:** Code Review on D4, D9, D13.7, D13.8 and D14; QA [Security] on D9 and D13.8; the Database Architect on D13.8 (migration 1, the waiver index) and D14's query. Q-3.1 was answered later the same day (Delta 8).
 - **Delta 7 (2026-11-25, re-checks of Delta 6):** Code Review (changes requested, medium): M1 (in ADR 0033), M2 (D13.8 validated on the merged contract), M3 (`assistant_scope.rs` owned by #85's S1-U), L1 (D13.6), L4 (D14 tests), L5 (S1-C's base). QA [Security] (approved with changes, low): L4 (new question #84 Q-9), I1 (assistant previews). DBA (approved): DB-1 (as M2), DB-2 (`service_contracts_open_client_idx`), DB-3 (suggested-number retries), DB-4 (`NOT NULL`, named `CHECK`s). Each is marked where it lands. Documentation catching up: S1-F already started with these findings in its brief.
+- **Delta 8 (later 2026-11-25, the user's answers to Q-3.1 and Q-9):** Q-3.1: the receiving capacity's answer and panel list the service clients left out (D14, new field `service_clients`, S1-C now also owns `openapi.json` after S1-A); Q-9 (c): "Isenta até" at most `delivery_until` + 1 year, and always visible (D13.8, D10). **Re-check:** Code Review on D14 and D13.8; QA [Security] on D14's new field; the DBA on the new `CHECK`.
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
-**User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), and #84 Q-1..Q-7 (2026-11-25; code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1), recorded in `docs/delivery/decisions.md`. Open: the PO's Q-3.1 (D14), built as "no list" until answered.
+**User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), and #84 Q-1..Q-7 (2026-11-25; code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1), recorded in `docs/delivery/decisions.md`. Q-3.1 and Q-9 (later 2026-11-25, Delta 8). None open.
 **Base:** `build/first-round` (production lineage). **Related:** ADR 0011 (contracts totals), ADR 0013 (negative balances), ADR 0016 (attachments, D14 `original_name`), **ADR 0019** (partner contracts; Note 3, optimistic versions; **Note 4, the binding "third attachment parent" limit**), ADR 0004 (assistant classes).
 **Contract fragment:** `docs/adr/0034-service-contracts.openapi.yaml`.
 
@@ -365,6 +366,7 @@ New tables, one nullable column, and one widened `CHECK`. Nothing existing is na
     - the payment check of `contracts_payment_check`, without `on_fixation`: `term` with exactly one of days or date, `on_delivery` with neither;
     - `delivery_until >= delivery_from`;
     - `waives_withdrawal_fee = (waives_withdrawal_fee_until IS NOT NULL)` and `waives_withdrawal_fee_until IS NULL OR waives_withdrawal_fee_until >= delivery_from` (D13.8);
+    - `service_contracts_waiver_until_max_check`: `waives_withdrawal_fee_until IS NULL OR waives_withdrawal_fee_until <= (delivery_until + INTERVAL '1 year')::date` (#84 Q-9, D13.8; immutable, so valid in a `CHECK`);
     - `estimated_quantity > 0`;
     - `char_length(number) BETWEEN 1 AND 30`;
   - indexes:
@@ -456,7 +458,7 @@ Backend, UX and the frontend's MSW start in parallel. One writer per file. `back
 | S1-K | backend-dev B (`Owns: finance`) | — | **integrated** |
 | S1-F | backend-dev B (`Owns: finance`) | DBA (re-check of Delta 6) | `backend/crates/finance/**` except `docs/`: D1; D3 ports (`TicketDirectory` methods); D4 (number with its sequence, `register` without number, `next-number`, `label`; attachments as third parent, `BODY_LIMIT`); D5; D6 (waiver with its own end date); D7 (audit, export, purge); D8 routes in `service_contracts_router`, reopen included; D10 migrations 1–4 (with `waives_withdrawal_fee_until` in 1); D13.1–D13.10; tests first |
 | S1-A | backend-dev C (Integration) | S1-F (works on its branch, merged into its worktree); #85's S1-U for the scope | `backend/app/**` (`WeighingTicketDirectory` for the two weighing queries, the mount through `company_kind::serving(…, SERVICE_COMPANY_KINDS)`, the permission catalog, `timeout.rs` and `upload_limit.rs` with tests, `app/docs/middleware.md`) (not `assistant_scope.rs`: #85's S1-U adds the two read permissions, D7, code review M3), `openapi.json`, `assistant-operations.txt` (D9's lines as written, with the removals test set), `crates/data_export/docs/contents-and-format.md` |
-| S1-C | backend-dev B, after S1-F | S1-F's QA-approved revision (branched from it; any later S1-F fix is merged into S1-C before S1-C's review, code review L5) | `backend/crates/finance/src/application/usecases/receiving_capacity.rs` and the `open_client_products` read in the service-contract repository trait, its Postgres implementation and its fake (D14) |
+| S1-C | backend-dev B, after S1-F | S1-F's QA-approved revision (branched from it; any later S1-F fix is merged into S1-C before S1-C's review, code review L5) | `backend/crates/finance/src/application/usecases/receiving_capacity.rs`, `backend/crates/finance/src/infra/http/receiving_capacity.rs` (the `service_clients` field), the `open_client_products` read in the service-contract repository trait, its Postgres implementation and its fake (D14); and `backend/openapi.json` once S1-F + S1-A are integrated (S1-A owns it until then) |
 | DevOps | DevOps | S1-A | the reverse proxy's upload body-timeout and min-rate rule for `/service-contracts/*/attachments` (D4); DevOps reports production's `finance.withdrawals` row count before S1-F writes migration 4 (D10) |
 | S2-FE | frontend-dev | UX; MSW from the fragment at once; S1-A for the real API | `frontend/**` |
 | S6 | backend-dev (read-only query), then the user | deployed, the user's go and "pode aplicar" | none in the repository |
@@ -465,7 +467,7 @@ Backend, UX and the frontend's MSW start in parallel. One writer per file. `back
 
 **Note for UX and the frontend** (code review re-check N6): any link, unlink, confirm, reverse, update, close or reopen bumps the contract's `version`. An open form (`PATCH`) or a preview read before it gets 409 (`conflict` or `statement_changed`) on submit. Plan a message that reloads the contract or redoes the preview and lets the user retry, as on other versioned screens.
 
-**S1-C** touches no file of S1-A and no answer shape, so it runs in parallel with S1-A once S1-F is QA-approved (it branches from that revision; later S1-F fixes are merged into it before its review, code review L5), gets its own `backend-qa` and Code Review, and is integrated right after the S1-F + S1-A merge.
+**S1-C** touches no file of S1-A until its last step (regenerating `openapi.json` on top of the S1-F + S1-A merge), so it runs in parallel with S1-A once S1-F is QA-approved (it branches from that revision; later S1-F fixes are merged into it before its review, code review L5), gets its own `backend-qa` and Code Review, and is integrated right after the S1-F + S1-A merge.
 
 **Order:** accepted ADR → in parallel S0, DBA re-check, UX → S1-F → in parallel S1-A (with S1-F) and S1-C → backend-qa + Code Review → integrate S1-F + S1-A, then S1-C → S2-FE → frontend-qa → QA [Security] on the whole → release → S6.
 
@@ -516,13 +518,14 @@ These come from the designer's list (6420ed3e, `service-contract-messages.md` §
 - Nullable column `waives_withdrawal_fee_until DATE` on `service_contracts`, **in migration 1** (D10): answered before release, while the table doesn't exist in production, so no backfill and no data change (code review D3 re-check N5, DBA D3-1).
 - `CHECK`s: set iff `waives_withdrawal_fee`; `waives_withdrawal_fee_until >= delivery_from`. It may be before or after `delivery_until`.
 - **Validated on the merged contract** (code review M2, DBA DB-1): `PATCH` applies the body over the stored contract first, then checks every waiver rule on the result (`waives_withdrawal_fee` on ⇔ a date; the date ≥ the resulting `delivery_from`); a violation is 422 `invalid` on `waives_withdrawal_fee_until`, never a `CHECK` violation and a 500. So a `PATCH` that moves only `delivery_from` past the stored "Isenta até" is 422 on `waives_withdrawal_fee_until`.
-- **Required while the waiver is on; the screen proposes the period end** (spec AC-20). On `register` and `PATCH`, a result with `waives_withdrawal_fee = true` and no `waives_withdrawal_fee_until` (sent or stored) is 422 `invalid` on `waives_withdrawal_fee_until`; the screen fills it with `delivery_until` when the switch is turned on. Turning the waiver off clears it (`null`; a `PATCH` that turns it off may omit the date or send `null`); a date with the waiver off is 422 `invalid`. Once set, it is the waiver's own date: a later change of `delivery_until` doesn't move it.
+- **Required while the waiver is on; the screen proposes the period end** (spec AC-20). On `register` and `PATCH`, a result with `waives_withdrawal_fee = true` and no `waives_withdrawal_fee_until` (sent or stored) is 422 `invalid` on `waives_withdrawal_fee_until`; the screen fills it with `delivery_until` when the switch is turned on. Turning the waiver off clears it (`null`; a `PATCH` that turns it off may omit the date or send `null`); a date with the waiver off is 422 `invalid`. Once set, it is the waiver's own date: a later change of `delivery_until` doesn't move it (but may make it exceed the bound below, then 422).
+- **At most one year after the period end (#84 Q-9 (c), decided 2026-11-25):** `waives_withdrawal_fee_until ≤ delivery_until + 1 year` (calendar year; from 29/02 it is 28/02 of the next year, as Postgres' `date + interval '1 year'` and chrono's `checked_add_months(Months::new(12))` both give). Checked on the merged contract like the other waiver rules: a violation is 422 `invalid` on `waives_withdrawal_fee_until` ("A isenção pode valer até 1 ano depois do fim do período do serviço.", text by UX), also when a `PATCH` only moves `delivery_until` earlier. Backed by a named `CHECK` (D10).
+- **Always visible (#84 Q-9 (c)):** the list and `get` answers carry `waives_withdrawal_fee_until` for every contract, closed ones included (already in the shape); the screens show "Isenta até {dd/mm/aaaa}" on the contract list and the contract, also when closed (UX).
 - D6's lookup is `delivery_from ≤ withdrawn_on ≤ waives_withdrawal_fee_until`, with no `closed_at` condition; the partial index has no `closed_at` (D6, D10).
 - On a closed contract (D1), `PATCH` accepts the switch and the date. With a `Confirmed` statement, both stay changeable, as `waives_withdrawal_fee` was.
 - Audited in the contract's snapshots. `contratos_de_servico.csv` gains the column (appended at the end). The contract answers carry it (OpenAPI fragment).
 - **Note for UX and the frontend:** turning the switch off sends `waives_withdrawal_fee: false` **and** `waives_withdrawal_fee_until: null`.
-- **No upper bound** on the date, until the user answers #84 Q-9 (below; security L4).
-- **Tests:** the switch on without a date is 422; a `PATCH` moving only `delivery_from` past the stored date is 422 `invalid` on `waives_withdrawal_fee_until` (code review M2); off clears it; a date with the switch off is 422; a date before `delivery_from` is 422; changing `delivery_until` keeps the stored date; the `CHECK`s hold under a direct insert; D6's tests.
+- **Tests:** the switch on without a date is 422; a date one day past `delivery_until` + 1 year is 422 `invalid` on `waives_withdrawal_fee_until`, the day itself is accepted (and from 29/02/2028 the limit is 28/02/2029); a `PATCH` moving only `delivery_until` so the stored date exceeds the bound is 422; the `CHECK` refuses a direct insert past the bound; a `PATCH` moving only `delivery_from` past the stored date is 422 `invalid` on `waives_withdrawal_fee_until` (code review M2); off clears it; a date with the switch off is 422; a date before `delivery_from` is 422; changing `delivery_until` keeps the stored date; the `CHECK`s hold under a direct insert; D6's tests.
 
 **D13.9 `PATCH` on a closed contract** (designer's D-2): only `number` may change; any other field whose value changes is 422 `service_contract_closed`, and echoed unchanged fields are accepted (D1).
 - **Test** (code review D3 re-check N4): on a closed contract, a `PATCH` that echoes every field unchanged and changes `number` answers 200. Changing any one other field is 422 `service_contract_closed` with that field.
@@ -547,7 +550,12 @@ The user changed Q-3 from the recommendation: grain under a service contract (Po
 
 **The read** (served by `service_contracts_open_client_idx`, D10, DBA DB-2). `ServiceContractRepository::open_client_products(company_id) -> Vec<(Uuid /* partner_id */, Uuid /* product_id */)>`: `SELECT DISTINCT partner_id, product_id FROM finance.service_contracts WHERE company_id = $1 AND closed_at IS NULL AND deleted_at IS NULL`. Its own connection, like the use case's other reads (a report, no snapshot needed). The fake repository implements it. The use case builds a `HashSet<(partner_id, product_id)>` and skips matching balances next to the `is_house` check.
 
-**Answer.** No change of shape: `GET /finance/reports/receiving-capacity` keeps its fields, so `openapi.json`, `app` and the frontend's types don't change. Whether the panel lists the service clients left out is the spec's open Q-3.1 (finance Pending 2): until the user answers, no list is built. If the answer is to list them, a delta adds a `service_clients` list beside `shareholders` (partner, product, quantity) and the `openapi.json` change goes through S1-A's owner.
+**Answer: the service clients left out are listed (#84 Q-3.1, decided 2026-11-25), as the sócios are.** An additive field of `GET /finance/reports/receiving-capacity`, beside `shareholders`; every other field is unchanged:
+- `service_clients`: an array, always present (empty when none), one entry per (client, product) left out **with a balance above 0**: `partner_id`, `partner_name` (`string | null`), `product_id`, `product_name` (`string | null`), `quantity` (grams: the sum of the balances above 0 left out, every harvest and sem safra). Ordered by `product_name`, then `partner_name`, then ids. A client with an open contract and no balance isn't listed.
+- **Read**: the excluded balances come from the same `grain_balances` pass (no new call); names through the existing ports, one batched call each: `PartnerDirectory.names` (as `shareholders()` does) and the product names the figure already reads. Names are shown under the same rule as `shareholders`: with `receiving_capacity:read` (which the route requires) or `partner:read`.
+- **What it shows (security):** a caller with `receiving_capacity:read` learns which partners are service clients of which product and their sacas, without `service_contract:read`. Accepted by the user's answer (listed "as the sócios are"); no contract id, number or price is shown.
+- **Use case:** `ReceivingCapacity` gains `service_clients: Vec<ServiceClientGrain>`; `infra/http/receiving_capacity.rs` gains `ServiceClientData` and the field in `ReceivingCapacityData`, with its `utoipa` schema; `openapi.json` is regenerated (S1-C, D12).
+- The screen shows the list under "Grão de terceiros" (UX; e.g. "Grão de clientes de serviço (não conta)", each with client, product and sacas with 2 decimals).
 
 **Tests** (in `receiving_capacity.rs`, beside the existing ones):
 - a client with an open service contract of soja: his soja balance (two harvests and sem safra) leaves `third_party`, his milho balance stays, and `capacity` rises by that soja's value;
@@ -558,9 +566,10 @@ The user changed Q-3 from the recommendation: grain under a service contract (Po
 - spec AC-18 of `receiving-capacity-panel.md`: in the doc's example, João as client of an open service contract of Soja: terceiros 1.200 sc × R$ 120,00 = R$ 144.000,00, capacity R$ 658.000,00; closed or removed, his 800 sc count again (code review L4);
 - the same partner as sócio and service client: counted once out, no error;
 - the doc's example with Pedro as a service client of soja: terceiros 800 sc × R$ 120,00 = R$ 96.000,00, capacity R$ 706.000,00;
-- `ReceivingCapacityUseCase` writes nothing and reads the company's rows only (the existing isolation test, extended with a service contract).
+- `ReceivingCapacityUseCase` writes nothing and reads the company's rows only (the existing isolation test, extended with a service contract);
+- `service_clients` (#84 Q-3.1): lists the client with product, name and the grams left out (two harvests and sem safra summed); empty with no open contract; a client with an open contract and no balance isn't listed; a closed contract's client isn't listed; ordered by product, then client; the HTTP answer serializes it (an `infra/http` test).
 
-**Slice S1-C** (D12): `finance` only, after S1-F (it needs the table and the repository).
+**Slice S1-C** (D12): `finance` (use case, repository read, HTTP shape) plus the regenerated `backend/openapi.json`, after S1-F (it needs the table and the repository) and after the S1-F + S1-A merge (it takes `openapi.json` from S1-A then).
 
 ## Consequences
 
@@ -584,16 +593,16 @@ The user answered #84 Q-1..Q-7 (record: `docs/delivery/decisions.md`, "User deci
 - **Q-7** a moisture above 100 makes the ticket not billable on the drying line, flagged for correction at the scale (D3).
 - **Q-8** (not this ADR's) NFS-e is a backlog idea, high priority; the PO records it.
 
+## Answered later on 2026-11-25
+
+- **#84 Q-3.1** the receiving-capacity panel lists the service clients left out, with product and sacas, as it lists the sócios (D14, `service_clients`).
+- **#84 Q-9 (c)** "Isenta até" at most 1 year after the end of the service period, and "Isenta até {data}" always visible on the list and the contract, also when closed (D13.8, D10).
+
+Record: `docs/delivery/decisions.md`, "User decisions (2026-11-25), Funrural withholding competence …, #84 Q-3.1 and Q-9".
+
 ## Questions for the user
 
-- **#84 Q-9 Até quando a isenção da taxa de retirada pode valer** (security L4; não bloqueia: até a resposta, não há limite). Hoje a data "Isenta até" não tem limite e continua valendo depois de o contrato ser encerrado. Se alguém digitar uma data errada (por exemplo 2036 em vez de 2026), as retiradas daquele cliente e produto ficam sem taxa por anos, sem ninguém perceber. Opções:
-  - (a) limitar: "Isenta até" no máximo 1 ano depois do fim do período do serviço;
-  - (b) sem limite, mas mostrar "Isenta até {data}" na lista de contratos e no contrato, também quando ele está encerrado, para a data errada aparecer;
-  - (c) as duas coisas.
-
-  Recomendo (c): o limite de 1 ano evita o erro de digitação, e mostrar a data deixa à vista uma isenção que continua valendo depois do encerramento.
-
-The spec's Q-3.1 (the panel's list of the service clients left out) is the PO's, asked with the spec; D14 builds "no list" until it is answered.
+None open.
 
 ## Notes for the PO (not questions for the user)
 
