@@ -150,7 +150,7 @@ Numbered #84 Q-n (ADR 0034 uses the same numbers), so they don't clash with #85'
 
 ## Open questions
 
-- **Q-3.1 (finance Pending 2) What the receiving capacity leaves out, on the panel.** Q-3's rule is written as the option the user chose reads: the client's balances of the contract's product, of every harvest and sem safra, while the contract is not closed nor removed (also after the service period ends, while the grain waits to leave). Open: (a) the panel lists the service clients left out, each with product and sacas, as it lists the sócios ("Grão de clientes de serviço (não conta)"), so the owner sees why the capacity changed; (b) no list, the grain just doesn't count. **Recommended: (a)**. Until answered, the balances are left out as written and no list is built.
+- **Q-3.1 (finance Pending 2) What the receiving capacity leaves out, on the panel.** Q-3's exclusion is decided (AC-6a: the client's balances of the contract's product, of every harvest and sem safra, while the contract is not closed nor removed). Open only whether the panel shows it: (a) the panel lists the service clients left out, each with product and sacas, as it lists the sócios ("Grão de clientes de serviço (não conta)"), so the owner sees why the capacity changed; (b) no list, the grain just doesn't count. **Recommended: (a)**. Until answered, no list is built.
 
 ## Out of scope (v1)
 
