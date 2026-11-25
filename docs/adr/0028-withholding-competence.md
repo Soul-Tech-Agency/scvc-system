@@ -1,6 +1,6 @@
 # ADR 0028: Withholding competence by NF (Funrural)
 
-**Status:** **proposed** (2026-11-25), with **Deltas 1 to 3** (2026-11-25, end of this file), which answer the reviews of dad5944d, 36f78afb and 07791b59. The later text wins: Delta 3 over Delta 2 over Delta 1, and all of them over D1–D11. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
+**Status:** **proposed** (2026-11-25), with **Deltas 1 to 4** (2026-11-25, end of this file), which answer the reviews of dad5944d, 36f78afb, 07791b59 and 48c28259. The later text wins: each delta over the ones before it, and all of them over D1–D11. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
 
 **Sources:** only what survived.
 - `docs/delivery/decisions.md`: the user's spec (2026-11-18 ~14:10), his decision (~15:20), and two team decisions that still wait for his confirmation (2026-11-19 ~04:35 and ~07:20).
@@ -806,3 +806,34 @@ In the summary, `held` counts `held_leaving_settled` + `held_entering_settled`. 
    - This goes into the user's notice before the deploy, next to the `awaiting_recompute` marks.
 2. Attaching or editing a nota fiscal on a purchase payable moves the withholding **in that same save**, when the months allow it. Spec AC-7 already says so; this confirms that it works for create, update and replace.
 3. A summary's `held` does not include `held_installments` or `emptying`.
+
+## Delta 4 (2026-11-25): answers to the focused re-check of Delta 3
+
+### 1. Candidate months are a union
+
+This replaces Delta 3 §1's definition. `candidate_months` is the **union** of every month any source gives the purchase, before and after this write:
+- the `issued_on` months of the fiscal notes;
+- the key months and file-name key months of **every** visibly linked `nota_fiscal` document;
+- this document's old and new values (key, `issued_on`, file name, links);
+- the month of `purchased_on`.
+
+The stored month is added after it is read under the purchase lock (lock 4).
+
+**The key lock (lock 2) moves into step 1** in create, update and replace. Today it runs after the titles and document-row locks.
+
+**Database tests:**
+- updating a key from 09 to 10 moves the purchase in the same save;
+- unlinking the only October note falls back to the next source and moves the purchase in the same save;
+- linking an existing document uses its stored key and file name.
+
+### 2. Option (a): the payable is set to a target
+
+This replaces Delta 3 §3's delta rule. Under the month-row lock, the payable is adjusted by **`max(W_after, S) − P`**.
+- `W_after` is read under that lock **after this transaction's own writes**. The `UnitOfWork` writes the purchase withholdings before `apply_months`, and `write(plan)` writes the competence before the month rows.
+- `apply_months` and an entering move in `write(plan)` use the same function.
+
+**Database test "growth below O":** with `W` = 100, `S` = 150 and a growth `a` = 30, the payable `P` stays 150 after the change.
+
+### 3. Feasibility uses gross outflow
+
+The force-shrink feasibility check of Delta 3 §4 uses each month's **gross outflow** (the sum of everything leaving it), not its net.
