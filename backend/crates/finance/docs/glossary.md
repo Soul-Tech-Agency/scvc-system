@@ -39,6 +39,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Retenção na nota / na folha (o produtor contribui na venda ou na folha de pagamento) | `ProducerWithholding.withheld` true / false |
 | Imposto retido numa compra | `PurchaseWithholding` |
 | Imposto retido do mês (o DARF a pagar) | `MonthlyWithholding`, with its payable |
+| Competência do imposto retido (o mês da emissão da nota do produtor) | `Purchase.competence`, `competence_source` |
+| Competência pendente (a nota é de outro mês, já pago) | `Purchase.competence_pending` |
+| Recalcular competências (simulação, aplicar, forçar) | withholding competence recompute (dry run, apply, forced) |
+| Pago a mais (no imposto do mês) | a monthly withholding payable settled above its total, after a forced move |
 | Dia de vencimento do imposto | `WithholdingTax.due_day` |
 | Valor bruto / valor líquido (a pagar ao produtor) | `gross_value` / `net_value` |
 | Corretor | `Brokerage.broker_id` (a partner, type `Broker`) |
