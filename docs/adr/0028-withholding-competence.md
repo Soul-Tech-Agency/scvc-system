@@ -1,6 +1,6 @@
 # ADR 0028: Withholding competence by NF (Funrural)
 
-**Status:** **proposed** (2026-11-25). Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
+**Status:** **proposed** (2026-11-25), with **Delta 1** (2026-11-25, end of this file), which answers the reviews of dad5944d. Where Delta 1 and D1–D11 differ, Delta 1 wins. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
 
 **Sources:** only what survived.
 - `docs/delivery/decisions.md`: the user's spec (2026-11-18 ~14:10), his decision (~15:20), and two team decisions that still wait for his confirmation (2026-11-19 ~04:35 and ~07:20).
@@ -284,9 +284,7 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
   - History waits for the owner's dry run, then the user's "pode aplicar", then apply.
   - The user may link the two NFs of one producer before the dry run.
 - **Release N+1:** M-E is a `DO` block that refills any null left, proves none remain, then `ALTER COLUMN competence SET NOT NULL, competence_source SET NOT NULL`. This is a narrowing over existing rows, so it needs the user's approval (`backend/docs/production-data.md`): Q-A1. The `COALESCE` reads are dropped then.
-- **Rollback:**
-  - Before any move has happened in production, reverting the code is safe: the columns are ignored, and they equal `purchased_on`'s month.
-  - **Once a live trigger or the route has moved anything, the old code would grow and shrink the wrong months.** From then on the only fix is a forward fix. The release notes say so.
+- **Rollback:** release N is **forward-fix only** (Delta 1 §9). The first NF linked to a purchase payable after the deploy may move a month, and the old code would then grow and shrink the wrong months. The release notes say so.
 
 ## Consequences
 
@@ -311,7 +309,260 @@ Spec Q-1..Q-5 (moves on deploy, emptying a paid month, the document's issue date
   - A conta fica com o valor pago. O sistema mostra o total retido do mês (ex.: 09/2026 = R$ 25.679,94) e o "pago a mais" (R$ 197,21) ao lado.
   - (a) Assim. (b) Reduzir a conta ao total retido, o que exige mudar a regra das parcelas para essas contas.
   - **Recomendação: (a).** Os números que o senhor vê são os mesmos; só a conta do DARF mostra o valor efetivamente pago.
-- **Q-A3. Recálculo forçado com um mês que ficaria vazio.**
-  - Se a simulação tiver um mês pago que ficaria sem nenhuma retenção, o "aplicar com força" recusa tudo (nada é gravado). Para seguir, é preciso tirar essas compras da lista.
-  - (a) Recusar tudo, como está. (b) Aplicar o resto e deixar só essas compras pendentes.
-  - **Recomendação: (b)**, que é mais prático. Fica (a) até a sua resposta, porque é o que a especificação diz.
+- **Q-A3.** Withdrawn by Delta 1 (CR-14): it duplicates spec Q-2, which the user page already asks as F-8.
+
+## Delta 1 (2026-11-25): answers to the reviews of dad5944d
+
+The reviews: Code Review (CR-1..CR-15, changes requested), DBA (DB-1..DB-8, approved with conditions), QA [Security] (M-1, L-1..L-5, I-1..I-5, approve with changes). Every item is resolved below or answered. Item ids are given in brackets.
+
+### 1. Lock order, timeouts and the busy case [CR-1, CR-10 = DB-1, CR-7, CR-11, DB-6]
+
+**What locks today.**
+- A purchase `register`/`update`/undo goes through the finance `UnitOfWork`. The contracts, categories and withholding taxes are locked `FOR SHARE`. The purchase is updated optimistically (`UPDATE … WHERE version`), which takes its row lock. Then the producer payable title is written. Then `apply_months` locks the month rows (id order) and each month's payable `FOR UPDATE`.
+- The documents write takes its `finance-nfe:<company>:<key>` advisory lock after the titles. Its `lock_timeout` is 10 s.
+
+**One global order** for every transaction that may move competence:
+
+| # | Lock | When |
+|---|---|---|
+| 1 | `pg_advisory_xact_lock(hashtextextended('finance-wh-competence:<company_id>', 0))` | only when a target title is a purchase payable (document write), always in the fiscal subscriber (it has `company_id`), always in the route |
+| 2 | `finance-nfe:<company>:<key>` advisory locks, keys sorted | as today, **moved before** the document row and the titles in the documents write |
+| 3 | the document rows (`version`) | documents write |
+| 4 | purchases, `ORDER BY id FOR UPDATE` | all |
+| 5 | `monthly_withholdings` rows, id order (inserted first when missing, as `apply_months`) | all |
+| 6 | **all titles in one `SELECT … WHERE id = ANY($1) ORDER BY id FOR UPDATE`**: the document targets plus the month payables the plan touches | documents write, subscriber, route |
+
+- `register`/`update`/undo keep their order: purchase, then producer payable, then month rows, then month payables. They are compatible with the order above because the **purchase row is the gate**:
+  - Another transaction can lock P's payable only after it holds P.
+  - A transaction that locks a month payable as a document target holds no producer payable that `update` needs.
+  - The CR rechecks this argument in F1.
+- **`lock_timeout` is 10 s everywhere** on this path, the same as documents and salary months. D5's 5 s is replaced.
+
+**The route vs live links (CR-7).** Live triggers in the **documents write** take lock 1 with `pg_try_advisory_xact_lock`.
+- When it is busy (an apply is running), the document write completes **without** the competence step. In the same transaction it enqueues `WithholdingCompetenceStale { company_id, purchase_ids }`, a new kernel event that finance publishes and finance consumes.
+- Finance's subscriber `finance.WithholdingCompetenceStale` resolves those purchases later. It takes lock 1 blocking, under the 10 s timeout, and the dispatcher retries it on failure.
+- So a link is never refused, nor answered 409, because of an apply (user C-2).
+- The fiscal subscriber takes lock 1 blocking. A timeout makes it fail, and the dispatcher retries it.
+
+**The window that stays (DB-6):** during an apply, a purchase `update`/undo/pricing of a purchase **inside the apply's scope** waits on that purchase's row, up to 10 s, then answers 409 `conflict`. This is accepted and documented in `withholdings.md`. The route runs once, after "pode aplicar".
+
+### 2. The seam: planner, port, transaction [CR-2]
+
+**`enterprise`, pure, no I/O:**
+- `competence::resolve` (D2, with §5 below);
+- `competence::plan(inputs, force) -> Plan`: the guards of §4, the outcomes, and the month figures before and after;
+- `Title::force_shrink` (§3 option a).
+
+The inputs are plain structs:
+- per purchase: id, `purchased_on`, status, the stored competence and pending, the counted amounts per tax;
+- per `(tax, month)`: the withheld total, the payable's installments with amount and settled, its version.
+
+**`application`:**
+- `trait CompetenceMover` (`application/repositories/traits/competence_mover.rs`):
+  - `dry_run(&self, PlanRequest) -> Result<Plan, RepositoryError>`;
+  - `apply(&self, ApplyRequest) -> Result<Plan, RepositoryError>`.
+  - `PlanRequest` holds the company, the scope and `force`.
+  - `ApplyRequest` adds `plan_digest`, `note`, `run_id`, the actor's audit data and the `WithheldTax` category id.
+- `Changes` gains `competence: Vec<CompetenceTrigger { company_id, purchase_ids, trigger, category_id }>`. The finance `UnitOfWork` runs them **inside its transaction**, after the writes that caused them and before `enqueue`.
+- `competence_actions(actor, &Plan, trigger, run_id, forced) -> Vec<ActionPerformed>` is a pure application function. The infra calls it, so the audit shape is built in one place.
+- The `WithheldTax` system category is resolved **before** the transaction, as `system_category` does today: it is idempotent. Its id is carried in the request. No category is created inside the competence step.
+- A fake `CompetenceMover` in `application/repositories/fakes/` runs the same pure planner over in-memory state.
+
+**`infra` (`infra/database/competence.rs`), one function `run_competence(tx, request)` for the triggers and the apply:**
+1. Take locks 1 to 6.
+2. Load the inputs set-based (`= ANY($1)`, batches of 500), always filtered by `company_id`.
+3. Call `plan`.
+4. Write:
+   - The purchases with `UPDATE … SET competence…, version = version + 1 WHERE id = $1 AND company_id = $2 AND version = $3`. **Every competence write bumps `purchases.version`** (DB-2).
+   - The month rows.
+   - The titles (`adjust` / `force_shrink` / new).
+   - The audit and the events.
+
+**`write_purchase`** (the `Changed` path) also writes the competence columns from the entity. A `purchase update` read before a move commits then fails its version check with 409 `conflict`; it never writes back the old month. There is a database test for exactly this.
+
+### 3. "Pago a mais": two options, not decided [CR-3, DB-4]
+
+The spec marks D-9 as the user's ("pode deixar a conta abaixo do que foi pago"), and the schema forbids it today (`settled <= amount`). **The model is decided by the user's answer to Q-A2 (F-7 on the user page).** The recommendation stays (a). F1 builds the parts both options share first. The option-specific code (`force_shrink`, or the CHECK change) waits for the answer.
+
+Notation, per `(tax, month)`:
+- `W` is the withheld total (counted plus `Reverted` amounts);
+- `S` is the settled total of its payable;
+- `P` is the payable amount;
+- `O` is the overpaid amount, `max(0, S − W)`.
+
+Rules both options share:
+- **No unforced change ever creates `O > 0`** (user D-10: overpaid only through the owner's forced move).
+- An unforced shrink by `a` needs `W − a ≥ S` and the last-installment rule (`can_adjust`). Otherwise:
+  - a tax change on a purchase is refused (`withholding_month_settled`);
+  - a cancel makes the withholding `Reverted`, which stays in `W` (today's rule);
+  - a move is held.
+- In a month with `O > 0`, every shrink fails that test, so a cancel there is `Reverted`. This is correct, not wrong: the DARF was paid with it, as in any paid month.
+
+**Option (a), recommended: the payable never drops below what was paid.**
+- **Invariant:** `P = max(W, S)`. For a month never forced, `S ≤ W`, so `P = W`, as today.
+- **Forced leaving:** `force_shrink(value) -> not_taken`.
+  - Every remaining installment keeps `amount ≥ max(settled, 1)`.
+  - It walks from the last installment backward. An installment with `settled = 0` and **no settlement row referencing it, soft-deleted ones included**, is removed whole.
+  - The removed installments are always a **contiguous tail**, and the first installment is never removed.
+  - An installment with a settlement shrinks down to its settled amount, and the walk **stops** there. It stops (never skips) at a fully settled installment.
+  - What is left is the new `O`.
+  - A title with no settlement never uses `force_shrink`; it uses `adjust`.
+  - Unit tests cover each of these cases (DB-4).
+- **Growth by `a`** (a later pricing, a tax change, an entering move): `W += a`; **the payable grows by `max(0, a − O)`**. So the overpaid amount absorbs the first part, with no double charge.
+- **The reference figures:** 09/2026's payable stays at what was paid, and shows `W` = R$ 25.679,94 and `O` = R$ 197,21. Spec AC-20 must name "o total retido do mês" (PO change).
+
+**Option (b): the payable follows the withheld total.**
+- **Invariant:** `P = W` always.
+- **Schema:**
+  - add `installments.overpaid_allowed BOOLEAN NOT NULL DEFAULT false`;
+  - replace `installments_settled_amount_check` with `CHECK (settled <= amount OR overpaid_allowed)`. This widens the CHECK, so no existing row can break it.
+  - Only a forced leaving sets the flag, and only on a monthly-withholding payable.
+- **Code:** every reader of an installment's open amount takes `max(0, amount − settled)`. That covers the title status, the lists, the indicators, the expense report, the receiving capacity and the payment forms; the Code Reviewer lists them in F1. Settling more on an installment with `amount < settled` stays refused.
+- **Forced leaving:** the payable shrinks to `W`: the last installments go down, and settled installments may go below their settled amount.
+- **Growth by `a`:** `P += a`. The open amount `max(0, W + a − S)` is again `max(0, a − O)`, so no double charge.
+- **Emptying** still needs `amount > 0`, so it stays refused, as spec Q-2 (a).
+
+### 4. Guards and outcomes, made precise [CR-4, CR-5, CR-6, I-5]
+
+- **Canceled purchases (CR-4):**
+  - Live triggers and the route also resolve a `Canceled` purchase and store its competence and source. No money moves, and it never gets a pending.
+  - The outcome is `competence_only`. The route's scope includes canceled purchases.
+  - **Cancelling a purchase clears its `competence_pending`** (I-5).
+- **Unknown issue date (CR-5):**
+  - If the winning source would be `fiscal_invoice` and any active linked fiscal row still has a null `issued_on`, the resolution is **unknown**: the purchase keeps `M`, nothing moves, and no pending is stored.
+  - The dry-run outcome is `issue_date_unknown`. A restart's replay fills the date.
+- **One deterministic pass (CR-6, replaces D4's fixed point and its monotonicity claim):**
+  1. **Entering:** a move whose target month has a payable with any settlement is `held_entering_settled`, unless forced. This does not depend on amounts.
+  2. **Leaving, per source month `M`:** take the remaining moves out of `M` in `(purchased_on, purchase id)` order. Keep a running net per tax. A purchase is admitted when, **for every tax**, the running net plus its amount passes:
+     - `W_M + net ≥ S_M`;
+     - and `can_adjust(net)` on the payable. `can_adjust` checks the **last installment only**, which is today's rule.
+  3. A purchase that fails is `held_leaving_settled` and is **skipped, not a stop**: later, smaller ones may still pass.
+  4. **Inflows into `M` from other moves are not counted for `M`'s leaving guard.** This is conservative, and it makes one pass enough.
+  5. A held purchase gives up its entry too. That only lowers a target's total, which the guards never use.
+  6. **With `force`:** every leaving and entering move is admitted.
+  7. **Emptying:** after the pass, a month with `S > 0` and final `W` = 0 (inflows included) marks its leaving items `emptying_settled_month`. With `force`, the apply answers 422 `withholding_month_emptied` (spec AC-18).
+- **The outcome enum** in the fragment: `move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `pending_cleared`, `competence_only`, `issue_date_unknown`.
+
+### 5. Sources, plausibility, the replay [M-1, L-1, L-2, CR-13, CR-15, DB-5, I-2]
+
+**Plausibility, product default (a), pending the user (Q-A4):**
+- A month counts only when it is **not after the current month** (Brasília, the injected clock) and **not before `purchased_on`'s month − 12**.
+- The same bounds apply to fiscal `issued_on`, the document keys, and the file-name keys.
+- Outside them, the note is ignored with reason `out_of_range` (fiscal ones too: `ignored_keys` becomes `ignored_notes[{purchase_id, document_id | invoice_id, reason}]`), and the next source is used.
+- **The issuer check is option (b) of the question, not built:**
+  - A key would count only when `KeyParts::issuer_document().names(...)` matches the producer's or the company's document. Otherwise the reason is `issuer`.
+  - Finance would read the producer's document through `PartnerDirectory`.
+- The kernel already has `AccessKey::parts()` with `year` and `month`. D2's `year_month()` is dropped (CR-11).
+
+**File-name keys (L-1, CR-15):**
+- A key is a **maximal run of exactly 44 ASCII digits** (`b'0'..=b'9'`), bounded by non-digits or the ends of the name, found by a byte scan. There is no sliding window: 43, 45 and 48 digits give nothing, and fullwidth digits are not digits.
+- Each distinct valid run is one note, so a name with two keys gives two notes.
+- **Limitation:** a key with an alphanumeric CNPJ (NT 2025.001) is never found in a file name. A typed `access_key` supports it.
+- Tests: 43, 44, 45 and 48 digits; two keys; fullwidth digits; a key at the start or the end of the name.
+- F1 records the purpose in `finance/docs/documents.md` (I-5): the original name is read only to find the key, never logged.
+
+**Notes on the producer payable (CR-13):** the fiscal source also counts fiscal notes with `title_id` = the producer payable (`operation = 'title'`). This is kept: it is the same NF reached through the account. The PO adds it to spec D-2 and to `withholdings.md` Resolving it.
+
+**The projection (DB-5):**
+- The subscriber reads the projection row `FOR UPDATE` before the upsert, to get the before and after.
+- The upsert writes `issued_on = COALESCE(EXCLUDED.issued_on, fiscal_notes.issued_on)`.
+
+**The replay (L-2, changes D6):** a replayed event (`replay = true`) still compares before and after.
+- If the link fields or `issued_on` changed, and the resolved month now differs from the stored competence, the purchase stores `competence_pending` with the new reason **`awaiting_recompute`**. No money moves.
+- The same applies to an event whose resolution is not unknown.
+- So the first startup after the release marks, without moving anything, the fiscal-linked purchases whose month will change. The owner sees them, and the dry run lists them.
+- M-A's CHECK on `competence_pending_reason` includes `awaiting_recompute`.
+
+**Company isolation (I-2):** every resolver query filters on `company_id`. `purchase_ids` of another company, or that don't exist, answer 404 `not_found`, with no difference between the two cases.
+
+### 6. Migrations [CR-8, CR-9 = DB-3, DB-2]
+
+- **`competence_warnings` is `JSONB NOT NULL DEFAULT '[]'`** with `CHECK (jsonb_typeof(competence_warnings) = 'array')`. Each element is `{code, months: [date]}`, so the messages are rebuilt with their months (CR-8). This replaces `TEXT[]`.
+- `competence_pending_reason` accepts `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month` and `awaiting_recompute`.
+- **M-B** fills every purchase with one `UPDATE`. It does **not** bump `version`, because it changes no meaning. In the same migration, a `DO` block raises when:
+  - the `UPDATE`'s row count ≠ `count(*)` of the purchases with a null competence before it;
+  - or `count(*) WHERE competence IS DISTINCT FROM date_trunc('month', purchased_on::timestamp)::date OR competence_source IS DISTINCT FROM 'purchased_on'` > 0.
+
+  A `RAISE NOTICE` reports the number of purchases filled. If M-B hits `lock_timeout` (5 s, the migration rule), the startup fails and changes nothing; the deploy is retried at a quieter time.
+- M-A's down still refuses while any competence differs from `purchased_on`'s month.
+
+### 7. Route hardening [L-3, L-4, I-1, I-4, CR-12]
+
+- **Audit (L-3, replaces D8's note placement):**
+  - The **note** lives only in the run record, `finance.purchase_withholding.recompute_competence` `/after/note`, as a personal field.
+  - The per-purchase `finance.purchase.competence_change` records carry `run_id` and `forced`, never the note.
+  - `read_permission` is `purchase:read` on both actions. Purchase data and the run summary are no more sensitive than the purchase itself; the note is personal but not restricted.
+- **Load (L-4):**
+  - The route first counts the scope with one `count(*)`. Over 5.000, it answers 422 `recompute_too_large` before loading anything.
+  - Loads are batched (500, `ANY`). `SET LOCAL statement_timeout = '60s'` on both modes.
+  - The dry run runs in one `REPEATABLE READ READ ONLY` transaction, so its digest describes one snapshot.
+  - F2 adds a database test that times an apply of 5.000 purchases (DB-6). If it is slow, the cap goes down before release, and the new number goes into `withholdings.md`.
+- **`plan_digest` (I-1):** lowercase hex SHA-256 over canonical JSON (keys sorted, no whitespace, dates `YYYY-MM-DD`, amounts as integers) of:
+
+  ```
+  {v: 1, company_id, scope: {from, to, purchase_ids: sorted, deduplicated},
+   force, items: sorted by purchase_id {purchase_id, competence, resolved, outcome, amounts sorted by tax_id},
+   months: sorted by (tax_id, month) {tax_id, month, withheld_before, settled, payable_version}}
+  ```
+
+  The note is not in it.
+- **Note (I-4):** the shared kernel has no free-text helper today. The note follows finance's text rule (`crates/finance/CLAUDE.md`: trimmed, at most 200 characters, no control characters), 1 to 200 characters after trimming.
+- **403 (CR-12, security I-3):**
+  - The assistant is stopped by the gate before the handler, with the kernel's `Forbidden("assistant")`.
+  - The usecase repeats the check as defence in depth: `assistant_connection_id().is_some()` gives `Forbidden("assistant")`.
+  - The owner check gives `Forbidden("owner")`.
+  - The kernel's messages are used; the custom 403 text of D7 is dropped.
+
+### 8. Contract and assistant [CR-11, CR-12, CR-14, L-5]
+
+- **Export (CR-11, DB-7):** the competence columns go to `financeiro/compras.csv`, one row per purchase, with the headers **"Competência"**, **"Origem da competência"** and **"Competência pendente"**. `retencoes_das_compras.csv` gets nothing. This replaces D3's export row.
+- **Reads in release N:** `competence` and `competence_source` are answered from `COALESCE(...)`, so they are never null. `competence_pending_reason` is in the purchase schema, nullable and required.
+- **List rows** add `competence_pending`, beyond spec AC-13 (PO change).
+- **The fragment is corrected:** a consistent dry-run example, the reason enum, the outcome enum, `ignored_notes`, the list's 200 schema, the kernel 403s.
+- **CR-14:** F1, not F2, regenerates `openapi.json` and does the `app` wiring for the fiscal subscriber's new dependencies and the new `WithholdingCompetenceStale` subscriber. F2 regenerates `openapi.json` again for the route.
+- **Assistant (L-5):** through `finance_document_link` (and a document create) or `finance_purchase_update`, the assistant can trigger live moves.
+  - F2 extends those operations' preview enrichers: per purchase-payable target, they show the resolved competence and whether the link moves the withholding ("Move o Funrural de 09/2026 para 10/2026") or leaves it pending.
+  - The preview resolves without locks, as advice. The apply decides under the locks.
+  - The assistant still cannot force, and cannot call the route.
+
+### 9. Rollback [CR-15]
+
+- The window in which reverting the code is safe is **effectively zero**. The first NF linked to a purchase payable after the deploy can move a month (§1, D6). The first startup also stores `awaiting_recompute` pendings, which an old version would ignore without harm.
+- **Release N is forward-fix only.** D11 is amended to say so.
+
+### 10. Ownership updates
+
+| Slice | Changes |
+|---|---|
+| K | adds the `WithholdingCompetenceStale` struct and its entry in `shared_kernel/docs/events.md` |
+| F1 | adds `infra/database/competence.rs`, the `CompetenceMover` port and its fake, the documents-write lock reorder, the subscriber for `WithholdingCompetenceStale`, `openapi.json` and the app wiring |
+| F2 | adds the MCP preview enrichers (L-5) and the 5.000-purchase timing test |
+| Option-specific part of §3 | after the user answers Q-A2 |
+
+### 11. Changes for the PO (spec and `withholdings.md`)
+
+1. **AC-17, AC-20, and the Forced apply text** describe option (b). Write them neutral until Q-A2 is answered. Under (a), the reference is "total retido de 09/2026 = R$ 25.679,94, pago a mais R$ 197,21", and the payable keeps what was paid.
+2. Spec D-2 and Resolving it: the fiscal source also counts notes linked to the producer payable (`title_id`).
+3. Resolving it: the plausibility bounds and `out_of_range` (default (a), Q-A4); `ignored_notes` replaces `ignored_keys`; the file-name key definition (§5).
+4. AC-13: list rows also carry `competence_pending`. The purchase also carries `competence_pending_reason` with `awaiting_recompute`. The export goes to `compras.csv` with the three headers.
+5. Moves and Recompute:
+   - the new outcomes `competence_only`, `issue_date_unknown`, `pending_cleared`, `forced_move`;
+   - a canceled purchase's competence is updated, and a cancel clears the pending;
+   - the unknown-date rule;
+   - the replay stores `awaiting_recompute` without moving;
+   - the single-pass guard, with inflows not counted;
+   - the 409 window during an apply;
+   - the `force: true` + `note` body.
+6. The outcome names `held_leaving_settled` and `held_entering_settled` are unchanged (they match the spec).
+
+### Q-A4. Question for the user (pt-BR; Security M-1)
+
+**Q-A4. Datas de nota fora do esperado.**
+
+Uma nota (no fiscal, digitada ou no nome do arquivo) pode trazer um mês estranho, por erro de digitação ou por um arquivo de outra compra. Proposta: o sistema só usa o mês da nota se ele estiver entre 12 meses antes do mês da compra e o mês atual. Fora disso, ignora a nota, mostra na simulação como "fora do período" e usa a próxima fonte (ou a data da compra).
+
+- (a) Usar esses limites.
+- (b) Usar os limites e, além disso, só aceitar a chave de acesso se o emitente da nota for o produtor da compra ou a própria empresa.
+- (c) Sem limites.
+
+**Recomendação: (a).** (b) protege mais, mas recusa notas emitidas por terceiros em nome do produtor (por exemplo, nota de entrada emitida pela empresa com outro CNPJ). Fica (a) até a sua resposta.
