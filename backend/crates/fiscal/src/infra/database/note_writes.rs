@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, FiscalNoteChanged};
 use shared_kernel::nfe::Duplicata;
 use shared_kernel::value_objects::Document;
@@ -35,6 +35,7 @@ struct ChangedRow {
     status: Option<String>,
     operation: Option<String>,
     operation_id: Option<Uuid>,
+    issued_on: NaiveDate,
 }
 
 pub async fn note_changed(
@@ -43,6 +44,7 @@ pub async fn note_changed(
     company_id: Uuid,
     invoice_id: Uuid,
     purged: bool,
+    replay: bool,
 ) -> Result<EventEnvelope, RepositoryError> {
     let row = sqlx::query_as::<_, ChangedRow>(
         "UPDATE fiscal.invoices i SET version = version + 1
@@ -51,7 +53,8 @@ pub async fn note_changed(
                    (SELECT s.status FROM fiscal.issued_invoices s WHERE s.invoice_id = i.id),
                    (SELECT o.operation FROM fiscal.invoice_operations o WHERE o.invoice_id = i.id),
                    (SELECT o.operation_id FROM fiscal.invoice_operations o
-                    WHERE o.invoice_id = i.id)",
+                    WHERE o.invoice_id = i.id),
+                   i.issued_on",
     )
     .bind(invoice_id)
     .bind(company_id)
@@ -82,6 +85,8 @@ pub async fn note_changed(
             operation: row.operation,
             operation_id: row.operation_id,
             version: row.version,
+            issued_on: Some(row.issued_on),
+            replay,
         },
     ))
 }
@@ -383,7 +388,7 @@ async fn apply_write(
             insert_files(conn, invoice.id(), files).await?;
             upsert_details(conn, company_id, invoice.id(), details).await?;
             replace_duplicatas(conn, company_id, invoice.id(), duplicatas).await?;
-            let event = note_changed(conn, caller, company_id, invoice.id(), false).await?;
+            let event = note_changed(conn, caller, company_id, invoice.id(), false, false).await?;
             Ok(Applied {
                 outcome: NoteOutcome::Written {
                     invoice_id: invoice.id(),
@@ -484,7 +489,7 @@ async fn apply_write(
                 Some(pdf) => insert_files(conn, *invoice_id, std::slice::from_ref(pdf)).await? == 1,
                 None => false,
             };
-            let event = note_changed(conn, caller, company_id, *invoice_id, false).await?;
+            let event = note_changed(conn, caller, company_id, *invoice_id, false, false).await?;
             Ok(Applied {
                 outcome: NoteOutcome::Written {
                     invoice_id: *invoice_id,

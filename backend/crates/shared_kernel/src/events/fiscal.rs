@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -20,6 +20,10 @@ pub struct FiscalNoteChanged {
     pub operation: Option<String>,
     pub operation_id: Option<Uuid>,
     pub version: i64,
+    #[serde(default)]
+    pub issued_on: Option<NaiveDate>,
+    #[serde(default)]
+    pub replay: bool,
 }
 
 impl FiscalNoteChanged {
@@ -57,6 +61,8 @@ mod tests {
             operation: Some("title".to_string()),
             operation_id: Some(Uuid::now_v7()),
             version: 3,
+            issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
+            replay: true,
         });
         assert_round_trip(FiscalNoteChanged {
             company_id: Uuid::now_v7(),
@@ -67,6 +73,8 @@ mod tests {
             operation: None,
             operation_id: None,
             version: 1,
+            issued_on: None,
+            replay: false,
         });
     }
 
@@ -83,6 +91,8 @@ mod tests {
             operation: None,
             operation_id: None,
             version: 7,
+            issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
+            replay: true,
         };
 
         assert_eq!(FiscalNoteChanged::TYPE, "FiscalNoteChanged");
@@ -97,11 +107,33 @@ mod tests {
                 "status": "purged",
                 "operation": null,
                 "operation_id": null,
-                "version": 7
+                "version": 7,
+                "issued_on": "2026-05-14",
+                "replay": true
             })
         );
         assert!(FiscalNoteChanged::STATUSES.contains(&event.status.as_str()));
         assert!(FiscalNoteChanged::DIRECTIONS.contains(&event.direction.as_str()));
         assert!(FiscalNoteChanged::OPERATIONS.contains(&"title"));
+    }
+
+    #[test]
+    fn an_old_fiscal_note_changed_without_issued_on_nor_replay_decodes_as_a_live_change() {
+        let payload = serde_json::json!({
+            "company_id": Uuid::nil(),
+            "invoice_id": Uuid::nil(),
+            "access_key": null,
+            "direction": "received",
+            "status": "active",
+            "operation": "purchase",
+            "operation_id": Uuid::nil(),
+            "version": 4
+        });
+
+        let event: FiscalNoteChanged = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.issued_on, None);
+        assert!(!event.replay);
+        assert_eq!(event.version, 4);
     }
 }
