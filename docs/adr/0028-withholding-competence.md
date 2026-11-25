@@ -1,6 +1,6 @@
 # ADR 0028: Withholding competence by NF (Funrural)
 
-**Status:** **proposed** (2026-11-25), with **Delta 1** and **Delta 2** (2026-11-25, end of this file), which answer the reviews of dad5944d and 36f78afb. The later text wins: Delta 2 over Delta 1, and both over D1–D11. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
+**Status:** **proposed** (2026-11-25), with **Deltas 1 to 3** (2026-11-25, end of this file), which answer the reviews of dad5944d, 36f78afb and 07791b59. The later text wins: Delta 3 over Delta 2 over Delta 1, and all of them over D1–D11. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
 
 **Sources:** only what survived.
 - `docs/delivery/decisions.md`: the user's spec (2026-11-18 ~14:10), his decision (~15:20), and two team decisions that still wait for his confirmation (2026-11-19 ~04:35 and ~07:20).
@@ -727,3 +727,82 @@ pub struct WithholdingCompetenceStale {
 8. The summary counts of I-2.
 
 **Migration note:** M-A's CHECK on `competence_pending_reason` also accepts `held_installments`. This adds to Delta 1 §6.
+
+## Delta 3 (2026-11-25): answers to the Code Review re-check of 07791b59
+
+These are small edits. Item ids are given in brackets.
+
+### 1. The documents write plans after its own writes [H-1, I-1, I-3]
+
+This replaces Delta 2 §3's order and drops `pending_links`.
+
+**The lock-order table** (Delta 1 §1) gains a lock 0:
+
+| # | Lock | When |
+|---|---|---|
+| 0 | `finance-version:<version_id>` advisory (existing, `document_repository.rs::lock_version`) | documents writes that touch a version, as today |
+| 1–6 | as in Delta 1 §1 and Delta 2 §2 | unchanged |
+
+**The documents write now runs in this order:**
+1. Locks 0 to 3, as today plus lock 1 (shared, try).
+2. **`lock(tx, request, extra_title_ids, candidate_months)`** takes locks 4 to 6:
+   - the purchases;
+   - the month rows of the stored month **and of every candidate month**;
+   - all titles in one id-ordered `FOR UPDATE`. That covers the targets and the payables of those month rows.
+3. The documents write's **own checks and inserts**: the document, version, satellite (key, fields), links and audit.
+4. **`plan(tx)`** resolves **inside the transaction**, so it sees the rows just written: the new key, the typed fields, the original name, the new and removed links.
+5. `write(tx, plan)`.
+6. `enqueue`.
+
+**Why `candidate_months`:**
+- Month rows must be locked before titles: that is the order `apply_months` uses.
+- The target month therefore has to be known before step 2. The documents write computes it from the request itself, with the same resolver over the existing sources plus the data it is about to write: the key typed or read from the XML, `issued_on`, and the file name.
+- Step 4 is still the authority.
+- If step 4 resolves a month that is not among the locked candidates, that purchase is not moved in this transaction. It gets `WithholdingCompetenceStale`, the next path resolves it, and nothing is lost. A test covers this fallback.
+
+**Tests:** database tests for create, update and replace each move the month in the same transaction. For example, a nota fiscal with a 10/2026 key attached to the payable of a 09/2026 purchase moves the purchase to 10/2026 at commit.
+
+**The reason, corrected (I-1; replaces Delta 2 §3's reason):** a purchase payable that appears in the re-read after the document row lock may **join the plan when lock 1 is held**. The purchases (lock 4) come after the document row, so no order is broken. Only a missing lock 1 forbids it; in that case `WithholdingCompetenceStale` is enqueued.
+
+**The purge job and the purging unlink of an `outro` (I-2)** never change a competence:
+- An `outro` is never a source.
+- The purge job acts only on documents with no visible link.
+
+They are removed from lock 1's "When". This is harmless either way.
+
+### 2. Replay through the Stale event [M-1]
+
+- `WithholdingCompetenceStale` gains `#[serde(default)] pub replay: bool`. Slice K adds it.
+- The fiscal subscriber sets it to `true` when the triggering `FiscalNoteChanged` was a replay.
+- The Stale subscriber applies the replay rules of Delta 2 §6 to such events: `awaiting_recompute`, or `competence_only`, with **no money moved**.
+
+### 3. Option (a): growth under the month-row lock [M-2]
+
+- `apply_months` (purchase register, update and pricing) computes the month's figures **under the month-row lock**:
+  - `W`: the `withheld` + `reverted` amounts of the tax, by stored competence, with `COALESCE(competence, month of purchased_on)` in release N;
+  - `S`: the payable's settled total.
+- **It grows the payable by `max(0, a − O)`**, where `O = max(0, S − W)`.
+- An entering move in `write(plan)` uses the same function.
+- **Database tests:** a growth into a month with `O > 0`, by an amount below `O` and by an amount above it, both through `apply_months` and through an entering move.
+- Shrinks are already consistent (Delta 1 §3).
+
+### 4. Planner order [L-1]
+
+`plan` runs in this order:
+1. **Entering:** `held_entering_settled`, unless forced.
+2. **Leaving:** one pass per source month (Delta 1 §4), giving `held_leaving_settled`.
+3. **Force-shrink feasibility**, only when `force` is set, per month losing money:
+   - If `force_shrink` can't take the amount cleanly (Delta 2 §4), the month's leaving items become `held_installments`, and their entries are dropped.
+   - **One pass is enough.** Dropping entries only lowers target months, and the leaving checks never count inflows.
+4. **Emptying, last:** checked on the final `W`.
+5. **The digest.**
+
+In the summary, `held` counts `held_leaving_settled` + `held_entering_settled`. `held_installments` and `emptying` are counted on their own.
+
+### 5. Changes for the PO (in addition to Delta 1 §11 and Delta 2 §8)
+
+1. **The first restart after the release** may set the competence directly (`competence_only`, with an audit record and a version bump) on **unpriced** and **canceled** purchases whose fiscal note gives another month.
+   - For an unpriced purchase, this decides the month its withholding goes into when it is priced later.
+   - This goes into the user's notice before the deploy, next to the `awaiting_recompute` marks.
+2. Attaching or editing a nota fiscal on a purchase payable moves the withholding **in that same save**, when the months allow it. Spec AC-7 already says so; this confirms that it works for create, update and replace.
+3. A summary's `held` does not include `held_installments` or `emptying`.
