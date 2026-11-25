@@ -37,7 +37,7 @@ Their closing procedure (POP-ORG-001): gross = sacas × price per saca; Funrural
 | 1 | the registry; the taxes on each purchase, from each tax's "retido por padrão"; the net payable; the list of withheld amounts per period, tax, and producer |
 | 2 | each producer's setting ("Funrural na folha"); changing a priced purchase's taxes |
 | 3 | the month's payable to the government, with its growth, undoing, and changes |
-| 4 | the month follows the competence: the issue date of the producer's NF, with fallbacks; guards on paid months; the owner's recompute with dry run. Spec: [withholding-competence-by-nf](withholding-competence-by-nf.md) (specified; it replaces "by the purchase's date" below and in AC-19 to AC-23 by the purchase's competence) |
+| 4 | the month follows the competence: the issue date of the producer's NF, with fallbacks; guards on paid months; the owner's recompute with dry run. Spec: [withholding-competence-by-nf](withholding-competence-by-nf.md) (ready; it replaces "by the purchase's date" below and in AC-19 to AC-23 by the purchase's competence, and the period of the list in AC-14 is by competence by default) |
 
 ## User stories
 
