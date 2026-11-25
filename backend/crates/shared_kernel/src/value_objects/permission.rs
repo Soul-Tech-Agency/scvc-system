@@ -1,10 +1,14 @@
 use crate::error::DomainError;
 
-const ACTIONS: [&str; 5] = ["create", "read", "update", "delete", "use"];
+const ACTIONS: [&str; 6] = ["create", "read", "update", "delete", "use", "watch"];
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2). Integration keys never carry
 /// them. Removing one stays open to whoever may update the member, since it narrows access.
 pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &["shared_account:use"];
+
+/// Permission prefixes an integration key never holds (ADR 0033 D8.1, B11): cameras and their
+/// recordings are reached only by members.
+pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[&str] = &["camera:", "camera_recording:"];
 
 pub const PAYROLL_READ: &str = "payroll:read";
 pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";
@@ -173,9 +177,28 @@ mod tests {
     }
 
     #[test]
+    fn accepts_the_watch_action_of_the_camera_permission() {
+        let catalog = ["camera:watch"];
+
+        assert_eq!(
+            Permission::new("camera:watch", &catalog).unwrap().as_str(),
+            "camera:watch"
+        );
+        assert_invalid("partner:Watch", "Permissão inválida.");
+    }
+
+    #[test]
     fn the_owner_granted_permissions_have_the_catalog_format() {
         for permission in OWNER_GRANTED_PERMISSIONS {
             assert!(Permission::new(permission, OWNER_GRANTED_PERMISSIONS).is_ok());
+        }
+    }
+
+    #[test]
+    fn the_key_forbidden_prefixes_are_resources_of_the_catalog_format() {
+        for prefix in KEY_FORBIDDEN_PERMISSION_PREFIXES {
+            let permission = format!("{prefix}read");
+            assert!(Permission::new(&permission, &[permission.as_str()]).is_ok());
         }
     }
 
