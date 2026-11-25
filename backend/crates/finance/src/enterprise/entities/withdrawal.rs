@@ -56,6 +56,7 @@ pub struct Withdrawal {
     charge: Option<WithdrawalCharge>,
     status: CommercialStatus,
     partner_contract: Option<PartnerContractLink>,
+    waived_by_service_contract_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -84,6 +85,7 @@ pub struct WithdrawalRecord {
     pub charge: Option<WithdrawalCharge>,
     pub status: CommercialStatus,
     pub partner_contract: Option<PartnerContractLink>,
+    pub waived_by_service_contract_id: Option<Uuid>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -114,6 +116,7 @@ impl Withdrawal {
             charge: None,
             status: CommercialStatus::Pending,
             partner_contract: None,
+            waived_by_service_contract_id: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -134,6 +137,7 @@ impl Withdrawal {
             charge: record.charge,
             status: record.status,
             partner_contract: record.partner_contract,
+            waived_by_service_contract_id: record.waived_by_service_contract_id,
             version: record.version,
             created_at: record.created_at,
         })
@@ -191,6 +195,10 @@ impl Withdrawal {
         self.partner_contract.map(|link| link.contract_id)
     }
 
+    pub fn waived_by_service_contract_id(&self) -> Option<Uuid> {
+        self.waived_by_service_contract_id
+    }
+
     pub fn version(&self) -> i64 {
         self.version
     }
@@ -235,6 +243,12 @@ impl Withdrawal {
             value: value_of(self.quantity, fee_per_sack)?,
         });
         self.status = CommercialStatus::Priced;
+        Ok(())
+    }
+
+    pub fn waive(&mut self, service_contract_id: Uuid) -> Result<(), DomainError> {
+        self.charge_fee(0)?;
+        self.waived_by_service_contract_id = Some(service_contract_id);
         Ok(())
     }
 
@@ -309,6 +323,21 @@ mod tests {
         withdrawal.charge_fee(0).unwrap();
         assert_eq!(withdrawal.charge().unwrap().value(), 0);
         assert!(withdrawal.charge_fee(-1).is_err());
+    }
+
+    #[test]
+    fn a_waived_withdrawal_is_priced_at_zero_and_names_the_service_contract() {
+        let mut withdrawal = withdrawal();
+        let contract = Uuid::now_v7();
+
+        withdrawal.waive(contract).unwrap();
+
+        assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 0);
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
+        withdrawal.charge_fee(350).unwrap();
+        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
     }
 
     #[test]

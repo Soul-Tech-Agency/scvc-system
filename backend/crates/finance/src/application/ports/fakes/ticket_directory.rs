@@ -6,12 +6,19 @@ use uuid::Uuid;
 
 use chrono::{DateTime, Utc};
 
-use crate::application::ports::ticket_directory::{RefusedExit, TicketDirectory, TicketInfo};
+use crate::application::ports::ticket_directory::{
+    MAX_SERVICE_TICKET_PAGE, RefusedExit, ServiceTicketInfo, ServiceTicketSearch, TicketDirectory,
+    TicketInfo, TicketStockStatus,
+};
+use crate::enterprise::value_objects::calendar::{end_of, start_of};
+use crate::enterprise::value_objects::ticket_direction::TicketDirection;
 
 #[derive(Default)]
 pub struct FakeTicketDirectory {
     tickets: Mutex<Vec<(Uuid, TicketInfo)>>,
     refused: Mutex<Vec<(Uuid, Option<Uuid>, RefusedExit)>>,
+    service: Mutex<Vec<(Uuid, ServiceTicketInfo)>>,
+    service_calls: Mutex<Vec<usize>>,
 }
 
 impl FakeTicketDirectory {
@@ -29,6 +36,23 @@ impl FakeTicketDirectory {
             .lock()
             .unwrap()
             .push((company_id, harvest_id, exit));
+    }
+
+    pub fn set_service(&self, company_id: Uuid, ticket: ServiceTicketInfo) {
+        let mut service = self.service.lock().unwrap();
+        service.retain(|(_, stored)| stored.id != ticket.id);
+        service.push((company_id, ticket));
+    }
+
+    pub fn forget_service(&self, ticket_id: Uuid) {
+        self.service
+            .lock()
+            .unwrap()
+            .retain(|(_, stored)| stored.id != ticket_id);
+    }
+
+    pub fn service_calls(&self) -> Vec<usize> {
+        self.service_calls.lock().unwrap().clone()
     }
 
     pub fn clear_refused(&self) {
@@ -72,6 +96,53 @@ impl TicketDirectory for FakeTicketDirectory {
             .map(|(_, _, exit)| exit.clone())
             .collect();
         found.sort_by_key(|exit| (exit.second_weighing_at, exit.id));
+        Ok(found)
+    }
+
+    async fn service_tickets(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<ServiceTicketInfo>, UseCaseError> {
+        self.service_calls.lock().unwrap().push(ids.len());
+        Ok(self
+            .service
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(company, ticket)| *company == company_id && ids.contains(&ticket.id))
+            .map(|(_, ticket)| ticket.clone())
+            .collect())
+    }
+
+    async fn search_service_tickets(
+        &self,
+        company_id: Uuid,
+        search: ServiceTicketSearch,
+    ) -> Result<Vec<ServiceTicketInfo>, UseCaseError> {
+        let (from, until) = (start_of(search.from), end_of(search.until));
+        let mut found: Vec<ServiceTicketInfo> = self
+            .service
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(company, ticket)| {
+                *company == company_id
+                    && ticket.direction == TicketDirection::Inbound
+                    && !ticket.third_party
+                    && ticket.stock_status == TicketStockStatus::Posted
+                    && ticket.owner_id == Some(search.owner_id)
+                    && ticket.product_id == Some(search.product_id)
+                    && ticket.second_weighing_at >= from
+                    && ticket.second_weighing_at <= until
+                    && search.after.is_none_or(|after| {
+                        (ticket.second_weighing_at, ticket.id) > (after.second_weighing_at, after.id)
+                    })
+            })
+            .map(|(_, ticket)| ticket.clone())
+            .collect();
+        found.sort_by_key(|ticket| (ticket.second_weighing_at, ticket.id));
+        found.truncate(usize::from(search.limit.clamp(1, MAX_SERVICE_TICKET_PAGE)));
         Ok(found)
     }
 }

@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 53] = [
+const PURGE_ORDER: [&str; 59] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -74,6 +74,14 @@ const PURGE_ORDER: [&str; 53] = [
     "DELETE FROM finance.contracts WHERE company_id = $1",
     "DELETE FROM finance.partner_contract_attachments WHERE company_id = $1",
     "DELETE FROM finance.withdrawals WHERE company_id = $1",
+    // ADR 0034 D7: the service contracts' six tables, after the withdrawals that name them and
+    // before the categories their statements use.
+    "DELETE FROM finance.service_statement_items WHERE company_id = $1",
+    "DELETE FROM finance.service_ticket_links WHERE company_id = $1",
+    "DELETE FROM finance.service_statements WHERE company_id = $1",
+    "DELETE FROM finance.service_contract_attachments WHERE company_id = $1",
+    "DELETE FROM finance.service_lines WHERE company_id = $1",
+    "DELETE FROM finance.service_contracts WHERE company_id = $1",
     "DELETE FROM finance.partner_contracts WHERE company_id = $1",
     "DELETE FROM finance.input_purchases WHERE company_id = $1",
     "DELETE FROM finance.employee_payments WHERE company_id = $1",
@@ -166,6 +174,18 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let service: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.service_contracts WHERE company_id = $1),
+               (SELECT count(*) FROM finance.service_lines WHERE company_id = $1),
+               (SELECT count(*) FROM finance.service_ticket_links WHERE company_id = $1),
+               (SELECT count(*) FROM finance.service_statements WHERE company_id = $1),
+               (SELECT count(*) FROM finance.service_statement_items WHERE company_id = $1),
+               (SELECT count(*) FROM finance.service_contract_attachments WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         let documents: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.documents WHERE company_id = $1),
@@ -195,6 +215,12 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .fetch_one(&self.pool)
         .await?;
         Ok(CompanyFinanceCounts {
+            service_contracts: service.0,
+            service_lines: service.1,
+            service_ticket_links: service.2,
+            service_statements: service.3,
+            service_statement_items: service.4,
+            service_contract_attachments: service.5,
             sharing_links: shared.0,
             account_offers: shared.1,
             intercompany_payments: shared.2,

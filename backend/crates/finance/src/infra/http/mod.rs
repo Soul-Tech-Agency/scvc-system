@@ -728,6 +728,7 @@ pub struct DocumentsApiDoc;
         withdrawal::WithdrawalData,
         withdrawal::WithdrawalBody,
         withdrawal::WithdrawalPartnerContractData,
+        withdrawal::WithdrawalWaiverData,
         withdrawal::LinkPartnerContractBody,
         withdrawal::WithdrawalListBody,
         input_purchase::InputPurchaseItemBody,

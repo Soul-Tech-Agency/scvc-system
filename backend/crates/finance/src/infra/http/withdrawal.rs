@@ -49,6 +49,13 @@ pub struct WithdrawalPartnerContractData {
     label: &'static str,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithdrawalWaiverData {
+    id: Uuid,
+    #[schema(example = "005/2026")]
+    number: String,
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkPartnerContractBody {
@@ -111,6 +118,11 @@ pub struct WithdrawalData {
     /// the answer does not carry it
     #[schema(required = true)]
     partner_contract_linkable: Option<bool>,
+    /// The service contract whose withdrawal fee waiver priced this withdrawal at 0 (ADR 0034
+    /// D13.6), a removed contract included; `null` when it was not waived, and for a caller
+    /// without `service_contract:read`
+    #[schema(required = true)]
+    waived_by_service_contract: Option<WithdrawalWaiverData>,
     created_at: DateTime<Utc>,
 }
 
@@ -182,6 +194,17 @@ impl WithdrawalData {
                     )
                 })
                 .map(|open| open && withdrawal.status() != CommercialStatus::Reverted),
+            waived_by_service_contract: withdrawal
+                .waived_by_service_contract_id()
+                .filter(|_| actor.has("service_contract:read"))
+                .and_then(|id| {
+                    labels
+                        .service_contract_number(id)
+                        .map(|number| WithdrawalWaiverData {
+                            id,
+                            number: number.to_string(),
+                        })
+                }),
             created_at: withdrawal.created_at(),
         }
     }

@@ -14,6 +14,7 @@ use super::intercompany_repository::{
 use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
+use super::service_contract_repository::write_service;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
 use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
@@ -1485,8 +1486,9 @@ async fn write_withdrawal(
             sqlx::query(
                 "INSERT INTO finance.withdrawals
                    (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
-                    withdrawn_on, harvest_id, status, version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    withdrawn_on, harvest_id, status, version, created_at,
+                    waived_by_service_contract_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
@@ -1500,6 +1502,7 @@ async fn write_withdrawal(
             .bind(withdrawal.status().as_str())
             .bind(withdrawal.version())
             .bind(withdrawal.created_at())
+            .bind(withdrawal.waived_by_service_contract_id())
             .execute(&mut *conn)
             .await?;
             withdrawal
@@ -1959,6 +1962,7 @@ impl PgUnitOfWork {
                 .contains(&change.entity().id());
             write_partner_contract(&mut tx, change, suggested).await?;
         }
+        let seeded = write_service(&mut tx, &changes.service).await?;
         for attachment in &changes.removed_partner_attachments {
             if !partner_attachments::mark_removed(&mut tx, attachment).await? {
                 return Err(conflict("partner_contract_attachments"));
@@ -2068,12 +2072,18 @@ impl PgUnitOfWork {
             delete_board_price(&mut tx, entry).await?;
         }
         let settled = settled_salaries(&mut tx, &changes).await?;
+        let actions: Vec<ActionPerformed> = changes
+            .actions
+            .iter()
+            .cloned()
+            .chain(seeded)
+            .collect();
         if settled.is_empty() {
-            enqueue(&mut tx, &changes.actions, &changes.events).await?;
+            enqueue(&mut tx, &actions, &changes.events).await?;
         } else {
             let events: Vec<EventEnvelope> =
                 changes.events.iter().cloned().chain(settled).collect();
-            enqueue(&mut tx, &changes.actions, &events).await?;
+            enqueue(&mut tx, &actions, &events).await?;
         }
         tx.commit().await?;
         Ok(true)
