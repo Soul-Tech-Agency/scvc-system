@@ -722,6 +722,7 @@ Each deviation that Elo declared is ruled on below. The facts were checked at 1f
   - the repository's `add` does the limit check under the lock and the dedup (`LimitReached`, `Existing`, `ContractGone`);
   - the contract-attachment tests pass unchanged, which was the refactor's gate.
 - What remains duplicated is the ~90-line orchestration in each `send` use case. It is accepted at two parents.
+  - Superseded by ADR 0034 D4 (S1-K): the third parent extracts the `AttachmentParent` use case.
 - **Limit (binding):** a **third** attachment parent extracts the `AttachmentParent` use case instead of a third copy. A change to a storage rule goes into the shared functions, never into one `send`.
 
 **S1c-5. `PATCH withdrawal_id` is audited as `finance.partner_contract_attachment.update`. Accepted, and added to Decision 9.**

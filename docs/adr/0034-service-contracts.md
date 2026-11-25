@@ -5,6 +5,7 @@
 - **Delta 3 (2026-11-24, D13):** the read additions the screens need (design 6420ed3e, `frontend/docs/design/screens/finance/service-contract-messages.md` §4–§5). Items marked **re-check** in D13 change something the reviewers approved and need their re-check: Code Review on D13.1, D13.4, D13.5, D13.6 and D13.9; QA [Security] on D13.1, D13.4 and D13.6; the Database Architect on D13.1. The other items need none.
 - **Delta 4 (2026-11-24):** the re-checks of Delta 3 (02b793c2): QA [Security] and the Database Architect approved; Code Review asked for N1..N6, folded here (marked "code review D3 re-check N-n"), with the DBA's optional D3-2 and a security test note. Code Review approved it; its one nit (D13.1's wording) is folded.
 - **All reviews approved:** Code Review, QA [Security] and the Database Architect, through Delta 4.
+- **Delta 5 (2026-11-25, wording only, no decision change):** after S1-W was built and approved, D3 states that only tickets and aliases carry `company_id` (the child tables are reached through the company-filtered ticket), and corrects the `final_weight_grams` note.
 - **Pending only:** the user's answers to #84 Q-1..Q-7 ("Questions for the user").
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
@@ -52,14 +53,14 @@
 
 ## D3. Ports to `weighing`
 
-`find_tickets` stays as it is: widening it would put the discount and alias joins on every `finance` and `fiscal` call. `weighing` adds two queries, only adding code (spec C11). Both filter every joined table (tickets, participants, aliases, discounts, stock) by `company_id` (security L1).
+`find_tickets` stays as it is: widening it would put the discount and alias joins on every `finance` and `fiscal` call. `weighing` adds two queries, only adding code (spec C11). Both filter tickets and aliases by `company_id`; the child tables (participants, products, discounts, stock) have no `company_id` and are reached only through the company-filtered ticket (security L1; wording corrected in Delta 5).
 
 | Query (`weighing`, public) | Returns |
 |---|---|
 | `find_service_tickets(company_id, ids)` | per ticket of the company, not removed: `id`, `scale_code`, `direction`, `third_party`, `net_weight_kg` (`i32`), `final_weight_grams` (`Option<i64>`), `owner_id` (the partner linked to the `Producer` participant's alias; `None` if unlinked or `own_stock`), `product_id` (the product linked to its product alias, if any), `stock_status` (text), `moisture_values` (`Vec<Decimal>`: the `measured_value` of each discount whose alias is marked `moisture`, `NULL`s left out), `second_weighing_at` |
 | `search_service_tickets(company_id, owner_id, product_id, from, until, after, limit)` | the same summaries for `inbound` tickets not removed and not `third_party`, **with `stock_status = posted`** (in SQL), whose `Producer` alias is linked to `owner_id` and product alias to `product_id`, with `second_weighing_at` from the start of `from` to the end of `until` (Brasília time); ordered by `(second_weighing_at, id)`; **keyset paging**: `after = (second_weighing_at, id)` of the last row seen, `limit` 1..200 (code review CR-1) |
 
-**`final_weight_grams`** is a generated column from `NOT NULL` columns. Its `Option` covers only a missing join row (code review CR-7, DBA DB-8).
+**`final_weight_grams`** comes from `weighing.tickets`, a generated `NOT NULL` column, so it is always present in practice; the `Option` stays only in the type (code review CR-7, DBA DB-8; Delta 5 drops the "missing join row" wording, which was inaccurate).
 
 **The ports.** `finance`'s `TicketDirectory` gains `service_tickets(company_id, ids)` and `search_service_tickets(...)`, returning its own `ServiceTicketInfo`, with its own `TicketStockStatus`: `Posted` or `Other`. `app`'s `WeighingTicketDirectory` adapts both.
 
