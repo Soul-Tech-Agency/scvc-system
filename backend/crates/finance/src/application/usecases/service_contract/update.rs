@@ -375,6 +375,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn moving_delivery_until_back_past_a_year_before_the_waiver_end_is_invalid() {
+        let kit = Kit::new();
+        let mut waived = request(&kit);
+        waived.delivery_until = date("2026-12-31");
+        waived.waives_withdrawal_fee = true;
+        waived.waives_withdrawal_fee_until = Some(date("2027-12-31"));
+        let contract = registered_with(&kit, waived).await;
+        let usecase = usecase(&kit);
+
+        assert_eq!(
+            code_of(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        UpdateServiceContractRequest {
+                            delivery_until: Some(date("2026-11-30")),
+                            ..patch(&contract)
+                        }
+                    )
+                    .await
+            ),
+            "invalid:waives_withdrawal_fee_until"
+        );
+        assert_eq!(
+            code_of(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        UpdateServiceContractRequest {
+                            waives_withdrawal_fee_until: Some(Some(date("2028-01-01"))),
+                            ..patch(&contract)
+                        }
+                    )
+                    .await
+            ),
+            "invalid:waives_withdrawal_fee_until"
+        );
+        assert_eq!(stored(&kit, contract.id()).delivery_until(), date("2026-12-31"));
+    }
+
+    #[tokio::test]
     async fn the_waiver_rules_hold_on_the_merged_contract() {
         let kit = Kit::new();
         let contract = registered(&kit).await;

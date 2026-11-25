@@ -601,11 +601,9 @@ mod tests {
         for _ in 0..4 {
             usecase.handle(&kit.owner(), request(&kit)).await.unwrap();
         }
-        let mut racing = crate::application::usecases::service_contract::fixtures::stored(
-            &kit,
-            kit.store.state().service_contracts[0].id(),
-        );
-        racing = ServiceContract::new(
+        let first = kit.store.state().service_contracts[0].id();
+        let racing = crate::application::usecases::service_contract::fixtures::stored(&kit, first);
+        let racing = ServiceContract::new(
             kit.company_id,
             ContractNumber::new(&format!("005/{}", year())).unwrap(),
             racing.terms(),

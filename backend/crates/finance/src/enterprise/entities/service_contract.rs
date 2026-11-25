@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -21,6 +21,7 @@ pub const WAIVER_DATE_WITHOUT_WAIVER: &str =
     "A data de isenção só vale com a isenção da taxa de retirada ligada.";
 pub const WAIVER_BEFORE_PERIOD: &str =
     "A isenção não pode terminar antes do início do período do serviço.";
+pub const WAIVER_TOO_LATE: &str = "A isenção pode valer até 1 ano depois do fim do período.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceLine {
@@ -184,6 +185,10 @@ fn check_lines(lines: &[ServiceLine]) -> Result<(), DomainError> {
     Ok(())
 }
 
+pub fn latest_waiver(delivery_until: NaiveDate) -> Option<NaiveDate> {
+    delivery_until.checked_add_months(Months::new(12))
+}
+
 struct Checked {
     notes: Option<String>,
 }
@@ -206,6 +211,12 @@ fn check(terms: &ServiceContractTerms<'_>) -> Result<Checked, DomainError> {
         .is_some_and(|until| until < terms.delivery_from)
     {
         return Err(invalid("waives_withdrawal_fee_until", WAIVER_BEFORE_PERIOD));
+    }
+    if terms
+        .waiver_until
+        .is_some_and(|until| Some(until) > latest_waiver(terms.delivery_until))
+    {
+        return Err(invalid("waives_withdrawal_fee_until", WAIVER_TOO_LATE));
     }
     check_lines(&terms.lines)?;
     Ok(Checked {
@@ -623,6 +634,29 @@ mod tests {
         let mut after_the_period = terms();
         after_the_period.waiver_until = Some(date("2026-12-20"));
         assert!(ServiceContract::new(Uuid::now_v7(), number(), after_the_period).is_ok());
+    }
+
+    #[test]
+    fn the_waiver_ends_at_most_one_year_after_the_period() {
+        let mut last_day = terms();
+        last_day.waiver_until = Some(date("2027-11-30"));
+        let mut one_day_more = terms();
+        one_day_more.waiver_until = Some(date("2027-12-01"));
+        let mut leap = terms();
+        leap.delivery_from = date("2028-02-01");
+        leap.delivery_until = date("2028-02-29");
+        leap.waiver_until = Some(date("2029-03-01"));
+
+        assert!(ServiceContract::new(Uuid::now_v7(), number(), last_day).is_ok());
+        assert_eq!(
+            field_of(ServiceContract::new(Uuid::now_v7(), number(), one_day_more)),
+            "waives_withdrawal_fee_until"
+        );
+        assert_eq!(
+            field_of(ServiceContract::new(Uuid::now_v7(), number(), leap)),
+            "waives_withdrawal_fee_until"
+        );
+        assert_eq!(latest_waiver(date("2028-02-29")), Some(date("2029-02-28")));
     }
 
     #[test]

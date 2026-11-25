@@ -25,14 +25,14 @@ use uuid::Uuid;
 
 use crate::application::ports::ticket_directory::ServiceTicketInfo;
 use crate::application::repositories::traits::service_contract_repository::{
-    CONTRACT_VERSION, NUMBER_KEY, WAIVER_CHECK, WAIVER_START_CHECK,
+    CONTRACT_VERSION, NUMBER_KEY, WAIVER_CHECK, WAIVER_END_CHECK, WAIVER_START_CHECK,
 };
 use crate::application::usecases::{
     LabelIds, Labels, Ports, Repositories, conflict, invalid, load_labels, rule,
 };
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::service_contract::{
-    ServiceContract, WAIVER_BEFORE_PERIOD, WAIVER_DATE_MISSING,
+    ServiceContract, WAIVER_BEFORE_PERIOD, WAIVER_DATE_MISSING, WAIVER_TOO_LATE,
 };
 use crate::enterprise::entities::service_statement::ServiceStatement;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -89,6 +89,9 @@ pub fn write_error(error: RepositoryError, typed: Option<&ContractNumber>) -> Us
     }
     if named(&error, WAIVER_START_CHECK) {
         return invalid("waives_withdrawal_fee_until", WAIVER_BEFORE_PERIOD);
+    }
+    if named(&error, WAIVER_END_CHECK) {
+        return invalid("waives_withdrawal_fee_until", WAIVER_TOO_LATE);
     }
     error.into()
 }

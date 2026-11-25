@@ -183,6 +183,8 @@ mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
 mod scheduled_salary_settled_tests;
 #[cfg(test)]
+mod service_contract_tests;
+#[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
 mod tests;

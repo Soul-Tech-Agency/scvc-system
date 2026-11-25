@@ -21,6 +21,7 @@ pub const CONTRACT_VERSION: &str = "finance.service_contracts";
 pub const LINKS_CHANGED: &str = "finance.service_ticket_links";
 pub const WAIVER_CHECK: &str = "service_contracts_waiver_check";
 pub const WAIVER_START_CHECK: &str = "service_contracts_waiver_start_check";
+pub const WAIVER_END_CHECK: &str = "service_contracts_waiver_end_check";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServiceContractFilter {

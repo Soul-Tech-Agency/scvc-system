@@ -80,9 +80,10 @@ pub fn stored(kit: &Kit, id: Uuid) -> ServiceContract {
 }
 
 pub fn ticket_at(kit: &Kit, at: DateTime<Utc>, moisture: &[&str]) -> ServiceTicketInfo {
+    let id = Uuid::now_v7();
     let ticket = ServiceTicketInfo {
-        id: Uuid::now_v7(),
-        scale_code: format!("T-{}", kit.store.state().service_links.len() + 100),
+        id,
+        scale_code: format!("T-{}", &id.simple().to_string()[20..]),
         direction: TicketDirection::Inbound,
         third_party: false,
         net_weight_kg: 30_000,

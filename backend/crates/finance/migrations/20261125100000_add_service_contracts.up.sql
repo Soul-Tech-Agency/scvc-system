@@ -41,6 +41,10 @@ CREATE TABLE finance.service_contracts (
     CHECK (waives_withdrawal_fee = (waives_withdrawal_fee_until IS NOT NULL)),
   CONSTRAINT service_contracts_waiver_start_check
     CHECK (waives_withdrawal_fee_until IS NULL OR waives_withdrawal_fee_until >= delivery_from),
+  CONSTRAINT service_contracts_waiver_end_check CHECK (
+    waives_withdrawal_fee_until IS NULL
+    OR waives_withdrawal_fee_until <= (delivery_until + interval '1 year')::date
+  ),
   CONSTRAINT service_contracts_estimated_quantity_check
     CHECK (estimated_quantity IS NULL OR estimated_quantity > 0),
   CONSTRAINT service_contracts_number_length_check
