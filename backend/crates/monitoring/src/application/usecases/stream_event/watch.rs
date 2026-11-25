@@ -642,4 +642,62 @@ mod tests {
 
         assert!(!written);
     }
+
+    #[tokio::test]
+    async fn a_failing_kick_does_not_fail_the_poll_and_is_retried_on_the_next_one() {
+        let setup = rotated(&setup());
+        let mut path = path(&setup);
+        path.publisher_since = Some(setup.camera.secret_rotated_at() - TimeDelta::minutes(10));
+        setup.media_server.set_paths(vec![path]);
+        setup.media_server.fail_kicks(true);
+
+        let first = poll(&setup).await.unwrap();
+
+        assert_eq!(first.kicked, 0);
+        assert!(setup.media_server.kicked().is_empty());
+        assert!(setup.repository.events().is_empty());
+
+        setup.media_server.fail_kicks(false);
+        let second = poll(&setup).await.unwrap();
+
+        assert_eq!(second.kicked, 1);
+        assert_eq!(setup.media_server.kicked(), vec![setup.camera.id()]);
+        assert!(setup.repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_live_path_of_an_unknown_camera_is_ignored() {
+        let setup = setup();
+        setup.media_server.set_paths(vec![live(Uuid::now_v7())]);
+
+        let summary = poll(&setup).await.unwrap();
+
+        assert_eq!(summary, WatchSummary::default());
+        assert!(setup.repository.events().is_empty());
+        assert!(setup.media_server.kicked().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_codec_on_a_removed_camera_is_kicked_and_never_recorded_as_a_start() {
+        let mut camera = camera_at(
+            Uuid::now_v7(),
+            "Portaria",
+            &secret(1),
+            shared_kernel::now() - TimeDelta::days(2),
+        );
+        camera.remove(shared_kernel::now() - TimeDelta::hours(1));
+        let setup = setup_with(false, camera);
+        let mut path = path(&setup);
+        path.video_codec = Some("MPEG-4 Video".to_string());
+        setup.media_server.set_paths(vec![path]);
+
+        poll(&setup).await.unwrap();
+
+        assert_eq!(setup.media_server.kicked(), vec![setup.camera.id()]);
+        assert!(
+            kinds(&setup)
+                .iter()
+                .all(|(kind, _)| *kind != StreamEventKind::Started)
+        );
+    }
 }

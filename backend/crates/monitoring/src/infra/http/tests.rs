@@ -500,3 +500,137 @@ fn debug_of_the_auth_body_hides_its_secrets() {
         assert!(!debug.contains(secret), "{secret}");
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn rotating_over_http_cuts_the_old_secret_records_the_rejection_and_leaks_nothing(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let media = std::sync::Arc::new(FakeMediaServer::default());
+    let router = router(pool.clone(), settings(), media.clone());
+    let company_id = Uuid::now_v7();
+    let (id, old_secret) = registered(&router, company_id, "Portaria").await;
+
+    let (status, body, cache) = call(
+        &router,
+        As::Member(company_id, &["camera:update"]),
+        Method::POST,
+        &format!("/cameras/{id}/rotate-key"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache, "no-store");
+    let new_secret = body["publish"]["url"]
+        .as_str()
+        .unwrap()
+        .rsplit_once("pass=")
+        .unwrap()
+        .1
+        .to_string();
+    assert_ne!(new_secret, old_secret);
+    assert_eq!(media.kicked(), vec![id]);
+
+    let publish = |secret: &str| {
+        json!({
+            "user": "scvc", "password": secret, "ip": IP, "action": "publish",
+            "path": format!("in/{id}"), "protocol": "rtmp", "query": format!("user=scvc&pass={secret}")
+        })
+    };
+    let (status, _, _) = internal(&pool, publish(&old_secret)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = internal(&pool, publish(&old_secret)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body, _) = internal(&pool, publish(&new_secret)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({}));
+
+    let rows: Vec<(String, Option<String>, Uuid)> = sqlx::query_as(
+        "SELECT reason, remote_ip, company_id FROM monitoring.camera_stream_events
+         WHERE kind = 'publish_rejected'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![(
+            "invalid_credential".to_string(),
+            Some(IP.to_string()),
+            company_id
+        )]
+    );
+
+    let (_, body, _) = call(
+        &router,
+        As::Member(company_id, &["camera:read"]),
+        Method::GET,
+        &format!("/cameras/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        body["data"]["last_rejection"]["reason"],
+        "invalid_credential"
+    );
+
+    let hashes: Vec<String> =
+        sqlx::query_scalar("SELECT publish_secret_hash FROM monitoring.cameras")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let payloads: Vec<String> = sqlx::query_scalar("SELECT payload::text FROM outbox.events")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(!payloads.is_empty());
+    for payload in &payloads {
+        for leaked in [
+            old_secret.as_str(),
+            new_secret.as_str(),
+            hashes[0].as_str(),
+            IP,
+        ] {
+            assert!(!payload.contains(leaked), "{leaked}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_viewer_token_over_http_opens_the_internal_route_only_for_its_camera(pool: PgPool) {
+    let router = api(&pool).await;
+    let company_id = Uuid::now_v7();
+    let (id, _) = registered(&router, company_id, "Portaria").await;
+    let (other_id, _) = registered(&router, Uuid::now_v7(), "Silo").await;
+
+    let (status, body, cache) = call(
+        &router,
+        As::Member(company_id, &["camera:watch"]),
+        Method::POST,
+        &format!("/cameras/{id}/viewer-tokens"),
+        Some(json!({ "action": "read" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache, "no-store");
+    let token = body["data"]["token"].as_str().unwrap().to_string();
+
+    let read = |camera: Uuid| {
+        json!({
+            "token": token, "ip": "203.0.113.7", "action": "read",
+            "path": format!("cam/{camera}"), "protocol": "hls"
+        })
+    };
+    let (status, _, _) = internal(&pool, read(id)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = internal(&pool, read(other_id)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    sqlx::query("UPDATE monitoring.cameras SET deleted_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, _, _) = internal(&pool, read(id)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

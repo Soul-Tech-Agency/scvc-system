@@ -632,6 +632,185 @@ mod tests {
         assert!(repository.prune(cutoff, &make).await.unwrap().is_empty());
     }
 
+    fn prune_action(count: PruneCount) -> ActionPerformed {
+        ActionPerformed::new(
+            &Actor::system(None, count.company_id),
+            "monitoring.camera_stream_event.prune",
+            "company",
+            count.company_id,
+        )
+        .after(serde_json::json!({ "deleted": count.deleted, "ips_erased": count.ips_erased }))
+    }
+
+    async fn prune_actions(pool: &PgPool) -> Vec<serde_json::Value> {
+        outbox_actions(pool)
+            .await
+            .into_iter()
+            .filter(|action| action.to_string().contains("camera_stream_event.prune"))
+            .collect()
+    }
+
+    async fn surviving(pool: &PgPool) -> Vec<(Uuid, Option<String>)> {
+        sqlx::query_as(
+            "SELECT id, remote_ip FROM monitoring.camera_stream_events ORDER BY occurred_at, id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn prune_keeps_the_latest_rejection_of_every_reason_and_spares_the_cutoff_itself(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgStreamEventRepository::new(pool.clone());
+        let camera = registered(&pool, Uuid::now_v7(), "Portaria").await;
+        let days = |n: i64| shared_kernel::now() - TimeDelta::days(n);
+        let cutoff = days(90);
+        let mut kept = Vec::new();
+        let mut gone = Vec::new();
+        for (reason, older, latest) in [
+            (StreamEventReason::InvalidCredential, 300, 200),
+            (StreamEventReason::CameraRemoved, 310, 210),
+            (StreamEventReason::CodecNotSupported, 320, 220),
+        ] {
+            let old = rejected(&camera, reason, days(older));
+            let last = rejected(&camera, reason, days(latest));
+            add(&repository, &old).await;
+            add(&repository, &last).await;
+            gone.push(old.id());
+            kept.push(last.id());
+        }
+        let on_the_cutoff = rejected(&camera, StreamEventReason::InvalidCredential, cutoff);
+        add(&repository, &on_the_cutoff).await;
+        let newest_invalid = rejected(&camera, StreamEventReason::InvalidCredential, days(1));
+        add(&repository, &newest_invalid).await;
+
+        repository.prune(cutoff, &prune_action).await.unwrap();
+
+        let rows = surviving(&pool).await;
+        let ids: Vec<Uuid> = rows.iter().map(|(id, _)| *id).collect();
+        for id in &gone {
+            assert!(!ids.contains(id));
+        }
+        assert!(ids.contains(&kept[1]) && ids.contains(&kept[2]));
+        assert!(!ids.contains(&kept[0]));
+        assert!(ids.contains(&on_the_cutoff.id()));
+        assert!(ids.contains(&newest_invalid.id()));
+        let on_cutoff_ip = rows
+            .iter()
+            .find(|(id, _)| *id == on_the_cutoff.id())
+            .and_then(|(_, ip)| ip.clone());
+        assert_eq!(on_cutoff_ip.as_deref(), Some(IP));
+        for id in [kept[1], kept[2]] {
+            let ip = rows.iter().find(|(row, _)| *row == id).unwrap().1.clone();
+            assert_eq!(ip, None);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn prune_erases_ips_even_when_nothing_is_deletable_and_does_it_once(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgStreamEventRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let camera = registered(&pool, company_id, "Portaria").await;
+        let start = StreamEvent::started(
+            company_id,
+            camera.id(),
+            Some("H264"),
+            true,
+            Some(IP),
+            shared_kernel::now() - TimeDelta::days(120),
+        );
+        add(&repository, &start).await;
+        let cutoff = shared_kernel::now() - TimeDelta::days(90);
+
+        let counts = repository.prune(cutoff, &prune_action).await.unwrap();
+
+        assert_eq!(
+            counts,
+            vec![PruneCount {
+                company_id,
+                deleted: 0,
+                ips_erased: 1
+            }]
+        );
+        assert_eq!(surviving(&pool).await, vec![(start.id(), None)]);
+        let actions = prune_actions(&pool).await;
+        assert_eq!(actions.len(), 1);
+        let text = actions[0].to_string();
+        assert!(!text.contains(IP));
+        assert!(
+            repository
+                .prune(cutoff, &prune_action)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(prune_actions(&pool).await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn prune_keeps_the_latest_state_of_a_removed_camera_and_counts_each_company(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgStreamEventRepository::new(pool.clone());
+        let (company_a, company_b) = (Uuid::now_v7(), Uuid::now_v7());
+        let removed = registered(&pool, company_a, "Portaria").await;
+        let other = registered(&pool, company_b, "Silo").await;
+        let days = |n: i64| shared_kernel::now() - TimeDelta::days(n);
+        let old_start = StreamEvent::started(
+            company_a,
+            removed.id(),
+            Some("H264"),
+            false,
+            Some(IP),
+            days(300),
+        );
+        let last_stop = StreamEvent::stopped(company_a, removed.id(), false, days(200));
+        let other_old = rejected(&other, StreamEventReason::InvalidCredential, days(300));
+        let other_last = rejected(&other, StreamEventReason::InvalidCredential, days(200));
+        for event in [&old_start, &last_stop, &other_old, &other_last] {
+            add(&repository, event).await;
+        }
+        sqlx::query("UPDATE monitoring.cameras SET deleted_at = now() WHERE id = $1")
+            .bind(removed.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut counts = repository.prune(days(90), &prune_action).await.unwrap();
+        counts.sort_by_key(|count| count.company_id);
+
+        let mut expected = vec![
+            PruneCount {
+                company_id: company_a,
+                deleted: 1,
+                ips_erased: 0,
+            },
+            PruneCount {
+                company_id: company_b,
+                deleted: 1,
+                ips_erased: 1,
+            },
+        ];
+        expected.sort_by_key(|count| count.company_id);
+        assert_eq!(counts, expected);
+        let ids: Vec<Uuid> = surviving(&pool)
+            .await
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids, vec![last_stop.id(), other_last.id()]);
+        let actions = prune_actions(&pool).await;
+        assert_eq!(actions.len(), 2);
+        for action in &actions {
+            assert!(!action.to_string().contains(IP));
+        }
+    }
+
     #[sqlx::test(migrations = false)]
     async fn the_latest_event_probes_use_the_partial_indexes(pool: PgPool) {
         migrate(&pool).await;

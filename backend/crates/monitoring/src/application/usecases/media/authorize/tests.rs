@@ -745,3 +745,159 @@ fn debug_of_the_request_hides_password_token_query_and_path() {
     assert!(!debug.contains(&secret_text));
     assert!(!debug.contains("payload"));
 }
+
+#[tokio::test]
+async fn row_4_the_path_form_of_a_removed_camera_is_refused_as_camera_removed() {
+    let setup = remove_camera(&setup());
+    let id = setup.camera.id();
+
+    assert_eq!(
+        decide(&setup, publish_path(&setup.camera, secret(1).as_str())).await,
+        MediaDecision::Forbidden
+    );
+    assert_eq!(
+        decide(&setup, publish_path(&setup.camera, secret(2).as_str())).await,
+        MediaDecision::Forbidden
+    );
+    let events = setup.repository.events();
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|event| event.camera_id() == id
+        && event.company_id() == setup.camera.company_id()
+        && event.remote_ip() == Some(CAMERA_IP)));
+    assert_eq!(events[0].reason(), Some(StreamEventReason::CameraRemoved));
+    assert_eq!(
+        events[1].reason(),
+        Some(StreamEventReason::InvalidCredential)
+    );
+}
+
+#[tokio::test]
+async fn row_3_a_path_secret_of_the_right_shape_but_wrong_is_403_and_recorded() {
+    let setup = setup();
+
+    assert_eq!(
+        decide(&setup, publish_path(&setup.camera, secret(2).as_str())).await,
+        MediaDecision::Forbidden
+    );
+    assert_eq!(
+        rejections(&setup),
+        vec![(
+            StreamEventReason::InvalidCredential,
+            Some(CAMERA_IP.to_string())
+        )]
+    );
+}
+
+#[tokio::test]
+async fn row_5_the_codec_cooldown_also_blocks_the_path_form() {
+    let setup = setup();
+    setup.repository.add_event(
+        StreamEvent::rejected(
+            setup.camera.company_id(),
+            setup.camera.id(),
+            StreamEventReason::CodecNotSupported,
+            Some("H265"),
+            None,
+            setup.clock.now() - TimeDelta::seconds(10),
+        )
+        .unwrap(),
+    );
+
+    assert_eq!(
+        decide(&setup, publish_path(&setup.camera, secret(1).as_str())).await,
+        MediaDecision::Forbidden
+    );
+    assert_eq!(setup.repository.events().len(), 1);
+}
+
+#[tokio::test]
+async fn row_6_the_remuxer_cannot_publish_an_unknown_camera_and_no_credential_is_401() {
+    let setup = setup();
+    let unknown = format!("cam/{}", Uuid::now_v7());
+
+    assert_eq!(
+        decide(
+            &setup,
+            remux("publish", unknown.clone(), REMUX_SECRET, "127.0.0.1")
+        )
+        .await,
+        MediaDecision::Forbidden
+    );
+    let mut anonymous = remux("publish", unknown, "", "127.0.0.1");
+    anonymous.user = String::new();
+    assert_eq!(decide(&setup, anonymous).await, MediaDecision::Unauthorized);
+    assert!(setup.repository.events().is_empty());
+}
+
+#[tokio::test]
+async fn row_6_the_remuxer_cannot_publish_the_ingest_path_nor_over_another_protocol() {
+    let setup = setup();
+    let id = setup.camera.id();
+    let mut over_rtmp = remux("publish", format!("cam/{id}"), REMUX_SECRET, "127.0.0.1");
+    over_rtmp.protocol = "rtmp".to_string();
+
+    assert_eq!(
+        decide(
+            &setup,
+            remux("publish", format!("in/{id}"), REMUX_SECRET, "127.0.0.1")
+        )
+        .await,
+        MediaDecision::Forbidden
+    );
+    assert_eq!(decide(&setup, over_rtmp).await, MediaDecision::Forbidden);
+    assert!(setup.repository.events().is_empty());
+}
+
+#[tokio::test]
+async fn row_8_the_session_ends_15_minutes_after_the_check_not_after_the_token() {
+    let setup = setup();
+    let token = token_for(&setup, setup.camera.id(), setup.camera.company_id());
+    setup.clock.advance(TimeDelta::seconds(40));
+
+    assert_eq!(
+        decide(&setup, viewer(setup.camera.id(), &token, "hls")).await,
+        MediaDecision::Allow {
+            expire_at: Some(setup.clock.now() + TimeDelta::minutes(15))
+        }
+    );
+}
+
+#[tokio::test]
+async fn row_11_a_valid_viewer_token_does_not_read_over_rtsp_or_rtmp() {
+    let setup = setup_with(Some(reader()));
+    let id = setup.camera.id();
+    let token = token_for(&setup, id, setup.camera.company_id());
+
+    for protocol in ["rtsp", "rtmp", "srt"] {
+        assert_eq!(
+            decide(&setup, viewer(id, &token, protocol)).await,
+            MediaDecision::Forbidden,
+            "{protocol}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_rejection_is_recorded_for_the_camera_company_with_a_system_actor_and_no_secret() {
+    let setup = setup();
+    let request = Caller::system(Some(Uuid::now_v7()));
+
+    setup
+        .usecase
+        .handle(&request, publish_query(&setup.camera, secret(2).as_str()))
+        .await
+        .unwrap();
+
+    let actions = setup.repository.actions();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].company_id, Some(setup.camera.company_id()));
+    let json = serde_json::to_string(&actions[0]).unwrap();
+    for leaked in [
+        secret(1).as_str(),
+        secret(2).as_str(),
+        secret(1).hash().as_str(),
+        CAMERA_IP,
+    ] {
+        assert!(!json.contains(leaked), "{leaked}");
+    }
+}

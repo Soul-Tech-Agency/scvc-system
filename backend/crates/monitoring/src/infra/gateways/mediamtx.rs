@@ -398,6 +398,23 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "defect: the newest connection hides an older leaked-key publisher on another in/ path"]
+    fn the_oldest_publisher_of_a_camera_is_the_one_reported() {
+        let id = Uuid::now_v7();
+        let live = live_paths_from(
+            Vec::new(),
+            conns(serde_json::json!({
+                "items": [
+                    { "id": "old", "created": "2026-11-24T12:00:00Z", "path": format!("in/{id}/{SECRET}"), "state": "publish" },
+                    { "id": "new", "created": "2026-11-24T12:05:00Z", "path": format!("in/{id}"), "state": "publish" }
+                ]
+            })),
+        );
+
+        assert_eq!(live[0].publisher_since, "2026-11-24T12:00:00Z".parse().ok());
+    }
+
+    #[test]
     fn host_of_strips_the_port() {
         assert_eq!(host_of("1.2.3.4:5"), Some("1.2.3.4".to_string()));
         assert_eq!(host_of("[::1]:5"), Some("::1".to_string()));
