@@ -225,6 +225,16 @@ mod tests {
     }
 
     #[test]
+    fn no_scope_grants_watching_or_recordings() {
+        for scope in AssistantScope::ALL {
+            for permission in scope.permissions() {
+                assert!(!permission.ends_with(":watch"), "{permission}");
+                assert!(!permission.starts_with("camera_recording:"), "{permission}");
+            }
+        }
+    }
+
+    #[test]
     fn reading_grants_only_read_permissions() {
         for permission in AssistantScope::Read.permissions() {
             assert!(permission.ends_with(":read"), "{permission}");

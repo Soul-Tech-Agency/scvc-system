@@ -455,6 +455,27 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_key_with_a_camera_permission_is_still_restored() {
+        let key = new_key("ERP", &["partner:read"]).unwrap();
+        let held = permissions(&["partner:read", "camera:read", "camera_recording:read"]);
+
+        let restored = IntegrationKey::restore(IntegrationKeyRecord {
+            id: key.id(),
+            company_id: key.company_id(),
+            name: key.name().to_string(),
+            secret_hash: key.secret_hash().clone(),
+            last_four: key.last_four().to_string(),
+            permissions: held.clone(),
+            created_by: key.created_by(),
+            created_at: key.created_at(),
+            revoked_at: None,
+        })
+        .unwrap();
+
+        assert_eq!(restored.permissions(), &held);
+    }
+
+    #[test]
     fn a_stored_key_with_a_partner_payment_account_write_is_still_restored() {
         let key = new_key("ERP", &["partner:read"]).unwrap();
 

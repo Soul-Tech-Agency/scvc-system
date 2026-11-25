@@ -188,6 +188,28 @@ mod tests {
     }
 
     #[test]
+    fn the_watch_action_is_only_valid_for_what_the_catalog_lists() {
+        assert_invalid("camera:watch", "Permissão desconhecida.");
+        assert_invalid("camera: watch", "Permissão inválida.");
+        assert_invalid("Camera:watch", "Permissão inválida.");
+        assert_invalid("camera:WATCH", "Permissão inválida.");
+        assert_invalid(" camera:watch", "Permissão inválida.");
+    }
+
+    #[test]
+    fn a_permission_that_is_not_in_canonical_form_never_starts_with_a_forbidden_prefix() {
+        for value in ["Camera:read", " camera:read", "CAMERA:read", "camera :read"] {
+            assert!(Permission::new(value, &[value]).is_err(), "{value}");
+        }
+        let accepted = Permission::new("cameraman:read", &["cameraman:read"]).unwrap();
+        assert!(
+            !KEY_FORBIDDEN_PERMISSION_PREFIXES
+                .iter()
+                .any(|prefix| accepted.as_str().starts_with(prefix))
+        );
+    }
+
+    #[test]
     fn the_owner_granted_permissions_have_the_catalog_format() {
         for permission in OWNER_GRANTED_PERMISSIONS {
             assert!(Permission::new(permission, OWNER_GRANTED_PERMISSIONS).is_ok());
