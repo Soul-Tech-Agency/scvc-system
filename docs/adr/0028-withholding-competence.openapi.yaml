@@ -1,0 +1,220 @@
+# OpenAPI 3.1 fragment for ADR 0028 (withholding competence by NF), for the backend, MSW and the MCP catalog.
+# New: POST /purchase-withholdings/recompute-competence. Deltas: purchase fields, GET /purchase-withholdings rows and period.
+# Money in cents. Synthetic ids, names and figures; pt-BR texts provisional (aligned with the PO's spec).
+# Delta 1 (2026-11-25): outcomes, pending reasons, ignored_notes, kernel 403s, list schema, consistent example.
+openapi: 3.1.0
+info: { title: ADR 0028 withholding competence (fragment), version: 0.1.0 }
+paths:
+  /purchase-withholdings/recompute-competence:
+    post:
+      operationId: finance_purchase_withholding_recompute_competence
+      description: >-
+        Resolves the withholding competence of the company's purchases again (ADR 0028 D2) and either simulates the
+        moves (dry_run, writes nothing) or applies them (apply, one transaction, all or nothing, re-planned under locks
+        and checked against plan_digest). Held moves (a paid month left below what was paid, or a month with a settlement
+        entered) move only with force and a note. A paid month left with no withholding is never forced:
+        withholding_month_emptied. Owner only; refused to integration keys and to any assistant connection.
+        Assistant: closed. In production, apply runs only after the user's explicit "pode aplicar" on the dry run.
+        Scope over 5.000 purchases answers 422 before loading. purchase_ids of another company answer 404 not_found.
+        statement_timeout 60 s; lock_timeout 10 s. The month figures follow ADR 0028 Delta 1 §3; option (a) or (b)
+        is decided by the user (Q-A2): under (a) payable_after never goes below settled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecomputeCompetenceBody' }
+            examples:
+              dry_run: { value: { mode: dry_run, from: "2026-08-01", to: "2026-10-31" } }
+              apply: { value: { mode: apply, from: "2026-08-01", to: "2026-10-31", plan_digest: "9f2c7e0a4b1d3c5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6" } }
+              forced:
+                value: { mode: apply, from: "2026-08-01", to: "2026-10-31", force: true, note: "Competência pela NF, conforme o contador.", plan_digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" }
+      responses:
+        "200":
+          description: The plan (dry_run) or the applied plan (apply), same shape.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/RecomputeCompetencePlan' } }
+              example:
+                data:
+                  mode: dry_run
+                  force: false
+                  applied: false
+                  plan_digest: "9f2c7e0a4b1d3c5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6"
+                  summary: { moves: 1, forced: 0, held: 1, emptying: 0 }
+                  items:
+                    - purchase_id: 01000000-0000-4000-8000-000000000001
+                      purchased_on: "2026-08-29"
+                      producer_id: 02000000-0000-4000-8000-000000000001
+                      producer_name: Produtor Exemplo A
+                      competence: "2026-08-01"
+                      resolved: "2026-10-01"
+                      source: fiscal_invoice
+                      warnings: []
+                      amounts: [{ tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, amount: 48900 }]
+                      outcome: move
+                    - purchase_id: 01000000-0000-4000-8000-000000000002
+                      purchased_on: "2026-09-29"
+                      producer_id: 02000000-0000-4000-8000-000000000002
+                      producer_name: Produtor Exemplo B
+                      competence: "2026-09-01"
+                      resolved: "2026-10-01"
+                      source: access_key
+                      warnings: [{ code: notes_in_different_months, months: ["2026-10-01", "2026-11-01"], message: "Esta compra tem notas fiscais de meses diferentes (10/2026 e 11/2026). A competência usa a mais antiga." }]
+                      amounts: [{ tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, amount: 19721 }]
+                      outcome: held_leaving_settled
+                  months:
+                    - { tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, month: "2026-08-01", payable_id: 04000000-0000-4000-8000-000000000008, withheld_before: 48900, withheld_after: 0, payable_before: 48900, payable_after: 0, settled: 0, overpaid_after: 0 }
+                    - { tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, month: "2026-09-01", payable_id: 04000000-0000-4000-8000-000000000009, withheld_before: 2587715, withheld_after: 2587715, payable_before: 2587715, payable_after: 2587715, settled: 2587715, overpaid_after: 0 }
+                    - { tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, month: "2026-10-01", payable_id: null, withheld_before: 0, withheld_after: 48900, payable_before: 0, payable_after: 48900, settled: 0, overpaid_after: 0 }
+                  ignored_notes:
+                    - { purchase_id: 01000000-0000-4000-8000-000000000003, document_id: 05000000-0000-4000-8000-000000000001, invoice_id: null, reason: check_digit }
+                  link_suggestions: []
+        "400": { description: "bad_request (malformed body, unknown field) or company_required" }
+        "404": { description: "not_found (a purchase_id that does not exist in the company, foreign ones included)" }
+        "401": { description: unauthenticated }
+        "403":
+          description: >-
+            forbidden with the kernel's messages: Forbidden("owner") for a member who is not the owner or an integration
+            key; Forbidden("assistant") for any assistant connection (the gate answers first; the usecase repeats it)
+        "409":
+          description: recompute_plan_changed (apply whose re-plan differs from plan_digest), or conflict (lock wait, concurrent change); nothing written
+          content:
+            application/json:
+              examples:
+                changed: { value: { error: { code: recompute_plan_changed, message: "Os dados mudaram desde a simulação. Simule de novo antes de aplicar." } } }
+        "422":
+          description: invalid (mode, from/to, purchase_ids, note, plan_digest), recompute_too_large (counted before loading), withholding_month_emptied (apply with force while the plan holds emptying_settled_month); nothing written
+          content:
+            application/json:
+              examples:
+                note: { value: { error: { code: invalid, field: note, message: "Informe o motivo para mover meses já pagos." } } }
+                digest: { value: { error: { code: invalid, field: plan_digest, message: "Simule antes de aplicar." } } }
+                too_large: { value: { error: { code: recompute_too_large, message: "Há compras demais para recalcular de uma vez (5.214). Informe um período menor." } } }
+                emptied: { value: { error: { code: withholding_month_emptied, message: "O Funrural de 08/2026 já foi pago e ficaria sem nenhuma retenção. Acerte com o contador antes de mover." } } }
+  /purchase-withholdings:
+    get:
+      operationId: finance_purchase_withholding_list
+      description: >-
+        Unchanged except (ADR 0028 D3, D9): rows join their month's payable by the stored competence and add competence,
+        competence_source, competence_pending; optional period chooses what from/to filter (default purchased_on until
+        the user answers spec Q-5).
+      parameters:
+        - { name: period, in: query, required: false, schema: { type: string, enum: [purchased_on, competence], default: purchased_on } }
+      responses:
+        "200":
+          description: >-
+            The existing list body (data rows, meta.totals, pagination), each row gaining the fields of
+            PurchaseWithholdingCompetence; only the added fields are shown here.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PurchaseWithholdingCompetence' } }
+components:
+  schemas:
+    RecomputeCompetenceBody:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [dry_run, apply] }
+        from: { type: [string, "null"], format: date, description: "window on purchased_on; with to" }
+        to: { type: [string, "null"], format: date }
+        purchase_ids: { type: array, items: { type: string, format: uuid }, maxItems: 500, uniqueItems: true }
+        force: { type: boolean, default: false }
+        note: { type: [string, "null"], maxLength: 200, description: "required when force; trimmed, no control characters; personal field in the audit" }
+        plan_digest: { type: [string, "null"], pattern: "^[0-9a-f]{64}$", description: "required for apply: the dry run's digest with the same scope and force" }
+    CompetenceSource: { type: string, enum: [fiscal_invoice, access_key, purchased_on], description: "document is reserved (spec Q-3) and not emitted" }
+    CompetencePendingReason: { type: [string, "null"], enum: [held_leaving_settled, held_entering_settled, emptying_settled_month, awaiting_recompute, null] }
+    CompetenceWarning:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, enum: [notes_in_different_months] }
+        months: { type: array, items: { type: string, format: date } }
+        message: { type: string }
+    RecomputeCompetencePlan:
+      type: object
+      required: [mode, force, applied, plan_digest, summary, items, months, ignored_notes, link_suggestions]
+      properties:
+        mode: { type: string, enum: [dry_run, apply] }
+        force: { type: boolean }
+        applied: { type: boolean }
+        plan_digest: { type: string, pattern: "^[0-9a-f]{64}$" }
+        summary:
+          type: object
+          required: [moves, forced, held, emptying]
+          properties: { moves: { type: integer }, forced: { type: integer }, held: { type: integer }, emptying: { type: integer } }
+        items:
+          type: array
+          items:
+            type: object
+            required: [purchase_id, purchased_on, producer_id, producer_name, competence, resolved, source, warnings, amounts, outcome]
+            properties:
+              purchase_id: { type: string, format: uuid }
+              purchased_on: { type: string, format: date }
+              producer_id: { type: string, format: uuid }
+              producer_name: { type: [string, "null"] }
+              competence: { type: string, format: date }
+              resolved: { type: string, format: date }
+              source: { $ref: '#/components/schemas/CompetenceSource' }
+              warnings: { type: array, items: { $ref: '#/components/schemas/CompetenceWarning' } }
+              amounts:
+                type: array
+                items:
+                  type: object
+                  required: [tax_id, tax_name, amount]
+                  properties: { tax_id: { type: string, format: uuid }, tax_name: { type: string }, amount: { type: integer } }
+              outcome: { type: string, enum: [move, forced_move, held_leaving_settled, held_entering_settled, emptying_settled_month, pending_cleared, competence_only, issue_date_unknown] }
+        months:
+          type: array
+          items:
+            type: object
+            required: [tax_id, tax_name, month, payable_id, withheld_before, withheld_after, payable_before, payable_after, settled, overpaid_after]
+            properties:
+              tax_id: { type: string, format: uuid }
+              tax_name: { type: string }
+              month: { type: string, format: date }
+              payable_id: { type: [string, "null"], format: uuid }
+              withheld_before: { type: integer }
+              withheld_after: { type: integer }
+              payable_before: { type: integer }
+              payable_after: { type: integer, description: "option (a): never below settled; option (b): equals withheld_after (Delta 1 §3, user Q-A2)" }
+              settled: { type: integer }
+              overpaid_after: { type: integer, description: "max(0, settled - withheld_after)" }
+        ignored_notes:
+          type: array
+          items:
+            type: object
+            required: [purchase_id, document_id, invoice_id, reason]
+            properties:
+              purchase_id: { type: string, format: uuid }
+              document_id: { type: [string, "null"], format: uuid }
+              invoice_id: { type: [string, "null"], format: uuid }
+              reason: { type: string, enum: [check_digit, model, month, conflicts_with_typed_key, out_of_range] }
+        link_suggestions: { type: array, maxItems: 0, items: { type: object }, description: "reserved; always empty in this ADR" }
+    PurchaseCompetenceFields:
+      description: >-
+        added to every purchase (GET /purchases, GET /purchases/{id}, register and update answers); in release N
+        competence and competence_source are answered from COALESCE(..., month of purchased_on), never null
+      type: object
+      required: [competence, competence_source, competence_pending, competence_pending_reason, competence_warnings]
+      properties:
+        competence: { type: string, format: date }
+        competence_source: { $ref: '#/components/schemas/CompetenceSource' }
+        competence_pending: { type: [string, "null"], format: date }
+        competence_pending_reason: { $ref: '#/components/schemas/CompetencePendingReason' }
+        competence_warnings: { type: array, items: { $ref: '#/components/schemas/CompetenceWarning' } }
+    PurchaseWithholdingCompetence:
+      description: added to each GET /purchase-withholdings row (competence_pending is beyond spec AC-13; the PO adds it)
+      type: object
+      required: [competence, competence_source, competence_pending]
+      properties:
+        competence: { type: string, format: date }
+        competence_source: { $ref: '#/components/schemas/CompetenceSource' }
+        competence_pending: { type: [string, "null"], format: date }
