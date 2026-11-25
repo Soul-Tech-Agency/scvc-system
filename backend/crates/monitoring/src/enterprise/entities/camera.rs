@@ -112,6 +112,7 @@ impl Camera {
         self.deleted_at
     }
 
+    #[cfg(test)]
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
     }
@@ -128,6 +129,7 @@ impl Camera {
         self.stream.last_rejection()
     }
 
+    #[cfg(test)]
     pub fn credential_matches(&self, presented: &str) -> bool {
         self.publish_secret_hash.matches(presented)
     }
@@ -184,6 +186,9 @@ fn optional_location(input: Option<&str>) -> Result<Option<String>, DomainError>
     let Some(location) = input.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
+    if location.chars().any(char::is_control) {
+        return Err(invalid("location", "O local tem caracteres inválidos."));
+    }
     if location.chars().count() > MAX_LOCATION_LENGTH {
         return Err(invalid("location", "O local pode ter até 100 caracteres."));
     }
@@ -282,6 +287,18 @@ mod tests {
             "location"
         );
         assert!(camera("Portaria", Some(&"b".repeat(100)), None).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_control_character_in_the_location() {
+        assert_eq!(
+            field_of(camera("Portaria", Some("Silo\u{0}2"), None)),
+            "location"
+        );
+        assert_eq!(
+            field_of(camera("Portaria", Some("Silo\n2"), None)),
+            "location"
+        );
     }
 
     #[test]

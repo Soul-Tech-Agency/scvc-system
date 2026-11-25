@@ -8,7 +8,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::camera_repository::{
-    CameraRepository, CompanyCounts,
+    CameraCredential, CameraRepository, CompanyCounts, CompanyRemovedAction,
 };
 use crate::application::repositories::traits::stream_event_repository::{
     EventMark, PruneAction, PruneCount, StreamEventRepository, StreamMarker, WatchedCamera,
@@ -18,6 +18,7 @@ use crate::enterprise::entities::stream_event::StreamEvent;
 use crate::enterprise::value_objects::camera_stream::{
     CameraStream, LastRejection, LatestStart, LatestState,
 };
+use crate::enterprise::value_objects::publish_secret::PublishSecretHash;
 use crate::enterprise::value_objects::stream_event_kind::{
     REJECTION_REASONS, StreamEventKind, StreamEventReason,
 };
@@ -28,6 +29,7 @@ pub struct FakeCameraRepository {
     events: Mutex<Vec<StreamEvent>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
+    failing_appends: Mutex<HashSet<Uuid>>,
 }
 
 fn newest(events: &[&StreamEvent]) -> Option<StreamEvent> {
@@ -39,6 +41,21 @@ fn newest(events: &[&StreamEvent]) -> Option<StreamEvent> {
 
 fn is_state(kind: StreamEventKind) -> bool {
     matches!(kind, StreamEventKind::Started | StreamEventKind::Stopped)
+}
+
+fn record_of(camera: &Camera) -> CameraRecord {
+    CameraRecord {
+        id: camera.id(),
+        company_id: camera.company_id(),
+        name: camera.name().to_string(),
+        location: camera.location().map(str::to_string),
+        retention_days: camera.retention_days(),
+        publish_secret_hash: camera.publish_secret_hash().clone(),
+        secret_rotated_at: camera.secret_rotated_at(),
+        created_at: camera.created_at(),
+        deleted_at: camera.deleted_at(),
+        stream: CameraStream::default(),
+    }
 }
 
 fn mark(event: &StreamEvent) -> EventMark {
@@ -55,6 +72,10 @@ impl FakeCameraRepository {
             cameras: Mutex::new(cameras),
             ..Self::default()
         }
+    }
+
+    pub fn fail_appends_of(&self, camera_id: Uuid) {
+        self.failing_appends.lock().unwrap().insert(camera_id);
     }
 
     pub fn add_event(&self, event: StreamEvent) {
@@ -88,6 +109,31 @@ impl FakeCameraRepository {
             .find(|camera| camera.id() == id)
             .cloned()?;
         Some(self.with_stream(camera))
+    }
+
+    fn write(
+        &self,
+        camera: &Camera,
+        action: &ActionPerformed,
+        change: impl FnOnce(&mut CameraRecord) -> bool,
+    ) -> Result<(), RepositoryError> {
+        let conflict = || RepositoryError::Conflict("monitoring.cameras".to_string());
+        let mut cameras = self.cameras.lock().unwrap();
+        let stored = cameras
+            .iter_mut()
+            .find(|stored| {
+                stored.id() == camera.id()
+                    && stored.company_id() == camera.company_id()
+                    && !stored.is_removed()
+            })
+            .ok_or_else(conflict)?;
+        let mut record = record_of(stored);
+        if !change(&mut record) {
+            return Err(conflict());
+        }
+        *stored = Camera::restore(record).unwrap();
+        self.actions.lock().unwrap().push(action.clone());
+        Ok(())
     }
 
     pub fn inbox_contains(&self, entry: &InboxEntry) -> bool {
@@ -147,20 +193,9 @@ impl FakeCameraRepository {
     }
 
     fn with_stream(&self, camera: Camera) -> Camera {
-        let stream = self.stream_of(camera.id());
-        Camera::restore(CameraRecord {
-            id: camera.id(),
-            company_id: camera.company_id(),
-            name: camera.name().to_string(),
-            location: camera.location().map(str::to_string),
-            retention_days: camera.retention_days(),
-            publish_secret_hash: camera.publish_secret_hash().clone(),
-            secret_rotated_at: camera.secret_rotated_at(),
-            created_at: camera.created_at(),
-            deleted_at: camera.deleted_at(),
-            stream,
-        })
-        .unwrap()
+        let mut record = record_of(&camera);
+        record.stream = self.stream_of(camera.id());
+        Camera::restore(record).unwrap()
     }
 
     fn latest_of(
@@ -202,8 +237,13 @@ impl CameraRepository for FakeCameraRepository {
             .filter(|camera| camera.company_id() == company_id && !camera.is_removed()))
     }
 
-    async fn find_any(&self, id: Uuid) -> Result<Option<Camera>, RepositoryError> {
-        Ok(self.stored(id))
+    async fn find_credential(&self, id: Uuid) -> Result<Option<CameraCredential>, RepositoryError> {
+        Ok(self.stored(id).map(|camera| CameraCredential {
+            id: camera.id(),
+            company_id: camera.company_id(),
+            publish_secret_hash: camera.publish_secret_hash().clone(),
+            removed: camera.is_removed(),
+        }))
     }
 
     async fn list(
@@ -254,19 +294,44 @@ impl CameraRepository for FakeCameraRepository {
         Ok(())
     }
 
-    async fn save(&self, camera: &Camera, action: &ActionPerformed) -> Result<(), RepositoryError> {
-        let mut cameras = self.cameras.lock().unwrap();
-        let stored = cameras
-            .iter_mut()
-            .find(|stored| {
-                stored.id() == camera.id()
-                    && stored.company_id() == camera.company_id()
-                    && !stored.is_removed()
-            })
-            .ok_or_else(|| RepositoryError::Conflict("monitoring.cameras".to_string()))?;
-        *stored = camera.clone();
-        self.actions.lock().unwrap().push(action.clone());
-        Ok(())
+    async fn update(
+        &self,
+        camera: &Camera,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.write(camera, action, |stored| {
+            stored.name = camera.name().to_string();
+            stored.location = camera.location().map(str::to_string);
+            stored.retention_days = camera.retention_days();
+            true
+        })
+    }
+
+    async fn rotate_key(
+        &self,
+        camera: &Camera,
+        previous_hash: &PublishSecretHash,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.write(camera, action, |stored| {
+            if &stored.publish_secret_hash != previous_hash {
+                return false;
+            }
+            stored.publish_secret_hash = camera.publish_secret_hash().clone();
+            stored.secret_rotated_at = camera.secret_rotated_at();
+            true
+        })
+    }
+
+    async fn remove(
+        &self,
+        camera: &Camera,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.write(camera, action, |stored| {
+            stored.deleted_at = camera.deleted_at();
+            true
+        })
     }
 
     async fn active_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
@@ -287,11 +352,11 @@ impl CameraRepository for FakeCameraRepository {
         company_id: Uuid,
         ids: &[Uuid],
         removed_at: DateTime<Utc>,
-        action: &ActionPerformed,
+        action: &CompanyRemovedAction<'_>,
         inbox: &InboxEntry,
-    ) -> Result<bool, RepositoryError> {
+    ) -> Result<Option<u64>, RepositoryError> {
         if !self.record(inbox) {
-            return Ok(false);
+            return Ok(None);
         }
         let mut removed = 0;
         for camera in self.cameras.lock().unwrap().iter_mut() {
@@ -304,9 +369,9 @@ impl CameraRepository for FakeCameraRepository {
             }
         }
         if removed > 0 {
-            self.actions.lock().unwrap().push(action.clone());
+            self.actions.lock().unwrap().push(action(removed));
         }
-        Ok(true)
+        Ok(Some(removed))
     }
 
     async fn counts_of_company(&self, company_id: Uuid) -> Result<CompanyCounts, RepositoryError> {
@@ -444,6 +509,9 @@ impl StreamEventRepository for FakeCameraRepository {
         expected: StreamMarker,
         writes: &[(StreamEvent, ActionPerformed)],
     ) -> Result<bool, RepositoryError> {
+        if self.failing_appends.lock().unwrap().contains(&camera_id) {
+            return Err(RepositoryError::Unexpected("append failed".into()));
+        }
         if self.marker_of(camera_id) != expected {
             return Ok(false);
         }
@@ -464,6 +532,11 @@ impl StreamEventRepository for FakeCameraRepository {
         let camera_ids: HashSet<Uuid> = events.iter().map(StreamEvent::camera_id).collect();
         for camera_id in camera_ids {
             if let Some(event) = self.latest_of(camera_id, |event| is_state(event.kind())) {
+                kept.insert(event.id());
+            }
+            if let Some(event) =
+                self.latest_of(camera_id, |event| event.kind() == StreamEventKind::Started)
+            {
                 kept.insert(event.id());
             }
             for reason in REJECTION_REASONS {

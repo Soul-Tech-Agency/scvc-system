@@ -75,7 +75,7 @@ mod tests {
     const IP: &str = "198.51.100.20";
 
     #[tokio::test]
-    async fn keeps_the_latest_state_and_rejection_per_reason_erases_their_old_ip_and_deletes_the_rest()
+    async fn keeps_the_latest_state_start_and_rejection_per_reason_erases_their_old_ip_and_deletes_the_rest()
      {
         let company_id = Uuid::now_v7();
         let stored = camera(company_id, "Portaria");
@@ -167,8 +167,8 @@ mod tests {
             counts,
             vec![PruneCount {
                 company_id,
-                deleted: 2,
-                ips_erased: 2
+                deleted: 1,
+                ips_erased: 3
             }]
         );
         let remaining = repository.events_of(id);
@@ -176,6 +176,7 @@ mod tests {
         assert_eq!(
             ids,
             vec![
+                old_start.id(),
                 latest_invalid.id(),
                 latest_state.id(),
                 latest_codec.id(),
@@ -197,7 +198,7 @@ mod tests {
         assert_eq!(actions[0].company_id, Some(company_id));
         assert_eq!(
             actions[0].after.as_ref().unwrap(),
-            &json!({ "deleted": 2, "ips_erased": 2 })
+            &json!({ "deleted": 1, "ips_erased": 3 })
         );
     }
 

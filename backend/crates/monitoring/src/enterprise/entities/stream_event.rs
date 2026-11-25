@@ -7,7 +7,7 @@ use crate::enterprise::value_objects::stream_event_kind::{StreamEventKind, Strea
 pub const MAX_CODEC_LENGTH: usize = 32;
 pub const MAX_REMOTE_IP_LENGTH: usize = 64;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct StreamEvent {
     id: Uuid,
     company_id: Uuid,
@@ -18,6 +18,23 @@ pub struct StreamEvent {
     has_audio: Option<bool>,
     remote_ip: Option<String>,
     occurred_at: DateTime<Utc>,
+}
+
+impl std::fmt::Debug for StreamEvent {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("StreamEvent")
+            .field("id", &self.id)
+            .field("company_id", &self.company_id)
+            .field("camera_id", &self.camera_id)
+            .field("kind", &self.kind)
+            .field("reason", &self.reason)
+            .field("codec", &self.codec)
+            .field("has_audio", &self.has_audio)
+            .field("remote_ip", &self.remote_ip.as_ref().map(|_| "[redacted]"))
+            .field("occurred_at", &self.occurred_at)
+            .finish()
+    }
 }
 
 impl StreamEvent {
@@ -226,6 +243,21 @@ mod tests {
         .unwrap();
         assert_eq!(event.has_audio(), None);
         assert_eq!(event.codec(), Some("MPEG4"));
+    }
+
+    #[test]
+    fn debug_hides_the_remote_ip() {
+        let (company_id, camera_id) = ids();
+        let event = StreamEvent::started(
+            company_id,
+            camera_id,
+            Some("H264"),
+            false,
+            Some("198.51.100.20"),
+            shared_kernel::now(),
+        );
+
+        assert!(!format!("{event:?}").contains("198.51.100.20"));
     }
 
     #[test]

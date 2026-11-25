@@ -6,11 +6,12 @@ use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::{Actor, Caller, UseCaseError};
 
 use crate::application::ports::clock::Clock;
-use crate::application::repositories::traits::camera_repository::CameraRepository;
+use crate::application::repositories::traits::camera_repository::{
+    CameraCredential, CameraRepository,
+};
 use crate::application::repositories::traits::stream_event_repository::StreamEventRepository;
 use crate::application::usecases::viewer_token::{READ, ViewerKey};
 use crate::application::usecases::{require_system, stream_event_action};
-use crate::enterprise::entities::camera::Camera;
 use crate::enterprise::entities::stream_event::StreamEvent;
 use crate::enterprise::value_objects::media_path::MediaPath;
 use crate::enterprise::value_objects::publish_secret::same;
@@ -164,12 +165,15 @@ impl AuthorizeMediaRequestUseCase {
         Ok(AuthorizeMediaResponse { data: decision })
     }
 
-    async fn camera_ok(&self, camera_id: uuid::Uuid) -> Result<Option<Camera>, UseCaseError> {
+    async fn camera_ok(
+        &self,
+        camera_id: uuid::Uuid,
+    ) -> Result<Option<CameraCredential>, UseCaseError> {
         Ok(self
             .camera_repository
-            .find_any(camera_id)
+            .find_credential(camera_id)
             .await?
-            .filter(|camera| !camera.is_removed()))
+            .filter(|camera| !camera.removed))
     }
 
     fn deny(&self, request: &AuthorizeMediaRequest) -> MediaDecision {
@@ -198,11 +202,11 @@ impl AuthorizeMediaRequestUseCase {
     ) -> Result<MediaDecision, UseCaseError> {
         match (request.protocol.as_str(), path) {
             ("rtmp", MediaPath::Ingest { camera_id, secret }) => {
-                let Some(camera) = self.camera_repository.find_any(camera_id).await? else {
+                let Some(camera) = self.camera_repository.find_credential(camera_id).await? else {
                     return Ok(MediaDecision::Forbidden);
                 };
                 let presented = secret.as_deref().unwrap_or(request.password.as_str());
-                let matches = !presented.is_empty() && camera.credential_matches(presented);
+                let matches = !presented.is_empty() && camera.matches(presented);
                 if !matches {
                     self.reject(
                         caller,
@@ -216,7 +220,7 @@ impl AuthorizeMediaRequestUseCase {
                     }
                     return Ok(self.deny(request));
                 }
-                if camera.is_removed() {
+                if camera.removed {
                     self.reject(caller, &camera, StreamEventReason::CameraRemoved, request)
                         .await?;
                     return Ok(MediaDecision::Forbidden);
@@ -257,7 +261,7 @@ impl AuthorizeMediaRequestUseCase {
                     return Ok(MediaDecision::Forbidden);
                 }
                 match self.camera_ok(camera_id).await? {
-                    Some(camera) if camera.company_id() == claims.company_id => {
+                    Some(camera) if camera.company_id == claims.company_id => {
                         Ok(MediaDecision::Allow {
                             expire_at: Some(now + TimeDelta::minutes(SESSION_MINUTES)),
                         })
@@ -299,10 +303,10 @@ impl AuthorizeMediaRequestUseCase {
             && reader.networks.contains(&ip)
     }
 
-    async fn in_codec_cooldown(&self, camera: &Camera) -> Result<bool, UseCaseError> {
+    async fn in_codec_cooldown(&self, camera: &CameraCredential) -> Result<bool, UseCaseError> {
         let latest = self
             .stream_event_repository
-            .latest_rejection_at(camera.id(), StreamEventReason::CodecNotSupported)
+            .latest_rejection_at(camera.id, StreamEventReason::CodecNotSupported)
             .await?;
         Ok(latest
             .is_some_and(|at| self.clock.now() - at < TimeDelta::seconds(CODEC_COOLDOWN_SECONDS)))
@@ -311,20 +315,20 @@ impl AuthorizeMediaRequestUseCase {
     async fn reject(
         &self,
         caller: &Caller,
-        camera: &Camera,
+        camera: &CameraCredential,
         reason: StreamEventReason,
         request: &AuthorizeMediaRequest,
     ) -> Result<(), UseCaseError> {
         let now = self.clock.now();
         let event = StreamEvent::rejected(
-            camera.company_id(),
-            camera.id(),
+            camera.company_id,
+            camera.id,
             reason,
             None,
             Some(request.ip.as_str()),
             now,
         )?;
-        let actor = Actor::system(caller.request_id(), camera.company_id());
+        let actor = Actor::system(caller.request_id(), camera.company_id);
         self.stream_event_repository
             .record_rejection(
                 &event,

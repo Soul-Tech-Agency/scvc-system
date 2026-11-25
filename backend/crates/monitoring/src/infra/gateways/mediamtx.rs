@@ -16,6 +16,7 @@ use crate::enterprise::value_objects::media_path::MediaPath;
 const SERVICE: &str = "media_server";
 const ITEMS_PER_PAGE: u32 = 100;
 const MAX_PAGES: i64 = 100;
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const VIDEO_CODECS: [&str; 8] = [
     "AV1",
     "VP9",
@@ -115,6 +116,15 @@ fn entry(paths: &mut BTreeMap<Uuid, LivePath>, camera_id: Uuid) -> &mut LivePath
     })
 }
 
+fn codec_rank(codec: Option<&str>) -> u8 {
+    match codec {
+        None => 0,
+        Some("H264") => 1,
+        Some("H265") => 2,
+        Some(_) => 3,
+    }
+}
+
 fn live_paths_from(paths: Vec<PathItem>, conns: Vec<RtmpConn>) -> Vec<LivePath> {
     let mut live: BTreeMap<Uuid, LivePath> = BTreeMap::new();
     for item in &paths {
@@ -127,11 +137,14 @@ fn live_paths_from(paths: Vec<PathItem>, conns: Vec<RtmpConn>) -> Vec<LivePath> 
             Some(MediaPath::Ingest { camera_id, .. }) => {
                 let codecs = item.codecs();
                 let path = entry(&mut live, camera_id);
-                path.video_codec = codecs
+                let video = codecs
                     .iter()
                     .find(|codec| VIDEO_CODECS.contains(codec))
                     .map(|codec| codec.to_string());
-                path.has_audio = codecs
+                if codec_rank(video.as_deref()) > codec_rank(path.video_codec.as_deref()) {
+                    path.video_codec = video;
+                }
+                path.has_audio |= codecs
                     .iter()
                     .any(|codec| !VIDEO_CODECS.contains(codec) && !NOT_AUDIO.contains(codec));
             }
@@ -141,15 +154,22 @@ fn live_paths_from(paths: Vec<PathItem>, conns: Vec<RtmpConn>) -> Vec<LivePath> 
     for conn in conns.iter().filter(|conn| conn.state == "publish") {
         if let Some(MediaPath::Ingest { camera_id, .. }) = MediaPath::parse(&conn.path) {
             let path = entry(&mut live, camera_id);
-            path.publisher_since = conn.created;
-            path.remote_ip = host_of(&conn.remote_addr);
-            path.publisher_conn_id = Some(conn.id.clone());
+            let older = match (conn.created, path.publisher_since) {
+                (_, None) => path.publisher_conn_id.is_none(),
+                (Some(created), Some(since)) => created < since,
+                (None, Some(_)) => false,
+            };
+            if older {
+                path.publisher_since = conn.created;
+                path.remote_ip = host_of(&conn.remote_addr);
+                path.publisher_conn_id = Some(conn.id.clone());
+            }
         }
     }
     live.into_values().collect()
 }
 
-fn publishers_of(conns: &[RtmpConn], camera_id: Uuid) -> Vec<String> {
+fn publishers_of(conns: &[RtmpConn], camera_id: Uuid) -> Vec<Uuid> {
     conns
         .iter()
         .filter(|conn| {
@@ -158,7 +178,7 @@ fn publishers_of(conns: &[RtmpConn], camera_id: Uuid) -> Vec<String> {
                 Some(MediaPath::Ingest { camera_id: id, .. }) if id == camera_id
             )
         })
-        .map(|conn| conn.id.clone())
+        .filter_map(|conn| Uuid::parse_str(&conn.id).ok())
         .collect()
 }
 
@@ -208,7 +228,7 @@ impl MediaMtxGateway {
         let mut items = Vec::new();
         let mut page = 0;
         loop {
-            let response = self
+            let mut response = self
                 .client
                 .get(format!("{}{path}", self.api_url))
                 .query(&[("page", page), ("itemsPerPage", i64::from(ITEMS_PER_PAGE))])
@@ -219,10 +239,17 @@ impl MediaMtxGateway {
             if !status.is_success() {
                 return Err(failure(operation, status.as_str()));
             }
-            let body = response
-                .bytes()
+            let mut body = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
                 .await
-                .map_err(|_| failure(operation, "body not read"))?;
+                .map_err(|_| failure(operation, "body not read"))?
+            {
+                if body.len() + chunk.len() > MAX_BODY_BYTES {
+                    return Err(failure(operation, "body too large"));
+                }
+                body.extend_from_slice(&chunk);
+            }
             let list: ListPage<T> = serde_json::from_slice(&body)
                 .map_err(|_| failure(operation, "body not understood"))?;
             items.extend(list.items);
@@ -364,22 +391,26 @@ mod tests {
     #[test]
     fn reading_connections_are_not_publishers_and_kicks_target_only_the_ingest_path() {
         let id = Uuid::now_v7();
+        let (a, b, c, d) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
         let conns = conns(serde_json::json!({
             "items": [
-                { "id": "a", "path": format!("in/{id}"), "state": "publish" },
-                { "id": "b", "path": format!("cam/{id}"), "state": "publish" },
-                { "id": "c", "path": format!("in/{}", Uuid::now_v7()), "state": "publish" },
-                { "id": "d", "path": format!("in/{id}/{SECRET}"), "state": "read" }
+                { "id": a, "path": format!("in/{id}"), "state": "publish" },
+                { "id": b, "path": format!("cam/{id}"), "state": "publish" },
+                { "id": c, "path": format!("in/{}", Uuid::now_v7()), "state": "publish" },
+                { "id": d, "path": format!("in/{id}/{SECRET}"), "state": "read" },
+                { "id": "../config/patch", "path": format!("in/{id}"), "state": "publish" }
             ]
         }));
 
-        assert_eq!(
-            publishers_of(&conns, id),
-            vec!["a".to_string(), "d".to_string()]
-        );
+        assert_eq!(publishers_of(&conns, id), vec![a, d]);
         let live = live_paths_from(Vec::new(), conns);
         let own = live.iter().find(|path| path.camera_id == id).unwrap();
-        assert_eq!(own.publisher_conn_id.as_deref(), Some("a"));
+        assert_eq!(own.publisher_conn_id, Some(a.to_string()));
     }
 
     #[test]
@@ -395,6 +426,57 @@ mod tests {
         };
         assert_eq!(text, "rtmp_conns_list: body not understood");
         assert!(!format!("{error:?}").contains(SECRET));
+    }
+
+    #[test]
+    fn the_oldest_publisher_of_a_camera_is_the_one_reported() {
+        let id = Uuid::now_v7();
+        let live = live_paths_from(
+            Vec::new(),
+            conns(serde_json::json!({
+                "items": [
+                    { "id": "old", "created": "2026-11-24T12:00:00Z", "path": format!("in/{id}/{SECRET}"), "state": "publish" },
+                    { "id": "new", "created": "2026-11-24T12:05:00Z", "path": format!("in/{id}"), "state": "publish" }
+                ]
+            })),
+        );
+
+        assert_eq!(live[0].publisher_since, "2026-11-24T12:00:00Z".parse().ok());
+    }
+
+    #[test]
+    fn the_oldest_publisher_wins_in_both_list_orders() {
+        let id = Uuid::now_v7();
+        let old = serde_json::json!({ "id": "old", "created": "2026-11-24T12:00:00Z", "path": format!("in/{id}/{SECRET}"), "state": "publish", "remoteAddr": "198.51.100.1:1" });
+        let new = serde_json::json!({ "id": "new", "created": "2026-11-24T12:05:00Z", "path": format!("in/{id}"), "state": "publish", "remoteAddr": "198.51.100.2:1" });
+
+        for items in [vec![old.clone(), new.clone()], vec![new, old]] {
+            let live = live_paths_from(Vec::new(), conns(serde_json::json!({ "items": items })));
+
+            assert_eq!(live[0].publisher_since, "2026-11-24T12:00:00Z".parse().ok());
+            assert_eq!(live[0].publisher_conn_id.as_deref(), Some("old"));
+            assert_eq!(live[0].remote_ip.as_deref(), Some("198.51.100.1"));
+        }
+    }
+
+    #[test]
+    fn a_refused_codec_or_audio_on_any_ingest_path_is_reported_in_both_orders() {
+        let id = Uuid::now_v7();
+        let h264 =
+            serde_json::json!({ "name": format!("in/{id}"), "tracks2": [{ "codec": "H264" }] });
+        let other = serde_json::json!({ "name": format!("in/{id}/{SECRET}"), "tracks2": [{ "codec": "MPEG-4 Video" }, { "codec": "Opus" }] });
+        let h265 = serde_json::json!({ "name": format!("in/{id}/{SECRET}"), "tracks2": [{ "codec": "H265" }] });
+
+        for items in [vec![h264.clone(), other.clone()], vec![other, h264.clone()]] {
+            let live = live_paths_from(paths(serde_json::json!({ "items": items })), Vec::new());
+            assert_eq!(live[0].video_codec.as_deref(), Some("MPEG-4 Video"));
+            assert!(live[0].has_audio);
+        }
+        for items in [vec![h264.clone(), h265.clone()], vec![h265, h264]] {
+            let live = live_paths_from(paths(serde_json::json!({ "items": items })), Vec::new());
+            assert_eq!(live[0].video_codec.as_deref(), Some("H265"));
+            assert!(!live[0].has_audio);
+        }
     }
 
     #[test]

@@ -251,6 +251,63 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_event_text_limits_and_the_name_index_hold(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+        let (camera_id, company_id) = camera(&pool).await;
+
+        for (codec, ip) in [
+            ("c".repeat(33), None),
+            (String::new(), Some("1".repeat(65))),
+        ] {
+            let code = sqlx::query(
+                "INSERT INTO monitoring.camera_stream_events
+                   (id, company_id, camera_id, kind, has_audio, codec, remote_ip, occurred_at)
+                 VALUES ($1, $2, $3, 'publish_started', false, NULLIF($4, ''), $5, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company_id)
+            .bind(camera_id)
+            .bind(codec)
+            .bind(ip)
+            .execute(&pool)
+            .await
+            .unwrap_err();
+            assert_eq!(
+                code.as_database_error()
+                    .and_then(|error| error.code())
+                    .as_deref(),
+                Some("23514")
+            );
+        }
+
+        let insert = |id: Uuid, deleted: bool| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO monitoring.cameras
+                       (id, company_id, name, publish_secret_hash, secret_rotated_at, created_at, deleted_at)
+                     VALUES ($1, $2, 'Portaria', $3, now(), now(), CASE WHEN $4 THEN now() END)",
+                )
+                .bind(id)
+                .bind(company_id)
+                .bind(HASH)
+                .bind(deleted)
+                .execute(&pool)
+                .await
+            }
+        };
+        let duplicate = insert(Uuid::now_v7(), false).await.unwrap_err();
+        assert_eq!(
+            duplicate
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("23505")
+        );
+        insert(Uuid::now_v7(), true).await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_down_migration_drops_what_the_up_one_creates(pool: PgPool) {
         migrate(&pool).await.unwrap();
 

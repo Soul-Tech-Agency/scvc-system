@@ -10,6 +10,7 @@ use crate::application::gateways::media_server::{LivePath, MediaServer};
 pub struct FakeMediaServer {
     paths: Mutex<Vec<LivePath>>,
     failing: Mutex<bool>,
+    failing_kicks: Mutex<bool>,
     kicked: Mutex<Vec<Uuid>>,
 }
 
@@ -22,6 +23,10 @@ impl FakeMediaServer {
 
     pub fn fail(&self, failing: bool) {
         *self.failing.lock().unwrap() = failing;
+    }
+
+    pub fn fail_kicks(&self, failing: bool) {
+        *self.failing_kicks.lock().unwrap() = failing;
     }
 
     pub fn set_paths(&self, paths: Vec<LivePath>) {
@@ -50,7 +55,7 @@ impl MediaServer for FakeMediaServer {
     }
 
     async fn kick_publisher(&self, camera_id: Uuid) -> Result<(), UseCaseError> {
-        if *self.failing.lock().unwrap() {
+        if *self.failing.lock().unwrap() || *self.failing_kicks.lock().unwrap() {
             return Err(Self::error());
         }
         self.kicked.lock().unwrap().push(camera_id);

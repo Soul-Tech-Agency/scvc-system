@@ -56,7 +56,7 @@ impl RemoveCameraUseCase {
             .before(camera_json(&before))
             .after(camera_json(&camera))
             .personal_fields(PERSONAL_FIELDS);
-        self.camera_repository.save(&camera, &action).await?;
+        self.camera_repository.remove(&camera, &action).await?;
 
         kick_best_effort(self.media_server.as_ref(), camera.id(), "remove").await;
 

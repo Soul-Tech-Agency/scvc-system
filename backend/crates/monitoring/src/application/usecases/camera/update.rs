@@ -67,7 +67,7 @@ impl UpdateCameraUseCase {
             .before(camera_json(&before))
             .after(camera_json(&camera))
             .personal_fields(PERSONAL_FIELDS);
-        self.camera_repository.save(&camera, &action).await?;
+        self.camera_repository.update(&camera, &action).await?;
 
         Ok(UpdateCameraResponse { data: camera })
     }
