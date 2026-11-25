@@ -1454,4 +1454,125 @@ mod service_ticket_tests {
         assert_eq!(s.ids(None, 0).await.len(), 1);
         assert_eq!(s.ids(None, 255).await.len(), 200);
     }
+    #[sqlx::test(migrations = false)]
+    async fn search_ignores_aliases_of_another_company_linked_to_the_same_partner(pool: PgPool) {
+        migrate(&pool).await;
+        let s = Search::new(&pool).await;
+        let other = Company::new(&pool).await;
+        let foreign_producer = other.producer(Some(s.partner), false).await;
+        let foreign_product = other.product(Some(s.soy)).await;
+        s.c.ticket(posted(
+            "2026-03-01T12:00:00-03:00",
+            foreign_producer,
+            foreign_product,
+        ))
+        .await;
+        let mixed =
+            s.c.ticket(posted(
+                "2026-03-01T13:00:00-03:00",
+                foreign_producer,
+                s.product,
+            ))
+            .await;
+        let own = s.c.ticket(s.posted("2026-03-01T14:00:00-03:00")).await;
+
+        assert_eq!(s.ids(None, 200).await, [own]);
+        assert!(!s.ids(None, 200).await.contains(&mixed));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_includes_the_whole_brasilia_day_when_from_equals_until(pool: PgPool) {
+        migrate(&pool).await;
+        let s = Search::new(&pool).await;
+        let start = s.c.ticket(s.posted("2026-03-10T00:00:00-03:00")).await;
+        let end = s.c.ticket(s.posted("2026-03-10T23:59:59-03:00")).await;
+        s.c.ticket(s.posted("2026-03-09T23:59:59-03:00")).await;
+        s.c.ticket(s.posted("2026-03-11T00:00:00-03:00")).await;
+        let mut search = s.search(None, 200);
+        search.from = "2026-03-10".parse().unwrap();
+        search.until = "2026-03-10".parse().unwrap();
+
+        let found = search_service_tickets(s.c.pool, s.c.id, search)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+            [start, end]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_reads_the_period_in_brasilia_time_not_utc(pool: PgPool) {
+        migrate(&pool).await;
+        let s = Search::new(&pool).await;
+        let late_evening = s.c.ticket(s.posted("2026-03-10T22:30:00-03:00")).await;
+        let next_day_utc_only = s.c.ticket(s.posted("2026-03-11T01:30:00-03:00")).await;
+        let mut search = s.search(None, 200);
+        search.from = "2026-03-10".parse().unwrap();
+        search.until = "2026-03-10".parse().unwrap();
+
+        let found = search_service_tickets(s.c.pool, s.c.id, search)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+            [late_evening]
+        );
+        assert_ne!(late_evening, next_day_utc_only);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_returns_nothing_when_from_is_after_until(pool: PgPool) {
+        migrate(&pool).await;
+        let s = Search::new(&pool).await;
+        s.c.ticket(s.posted("2026-03-10T12:00:00-03:00")).await;
+        let mut search = s.search(None, 200);
+        search.from = "2026-03-11".parse().unwrap();
+        search.until = "2026-03-10".parse().unwrap();
+
+        let found = search_service_tickets(s.c.pool, s.c.id, search)
+            .await
+            .unwrap();
+
+        assert!(found.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_returns_the_summary_with_measured_moisture(pool: PgPool) {
+        migrate(&pool).await;
+        let s = Search::new(&pool).await;
+        let moisture = s.c.discount(true).await;
+        let id =
+            s.c.ticket(Weighing {
+                discounts: vec![(moisture, Some("14.200"))],
+                ..s.posted("2026-03-10T12:00:00-03:00")
+            })
+            .await;
+
+        let found = search_service_tickets(s.c.pool, s.c.id, s.search(None, 10))
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, id);
+        assert_eq!(found[0].owner_id, Some(s.partner));
+        assert_eq!(found[0].product_id, Some(s.soy));
+        assert_eq!(found[0].stock_status, "posted");
+        assert_eq!(found[0].moisture_values, [decimal("14.200")]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_returns_nothing_for_an_empty_id_list(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+
+        assert!(
+            find_service_tickets(&pool, c.id, &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
 }
