@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["monitoring"]
+table-name = "monitoring._sqlx_migrations"
