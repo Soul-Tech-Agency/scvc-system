@@ -86,7 +86,7 @@ paths:
               examples:
                 changed: { value: { error: { code: recompute_plan_changed, message: "Os dados mudaram desde a simulação. Simule de novo antes de aplicar." } } }
         "422":
-          description: invalid (mode, from/to, purchase_ids, note, plan_digest), recompute_too_large (counted before loading), (withholding_month_emptied is no longer answered: user F-8, a forced apply leaves emptying items pending); nothing written
+          description: invalid (mode, from/to, purchase_ids, note, plan_digest), recompute_too_large (counted before loading), (withholding_month_emptied is no longer answered, user F-8; a forced apply leaves emptying items pending); nothing written
           content:
             application/json:
               examples:
