@@ -1,4 +1,5 @@
 pub mod get_file;
+pub mod parent;
 pub mod preview;
 pub mod remove;
 pub mod send;

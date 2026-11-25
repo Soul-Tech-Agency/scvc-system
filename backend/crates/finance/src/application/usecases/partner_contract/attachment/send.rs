@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use shared_kernel::storage::FileStorage;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::storage::{ByteStream, FileStorage};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -9,18 +10,16 @@ use super::{PartnerAttachmentView, action, attachment_state, system_name, view_o
 use crate::application::repositories::traits::partner_contract_attachment_repository::{
     PartnerAttachmentAdded, PartnerContractAttachmentRepository,
 };
-use crate::application::usecases::contract_attachment::Meter;
-use crate::application::usecases::contract_attachment::send::{
-    SavedProbe, Unsaved, sniff, store_upload,
+use crate::application::usecases::contract_attachment::parent::{
+    AttachmentParent, ParentAttachmentAdded, SendAttachmentRequest, SendAttachmentUseCase,
+    ensure_room,
 };
+use crate::application::usecases::contract_attachment::send::SavedProbe;
 use crate::application::usecases::partner_contract::{UPDATE, find_contract, require_member};
 use crate::application::usecases::{Ports, Repositories};
-use crate::enterprise::entities::contract_attachment::{
-    ContractAttachmentUpload, LIMIT, limit_reached,
-};
+use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
-use shared_kernel::storage::ByteStream;
 
 pub struct SendPartnerAttachmentPermit {
     contract: PartnerContract,
@@ -51,6 +50,75 @@ impl SavedProbe for PartnerProbe {
     }
 }
 
+struct PartnerParent<'a> {
+    contract: &'a PartnerContract,
+    attachments: &'a Arc<dyn PartnerContractAttachmentRepository>,
+}
+
+#[async_trait]
+impl AttachmentParent for PartnerParent<'_> {
+    type Attachment = PartnerContractAttachment;
+
+    fn id(&self) -> Uuid {
+        self.contract.id()
+    }
+
+    fn not_found(&self) -> UseCaseError {
+        UseCaseError::NotFound("partner_contract")
+    }
+
+    fn probe(&self) -> Arc<dyn SavedProbe> {
+        Arc::new(PartnerProbe(self.attachments.clone()))
+    }
+
+    fn is_removed(attachment: &PartnerContractAttachment) -> bool {
+        attachment.is_removed()
+    }
+
+    fn attachment(&self, file: ContractAttachment) -> PartnerContractAttachment {
+        PartnerContractAttachment::new(file, None)
+    }
+
+    async fn attachments(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<PartnerContractAttachment>, RepositoryError> {
+        self.attachments
+            .of_contracts(company_id, &[self.contract.id()])
+            .await
+    }
+
+    fn created(
+        &self,
+        actor: &Actor,
+        all: &[PartnerContractAttachment],
+        attachment: &PartnerContractAttachment,
+    ) -> ActionPerformed {
+        let file_name = system_name(self.contract, all, attachment);
+        action(
+            actor,
+            "finance.partner_contract_attachment.create",
+            self.contract,
+            None,
+            attachment_state(attachment, &file_name),
+            attachment.id(),
+        )
+    }
+
+    async fn add(
+        &self,
+        attachment: &PartnerContractAttachment,
+        action: ActionPerformed,
+    ) -> Result<ParentAttachmentAdded<PartnerContractAttachment>, RepositoryError> {
+        Ok(match self.attachments.add(attachment, action).await? {
+            PartnerAttachmentAdded::Added => ParentAttachmentAdded::Added,
+            PartnerAttachmentAdded::Existing(existing) => ParentAttachmentAdded::Existing(existing),
+            PartnerAttachmentAdded::LimitReached => ParentAttachmentAdded::LimitReached,
+            PartnerAttachmentAdded::ContractGone => ParentAttachmentAdded::ParentGone,
+        })
+    }
+}
+
 pub struct SendPartnerAttachmentUseCase {
     repositories: Repositories,
     ports: Ports,
@@ -70,6 +138,13 @@ impl SendPartnerAttachmentUseCase {
         }
     }
 
+    fn parent<'a>(&'a self, contract: &'a PartnerContract) -> PartnerParent<'a> {
+        PartnerParent {
+            contract,
+            attachments: &self.repositories.partner_contract_attachments,
+        }
+    }
+
     /// Before the body is read: a member with `partner_contract:update`, a contract of the
     /// company not removed, and room for another file (a closed contract takes files too).
     pub async fn authorize(
@@ -80,17 +155,7 @@ impl SendPartnerAttachmentUseCase {
         require_member(actor, UPDATE)?;
         let uploaded_by = actor.caller().require_user()?;
         let contract = find_contract(&self.repositories, actor.company_id(), contract_id).await?;
-        let kept = self
-            .repositories
-            .partner_contract_attachments
-            .of_contracts(actor.company_id(), &[contract.id()])
-            .await?
-            .iter()
-            .filter(|attachment| !attachment.is_removed())
-            .count();
-        if kept >= LIMIT {
-            return Err(limit_reached().into());
-        }
+        ensure_room(&self.parent(&contract), actor.company_id()).await?;
         Ok(SendPartnerAttachmentPermit {
             contract,
             uploaded_by,
@@ -106,88 +171,28 @@ impl SendPartnerAttachmentUseCase {
             contract,
             uploaded_by,
         } = request.permit;
-        let (media, body) = sniff(request.body).await?;
-        let upload =
-            ContractAttachmentUpload::new(actor.company_id(), contract.id(), media, uploaded_by)?;
-        let unsaved = Unsaved::new(
-            self.file_storage.clone(),
-            Arc::new(PartnerProbe(
-                self.repositories.partner_contract_attachments.clone(),
-            )),
-            contract.id(),
-            &upload,
-        );
-        let meter = Meter::new(media);
-        if let Err(error) = store_upload(&*self.file_storage, &upload, &meter, body).await {
-            unsaved.discard().await;
-            return Err(error);
-        }
-        let (size_bytes, sha256) = meter.finish();
-        let file = match upload.stored(size_bytes, sha256) {
-            Ok(file) => file,
-            Err(error) => {
-                unsaved.discard().await;
-                return Err(error.into());
-            }
-        };
-        let attachment = PartnerContractAttachment::new(file, None);
-        let mut all = match self
-            .repositories
-            .partner_contract_attachments
-            .of_contracts(actor.company_id(), &[contract.id()])
-            .await
-        {
-            Ok(all) => all,
-            Err(error) => {
-                unsaved.discard().await;
-                return Err(error.into());
-            }
-        };
-        all.push(attachment.clone());
-        let file_name = system_name(&contract, &all, &attachment);
-        let performed = action(
-            actor,
-            "finance.partner_contract_attachment.create",
-            &contract,
-            None,
-            attachment_state(&attachment, &file_name),
-            attachment.id(),
-        );
-        let (saved, created) = match self
-            .repositories
-            .partner_contract_attachments
-            .add(&attachment, performed)
-            .await
-        {
-            Ok(PartnerAttachmentAdded::Added) => {
-                unsaved.saved();
-                (attachment, true)
-            }
-            Ok(PartnerAttachmentAdded::Existing(existing)) => {
-                unsaved.discard().await;
-                (existing, false)
-            }
-            Ok(PartnerAttachmentAdded::LimitReached) => {
-                unsaved.discard().await;
-                return Err(limit_reached().into());
-            }
-            Ok(PartnerAttachmentAdded::ContractGone) => {
-                unsaved.discard().await;
-                return Err(UseCaseError::NotFound("partner_contract"));
-            }
-            Err(error) => {
-                unsaved.discard().await;
-                return Err(error.into());
-            }
-        };
+        let sent = SendAttachmentUseCase::new(self.file_storage.clone())
+            .handle(
+                actor,
+                SendAttachmentRequest {
+                    parent: &self.parent(&contract),
+                    uploaded_by,
+                    body: request.body,
+                    original_name: None,
+                },
+            )
+            .await?;
         let data = view_of(
             &self.repositories,
             &self.ports,
             actor.company_id(),
             &contract,
-            saved.id(),
+            sent.data.id(),
         )
         .await?;
-        Ok(SendPartnerAttachmentResponse { data, created })
+        Ok(SendPartnerAttachmentResponse {
+            data,
+            created: sent.created,
+        })
     }
 }
