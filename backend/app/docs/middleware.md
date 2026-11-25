@@ -78,7 +78,7 @@ With the cameras on (`MEDIA_*`, see `app/CLAUDE.md`), `app` serves `monitoring`'
 1. **Request id**, as above.
 2. **Audit:** every call is a `RequestHandled`, actor `Anonymous`, no company, and **no IP** (there is no client IP layer: the caller is always the Tailscale sidecar, and the camera's or viewer's address in the body is never recorded); the route template `/internal/media/auth` tells these records apart. Written after the response, as every non-`GET`.
 3. **Call rate:** the calls are counted per minute in memory; above `MEDIA_AUTH_ALERT_PER_MINUTE` (600 by default) a `warn` is logged and, when `MEDIA_ALERT_URL` is set, `<MEDIA_ALERT_URL>/fail` is pinged (connect 3 s, total 5 s, no redirects; the URL is never logged), at most once an hour.
-4. **Timeout** 5 s (503) and **body limit** 16 KiB (413).
+4. **Timeout** 5 s (503) and **body limit** 16 KiB (a longer body is refused by the JSON extractor, 400 `bad_request`).
 5. **Service auth:** HTTP Basic, user `mediamtx`, password compared in constant time (SHA-256 of both) with `MEDIA_AUTH_SECRET`; anything else 401 with no body. It then puts an `Anonymous` `Caller` with the request id in the request.
 6. The route.
 

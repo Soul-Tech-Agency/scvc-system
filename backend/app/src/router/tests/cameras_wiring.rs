@@ -76,12 +76,9 @@ fn basic(password: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("mediamtx:{password}")))
 }
 
-async fn ask(
-    router: &Router,
-    authorization: Option<&str>,
-    body: Body,
-) -> (StatusCode, Vec<u8>) {
-    let mut builder = Request::post(monitoring::MEDIA_AUTH_PATH).header("content-type", "application/json");
+async fn ask(router: &Router, authorization: Option<&str>, body: Body) -> (StatusCode, Vec<u8>) {
+    let mut builder =
+        Request::post(monitoring::MEDIA_AUTH_PATH).header("content-type", "application/json");
     if let Some(authorization) = authorization {
         builder = builder.header("authorization", authorization);
     }
@@ -213,7 +210,10 @@ async fn the_internal_route_answers_401_with_no_body_without_the_media_password(
     for authorization in [
         None,
         Some(basic("wrong")),
-        Some(format!("Basic {}", STANDARD.encode(format!("remux:{AUTH_SECRET}")))),
+        Some(format!(
+            "Basic {}",
+            STANDARD.encode(format!("remux:{AUTH_SECRET}"))
+        )),
         Some(format!("Bearer {AUTH_SECRET}")),
     ] {
         let (status, answer) = ask(&internal, authorization.as_deref(), body()).await;
@@ -253,16 +253,17 @@ async fn the_internal_route_denies_by_default_with_an_empty_403(pool: PgPool) {
 async fn the_internal_route_refuses_a_body_over_16_kib(pool: PgPool) {
     monitoring::migrate(&pool).await.unwrap();
     let internal = build_internal(pool, &media_config()).unwrap();
-    let padding = "a".repeat(16 * 1024);
+    let body = |size: usize| {
+        let empty = json!({ "action": "read", "userAgent": "" }).to_string();
+        let padding = "a".repeat(size - empty.len());
+        Body::from(json!({ "action": "read", "userAgent": padding }).to_string())
+    };
 
-    let (status, _) = ask(
-        &internal,
-        Some(&basic(AUTH_SECRET)),
-        Body::from(json!({ "action": "read", "userAgent": padding }).to_string()),
-    )
-    .await;
+    let (within, _) = ask(&internal, Some(&basic(AUTH_SECRET)), body(16 * 1024)).await;
+    let (over, _) = ask(&internal, Some(&basic(AUTH_SECRET)), body(16 * 1024 + 1)).await;
 
-    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(within, StatusCode::FORBIDDEN);
+    assert_eq!(over, StatusCode::BAD_REQUEST);
 }
 
 #[sqlx::test]
@@ -271,7 +272,13 @@ async fn the_public_api_never_mounts_the_internal_route(pool: PgPool) {
     let api = Running::start_with_gateways(pool, config, gateways).await;
 
     let (status, _, _) = api
-        .call("POST", monitoring::MEDIA_AUTH_PATH, None, None, Some(json!({})))
+        .call(
+            "POST",
+            monitoring::MEDIA_AUTH_PATH,
+            None,
+            None,
+            Some(json!({})),
+        )
         .await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);

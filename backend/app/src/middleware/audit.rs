@@ -232,7 +232,10 @@ mod tests {
             &Method::POST,
             "/cameras/{id}/rotate-key"
         ));
-        assert!(!is_recorded_before_answer(&Method::DELETE, VIEW_START_ROUTE));
+        assert!(!is_recorded_before_answer(
+            &Method::DELETE,
+            VIEW_START_ROUTE
+        ));
     }
 
     #[test]

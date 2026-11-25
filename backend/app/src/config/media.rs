@@ -15,7 +15,8 @@ const REQUIRED: [&str; 7] = [
 ];
 const MIN_SECRET: usize = 64;
 const DEFAULT_AUTH_ALERT_PER_MINUTE: u32 = 600;
-const HEX_SECRET: &str = "expected hex of at least 64 characters, such as the output of openssl rand -hex 32";
+const HEX_SECRET: &str =
+    "expected hex of at least 64 characters, such as the output of openssl rand -hex 32";
 
 pub struct MediaConfig {
     pub internal_bind_address: SocketAddr,
@@ -200,12 +201,12 @@ fn rtmp_url(lookup: &impl Fn(&str) -> Option<String>) -> Result<String, ConfigEr
 fn api_url(lookup: &impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
     let value = required(lookup, "MEDIA_API_URL")?;
     let url = parsed(&value, "MEDIA_API_URL")?;
-    let on_the_tailnet = url.host_str().is_some_and(|host| {
-        match host.parse::<Ipv4Addr>() {
+    let on_the_tailnet = url
+        .host_str()
+        .is_some_and(|host| match host.parse::<Ipv4Addr>() {
             Ok(ip) => ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64,
             Err(_) => host.ends_with(".ts.net") || host.ends_with(".ts.net."),
-        }
-    });
+        });
     if url.scheme() != "http" || !on_the_tailnet {
         return Err(invalid(
             "MEDIA_API_URL",
@@ -221,7 +222,12 @@ fn internal_bind_address(
 ) -> Result<SocketAddr, ConfigError> {
     let address: SocketAddr = required(lookup, "MEDIA_INTERNAL_BIND_ADDRESS")?
         .parse()
-        .map_err(|_| invalid("MEDIA_INTERNAL_BIND_ADDRESS", "expected an address and a port"))?;
+        .map_err(|_| {
+            invalid(
+                "MEDIA_INTERNAL_BIND_ADDRESS",
+                "expected an address and a port",
+            )
+        })?;
     if environment == Environment::Production && address.ip().is_unspecified() {
         return Err(invalid(
             "MEDIA_INTERNAL_BIND_ADDRESS",
@@ -238,7 +244,12 @@ fn auth_alert_per_minute(lookup: &impl Fn(&str) -> Option<String>) -> Result<u32
             .parse::<u32>()
             .ok()
             .filter(|count| *count > 0)
-            .ok_or_else(|| invalid("MEDIA_AUTH_ALERT_PER_MINUTE", "expected a positive whole number")),
+            .ok_or_else(|| {
+                invalid(
+                    "MEDIA_AUTH_ALERT_PER_MINUTE",
+                    "expected a positive whole number",
+                )
+            }),
     }
 }
 
@@ -359,7 +370,10 @@ mod tests {
             ]),
             Some("MEDIA_INTERNAL_READER_TOKEN")
         );
-        assert_eq!(refused(&[("MEDIA_AUTH_SECRET", &"0123456789abcdefAB".repeat(4))]), None);
+        assert_eq!(
+            refused(&[("MEDIA_AUTH_SECRET", &"0123456789abcdefAB".repeat(4))]),
+            None
+        );
     }
 
     #[test]
@@ -393,7 +407,10 @@ mod tests {
             refused(&[
                 ("MEDIA_INTERNAL_READER_ENABLED", "true"),
                 ("MEDIA_INTERNAL_READER_TOKEN", READER),
-                ("MEDIA_INTERNAL_NETWORKS", "172.30.0.5/32, 172.30.0.6, fd00::5/128"),
+                (
+                    "MEDIA_INTERNAL_NETWORKS",
+                    "172.30.0.5/32, 172.30.0.6, fd00::5/128"
+                ),
             ]),
             None
         );
@@ -401,7 +418,13 @@ mod tests {
 
     #[test]
     fn the_internal_networks_hold_host_addresses_only() {
-        for networks in ["172.30.0.0/24", "172.30.0.5/31", "fd00::/64", "0.0.0.0/0", "host"] {
+        for networks in [
+            "172.30.0.0/24",
+            "172.30.0.5/31",
+            "fd00::/64",
+            "0.0.0.0/0",
+            "host",
+        ] {
             assert_eq!(
                 refused(&[
                     ("MEDIA_INTERNAL_READER_ENABLED", "true"),
@@ -523,9 +546,12 @@ mod tests {
             refused(&[("MEDIA_ALERT_URL", "http://monitor.example.com/ping")]),
             Some("MEDIA_ALERT_URL")
         );
-        let media = load(&on(&[("MEDIA_ALERT_URL", "https://monitor.example.com/ping")]))
-            .unwrap()
-            .unwrap();
+        let media = load(&on(&[(
+            "MEDIA_ALERT_URL",
+            "https://monitor.example.com/ping",
+        )]))
+        .unwrap()
+        .unwrap();
         assert_eq!(
             media.alert_url.as_deref(),
             Some("https://monitor.example.com/ping")
