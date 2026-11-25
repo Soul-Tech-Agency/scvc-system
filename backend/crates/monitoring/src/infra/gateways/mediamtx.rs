@@ -17,6 +17,7 @@ const SERVICE: &str = "media_server";
 const ITEMS_PER_PAGE: u32 = 100;
 const MAX_PAGES: i64 = 100;
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
 const VIDEO_CODECS: [&str; 8] = [
     "AV1",
     "VP9",
@@ -169,7 +170,7 @@ fn live_paths_from(paths: Vec<PathItem>, conns: Vec<RtmpConn>) -> Vec<LivePath> 
     live.into_values().collect()
 }
 
-fn publishers_of(conns: &[RtmpConn], camera_id: Uuid) -> Vec<Uuid> {
+fn publishers_of(conns: &[RtmpConn], camera_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
     conns
         .iter()
         .filter(|conn| {
@@ -178,7 +179,10 @@ fn publishers_of(conns: &[RtmpConn], camera_id: Uuid) -> Vec<Uuid> {
                 Some(MediaPath::Ingest { camera_id: id, .. }) if id == camera_id
             )
         })
-        .filter_map(|conn| Uuid::parse_str(&conn.id).ok())
+        .map(|conn| {
+            Uuid::parse_str(&conn.id)
+                .map_err(|_| failure("rtmp_conns_kick", "connection id not understood"))
+        })
         .collect()
 }
 
@@ -227,6 +231,7 @@ impl MediaMtxGateway {
     ) -> Result<Vec<T>, UseCaseError> {
         let mut items = Vec::new();
         let mut page = 0;
+        let mut total = 0;
         loop {
             let mut response = self
                 .client
@@ -245,7 +250,8 @@ impl MediaMtxGateway {
                 .await
                 .map_err(|_| failure(operation, "body not read"))?
             {
-                if body.len() + chunk.len() > MAX_BODY_BYTES {
+                total += chunk.len();
+                if body.len() + chunk.len() > MAX_BODY_BYTES || total > MAX_LIST_BYTES {
                     return Err(failure(operation, "body too large"));
                 }
                 body.extend_from_slice(&chunk);
@@ -277,7 +283,7 @@ impl MediaServer for MediaMtxGateway {
         let conns = self
             .list::<RtmpConn>("rtmp_conns_list", "/v3/rtmp/conns/list")
             .await?;
-        for id in publishers_of(&conns, camera_id) {
+        for id in publishers_of(&conns, camera_id)? {
             let response = self
                 .client
                 .post(format!("{}/v3/rtmp/conns/kick/{id}", self.api_url))
@@ -402,12 +408,11 @@ mod tests {
                 { "id": a, "path": format!("in/{id}"), "state": "publish" },
                 { "id": b, "path": format!("cam/{id}"), "state": "publish" },
                 { "id": c, "path": format!("in/{}", Uuid::now_v7()), "state": "publish" },
-                { "id": d, "path": format!("in/{id}/{SECRET}"), "state": "read" },
-                { "id": "../config/patch", "path": format!("in/{id}"), "state": "publish" }
+                { "id": d, "path": format!("in/{id}/{SECRET}"), "state": "read" }
             ]
         }));
 
-        assert_eq!(publishers_of(&conns, id), vec![a, d]);
+        assert_eq!(publishers_of(&conns, id).unwrap(), vec![a, d]);
         let live = live_paths_from(Vec::new(), conns);
         let own = live.iter().find(|path| path.camera_id == id).unwrap();
         assert_eq!(own.publisher_conn_id, Some(a.to_string()));
@@ -476,6 +481,27 @@ mod tests {
             let live = live_paths_from(paths(serde_json::json!({ "items": items })), Vec::new());
             assert_eq!(live[0].video_codec.as_deref(), Some("H265"));
             assert!(!live[0].has_audio);
+        }
+    }
+
+    #[test]
+    fn a_connection_id_that_is_not_a_uuid_is_a_gateway_error_and_never_a_url() {
+        let id = Uuid::now_v7();
+        let conns = conns(serde_json::json!({
+            "items": [
+                { "id": Uuid::now_v7(), "path": format!("in/{id}"), "state": "publish" },
+                { "id": "../config/patch", "path": format!("in/{id}"), "state": "publish" }
+            ]
+        }));
+
+        match publishers_of(&conns, id) {
+            Err(UseCaseError::Gateway { source, .. }) => {
+                assert_eq!(
+                    source.to_string(),
+                    "rtmp_conns_kick: connection id not understood"
+                );
+            }
+            other => panic!("expected a gateway error, got {other:?}"),
         }
     }
 
