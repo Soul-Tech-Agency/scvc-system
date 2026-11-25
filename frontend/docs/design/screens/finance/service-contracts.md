@@ -28,7 +28,7 @@ The list answers three questions: which service contracts are running, how much 
 
 ## How a service contract is named
 
-The same idea as `contract.md`, with its own words. The number is typed by the user and is always there (the number is required, #84 Q-1), so there is no "sem número" case.
+The same idea as `contract.md`, with its own words. The number is always there (the system suggests it, the user may type another, AC-7a), so there is no "sem número" case. Its sequence is the service contracts' own, per company and year, with the label "Contrato de prestação de serviço".
 
 | Form | Text |
 |---|---|
@@ -145,11 +145,13 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Sugerir tickets | owner or `service_contract:update`; open | goes to `/comercial/contratos/servico/{id}/sugerir-tickets` |
 | Editar | owner or `service_contract:update`; open (a closed contract has no "Editar"; its edit page is read-only) | goes to `/comercial/contratos/servico/{id}/editar` |
 | Encerrar contrato | owner or `service_contract:update`; open | the confirmation below |
-| Reabrir contrato | owner or `service_contract:update`; closed. **Provisório (#84 Q-5)**: built only when Q-5 is answered with (b) | the confirmation in `service-contract.md` |
+| Reabrir contrato | owner or `service_contract:update`; closed | the confirmation in `service-contract.md` (AC-5a) |
 | Ver histórico | owner or `change_record:read` | `/auditoria/alteracoes?entidade=service_contract&registro={id}` |
 | Remover | owner or `service_contract:delete`; after a `Separator`, `text-destructive`. Always enabled: the list does not know the tickets or statements, so the API decides | the confirmation below |
 
-**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Porto Cereais?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
+**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Porto Cereais?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
+
+**Reabrir confirmation (`simple`):** the same as on the contract's page ("Reabrir o contrato de serviço 001/2026 com Porto Cereais?", `service-contract.md`). Success: toast "Contrato reaberto." and the list reloads.
 
 **Remover confirmation (`simple`):** title "Remover o contrato de serviço 001/2026 com Porto Cereais?"; text "Ele sai da lista, com as vias assinadas. Só é possível sem tickets vinculados e sem medições. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `service_contract_in_use`, its message shows in an `Alert` inside the dialog and the dialog stays open (the text is in `service-contract-messages.md`).
 
@@ -160,6 +162,7 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Novo contrato de serviço (`service_contract:create`) | goes to `/comercial/contratos/servico/novo` | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /service-contracts?page=&per_page=&status=&partner_id=&product_id=&harvest_id=&number=&signed=` (`finance_service_contract_list`) |
 | Encerrar contrato | the confirmation above | `POST /service-contracts/{id}/close` (`finance_service_contract_close`) |
+| Reabrir contrato | the confirmation above | `POST /service-contracts/{id}/reopen` with `{ version }` (the list item's `version`; ADR 0034 D13.7) |
 | Remover | the confirmation above | `DELETE /service-contracts/{id}` (`finance_service_contract_remove`) |
 | Limpar filtros | as above | same list call |
 
@@ -191,9 +194,9 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 
 ## Acceptance criteria covered
 
-AC-27 (the tab "Prestação de serviço" with number, client, product, harvest, period, lines, billed volume, billed, received, open, "Assinado"; no coverage or margin; not shown to a farm), AC-7 (the `signed` filter and mark), AC-15 (the figures are the API's, never computed here), AC-6 (a list of its own, never in "Compra e venda"), AC-24 (the permissions that open and act), AC-5 (close and remove).
+AC-27 (the tab "Prestação de serviço" with number, client, product, harvest, period, lines, billed volume, billed, received, open, "Assinado"; no coverage or margin; not shown to a farm), AC-7 (the `signed` filter and mark), AC-15 (the figures are the API's, never computed here), AC-6 (a list of its own, never in "Compra e venda"), AC-24 (the permissions that open and act), AC-5 (close and remove), AC-5a (reopen), AC-7a (the name of the numbering).
 
 ## Open points
 
-- **#84 Q-5 (Reabrir contrato), provisional:** the row action "Reabrir contrato" exists only if the user answers (b). With (a) the list has no such item and "Gerar medição" stays available on a closed contract for the tickets already linked.
+- A reopen that answers 409 `conflict` (someone changed the contract) or 422 `service_contract_open` (someone already reopened it) shows the texts of `service-contract-messages.md`; the dialog closes on `service_contract_open` and the list reloads.
 - The list item's names (`partner_name`, `product_name`, `harvest_name`) and the lines are an API addition to confirm (`service-contract-messages.md`).

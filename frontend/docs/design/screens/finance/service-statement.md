@@ -132,7 +132,7 @@ A `Table`, caption "Tickets cobrados na medição de {data}" (hidden), grouped b
 
 - **Title:** "Estornar a medição de 24/11/2026, de R$ 22.845,00?"
 - **Text:** "A conta a receber de R$ 22.845,00 é removida e a medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." For a zero total: "A medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita."
-- **Under it, only on a closed contract (Provisório, #84 Q-5):** "O contrato está encerrado. Para cobrar estes tickets de novo, será preciso reabri-lo."
+- **Under it, only on a closed contract:** "O contrato está encerrado. Para cobrar estes tickets de novo, será preciso reabri-lo."
 - **Buttons:** "Cancelar" and "Estornar" (`destructive`; pending "Estornando…"). The dialog closes by its buttons and Esc.
 - **Success:** toast "Medição estornada." and the page reads the statement and the contract again (the notice "Reversed" appears; the focus goes to the `h1`).
 - **Errors, in the dialog (it stays open):**
@@ -153,7 +153,7 @@ A `Table`, caption "Tickets cobrados na medição de {data}" (hidden), grouped b
 | Open the page | reads the statement, the contract (for its name, the basis, the flags, and the closed state), and, with `title:read`, the conta | `GET /service-statements/{id}` (`finance_service_statement_get`); `GET /service-contracts/{id}` |
 | Estornar medição | the confirmation above | `POST /service-statements/{id}/reverse` (`finance_service_statement_reverse`; no body; 200 with the statement) |
 | Gerar nova medição | goes to the form | none |
-| Reabrir contrato | **Provisório (Q-5)** | `POST /service-contracts/{id}/reopen` |
+| Reabrir contrato (on the closed-contract notice, with `service_contract:update`) | the confirmation of `service-contract.md`, then the page reads the contract again | `POST /service-contracts/{id}/reopen` with `{ version }` |
 
 ## States and texts
 
@@ -182,5 +182,4 @@ AC-13 (a confirmed statement shows exactly what the preview showed; one conta pe
 
 ## Open points
 
-- **#84 Q-5:** the notice and the dialog line about a closed contract, and the button "Reabrir contrato", are provisional.
 - The conta's situation, due date, and received amount on the statement, and the code and weighing time of each item, are API additions (`service-contract-messages.md`).

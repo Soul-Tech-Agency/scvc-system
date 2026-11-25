@@ -126,7 +126,7 @@ Appears after the first calculation, with the focus on its `h2`. It is **read-on
 | `ticket_not_linked` | **Fora do contrato** (`warning`, `Link2Off`) | "Este ticket não está vinculado a este contrato de serviço." | "Ver ticket" |
 | `ticket_billed` | **Já cobrado** (`outline` neutral, `Receipt`) | "Este ticket já foi cobrado em uma medição." | "Ver medição" (when the page knows it) |
 | `ticket_without_moisture` | **Sem umidade** (`warning`, `TriangleAlert`) | "Este ticket não tem umidade medida. Corrija o ticket, ou marque o código de umidade da balança, para cobrar a secagem." | "Corrigir ticket" (`/balanca/tickets/{id}/corrigir`, `ticket:update`), "Ver códigos de desconto" (`discount_alias:read`) |
-| `ticket_moisture_ambiguous` | **Umidade ilegível** (`warning`, `TriangleAlert`). **Provisório, #84 Q-2 e Q-7** | "Não foi possível ler a umidade deste ticket: há mais de um desconto de umidade com valor, ou o valor passa de 100%. Corrija o ticket ou os códigos da balança para cobrar a secagem." | the same two |
+| `ticket_moisture_ambiguous` | **Não cobrável** (`warning`, `Ban`; the same badge as the contract's ticket list) | "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor passa de 100%. Corrija na balança para cobrar a secagem." (the API sends only the code, so the screen cannot say which of the two causes it is; the contract's ticket list does) | "Ver ticket" (`ticket:read`), "Corrigir ticket" (`/balanca/tickets/{id}/corrigir`, `ticket:update`), "Ver códigos de desconto" (`discount_alias:read`) |
 
 The texts are the ones of the API's refusals (`service-contract-messages.md`), so the preview and the confirmation say the same. After fixing a ticket on the scale (another page), "Calcular de novo" (a `secondary` button in this part) reads it again.
 
@@ -154,7 +154,7 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 | The clerk changes the mode, the dates, the selection, or takes a ticket out after calculating | the preview gets the `Alert` info "Você mudou a escolha. Calcule a prévia de novo." and the badge **Desatualizada** in its heading, at `opacity-60`; "Confirmar medição" is disabled; "Calcular prévia" is the primary again |
 | 409 `statement_changed` on confirm | nothing was billed. `Alert` destructive above the bar: "O contrato mudou desde a prévia (preços, tickets ou medições), ou o total não bate. Nada foi cobrado. Refaça a prévia e confira os valores." with the button **"Refazer a prévia"**: it asks the same preview again, and if the total changed, an `Alert` info says "O total mudou de {antes} para {agora}. Confira e confirme de novo." The confirm stays disabled until the new preview is on screen |
 | 422 of a ticket on confirm (`ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`, with `ticket_id`) | nothing was billed. `Alert` destructive: "Nada foi cobrado. O ticket {código}: {mensagem da API}" with **"Refazer a prévia"**; the ticket then appears in "Ficaram de fora". `{código}` is the ticket's code from the preview |
-| 422 `service_contract_closed` | `Alert` destructive: the API's message and the button "Voltar ao contrato" ("Reabrir contrato" too, with `service_contract:update`, **Provisório #84 Q-5**) |
+| 422 `service_contract_closed` | `Alert` destructive: the API's message and the button "Voltar ao contrato" ("Reabrir contrato" too, with `service_contract:update`: it opens the confirmation of `service-contract.md` here, and on success the page asks the preview again) |
 | 404 (the contract was removed) | the not-found state |
 | 422 `invalid` on `issued_on`, `category_id`, or `total` | under the field; `total` (overflow): the API's message in an `Alert` |
 | 403 | toast with the API's message and the permissions are refreshed |
@@ -168,7 +168,7 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 | Calculating | the preview part shows a skeleton and "Calculando…" (`aria-busy`); the button is pending |
 | Preview error | `Alert` destructive with the API's message and "Tentar de novo"; a 422 `invalid` on `from`/`until`/`ticket_ids` goes under its field |
 | The contract has no linked ticket | `Empty`, icon `Link2`, title "Nenhum ticket vinculado", text "Vincule os tickets do cliente antes de gerar a medição.", button "Sugerir tickets" |
-| Closed contract (**Provisório, #84 Q-5**) | by address: `Alert` info "Este contrato de serviço está encerrado e não aceita novas medições." with "Voltar ao contrato" (and "Reabrir contrato" with `service_contract:update`). Under (a) the page opens and only the tickets already linked can be billed |
+| Closed contract | by address: `Alert` info "Este contrato de serviço está encerrado e não aceita novas medições. Reabra o contrato para cobrar de novo." with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato" (after it, the page opens as a normal one) |
 | Not found | 6.7, "Voltar para contratos de serviço" |
 | A farm (by address) | `NotAvailableState`, no API call |
 | No permission | `ForbiddenState` |
@@ -187,11 +187,9 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 
 ## Acceptance criteria covered
 
-AC-11 (preview: the version, the flags per ticket, the billable tickets, per ticket and line the weight, sacas or tonnes, moisture and points, the value, and the total; 1 to 500 tickets or a period of at most 500, with `truncated`), AC-12 (the moisture: the flag for no moisture and, provisionally, for ambiguous or above 100), AC-13 (confirm carries the version, the tickets, `issued_on`, an income category, and the total; `statement_changed`; a ticket refused now; a closed contract; nothing written in any of these; preview equals confirmed), AC-16 (the per-point line shows its points and the sacas it multiplies), AC-18 (the statement's value is shown apart from how it is paid: the page shows the total and, separately, the conta that carries it; nothing about payment in grain), AC-24 (`service_statement:create`).
+AC-11 (preview: the version, the flags per ticket, the billable tickets, per ticket and line the weight, sacas or tonnes, moisture and points, the value, and the total; 1 to 500 tickets or a period of at most 500, with `truncated`), AC-12 (the moisture: the flag for no moisture, and "Não cobrável" for two marked moisture discounts or a moisture above 100, final rule), AC-5a (reopen from the closed-contract alert), AC-13 (confirm carries the version, the tickets, `issued_on`, an income category, and the total; `statement_changed`; a ticket refused now; a closed contract; nothing written in any of these; preview equals confirmed), AC-16 (the per-point line shows its points and the sacas it multiplies), AC-18 (the statement's value is shown apart from how it is paid: the page shows the total and, separately, the conta that carries it; nothing about payment in grain), AC-24 (`service_statement:create`).
 
 ## Open points
 
-- **#84 Q-2 and Q-7:** "Umidade ilegível" and its text are provisional; they follow `ticket_moisture_ambiguous`.
-- **#84 Q-5:** a closed contract is refused here; with answer (a) the page opens on a closed contract for tickets already linked.
 - The preview's items and flags carry only ids today. The screen needs the ticket's code and weighing time to be usable (`service-contract-messages.md`, "What the screens need from the API").
 - "Tirar da medição" is a design choice (not in the ACs): it only builds a new `ticket_ids`; no rule changes. If it is not wanted, the clerk narrows the period or picks the tickets.
