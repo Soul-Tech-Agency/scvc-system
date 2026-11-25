@@ -201,6 +201,7 @@ finance_purchase_list                      read       -        Listar compras
 finance_purchase_register                  write      -        Cadastrar compra
 finance_purchase_update                    write      -        Atualizar compra
 finance_purchase_withholding_list          read       -        Listar retenções das compras
+finance_purchase_withholding_recompute_competence closed     -        -
 finance_quality_standard_get               read       -        Consultar padrão de qualidade
 finance_quality_standard_list              read       -        Listar padrões de qualidade
 finance_quality_standard_update            write      -        Atualizar padrão de qualidade

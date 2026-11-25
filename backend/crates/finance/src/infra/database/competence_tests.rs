@@ -1,0 +1,767 @@
+//! ADR 0028 F1 against Postgres: the migrations, the live triggers (fiscal projection,
+//! documents write, the stale subscriber), the recompute, and the purchase write's guards.
+use std::sync::Arc;
+
+use chrono::{NaiveDate, Utc};
+use shared_kernel::Actor;
+use shared_kernel::events::{FiscalNoteChanged, WithholdingCompetenceStale};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::competence::PgCompetence;
+use super::document_tests::{Docs, fields, form, pdf};
+use crate::application::repositories::traits::competence_mover::{
+    ApplyRequest, CompetenceMover, PlanRequest, RecomputeScope, Recomputed,
+};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::document::fields::{
+    UpdateDocumentRequest, UpdateDocumentUseCase,
+};
+use crate::application::usecases::document::fiscal_note::ProjectFiscalNoteUseCase;
+use crate::application::usecases::document::link::UnlinkDocumentUseCase;
+use crate::application::usecases::fixtures::{date, moment, sacks};
+use crate::application::usecases::purchase::SpotPriceInput;
+use crate::application::usecases::purchase::register::{
+    RegisterPurchaseRequest, RegisterPurchaseUseCase,
+};
+use crate::application::usecases::withholding_competence::refresh::RefreshCompetenceUseCase;
+use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
+use crate::enterprise::entities::document::LinkTarget;
+use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
+use crate::enterprise::value_objects::competence::tests::nfe_key;
+use crate::enterprise::value_objects::doc_type::DocType;
+use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
+
+const FUNRURAL: i64 = 48_900;
+
+struct Case {
+    docs: Docs,
+    funrural: WithholdingTax,
+}
+
+impl Case {
+    async fn new(pool: &PgPool) -> Self {
+        let docs = Docs::new(pool).await;
+        docs.kit.stock.set(
+            docs.company_id(),
+            docs.kit.soybean.id,
+            Some(docs.kit.producer),
+            Some(docs.kit.harvest.id),
+            sacks(100_000),
+        );
+        let funrural = WithholdingTax::new(WithholdingTaxDraft {
+            company_id: docs.company_id(),
+            name: "Funrural",
+            rate: WithholdingRate::new(163).unwrap(),
+            withheld_by_default: true,
+            active: true,
+            payee_id: docs.kit.government,
+            due_day: 20,
+        })
+        .unwrap();
+        let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+            &shared_kernel::Caller::system(None),
+            "finance.test",
+            "test",
+            funrural.id(),
+        ));
+        changes.board_prices.push(
+            BoardPrice::restore(BoardPriceRecord {
+                id: Uuid::now_v7(),
+                company_id: docs.company_id(),
+                product_id: docs.kit.soybean.id,
+                effective_at: moment("2026-01-01T11:00:00Z"),
+                price_per_sack: 6_000,
+                created_at: Utc::now(),
+            })
+            .unwrap(),
+        );
+        changes.withholding_taxes.push(Stored::New(funrural.clone()));
+        assert!(docs.repositories.unit_of_work.commit(changes).await.unwrap());
+        Self { docs, funrural }
+    }
+
+    fn pool(&self) -> &PgPool {
+        &self.docs.pool
+    }
+
+    async fn purchase(&self, purchased_on: &str) -> Purchase {
+        RegisterPurchaseUseCase::new(self.docs.repositories.clone(), self.docs.kit.ports.clone())
+            .handle(
+                &self.docs.owner(),
+                RegisterPurchaseRequest {
+                    confirm_negative_balance: false,
+                    producer_id: self.docs.kit.producer,
+                    product_id: self.docs.kit.soybean.id,
+                    harvest_id: Some(self.docs.kit.harvest.id),
+                    quantity: sacks(500),
+                    purchased_on: date(purchased_on),
+                    spot_price: Some(SpotPriceInput {
+                        board_price_id: None,
+                        premium: None,
+                    }),
+                    contract: None,
+                    withholding_tax_ids: None,
+                    installments: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    async fn stored(&self, purchase: &Purchase) -> Purchase {
+        self.docs
+            .repositories
+            .purchases
+            .find(self.docs.company_id(), purchase.id())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn payable_of(&self, purchase: &Purchase) -> Uuid {
+        sqlx::query_scalar(
+            "SELECT id FROM finance.titles WHERE origin = 'purchase' AND origin_id = $1
+               AND deleted_at IS NULL",
+        )
+        .bind(purchase.id())
+        .fetch_one(self.pool())
+        .await
+        .unwrap()
+    }
+
+    async fn month(&self, month: &str) -> Option<Title> {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT t.id FROM finance.titles t
+             JOIN finance.monthly_withholdings m ON m.id = t.origin_id
+             WHERE t.origin = 'monthly_withholding' AND t.deleted_at IS NULL
+               AND m.company_id = $1 AND m.tax_id = $2 AND m.month = $3",
+        )
+        .bind(self.docs.company_id())
+        .bind(self.funrural.id())
+        .bind(date(month))
+        .fetch_optional(self.pool())
+        .await
+        .unwrap();
+        match id {
+            Some(id) => self
+                .docs
+                .repositories
+                .titles
+                .find(self.docs.company_id(), id)
+                .await
+                .unwrap(),
+            None => None,
+        }
+    }
+
+    async fn amount(&self, month: &str) -> i64 {
+        self.month(month).await.map_or(0, |title| title.amount())
+    }
+
+    async fn note(&self, purchase: &Purchase, issued_on: Option<&str>, version: i64, replay: bool) -> Uuid {
+        let invoice_id = Uuid::now_v7();
+        self.note_again(invoice_id, Some(purchase.id()), issued_on, version, replay)
+            .await;
+        invoice_id
+    }
+
+    async fn note_again(
+        &self,
+        invoice_id: Uuid,
+        purchase_id: Option<Uuid>,
+        issued_on: Option<&str>,
+        version: i64,
+        replay: bool,
+    ) {
+        ProjectFiscalNoteUseCase::new(self.docs.repositories.documents.clone())
+            .handle(
+                &Actor::system(None, self.docs.company_id()),
+                &FiscalNoteChanged {
+                    company_id: self.docs.company_id(),
+                    invoice_id,
+                    access_key: None,
+                    direction: "received".to_string(),
+                    status: "active".to_string(),
+                    operation: purchase_id.map(|_| "purchase".to_string()),
+                    operation_id: purchase_id,
+                    version,
+                    issued_on: issued_on.map(date),
+                    replay,
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn attach_key(&self, purchase: &Purchase, key: &str) -> Uuid {
+        let payable = self.payable_of(purchase).await;
+        self.docs
+            .attach(
+                crate::application::usecases::document::create::CreateForm {
+                    fields: fields(&[("access_key", key)]),
+                    ..form(DocType::NotaFiscal, &[LinkTarget::Title(payable)])
+                },
+                pdf(key),
+            )
+            .await
+            .view
+            .document
+            .id()
+    }
+
+    async fn audits(&self, action: &str) -> i64 {
+        self.docs.audits(action).await
+    }
+
+    async fn stale_events(&self) -> Vec<WithholdingCompetenceStale> {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'WithholdingCompetenceStale' ORDER BY id",
+        )
+        .fetch_all(self.pool())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|payload| serde_json::from_value(payload).unwrap())
+        .collect()
+    }
+
+    async fn settle_month(&self, month: &str, amount: i64) {
+        let title = self.month(month).await.unwrap();
+        self.docs.settle(&title, amount, 0, 0).await;
+    }
+
+    fn mover(&self) -> PgCompetence {
+        PgCompetence::new(self.pool().clone())
+    }
+
+    fn plan_request(&self, force: bool) -> PlanRequest {
+        PlanRequest {
+            company_id: self.docs.company_id(),
+            scope: RecomputeScope::default(),
+            force,
+            today: crate::enterprise::value_objects::calendar::today(),
+        }
+    }
+
+    async fn category(&self) -> Uuid {
+        sqlx::query_scalar(
+            "SELECT id FROM finance.categories WHERE company_id = $1 AND system_key = 'withheld_tax'",
+        )
+        .bind(self.docs.company_id())
+        .fetch_one(self.pool())
+        .await
+        .unwrap()
+    }
+
+    async fn apply(&self, force: bool, digest: &str) -> Recomputed {
+        self.mover()
+            .apply(&ApplyRequest {
+                plan: self.plan_request(force),
+                plan_digest: digest.to_string(),
+                run_id: Uuid::now_v7(),
+                actor: self.docs.owner(),
+                category_id: self.category().await,
+                note: force.then(|| "Conferido com o contador".to_string()),
+            })
+            .await
+            .unwrap()
+    }
+}
+
+fn month(text: &str) -> NaiveDate {
+    date(text)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_fiscal_invoice_of_october_moves_a_september_purchase_in_the_same_transaction(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-10-01"));
+    assert_eq!(stored.competence().source().as_str(), "fiscal_invoice");
+    assert_eq!(stored.version(), purchase.version() + 1);
+    assert!(case.month("2026-09-01").await.is_none());
+    let october = case.month("2026-10-01").await.unwrap();
+    assert_eq!(october.amount(), FUNRURAL);
+    assert_eq!(october.installments()[0].due_on(), date("2026-11-20"));
+    assert_eq!(case.audits("finance.purchase.competence_change").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_paid_september_holds_the_move_as_pending_and_moves_nothing(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", FUNRURAL).await;
+
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    let pending = stored.competence().pending().unwrap();
+    assert_eq!(pending.month(), month("2026-10-01"));
+    assert_eq!(pending.reason().as_str(), "held_leaving_settled");
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_note_marks_awaiting_recompute_without_moving_money(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+
+    case.note(&purchase, Some("2026-10-02"), 1, true).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    assert_eq!(
+        stored.competence().pending().unwrap().reason().as_str(),
+        "awaiting_recompute"
+    );
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, 0);
+    assert_eq!(case.audits("finance.purchase.competence_change").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_old_event_without_an_issue_date_keeps_the_stored_one(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    let invoice = case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    case.note_again(invoice, Some(purchase.id()), None, 2, false).await;
+
+    let issued_on: Option<NaiveDate> =
+        sqlx::query_scalar("SELECT issued_on FROM finance.fiscal_notes WHERE invoice_id = $1")
+            .bind(invoice)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(issued_on, Some(date("2026-10-02")));
+    assert_eq!(
+        case.stored(&purchase).await.competence().month(),
+        month("2026-10-01")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_without_its_issue_date_yet_changes_nothing(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+
+    case.note(&purchase, None, 1, false).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    assert_eq!(stored.competence().pending(), None);
+    assert_eq!(stored.version(), purchase.version());
+}
+
+#[sqlx::test(migrations = false)]
+async fn attaching_a_nota_fiscal_with_an_october_key_moves_the_purchase_at_once(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+
+    case.attach_key(&purchase, &nfe_key("2610", "55")).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-10-01"));
+    assert_eq!(stored.competence().source().as_str(), "access_key");
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-09-01").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn editing_the_key_from_september_to_october_moves_the_purchase_in_the_same_save(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    let document = case.attach_key(&purchase, &nfe_key("2609", "55")).await;
+    assert_eq!(
+        case.stored(&purchase).await.competence().source().as_str(),
+        "access_key"
+    );
+
+    UpdateDocumentUseCase::new(case.docs.documents())
+        .handle(
+            &case.docs.owner(),
+            UpdateDocumentRequest {
+                id: document,
+                fields: fields(&[("access_key", &nfe_key("2610", "55"))]),
+                description: None,
+                version: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        case.stored(&purchase).await.competence().month(),
+        month("2026-10-01")
+    );
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+}
+
+#[sqlx::test(migrations = false)]
+async fn unlinking_the_only_october_note_falls_back_to_the_purchase_month(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    let document = case.attach_key(&purchase, &nfe_key("2610", "55")).await;
+    let link: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.document_links WHERE document_id = $1 AND unlinked_at IS NULL",
+    )
+    .bind(document)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    UnlinkDocumentUseCase::new(case.docs.documents())
+        .handle(&case.docs.owner(), document, link)
+        .await
+        .unwrap();
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    assert_eq!(stored.competence().source().as_str(), "purchased_on");
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_link_during_an_apply_is_saved_and_resolved_later_by_the_stale_subscriber(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    let mut apply = pool.begin().await.unwrap();
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('finance-wh-competence:' || $1::text, 0))",
+    )
+    .bind(case.docs.company_id())
+    .execute(&mut *apply)
+    .await
+    .unwrap();
+
+    case.attach_key(&purchase, &nfe_key("2610", "55")).await;
+
+    assert_eq!(
+        case.stored(&purchase).await.competence().month(),
+        month("2026-09-01")
+    );
+    let stale = case.stale_events().await;
+    assert_eq!(stale.len(), 1);
+    assert_eq!(stale[0].purchase_ids, vec![purchase.id()]);
+    assert_eq!(stale[0].cause, "document");
+    let refresh = RefreshCompetenceUseCase::new(
+        case.docs.repositories.clone(),
+        Arc::new(case.mover()),
+    );
+    let system = Actor::system(None, case.docs.company_id());
+    assert!(refresh.handle(&system, &stale[0]).await.is_err());
+
+    apply.rollback().await.unwrap();
+    refresh.handle(&system, &stale[0]).await.unwrap();
+
+    assert_eq!(
+        case.stored(&purchase).await.competence().month(),
+        month("2026-10-01")
+    );
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_recompute_plans_without_writing_then_applies_with_the_same_digest(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    case.note(&purchase, Some("2026-10-02"), 1, true).await;
+
+    let Recomputed::Planned(dry) = case.mover().dry_run(&case.plan_request(false)).await.unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    assert_eq!(dry.plan.items[0].outcome.unwrap().as_str(), "move");
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+
+    assert_eq!(case.apply(false, "other").await, Recomputed::PlanChanged);
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+
+    let Recomputed::Planned(applied) = case.apply(false, &dry.digest).await else {
+        panic!("expected the apply");
+    };
+    assert_eq!(applied.digest, dry.digest);
+    assert_eq!(case.amount("2026-09-01").await, 0);
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-10-01"));
+    assert_eq!(stored.competence().pending(), None);
+    assert_eq!(
+        case.audits("finance.purchase_withholding.recompute_competence")
+            .await,
+        1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_forced_leave_of_a_paid_month_keeps_the_payable_at_what_was_paid(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let kept = case.purchase("2026-09-10").await;
+    let moved = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", 2 * FUNRURAL).await;
+    case.note(&moved, Some("2026-10-02"), 1, false).await;
+    assert_eq!(
+        case.stored(&moved).await.competence().pending().unwrap().reason().as_str(),
+        "held_leaving_settled"
+    );
+
+    let Recomputed::Planned(dry) = case.mover().dry_run(&case.plan_request(true)).await.unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    let Recomputed::Planned(applied) = case.apply(true, &dry.digest).await else {
+        panic!("expected the apply");
+    };
+
+    let item = applied
+        .plan
+        .items
+        .iter()
+        .find(|item| item.purchase_id == moved.id())
+        .unwrap();
+    assert_eq!(item.outcome.unwrap().as_str(), "forced_move");
+    let september = applied
+        .plan
+        .months
+        .iter()
+        .find(|figures| figures.month == month("2026-09-01"))
+        .unwrap();
+    assert_eq!(september.withheld_after, FUNRURAL);
+    assert_eq!(september.overpaid_after, FUNRURAL);
+    assert_eq!(case.amount("2026-09-01").await, 2 * FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+    assert_eq!(
+        case.stored(&kept).await.competence().month(),
+        month("2026-09-01")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_growth_below_the_overpaid_amount_leaves_the_payable_at_what_was_paid(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-10").await;
+    let moved = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", 2 * FUNRURAL).await;
+    case.note(&moved, Some("2026-10-02"), 1, false).await;
+    let Recomputed::Planned(dry) = case.mover().dry_run(&case.plan_request(true)).await.unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    case.apply(true, &dry.digest).await;
+
+    case.purchase("2026-09-11").await;
+
+    let september = case.month("2026-09-01").await.unwrap();
+    assert_eq!(september.amount(), 2 * FUNRURAL);
+    assert_eq!(september.open_amount(), 0);
+
+    case.purchase("2026-09-12").await;
+
+    let september = case.month("2026-09-01").await.unwrap();
+    assert_eq!(september.amount(), 3 * FUNRURAL);
+    assert_eq!(september.open_amount(), FUNRURAL);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_write_read_before_a_move_fails_its_version_check(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    let read = case.stored(&purchase).await;
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+        &shared_kernel::Caller::system(None),
+        "finance.test",
+        "purchase",
+        purchase.id(),
+    ));
+    changes.purchases.push(Stored::Changed(read));
+    let refused = case.docs.repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(
+        refused,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    assert_eq!(
+        case.stored(&purchase).await.competence().month(),
+        month("2026-10-01")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_timeout(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-10").await;
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.monthly_withholdings FOR UPDATE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+
+    let refused = RegisterPurchaseUseCase::new(
+        case.docs.repositories.clone(),
+        case.docs.kit.ports.clone(),
+    )
+    .handle(
+        &case.docs.owner(),
+        RegisterPurchaseRequest {
+            confirm_negative_balance: false,
+            producer_id: case.docs.kit.producer,
+            product_id: case.docs.kit.soybean.id,
+            harvest_id: Some(case.docs.kit.harvest.id),
+            quantity: sacks(500),
+            purchased_on: date("2026-09-11"),
+            spot_price: Some(SpotPriceInput {
+                board_price_id: None,
+                premium: None,
+            }),
+            contract: None,
+            withholding_tax_ids: None,
+            installments: None,
+        },
+    )
+    .await;
+    holder.rollback().await.unwrap();
+
+    assert!(matches!(
+        refused,
+        Err(shared_kernel::UseCaseError::Repository(
+            shared_kernel::RepositoryError::Conflict(_)
+        ))
+    ));
+}
+
+const FILL: &str =
+    include_str!("../../../migrations/20261125100100_fill_purchases_competence.up.sql");
+const COMPETENCE_DOWN: &str =
+    include_str!("../../../migrations/20261125100000_add_purchases_competence.down.sql");
+
+#[sqlx::test(migrations = false)]
+async fn the_fill_copies_the_purchase_month_and_changes_no_version_or_amount(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    sqlx::query(
+        "UPDATE finance.purchases SET competence = NULL, competence_source = NULL WHERE id = $1",
+    )
+    .bind(purchase.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before: (i64, i64) = sqlx::query_as(
+        "SELECT p.version, w.amount FROM finance.purchases p
+         JOIN finance.purchase_withholdings w ON w.purchase_id = p.id WHERE p.id = $1",
+    )
+    .bind(purchase.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(FILL))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let after: (Option<NaiveDate>, Option<String>, i64, i64) = sqlx::query_as(
+        "SELECT p.competence, p.competence_source, p.version, w.amount FROM finance.purchases p
+         JOIN finance.purchase_withholdings w ON w.purchase_id = p.id WHERE p.id = $1",
+    )
+    .bind(purchase.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after.0, Some(date("2026-09-01")));
+    assert_eq!(after.1.as_deref(), Some("purchased_on"));
+    assert_eq!((after.2, after.3), before);
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_purchase_is_written_with_its_competence_never_null(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+
+    let stored: (Option<NaiveDate>, Option<String>) = sqlx::query_as(
+        "SELECT competence, competence_source FROM finance.purchases WHERE id = $1",
+    )
+    .bind(purchase.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(stored, (Some(date("2026-09-01")), Some("purchased_on".to_string())));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_competence_down_migration_refuses_while_a_month_moved(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(COMPETENCE_DOWN))
+        .execute(&mut *tx)
+        .await;
+
+    let message = refused.unwrap_err().to_string();
+    assert!(message.contains("moved competence"), "{message}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_withheld_list_follows_the_stored_competence(pool: PgPool) {
+    use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingFilter;
+    use crate::enterprise::value_objects::period::DatePeriod;
+
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+    let october = DatePeriod::new(Some(date("2026-10-01")), Some(date("2026-10-31"))).unwrap();
+    let list = |by_competence| {
+        let repository = case.docs.repositories.purchase_withholdings.clone();
+        let company_id = case.docs.company_id();
+        async move {
+            repository
+                .list(
+                    company_id,
+                    &PurchaseWithholdingFilter {
+                        period: october,
+                        by_competence,
+                        ..PurchaseWithholdingFilter::default()
+                    },
+                    &shared_kernel::PageRequest::new(None, None).unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let by_competence = list(true).await;
+    let by_purchase = list(false).await;
+
+    assert_eq!(by_competence.items.len(), 1);
+    assert_eq!(by_competence.items[0].competence, date("2026-10-01"));
+    assert!(by_competence.items[0].title_id.is_some());
+    assert!(by_purchase.items.is_empty());
+}
