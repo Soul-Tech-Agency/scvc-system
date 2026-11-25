@@ -14,8 +14,11 @@ pub struct CompanyCounts {
 
 #[async_trait]
 pub trait CameraRepository: Send + Sync {
-    async fn find_by_id(&self, company_id: Uuid, id: Uuid)
-    -> Result<Option<Camera>, RepositoryError>;
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Camera>, RepositoryError>;
 
     async fn find_any(&self, id: Uuid) -> Result<Option<Camera>, RepositoryError>;
 
@@ -38,8 +41,7 @@ pub trait CameraRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
-    async fn save(&self, camera: &Camera, action: &ActionPerformed)
-    -> Result<(), RepositoryError>;
+    async fn save(&self, camera: &Camera, action: &ActionPerformed) -> Result<(), RepositoryError>;
 
     async fn active_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError>;
 

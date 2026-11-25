@@ -6,7 +6,9 @@ use uuid::Uuid;
 use super::*;
 use crate::application::ports::fakes::clock::FixedClock;
 use crate::application::repositories::fakes::camera_repository::FakeCameraRepository;
-use crate::application::usecases::fixtures::{READER_TOKEN, REMUX_SECRET, camera, secret, viewer_key};
+use crate::application::usecases::fixtures::{
+    READER_TOKEN, REMUX_SECRET, camera, secret, viewer_key,
+};
 use crate::application::usecases::viewer_token::ViewerClaims;
 use crate::enterprise::value_objects::stream_event_kind::StreamEventKind;
 
@@ -126,8 +128,13 @@ fn rejections(setup: &Setup) -> Vec<(StreamEventReason, Option<String>)> {
         .repository
         .events()
         .iter()
-        .filter(|event| event.kind() == StreamEventKind::PublishRejected)
-        .map(|event| (event.reason().unwrap(), event.remote_ip().map(str::to_string)))
+        .filter(|event| event.kind() == StreamEventKind::Rejected)
+        .map(|event| {
+            (
+                event.reason().unwrap(),
+                event.remote_ip().map(str::to_string),
+            )
+        })
         .collect()
 }
 
@@ -195,7 +202,11 @@ async fn row_2_a_prefix_or_a_longer_suffix_of_the_secret_is_refused() {
     let setup = setup();
     let text = secret(1).as_str().to_string();
 
-    for suffix in [text[..42].to_string(), format!("{text}A"), text[..10].to_string()] {
+    for suffix in [
+        text[..42].to_string(),
+        format!("{text}A"),
+        text[..10].to_string(),
+    ] {
         assert_eq!(
             decide(&setup, publish_path(&setup.camera, &suffix)).await,
             MediaDecision::Forbidden,
@@ -219,7 +230,10 @@ async fn row_3_a_wrong_secret_is_refused_and_recorded_with_the_ip() {
     );
     assert_eq!(
         rejections(&setup),
-        vec![(StreamEventReason::InvalidCredential, Some(CAMERA_IP.to_string()))]
+        vec![(
+            StreamEventReason::InvalidCredential,
+            Some(CAMERA_IP.to_string())
+        )]
     );
 }
 
@@ -264,8 +278,10 @@ async fn row_4_the_secret_of_a_removed_camera_is_refused_as_camera_removed() {
         decide(&setup, publish_query(&setup.camera, secret(2).as_str())).await,
         MediaDecision::Forbidden
     );
-    let reasons: Vec<StreamEventReason> =
-        rejections(&setup).into_iter().map(|(reason, _)| reason).collect();
+    let reasons: Vec<StreamEventReason> = rejections(&setup)
+        .into_iter()
+        .map(|(reason, _)| reason)
+        .collect();
     assert_eq!(
         reasons,
         vec![
@@ -330,9 +346,12 @@ async fn the_codec_cooldown_holds_after_a_later_rejection_or_state_event() {
         )
         .unwrap(),
     );
-    setup
-        .repository
-        .add_event(StreamEvent::stopped(company_id, camera_id, false, now - TimeDelta::seconds(10)));
+    setup.repository.add_event(StreamEvent::stopped(
+        company_id,
+        camera_id,
+        false,
+        now - TimeDelta::seconds(10),
+    ));
 
     assert_eq!(
         decide(&setup, publish_query(&setup.camera, secret(1).as_str())).await,
@@ -374,8 +393,10 @@ async fn an_invalid_credential_within_the_minute_does_not_suppress_a_camera_remo
     setup.clock.advance(TimeDelta::seconds(5));
     decide(&setup, publish_query(&setup.camera, secret(1).as_str())).await;
 
-    let reasons: Vec<StreamEventReason> =
-        rejections(&setup).into_iter().map(|(reason, _)| reason).collect();
+    let reasons: Vec<StreamEventReason> = rejections(&setup)
+        .into_iter()
+        .map(|(reason, _)| reason)
+        .collect();
     assert_eq!(
         reasons,
         vec![
@@ -408,11 +429,19 @@ async fn row_6_the_remuxer_without_its_secret_or_off_loopback_is_refused() {
         MediaDecision::Forbidden
     );
     assert_eq!(
-        decide(&setup, remux("publish", path.clone(), REMUX_SECRET, "172.18.0.3")).await,
+        decide(
+            &setup,
+            remux("publish", path.clone(), REMUX_SECRET, "172.18.0.3")
+        )
+        .await,
         MediaDecision::Forbidden
     );
     assert_eq!(
-        decide(&setup, remux("publish", path.clone(), REMUX_SECRET, "127.0.0.2")).await,
+        decide(
+            &setup,
+            remux("publish", path.clone(), REMUX_SECRET, "127.0.0.2")
+        )
+        .await,
         MediaDecision::Forbidden
     );
     let anonymous = AuthorizeMediaRequest {
@@ -432,7 +461,12 @@ async fn row_6_the_remuxer_cannot_publish_a_removed_camera() {
     assert_eq!(
         decide(
             &setup,
-            remux("publish", format!("cam/{}", setup.camera.id()), REMUX_SECRET, "127.0.0.1")
+            remux(
+                "publish",
+                format!("cam/{}", setup.camera.id()),
+                REMUX_SECRET,
+                "127.0.0.1"
+            )
         )
         .await,
         MediaDecision::Forbidden
@@ -468,8 +502,14 @@ async fn row_8_a_valid_viewer_token_reads_for_15_minutes_over_webrtc_and_hls() {
         expire_at: Some(setup.clock.now() + TimeDelta::minutes(15)),
     };
 
-    assert_eq!(decide(&setup, viewer(setup.camera.id(), &token, "webrtc")).await, expected);
-    assert_eq!(decide(&setup, viewer(setup.camera.id(), &token, "hls")).await, expected);
+    assert_eq!(
+        decide(&setup, viewer(setup.camera.id(), &token, "webrtc")).await,
+        expected
+    );
+    assert_eq!(
+        decide(&setup, viewer(setup.camera.id(), &token, "hls")).await,
+        expected
+    );
     let mut in_query = viewer(setup.camera.id(), "", "hls");
     in_query.query = format!("vt={token}");
     assert_eq!(decide(&setup, in_query).await, expected);
@@ -482,15 +522,25 @@ async fn row_9_a_missing_expired_forged_or_foreign_token_is_refused() {
     let company_id = setup.camera.company_id();
     let other_company = token_for(&setup, id, Uuid::now_v7());
     let other_camera = token_for(&setup, Uuid::now_v7(), company_id);
-    let forged = ViewerKey::new(&[7; 32])
-        .unwrap()
-        .sign(&ViewerClaims::read(id, company_id, Uuid::now_v7(), setup.clock.now()));
+    let forged = ViewerKey::new(&[7; 32]).unwrap().sign(&ViewerClaims::read(
+        id,
+        company_id,
+        Uuid::now_v7(),
+        setup.clock.now(),
+    ));
     let mut playback_claims = ViewerClaims::read(id, company_id, Uuid::now_v7(), setup.clock.now());
     playback_claims.action = "playback".to_string();
     let other_action = viewer_key().sign(&playback_claims);
     let valid = token_for(&setup, id, company_id);
 
-    for token in ["", "v1.x.y", forged.as_str(), other_company.as_str(), other_camera.as_str(), other_action.as_str()] {
+    for token in [
+        "",
+        "v1.x.y",
+        forged.as_str(),
+        other_company.as_str(),
+        other_camera.as_str(),
+        other_action.as_str(),
+    ] {
         assert_eq!(
             decide(&setup, viewer(id, token, "webrtc")).await,
             MediaDecision::Forbidden,
@@ -546,7 +596,11 @@ async fn row_10_the_enabled_internal_reader_reads_from_its_address() {
 
     for protocol in ["rtsp", "rtmp"] {
         assert_eq!(
-            decide(&setup, internal(setup.camera.id(), READER_TOKEN, READER_IP, protocol)).await,
+            decide(
+                &setup,
+                internal(setup.camera.id(), READER_TOKEN, READER_IP, protocol)
+            )
+            .await,
             allowed()
         );
     }
@@ -556,7 +610,11 @@ async fn row_10_the_enabled_internal_reader_reads_from_its_address() {
 async fn row_11_the_internal_reader_is_refused_disabled_outside_or_with_a_wrong_token() {
     let disabled = setup();
     assert_eq!(
-        decide(&disabled, internal(disabled.camera.id(), READER_TOKEN, READER_IP, "rtsp")).await,
+        decide(
+            &disabled,
+            internal(disabled.camera.id(), READER_TOKEN, READER_IP, "rtsp")
+        )
+        .await,
         MediaDecision::Forbidden
     );
 
@@ -571,12 +629,19 @@ async fn row_11_the_internal_reader_is_refused_disabled_outside_or_with_a_wrong_
         MediaDecision::Forbidden
     );
     assert_eq!(
-        decide(&enabled, remux("read", format!("cam/{id}"), REMUX_SECRET, "127.0.0.1")).await,
+        decide(
+            &enabled,
+            remux("read", format!("cam/{id}"), REMUX_SECRET, "127.0.0.1")
+        )
+        .await,
         MediaDecision::Forbidden
     );
     let mut anonymous = internal(id, "", READER_IP, "rtsp");
     anonymous.user = String::new();
-    assert_eq!(decide(&enabled, anonymous).await, MediaDecision::Unauthorized);
+    assert_eq!(
+        decide(&enabled, anonymous).await,
+        MediaDecision::Unauthorized
+    );
 }
 
 #[tokio::test]
@@ -585,23 +650,40 @@ async fn row_12_the_remuxer_reads_the_ingest_path_in_both_forms() {
     let id = setup.camera.id();
 
     assert_eq!(
-        decide(&setup, remux("read", format!("in/{id}"), REMUX_SECRET, "127.0.0.1")).await,
-        allowed()
-    );
-    assert_eq!(
         decide(
             &setup,
-            remux("read", format!("in/{id}/{}", secret(1).as_str()), REMUX_SECRET, "::1")
+            remux("read", format!("in/{id}"), REMUX_SECRET, "127.0.0.1")
         )
         .await,
         allowed()
     );
     assert_eq!(
-        decide(&setup, remux("read", format!("in/{id}"), "wrong", "127.0.0.1")).await,
+        decide(
+            &setup,
+            remux(
+                "read",
+                format!("in/{id}/{}", secret(1).as_str()),
+                REMUX_SECRET,
+                "::1"
+            )
+        )
+        .await,
+        allowed()
+    );
+    assert_eq!(
+        decide(
+            &setup,
+            remux("read", format!("in/{id}"), "wrong", "127.0.0.1")
+        )
+        .await,
         MediaDecision::Forbidden
     );
     assert_eq!(
-        decide(&setup, remux("read", format!("in/{id}"), REMUX_SECRET, "10.0.0.5")).await,
+        decide(
+            &setup,
+            remux("read", format!("in/{id}"), REMUX_SECRET, "10.0.0.5")
+        )
+        .await,
         MediaDecision::Forbidden
     );
 }
@@ -618,9 +700,18 @@ async fn row_12a_anyone_else_reading_the_ingest_path_is_refused() {
     let mut remux_over_rtmp = remux("read", format!("in/{id}"), REMUX_SECRET, "127.0.0.1");
     remux_over_rtmp.protocol = "rtmp".to_string();
 
-    assert_eq!(decide(&setup_, viewer_on_ingest).await, MediaDecision::Forbidden);
-    assert_eq!(decide(&setup_, reader_on_ingest).await, MediaDecision::Forbidden);
-    assert_eq!(decide(&setup_, remux_over_rtmp).await, MediaDecision::Forbidden);
+    assert_eq!(
+        decide(&setup_, viewer_on_ingest).await,
+        MediaDecision::Forbidden
+    );
+    assert_eq!(
+        decide(&setup_, reader_on_ingest).await,
+        MediaDecision::Forbidden
+    );
+    assert_eq!(
+        decide(&setup_, remux_over_rtmp).await,
+        MediaDecision::Forbidden
+    );
 }
 
 #[tokio::test]
@@ -631,7 +722,11 @@ async fn rows_13_15_16_playback_api_metrics_and_anything_else_are_refused() {
     for action in ["playback", "api", "metrics", "pprof", "", "other"] {
         let mut request = viewer(setup.camera.id(), &token, "hls");
         request.action = action.to_string();
-        assert_eq!(decide(&setup, request).await, MediaDecision::Forbidden, "{action}");
+        assert_eq!(
+            decide(&setup, request).await,
+            MediaDecision::Forbidden,
+            "{action}"
+        );
     }
 }
 

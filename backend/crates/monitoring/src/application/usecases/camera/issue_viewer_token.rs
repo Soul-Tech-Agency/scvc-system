@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::require_member;
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::camera_repository::CameraRepository;
 use crate::application::usecases::viewer_token::{READ, SESSION_SECONDS, ViewerClaims, ViewerKey};
@@ -70,8 +71,11 @@ impl IssueViewerTokenUseCase {
         actor: &Actor,
         request: IssueViewerTokenRequest,
     ) -> Result<IssueViewerTokenResponse, UseCaseError> {
-        actor.require("camera:watch")?;
+        require_member(actor, "camera:watch")?;
         let user_id = actor.caller().require_user()?;
+        if actor.caller().assistant_connection_id().is_some() {
+            return Err(UseCaseError::Forbidden("assistant"));
+        }
         if request.action != READ {
             return Err(DomainError::Invalid {
                 field: "action",
@@ -86,7 +90,8 @@ impl IssueViewerTokenUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("camera"))?;
 
-        let claims = ViewerClaims::read(camera.id(), camera.company_id(), user_id, self.clock.now());
+        let claims =
+            ViewerClaims::read(camera.id(), camera.company_id(), user_id, self.clock.now());
         let base = format!("{}/cam/{}", self.public_url, camera.id());
 
         Ok(IssueViewerTokenResponse {
@@ -114,7 +119,10 @@ mod tests {
     };
     use crate::enterprise::value_objects::camera_stream::StreamState;
 
-    fn usecase(repository: &Arc<FakeCameraRepository>, clock: Arc<FixedClock>) -> IssueViewerTokenUseCase {
+    fn usecase(
+        repository: &Arc<FakeCameraRepository>,
+        clock: Arc<FixedClock>,
+    ) -> IssueViewerTokenUseCase {
         IssueViewerTokenUseCase::new(repository.clone(), viewer_key(), PUBLIC_URL, clock)
     }
 
@@ -147,8 +155,14 @@ mod tests {
         assert_eq!(grant.expires_at, claims.expires_at);
         assert_eq!(claims.expires_at - claims.issued_at, TimeDelta::seconds(60));
         assert_eq!(grant.session_seconds, 900);
-        assert_eq!(grant.whep_url, format!("{PUBLIC_URL}/cam/{}/whep", stored.id()));
-        assert_eq!(grant.hls_url, format!("{PUBLIC_URL}/cam/{}/index.m3u8", stored.id()));
+        assert_eq!(
+            grant.whep_url,
+            format!("{PUBLIC_URL}/cam/{}/whep", stored.id())
+        );
+        assert_eq!(
+            grant.hls_url,
+            format!("{PUBLIC_URL}/cam/{}/index.m3u8", stored.id())
+        );
         assert_eq!(grant.status.state, StreamState::Offline);
         assert!(!format!("{grant:?}").contains(&grant.token));
         assert!(repository.actions().is_empty());
@@ -182,7 +196,10 @@ mod tests {
 
         assert!(matches!(
             usecase(&repository, Arc::new(FixedClock::default()))
-                .handle(&restricted(company_id, &["camera:read"]), request(stored.id(), "read"))
+                .handle(
+                    &restricted(company_id, &["camera:read"]),
+                    request(stored.id(), "read")
+                )
                 .await,
             Err(UseCaseError::Forbidden("camera:watch"))
         ));
@@ -196,9 +213,27 @@ mod tests {
 
         assert!(matches!(
             usecase(&repository, Arc::new(FixedClock::default()))
-                .handle(&integration(company_id, &["camera:watch"]), request(stored.id(), "read"))
+                .handle(
+                    &integration(company_id, &["camera:watch"]),
+                    request(stored.id(), "read")
+                )
                 .await,
-            Err(UseCaseError::Forbidden("user"))
+            Err(UseCaseError::Forbidden("integration_key"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_assistant_never_gets_a_viewer_token() {
+        let company_id = Uuid::now_v7();
+        let stored = camera(company_id, "Portaria");
+        let repository = Arc::new(FakeCameraRepository::with(vec![stored.clone()]));
+        let actor = owner(company_id).with_assistant_connection(Uuid::now_v7());
+
+        assert!(matches!(
+            usecase(&repository, Arc::new(FixedClock::default()))
+                .handle(&actor, request(stored.id(), "read"))
+                .await,
+            Err(UseCaseError::Forbidden("assistant"))
         ));
     }
 
@@ -208,7 +243,10 @@ mod tests {
         let foreign = camera(Uuid::now_v7(), "Portaria");
         let mut removed = camera(company_id, "Silo");
         removed.remove(shared_kernel::now());
-        let repository = Arc::new(FakeCameraRepository::with(vec![foreign.clone(), removed.clone()]));
+        let repository = Arc::new(FakeCameraRepository::with(vec![
+            foreign.clone(),
+            removed.clone(),
+        ]));
 
         for id in [foreign.id(), removed.id()] {
             assert!(matches!(

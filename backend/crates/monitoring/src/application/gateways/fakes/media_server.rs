@@ -11,17 +11,9 @@ pub struct FakeMediaServer {
     paths: Mutex<Vec<LivePath>>,
     failing: Mutex<bool>,
     kicked: Mutex<Vec<Uuid>>,
-    calls: Mutex<usize>,
 }
 
 impl FakeMediaServer {
-    pub fn with(paths: Vec<LivePath>) -> Self {
-        Self {
-            paths: Mutex::new(paths),
-            ..Self::default()
-        }
-    }
-
     pub fn failing() -> Self {
         let server = Self::default();
         server.fail(true);
@@ -40,10 +32,6 @@ impl FakeMediaServer {
         self.kicked.lock().unwrap().clone()
     }
 
-    pub fn calls(&self) -> usize {
-        *self.calls.lock().unwrap()
-    }
-
     fn error() -> UseCaseError {
         UseCaseError::Gateway {
             service: "media_server",
@@ -55,7 +43,6 @@ impl FakeMediaServer {
 #[async_trait]
 impl MediaServer for FakeMediaServer {
     async fn live_paths(&self) -> Result<Vec<LivePath>, UseCaseError> {
-        *self.calls.lock().unwrap() += 1;
         if *self.failing.lock().unwrap() {
             return Err(Self::error());
         }
@@ -63,7 +50,6 @@ impl MediaServer for FakeMediaServer {
     }
 
     async fn kick_publisher(&self, camera_id: Uuid) -> Result<(), UseCaseError> {
-        *self.calls.lock().unwrap() += 1;
         if *self.failing.lock().unwrap() {
             return Err(Self::error());
         }

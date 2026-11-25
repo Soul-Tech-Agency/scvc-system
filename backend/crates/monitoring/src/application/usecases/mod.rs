@@ -25,7 +25,7 @@ fn random_secret() -> Result<PublishSecret, UseCaseError> {
         .map_err(|error| UseCaseError::Repository(RepositoryError::Unexpected(Box::new(error))))
 }
 
-fn stream_event_action(actor: &Actor, event: &StreamEvent) -> ActionPerformed {
+pub(crate) fn stream_event_action(actor: &Actor, event: &StreamEvent) -> ActionPerformed {
     ActionPerformed::new(
         actor,
         "monitoring.camera_stream_event.register",

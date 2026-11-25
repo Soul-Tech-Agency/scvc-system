@@ -160,10 +160,26 @@ mod tests {
         let claims = claims(now());
         let token = key(1).sign(&claims);
 
-        assert!(key(1).verify(&token, now() + TimeDelta::seconds(65)).is_some());
-        assert!(key(1).verify(&token, now() + TimeDelta::seconds(66)).is_none());
-        assert!(key(1).verify(&token, now() - TimeDelta::seconds(5)).is_some());
-        assert!(key(1).verify(&token, now() - TimeDelta::seconds(6)).is_none());
+        assert!(
+            key(1)
+                .verify(&token, now() + TimeDelta::seconds(65))
+                .is_some()
+        );
+        assert!(
+            key(1)
+                .verify(&token, now() + TimeDelta::seconds(66))
+                .is_none()
+        );
+        assert!(
+            key(1)
+                .verify(&token, now() - TimeDelta::seconds(5))
+                .is_some()
+        );
+        assert!(
+            key(1)
+                .verify(&token, now() - TimeDelta::seconds(6))
+                .is_none()
+        );
     }
 
     #[test]
@@ -174,8 +190,16 @@ mod tests {
         let (other_payload, _) = other.rsplit_once('.').unwrap();
 
         assert!(key(2).verify(&token, now()).is_none());
-        assert!(key(1).verify(&format!("{other_payload}.{signature}"), now()).is_none());
-        assert!(key(1).verify(&format!("v2{}", &token[2..]), now()).is_none());
+        assert!(
+            key(1)
+                .verify(&format!("{other_payload}.{signature}"), now())
+                .is_none()
+        );
+        assert!(
+            key(1)
+                .verify(&format!("v2{}", &token[2..]), now())
+                .is_none()
+        );
         assert!(key(1).verify(version_and_payload, now()).is_none());
         for garbage in ["", "v1", "v1..", "v1.a.b", "a.b.c.d"] {
             assert!(key(1).verify(garbage, now()).is_none(), "{garbage}");

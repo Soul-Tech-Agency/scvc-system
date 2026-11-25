@@ -75,7 +75,7 @@ impl AuthorizeMediaRequest {
             || self.query_value("pass").is_some()
     }
 
-    fn from_loopback(&self) -> bool {
+    fn is_from_loopback(&self) -> bool {
         LOOPBACK.contains(&self.ip.as_str())
     }
 }
@@ -187,7 +187,7 @@ impl AuthorizeMediaRequestUseCase {
                 request.password.as_bytes(),
                 self.access.remux_secret.as_bytes(),
             )
-            && request.from_loopback()
+            && request.is_from_loopback()
     }
 
     async fn publish(
@@ -204,8 +204,13 @@ impl AuthorizeMediaRequestUseCase {
                 let presented = secret.as_deref().unwrap_or(request.password.as_str());
                 let matches = !presented.is_empty() && camera.credential_matches(presented);
                 if !matches {
-                    self.reject(caller, &camera, StreamEventReason::InvalidCredential, request)
-                        .await?;
+                    self.reject(
+                        caller,
+                        &camera,
+                        StreamEventReason::InvalidCredential,
+                        request,
+                    )
+                    .await?;
                     if secret.is_some() {
                         return Ok(MediaDecision::Forbidden);
                     }
@@ -299,9 +304,8 @@ impl AuthorizeMediaRequestUseCase {
             .stream_event_repository
             .latest_rejection_at(camera.id(), StreamEventReason::CodecNotSupported)
             .await?;
-        Ok(latest.is_some_and(|at| {
-            self.clock.now() - at < TimeDelta::seconds(CODEC_COOLDOWN_SECONDS)
-        }))
+        Ok(latest
+            .is_some_and(|at| self.clock.now() - at < TimeDelta::seconds(CODEC_COOLDOWN_SECONDS)))
     }
 
     async fn reject(

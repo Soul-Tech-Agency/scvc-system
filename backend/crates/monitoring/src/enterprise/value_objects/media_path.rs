@@ -37,12 +37,6 @@ impl MediaPath {
             Some(_) => None,
         }
     }
-
-    pub fn camera_id(&self) -> Uuid {
-        match self {
-            Self::Live(camera_id) | Self::Ingest { camera_id, .. } => *camera_id,
-        }
-    }
 }
 
 fn camera_id(value: &str) -> Option<Uuid> {
@@ -83,7 +77,10 @@ mod tests {
     fn parses_the_live_path() {
         let id = id();
 
-        assert_eq!(MediaPath::parse(&format!("cam/{id}")), Some(MediaPath::Live(id)));
+        assert_eq!(
+            MediaPath::parse(&format!("cam/{id}")),
+            Some(MediaPath::Live(id))
+        );
     }
 
     #[test]
@@ -111,7 +108,10 @@ mod tests {
         let id = id();
 
         assert_eq!(SECRET.len(), 43);
-        assert_eq!(MediaPath::parse(&format!("in/{id}/{}", &SECRET[..42])), None);
+        assert_eq!(
+            MediaPath::parse(&format!("in/{id}/{}", &SECRET[..42])),
+            None
+        );
         assert_eq!(MediaPath::parse(&format!("in/{id}/{SECRET}A")), None);
         assert_eq!(MediaPath::parse(&format!("in/{id}/")), None);
         assert_eq!(MediaPath::parse(&format!("in/{id}/{SECRET}/x")), None);

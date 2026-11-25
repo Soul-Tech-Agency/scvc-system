@@ -79,8 +79,10 @@ impl WatchStreamsUseCase {
             }
         };
 
-        let paths: HashMap<Uuid, LivePath> =
-            paths.into_iter().map(|path| (path.camera_id, path)).collect();
+        let paths: HashMap<Uuid, LivePath> = paths
+            .into_iter()
+            .map(|path| (path.camera_id, path))
+            .collect();
         let mut ids: BTreeSet<Uuid> = paths.keys().copied().collect();
         ids.extend(self.stream_event_repository.live_camera_ids().await?);
         let ids: Vec<Uuid> = ids.into_iter().collect();
@@ -99,12 +101,8 @@ impl WatchStreamsUseCase {
             if !camera.is_live() {
                 continue;
             }
-            let event = StreamEvent::stopped(
-                camera.company_id,
-                camera.camera_id,
-                true,
-                self.clock.now(),
-            );
+            let event =
+                StreamEvent::stopped(camera.company_id, camera.camera_id, true, self.clock.now());
             let writes = vec![self.with_action(caller, &camera, event)];
             self.stream_event_repository
                 .append(camera.camera_id, camera.marker(), &writes)
@@ -271,7 +269,10 @@ mod tests {
 
     fn setup() -> Setup {
         let created = shared_kernel::now() - TimeDelta::days(2);
-        setup_with(false, camera_at(Uuid::now_v7(), "Portaria", &secret(1), created))
+        setup_with(
+            false,
+            camera_at(Uuid::now_v7(), "Portaria", &secret(1), created),
+        )
     }
 
     fn path(setup: &Setup) -> LivePath {
@@ -299,7 +300,12 @@ mod tests {
     }
 
     fn status(setup: &Setup) -> StreamState {
-        setup.repository.stored(setup.camera.id()).unwrap().status().state
+        setup
+            .repository
+            .stored(setup.camera.id())
+            .unwrap()
+            .status()
+            .state
     }
 
     #[tokio::test]
@@ -330,7 +336,7 @@ mod tests {
         assert_eq!(summary.started, 1);
         let events = setup.repository.events_of(setup.camera.id());
         assert_eq!(events.len(), 1);
-        assert_eq!(events[0].kind(), StreamEventKind::PublishStarted);
+        assert_eq!(events[0].kind(), StreamEventKind::Started);
         assert_eq!(events[0].codec(), Some("H264"));
         assert_eq!(events[0].has_audio(), Some(true));
         assert_eq!(events[0].remote_ip(), Some("198.51.100.20"));
@@ -355,7 +361,11 @@ mod tests {
         for (event, action) in events.iter().zip(&actions) {
             assert_eq!(action.entity_id, event.id());
             assert_eq!(action.action, "monitoring.camera_stream_event.register");
-            assert!(!serde_json::to_string(action).unwrap().contains("198.51.100.20"));
+            assert!(
+                !serde_json::to_string(action)
+                    .unwrap()
+                    .contains("198.51.100.20")
+            );
         }
     }
 
@@ -384,12 +394,18 @@ mod tests {
         assert_eq!(
             kinds(&setup),
             vec![
-                (StreamEventKind::PublishStarted, None),
-                (StreamEventKind::PublishStopped, None)
+                (StreamEventKind::Started, None),
+                (StreamEventKind::Stopped, None)
             ]
         );
         assert_eq!(status(&setup), StreamState::Offline);
-        assert!(!setup.repository.stored(setup.camera.id()).unwrap().audio_detected());
+        assert!(
+            !setup
+                .repository
+                .stored(setup.camera.id())
+                .unwrap()
+                .audio_detected()
+        );
     }
 
     #[tokio::test]
@@ -416,7 +432,7 @@ mod tests {
 
         assert_eq!(
             kinds(&setup).last(),
-            Some(&(StreamEventKind::PublishStopped, None))
+            Some(&(StreamEventKind::Stopped, None))
         );
         assert_eq!(status(&setup), StreamState::Offline);
     }
@@ -435,7 +451,10 @@ mod tests {
         assert_eq!(setup.media_server.kicked(), vec![setup.camera.id()]);
         let events = setup.repository.events_of(setup.camera.id());
         assert_eq!(events.len(), 1);
-        assert_eq!(events[0].reason(), Some(StreamEventReason::CodecNotSupported));
+        assert_eq!(
+            events[0].reason(),
+            Some(StreamEventReason::CodecNotSupported)
+        );
         assert_eq!(events[0].codec(), Some("H265"));
 
         poll(&setup).await.unwrap();
@@ -445,14 +464,17 @@ mod tests {
     #[tokio::test]
     async fn h265_starts_when_enabled() {
         let created = shared_kernel::now() - TimeDelta::days(2);
-        let setup = setup_with(true, camera_at(Uuid::now_v7(), "Portaria", &secret(1), created));
+        let setup = setup_with(
+            true,
+            camera_at(Uuid::now_v7(), "Portaria", &secret(1), created),
+        );
         let mut path = path(&setup);
         path.video_codec = Some("H265".to_string());
         setup.media_server.set_paths(vec![path]);
 
         poll(&setup).await.unwrap();
 
-        assert_eq!(kinds(&setup), vec![(StreamEventKind::PublishStarted, None)]);
+        assert_eq!(kinds(&setup), vec![(StreamEventKind::Started, None)]);
         assert!(setup.media_server.kicked().is_empty());
     }
 
@@ -506,7 +528,7 @@ mod tests {
 
         assert_eq!(
             kinds(&setup).last(),
-            Some(&(StreamEventKind::PublishStopped, None))
+            Some(&(StreamEventKind::Stopped, None))
         );
     }
 
@@ -515,7 +537,8 @@ mod tests {
         for (offset, kicked) in [(30, true), (31, false)] {
             let setup = rotated(&setup());
             let mut path = path(&setup);
-            path.publisher_since = Some(setup.camera.secret_rotated_at() + TimeDelta::seconds(offset));
+            path.publisher_since =
+                Some(setup.camera.secret_rotated_at() + TimeDelta::seconds(offset));
             setup.media_server.set_paths(vec![path]);
 
             poll(&setup).await.unwrap();
@@ -553,7 +576,7 @@ mod tests {
         assert_eq!(
             kinds(&setup).last(),
             Some(&(
-                StreamEventKind::PublishStopped,
+                StreamEventKind::Stopped,
                 Some(StreamEventReason::MediaServerUnreachable)
             ))
         );
@@ -586,7 +609,11 @@ mod tests {
     async fn a_concurrent_change_makes_the_poll_write_nothing_for_that_camera() {
         let setup = setup();
         setup.media_server.set_paths(vec![path(&setup)]);
-        let watched = setup.repository.watched(&[setup.camera.id()]).await.unwrap();
+        let watched = setup
+            .repository
+            .watched(&[setup.camera.id()])
+            .await
+            .unwrap();
         setup.repository.add_event(StreamEvent::stopped(
             setup.camera.company_id(),
             setup.camera.id(),
@@ -602,7 +629,12 @@ mod tests {
                 &[setup.usecase.with_action(
                     &Caller::system(None),
                     &watched[0],
-                    StreamEvent::stopped(setup.camera.company_id(), setup.camera.id(), false, setup.clock.now()),
+                    StreamEvent::stopped(
+                        setup.camera.company_id(),
+                        setup.camera.id(),
+                        false,
+                        setup.clock.now(),
+                    ),
                 )],
             )
             .await

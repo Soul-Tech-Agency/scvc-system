@@ -45,7 +45,10 @@ impl RemoveCompanyCamerasUseCase {
     ) -> Result<RemoveCompanyCamerasResponse, UseCaseError> {
         require_system(actor.caller())?;
 
-        let ids = self.camera_repository.active_ids(actor.company_id()).await?;
+        let ids = self
+            .camera_repository
+            .active_ids(actor.company_id())
+            .await?;
         if ids.is_empty() {
             self.camera_repository.record_inbox(&request.inbox).await?;
             return Ok(RemoveCompanyCamerasResponse { data: ids });
@@ -60,7 +63,13 @@ impl RemoveCompanyCamerasUseCase {
         .after(json!({ "cameras": ids.len() }));
         let processed = self
             .camera_repository
-            .remove_all(actor.company_id(), &ids, self.clock.now(), &action, &request.inbox)
+            .remove_all(
+                actor.company_id(),
+                &ids,
+                self.clock.now(),
+                &action,
+                &request.inbox,
+            )
             .await?;
         if !processed {
             return Ok(RemoveCompanyCamerasResponse { data: Vec::new() });
@@ -95,12 +104,22 @@ mod tests {
         let company_id = Uuid::now_v7();
         let stored = camera(company_id, "Portaria");
         let foreign = camera(Uuid::now_v7(), "Portaria");
-        let repository = Arc::new(FakeCameraRepository::with(vec![stored.clone(), foreign.clone()]));
+        let repository = Arc::new(FakeCameraRepository::with(vec![
+            stored.clone(),
+            foreign.clone(),
+        ]));
 
-        let response = RemoveCompanyCamerasUseCase::new(repository.clone(), None, Arc::new(FixedClock::default()))
-            .handle(&Actor::system(None, company_id), RemoveCompanyCamerasRequest { inbox: entry() })
-            .await
-            .unwrap();
+        let response = RemoveCompanyCamerasUseCase::new(
+            repository.clone(),
+            None,
+            Arc::new(FixedClock::default()),
+        )
+        .handle(
+            &Actor::system(None, company_id),
+            RemoveCompanyCamerasRequest { inbox: entry() },
+        )
+        .await
+        .unwrap();
 
         assert_eq!(response.data, vec![stored.id()]);
         assert!(repository.stored(stored.id()).unwrap().is_removed());
@@ -117,10 +136,17 @@ mod tests {
         let repository = Arc::new(FakeCameraRepository::with(vec![stored.clone()]));
         let media_server = Arc::new(FakeMediaServer::default());
 
-        RemoveCompanyCamerasUseCase::new(repository.clone(), Some(media_server.clone()), Arc::new(FixedClock::default()))
-            .handle(&Actor::system(None, company_id), RemoveCompanyCamerasRequest { inbox: entry() })
-            .await
-            .unwrap();
+        RemoveCompanyCamerasUseCase::new(
+            repository.clone(),
+            Some(media_server.clone()),
+            Arc::new(FixedClock::default()),
+        )
+        .handle(
+            &Actor::system(None, company_id),
+            RemoveCompanyCamerasRequest { inbox: entry() },
+        )
+        .await
+        .unwrap();
 
         assert_eq!(media_server.kicked(), vec![stored.id()]);
     }
@@ -137,7 +163,10 @@ mod tests {
             Some(Arc::new(FakeMediaServer::failing())),
             Arc::new(FixedClock::default()),
         )
-        .handle(&Actor::system(None, company_id), RemoveCompanyCamerasRequest { inbox })
+        .handle(
+            &Actor::system(None, company_id),
+            RemoveCompanyCamerasRequest { inbox },
+        )
         .await;
 
         assert!(result.is_ok());
@@ -148,14 +177,35 @@ mod tests {
     #[tokio::test]
     async fn a_repeated_message_removes_and_kicks_nothing_more() {
         let company_id = Uuid::now_v7();
-        let repository = Arc::new(FakeCameraRepository::with(vec![camera(company_id, "Portaria")]));
+        let repository = Arc::new(FakeCameraRepository::with(vec![camera(
+            company_id, "Portaria",
+        )]));
         let media_server = Arc::new(FakeMediaServer::default());
-        let usecase = RemoveCompanyCamerasUseCase::new(repository.clone(), Some(media_server.clone()), Arc::new(FixedClock::default()));
+        let usecase = RemoveCompanyCamerasUseCase::new(
+            repository.clone(),
+            Some(media_server.clone()),
+            Arc::new(FixedClock::default()),
+        );
         let inbox = entry();
 
-        usecase.handle(&Actor::system(None, company_id), RemoveCompanyCamerasRequest { inbox }).await.unwrap();
-        repository.register(&camera(company_id, "Silo"), &repository.actions()[0]).await.unwrap();
-        let again = usecase.handle(&Actor::system(None, company_id), RemoveCompanyCamerasRequest { inbox }).await.unwrap();
+        usecase
+            .handle(
+                &Actor::system(None, company_id),
+                RemoveCompanyCamerasRequest { inbox },
+            )
+            .await
+            .unwrap();
+        repository
+            .register(&camera(company_id, "Silo"), &repository.actions()[0])
+            .await
+            .unwrap();
+        let again = usecase
+            .handle(
+                &Actor::system(None, company_id),
+                RemoveCompanyCamerasRequest { inbox },
+            )
+            .await
+            .unwrap();
 
         assert!(again.data.is_empty());
         assert_eq!(media_server.kicked().len(), 1);
@@ -164,12 +214,19 @@ mod tests {
     #[tokio::test]
     async fn only_the_system_runs_it() {
         let company_id = Uuid::now_v7();
-        let usecase = RemoveCompanyCamerasUseCase::new(Arc::new(FakeCameraRepository::default()), None, Arc::new(FixedClock::default()));
+        let usecase = RemoveCompanyCamerasUseCase::new(
+            Arc::new(FakeCameraRepository::default()),
+            None,
+            Arc::new(FixedClock::default()),
+        );
 
         assert!(matches!(
             usecase
                 .handle(
-                    &crate::application::usecases::fixtures::restricted(company_id, &["camera:delete"]),
+                    &crate::application::usecases::fixtures::restricted(
+                        company_id,
+                        &["camera:delete"]
+                    ),
                     RemoveCompanyCamerasRequest { inbox: entry() }
                 )
                 .await,

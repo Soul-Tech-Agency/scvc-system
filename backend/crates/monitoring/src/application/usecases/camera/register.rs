@@ -3,7 +3,9 @@ use std::sync::Arc;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{PERSONAL_FIELDS, PublishEndpoint, PublishUrls, camera_json, name_in_use};
+use super::{
+    PERSONAL_FIELDS, PublishEndpoint, PublishUrls, camera_json, name_in_use, require_member,
+};
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::camera_repository::CameraRepository;
 use crate::application::usecases::random_secret;
@@ -44,7 +46,7 @@ impl RegisterCameraUseCase {
         actor: &Actor,
         request: RegisterCameraRequest,
     ) -> Result<RegisterCameraResponse, UseCaseError> {
-        actor.require("camera:create")?;
+        require_member(actor, "camera:create")?;
 
         let secret = random_secret()?;
         let camera = Camera::new(
@@ -64,9 +66,10 @@ impl RegisterCameraUseCase {
             return Err(name_in_use());
         }
 
-        let action = ActionPerformed::new(actor, "monitoring.camera.register", "camera", camera.id())
-            .after(camera_json(&camera))
-            .personal_fields(PERSONAL_FIELDS);
+        let action =
+            ActionPerformed::new(actor, "monitoring.camera.register", "camera", camera.id())
+                .after(camera_json(&camera))
+                .personal_fields(PERSONAL_FIELDS);
         self.camera_repository.register(&camera, &action).await?;
 
         Ok(RegisterCameraResponse {
@@ -98,7 +101,11 @@ mod tests {
     }
 
     fn usecase(repository: &Arc<FakeCameraRepository>) -> RegisterCameraUseCase {
-        RegisterCameraUseCase::new(repository.clone(), endpoint(), Arc::new(FixedClock::default()))
+        RegisterCameraUseCase::new(
+            repository.clone(),
+            endpoint(),
+            Arc::new(FixedClock::default()),
+        )
     }
 
     fn secret_of(url: &str) -> &str {
@@ -163,7 +170,10 @@ mod tests {
 
         assert!(matches!(
             usecase(&repository)
-                .handle(&restricted(Uuid::now_v7(), &["camera:read"]), request("Portaria"))
+                .handle(
+                    &restricted(Uuid::now_v7(), &["camera:read"]),
+                    request("Portaria")
+                )
                 .await,
             Err(UseCaseError::Forbidden("camera:create"))
         ));
@@ -176,7 +186,10 @@ mod tests {
 
         assert!(
             usecase(&repository)
-                .handle(&restricted(Uuid::now_v7(), &["camera:create"]), request("Portaria"))
+                .handle(
+                    &restricted(Uuid::now_v7(), &["camera:create"]),
+                    request("Portaria")
+                )
                 .await
                 .is_ok()
         );
@@ -197,7 +210,9 @@ mod tests {
     #[tokio::test]
     async fn rejects_a_name_in_use_in_the_company() {
         let company_id = Uuid::now_v7();
-        let repository = Arc::new(FakeCameraRepository::with(vec![camera(company_id, "Portaria")]));
+        let repository = Arc::new(FakeCameraRepository::with(vec![camera(
+            company_id, "Portaria",
+        )]));
 
         match usecase(&repository)
             .handle(&owner(company_id), request(" Portaria"))
@@ -205,7 +220,10 @@ mod tests {
         {
             Err(UseCaseError::Conflict { code, message }) => {
                 assert_eq!(code, "camera_name_in_use");
-                assert_eq!(message, "Já existe uma câmera com este nome nesta companhia.");
+                assert_eq!(
+                    message,
+                    "Já existe uma câmera com este nome nesta companhia."
+                );
             }
             other => panic!("expected a conflict, got {:?}", other.err()),
         }
@@ -260,6 +278,38 @@ mod tests {
                 "{field}"
             );
         }
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_holding_the_permission_is_refused() {
+        let company_id = uuid::Uuid::now_v7();
+        let stored = crate::application::usecases::fixtures::camera(company_id, "Portaria");
+        let repository = std::sync::Arc::new(
+            crate::application::repositories::fakes::camera_repository::FakeCameraRepository::with(
+                vec![stored.clone()],
+            ),
+        );
+        let actor =
+            crate::application::usecases::fixtures::integration(company_id, &["camera:create"]);
+
+        assert!(matches!(
+            RegisterCameraUseCase::new(
+                repository.clone(),
+                crate::application::usecases::fixtures::endpoint(),
+                Arc::new(crate::application::ports::fakes::clock::FixedClock::default())
+            )
+            .handle(
+                &actor,
+                RegisterCameraRequest {
+                    name: "Silo".to_string(),
+                    location: None,
+                    retention_days: None
+                }
+            )
+            .await,
+            Err(UseCaseError::Forbidden("integration_key"))
+        ));
         assert!(repository.actions().is_empty());
     }
 }

@@ -215,8 +215,19 @@ mod tests {
         .unwrap()
     }
 
-    fn camera(name: &str, location: Option<&str>, retention: Option<i64>) -> Result<Camera, DomainError> {
-        Camera::new(Uuid::now_v7(), name, location, retention, &secret(1), shared_kernel::now())
+    fn camera(
+        name: &str,
+        location: Option<&str>,
+        retention: Option<i64>,
+    ) -> Result<Camera, DomainError> {
+        Camera::new(
+            Uuid::now_v7(),
+            name,
+            location,
+            retention,
+            &secret(1),
+            shared_kernel::now(),
+        )
     }
 
     fn field_of(result: Result<Camera, DomainError>) -> &'static str {
@@ -250,7 +261,10 @@ mod tests {
 
     #[test]
     fn a_blank_location_is_none() {
-        assert_eq!(camera("Portaria", Some("   "), None).unwrap().location(), None);
+        assert_eq!(
+            camera("Portaria", Some("   "), None).unwrap().location(),
+            None
+        );
     }
 
     #[test]
@@ -263,17 +277,29 @@ mod tests {
 
     #[test]
     fn rejects_a_location_over_100_characters() {
-        assert_eq!(field_of(camera("Portaria", Some(&"b".repeat(101)), None)), "location");
+        assert_eq!(
+            field_of(camera("Portaria", Some(&"b".repeat(101)), None)),
+            "location"
+        );
         assert!(camera("Portaria", Some(&"b".repeat(100)), None).is_ok());
     }
 
     #[test]
     fn retention_is_from_1_to_30_days() {
         for days in [0, 31, -1, i64::MAX] {
-            assert_eq!(field_of(camera("Portaria", None, Some(days))), "retention_days");
+            assert_eq!(
+                field_of(camera("Portaria", None, Some(days))),
+                "retention_days"
+            );
         }
-        assert_eq!(camera("Portaria", None, Some(1)).unwrap().retention_days(), 1);
-        assert_eq!(camera("Portaria", None, Some(30)).unwrap().retention_days(), 30);
+        assert_eq!(
+            camera("Portaria", None, Some(1)).unwrap().retention_days(),
+            1
+        );
+        assert_eq!(
+            camera("Portaria", None, Some(30)).unwrap().retention_days(),
+            30
+        );
     }
 
     #[test]

@@ -9,7 +9,7 @@ pub mod update;
 use std::fmt;
 
 use serde_json::json;
-use shared_kernel::UseCaseError;
+use shared_kernel::{Actor, CallerKind, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::gateways::media_server::MediaServer;
@@ -51,6 +51,14 @@ impl fmt::Debug for PublishUrls {
     }
 }
 
+fn require_member(actor: &Actor, permission: &'static str) -> Result<(), UseCaseError> {
+    actor.require(permission)?;
+    match actor.caller().kind() {
+        CallerKind::Integration(_) => Err(UseCaseError::Forbidden("integration_key")),
+        _ => Ok(()),
+    }
+}
+
 fn camera_json(camera: &Camera) -> serde_json::Value {
     json!({
         "id": camera.id(),
@@ -68,7 +76,11 @@ fn name_in_use() -> UseCaseError {
     }
 }
 
-pub(crate) async fn kick_best_effort(media_server: &dyn MediaServer, camera_id: Uuid, operation: &str) {
+pub(crate) async fn kick_best_effort(
+    media_server: &dyn MediaServer,
+    camera_id: Uuid,
+    operation: &str,
+) {
     if media_server.kick_publisher(camera_id).await.is_err() {
         tracing::warn!(%camera_id, operation, "kick of the camera's publisher failed; the stream watch retries it");
     }

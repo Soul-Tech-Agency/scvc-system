@@ -40,7 +40,7 @@ impl WatchedCamera {
 
     pub fn is_live(&self) -> bool {
         self.latest_state
-            .is_some_and(|mark| mark.kind == StreamEventKind::PublishStarted)
+            .is_some_and(|mark| mark.kind == StreamEventKind::Started)
     }
 }
 

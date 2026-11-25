@@ -7,12 +7,14 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::camera_repository::{CameraRepository, CompanyCounts};
+use crate::application::repositories::traits::camera_repository::{
+    CameraRepository, CompanyCounts,
+};
 use crate::application::repositories::traits::stream_event_repository::{
     EventMark, PruneAction, PruneCount, StreamEventRepository, StreamMarker, WatchedCamera,
 };
 use crate::enterprise::entities::camera::{Camera, CameraRecord};
-use crate::enterprise::entities::stream_event::{StreamEvent, StreamEventRecord};
+use crate::enterprise::entities::stream_event::StreamEvent;
 use crate::enterprise::value_objects::camera_stream::{
     CameraStream, LastRejection, LatestStart, LatestState,
 };
@@ -26,7 +28,6 @@ pub struct FakeCameraRepository {
     events: Mutex<Vec<StreamEvent>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
-    failing: Mutex<bool>,
 }
 
 fn newest(events: &[&StreamEvent]) -> Option<StreamEvent> {
@@ -34,6 +35,10 @@ fn newest(events: &[&StreamEvent]) -> Option<StreamEvent> {
         .iter()
         .max_by_key(|event| (event.occurred_at(), event.id()))
         .map(|event| (*event).clone())
+}
+
+fn is_state(kind: StreamEventKind) -> bool {
+    matches!(kind, StreamEventKind::Started | StreamEventKind::Stopped)
 }
 
 fn mark(event: &StreamEvent) -> EventMark {
@@ -50,17 +55,6 @@ impl FakeCameraRepository {
             cameras: Mutex::new(cameras),
             ..Self::default()
         }
-    }
-
-    pub fn fail(&self) {
-        *self.failing.lock().unwrap() = true;
-    }
-
-    fn check(&self) -> Result<(), RepositoryError> {
-        if *self.failing.lock().unwrap() {
-            return Err(RepositoryError::Unexpected("database down".into()));
-        }
-        Ok(())
     }
 
     pub fn add_event(&self, event: StreamEvent) {
@@ -119,20 +113,20 @@ impl FakeCameraRepository {
         let states: Vec<&StreamEvent> = own
             .iter()
             .copied()
-            .filter(|event| event.kind().is_state())
+            .filter(|event| is_state(event.kind()))
             .collect();
         let starts: Vec<&StreamEvent> = own
             .iter()
             .copied()
-            .filter(|event| event.kind() == StreamEventKind::PublishStarted)
+            .filter(|event| event.kind() == StreamEventKind::Started)
             .collect();
         let rejections: Vec<&StreamEvent> = own
             .iter()
             .copied()
-            .filter(|event| event.kind() == StreamEventKind::PublishRejected)
+            .filter(|event| event.kind() == StreamEventKind::Rejected)
             .collect();
         let latest_state = newest(&states).map(|event| match event.kind() {
-            StreamEventKind::PublishStarted => LatestState::Started,
+            StreamEventKind::Started => LatestState::Started,
             _ => LatestState::Stopped {
                 occurred_at: event.occurred_at(),
             },
@@ -169,7 +163,11 @@ impl FakeCameraRepository {
         .unwrap()
     }
 
-    fn latest_of(&self, camera_id: Uuid, keep: impl Fn(&StreamEvent) -> bool) -> Option<StreamEvent> {
+    fn latest_of(
+        &self,
+        camera_id: Uuid,
+        keep: impl Fn(&StreamEvent) -> bool,
+    ) -> Option<StreamEvent> {
         let events = self.events();
         let matching: Vec<&StreamEvent> = events
             .iter()
@@ -181,7 +179,7 @@ impl FakeCameraRepository {
     fn marker_of(&self, camera_id: Uuid) -> StreamMarker {
         StreamMarker {
             latest_state: self
-                .latest_of(camera_id, |event| event.kind().is_state())
+                .latest_of(camera_id, |event| is_state(event.kind()))
                 .map(|event| event.id()),
             latest_codec_rejection: self
                 .latest_of(camera_id, |event| {
@@ -199,14 +197,12 @@ impl CameraRepository for FakeCameraRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Camera>, RepositoryError> {
-        self.check()?;
         Ok(self
             .stored(id)
             .filter(|camera| camera.company_id() == company_id && !camera.is_removed()))
     }
 
     async fn find_any(&self, id: Uuid) -> Result<Option<Camera>, RepositoryError> {
-        self.check()?;
         Ok(self.stored(id))
     }
 
@@ -215,7 +211,6 @@ impl CameraRepository for FakeCameraRepository {
         company_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Camera>, RepositoryError> {
-        self.check()?;
         let mut cameras: Vec<Camera> = self
             .cameras
             .lock()
@@ -241,7 +236,6 @@ impl CameraRepository for FakeCameraRepository {
         name: &str,
         except: Option<Uuid>,
     ) -> Result<bool, RepositoryError> {
-        self.check()?;
         Ok(self.cameras.lock().unwrap().iter().any(|camera| {
             camera.company_id() == company_id
                 && camera.name() == name
@@ -255,14 +249,12 @@ impl CameraRepository for FakeCameraRepository {
         camera: &Camera,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.check()?;
         self.cameras.lock().unwrap().push(camera.clone());
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
     }
 
     async fn save(&self, camera: &Camera, action: &ActionPerformed) -> Result<(), RepositoryError> {
-        self.check()?;
         let mut cameras = self.cameras.lock().unwrap();
         let stored = cameras
             .iter_mut()
@@ -278,7 +270,6 @@ impl CameraRepository for FakeCameraRepository {
     }
 
     async fn active_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
-        self.check()?;
         let mut ids: Vec<Uuid> = self
             .cameras
             .lock()
@@ -299,7 +290,6 @@ impl CameraRepository for FakeCameraRepository {
         action: &ActionPerformed,
         inbox: &InboxEntry,
     ) -> Result<bool, RepositoryError> {
-        self.check()?;
         if !self.record(inbox) {
             return Ok(false);
         }
@@ -320,7 +310,6 @@ impl CameraRepository for FakeCameraRepository {
     }
 
     async fn counts_of_company(&self, company_id: Uuid) -> Result<CompanyCounts, RepositoryError> {
-        self.check()?;
         Ok(CompanyCounts {
             cameras: self
                 .cameras
@@ -345,7 +334,6 @@ impl CameraRepository for FakeCameraRepository {
         action: &ActionPerformed,
         inbox: &InboxEntry,
     ) -> Result<bool, RepositoryError> {
-        self.check()?;
         if !self.record(inbox) {
             return Ok(false);
         }
@@ -373,10 +361,9 @@ impl StreamEventRepository for FakeCameraRepository {
         camera_id: Uuid,
         reason: StreamEventReason,
     ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
-        self.check()?;
         Ok(self
             .latest_of(camera_id, |event| {
-                event.kind() == StreamEventKind::PublishRejected && event.reason() == Some(reason)
+                event.kind() == StreamEventKind::Rejected && event.reason() == Some(reason)
             })
             .map(|event| event.occurred_at()))
     }
@@ -387,11 +374,10 @@ impl StreamEventRepository for FakeCameraRepository {
         action: &ActionPerformed,
         unless_since: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
-        self.check()?;
         let mut events = self.events.lock().unwrap();
         let recent = events.iter().any(|stored| {
             stored.camera_id() == event.camera_id()
-                && stored.kind() == StreamEventKind::PublishRejected
+                && stored.kind() == StreamEventKind::Rejected
                 && stored.reason() == event.reason()
                 && stored.occurred_at() > unless_since
         });
@@ -404,13 +390,18 @@ impl StreamEventRepository for FakeCameraRepository {
     }
 
     async fn live_camera_ids(&self) -> Result<Vec<Uuid>, RepositoryError> {
-        self.check()?;
-        let ids: Vec<Uuid> = self.cameras.lock().unwrap().iter().map(Camera::id).collect();
+        let ids: Vec<Uuid> = self
+            .cameras
+            .lock()
+            .unwrap()
+            .iter()
+            .map(Camera::id)
+            .collect();
         let mut live: Vec<Uuid> = ids
             .into_iter()
             .filter(|id| {
-                self.latest_of(*id, |event| event.kind().is_state())
-                    .is_some_and(|event| event.kind() == StreamEventKind::PublishStarted)
+                self.latest_of(*id, |event| is_state(event.kind()))
+                    .is_some_and(|event| event.kind() == StreamEventKind::Started)
             })
             .collect();
         live.sort();
@@ -418,7 +409,6 @@ impl StreamEventRepository for FakeCameraRepository {
     }
 
     async fn watched(&self, ids: &[Uuid]) -> Result<Vec<WatchedCamera>, RepositoryError> {
-        self.check()?;
         let cameras: Vec<Camera> = self
             .cameras
             .lock()
@@ -435,7 +425,7 @@ impl StreamEventRepository for FakeCameraRepository {
                 removed: camera.is_removed(),
                 secret_rotated_at: camera.secret_rotated_at(),
                 latest_state: self
-                    .latest_of(camera.id(), |event| event.kind().is_state())
+                    .latest_of(camera.id(), |event| is_state(event.kind()))
                     .map(|event| mark(&event)),
                 latest_codec_rejection: self
                     .latest_of(camera.id(), |event| {
@@ -454,7 +444,6 @@ impl StreamEventRepository for FakeCameraRepository {
         expected: StreamMarker,
         writes: &[(StreamEvent, ActionPerformed)],
     ) -> Result<bool, RepositoryError> {
-        self.check()?;
         if self.marker_of(camera_id) != expected {
             return Ok(false);
         }
@@ -470,18 +459,16 @@ impl StreamEventRepository for FakeCameraRepository {
         cutoff: DateTime<Utc>,
         action: &PruneAction,
     ) -> Result<Vec<PruneCount>, RepositoryError> {
-        self.check()?;
         let events = self.events();
         let mut kept: HashSet<Uuid> = HashSet::new();
         let camera_ids: HashSet<Uuid> = events.iter().map(StreamEvent::camera_id).collect();
         for camera_id in camera_ids {
-            if let Some(event) = self.latest_of(camera_id, |event| event.kind().is_state()) {
+            if let Some(event) = self.latest_of(camera_id, |event| is_state(event.kind())) {
                 kept.insert(event.id());
             }
             for reason in REJECTION_REASONS {
                 if let Some(event) = self.latest_of(camera_id, |event| {
-                    event.kind() == StreamEventKind::PublishRejected
-                        && event.reason() == Some(reason)
+                    event.kind() == StreamEventKind::Rejected && event.reason() == Some(reason)
                 }) {
                     kept.insert(event.id());
                 }
@@ -502,20 +489,9 @@ impl StreamEventRepository for FakeCameraRepository {
             }
             if old && event.remote_ip().is_some() {
                 count.ips_erased += 1;
-                remaining.push(
-                    StreamEvent::restore(StreamEventRecord {
-                        id: event.id(),
-                        company_id: event.company_id(),
-                        camera_id: event.camera_id(),
-                        kind: event.kind(),
-                        reason: event.reason(),
-                        codec: event.codec().map(str::to_string),
-                        has_audio: event.has_audio(),
-                        remote_ip: None,
-                        occurred_at: event.occurred_at(),
-                    })
-                    .unwrap(),
-                );
+                let mut erased = event;
+                erased.erase_remote_ip();
+                remaining.push(erased);
                 continue;
             }
             remaining.push(event);

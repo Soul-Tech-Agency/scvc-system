@@ -4,7 +4,9 @@ use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Actor, UseCaseError};
 
-use crate::application::repositories::traits::camera_repository::{CameraRepository, CompanyCounts};
+use crate::application::repositories::traits::camera_repository::{
+    CameraRepository, CompanyCounts,
+};
 use crate::application::usecases::require_system;
 
 pub struct PurgeCompanyRequest {
@@ -71,17 +73,34 @@ mod tests {
         let company_id = Uuid::now_v7();
         let stored = camera(company_id, "Portaria");
         let foreign = camera(Uuid::now_v7(), "Portaria");
-        let repository = Arc::new(FakeCameraRepository::with(vec![stored.clone(), foreign.clone()]));
-        repository.add_event(StreamEvent::stopped(company_id, stored.id(), false, shared_kernel::now()));
+        let repository = Arc::new(FakeCameraRepository::with(vec![
+            stored.clone(),
+            foreign.clone(),
+        ]));
+        repository.add_event(StreamEvent::stopped(
+            company_id,
+            stored.id(),
+            false,
+            shared_kernel::now(),
+        ));
         let inbox = entry();
 
         let counts = PurgeCompanyUseCase::new(repository.clone())
-            .handle(&Actor::system(None, company_id), PurgeCompanyRequest { inbox })
+            .handle(
+                &Actor::system(None, company_id),
+                PurgeCompanyRequest { inbox },
+            )
             .await
             .unwrap()
             .data;
 
-        assert_eq!(counts, CompanyCounts { cameras: 1, stream_events: 1 });
+        assert_eq!(
+            counts,
+            CompanyCounts {
+                cameras: 1,
+                stream_events: 1
+            }
+        );
         assert!(repository.stored(stored.id()).is_none());
         assert!(repository.stored(foreign.id()).is_some());
         assert!(repository.events().is_empty());
@@ -89,7 +108,10 @@ mod tests {
         let actions = repository.actions();
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].action, "monitoring.company_purged");
-        assert_eq!(actions[0].after.as_ref().unwrap(), &json!({ "cameras": 1, "stream_events": 1 }));
+        assert_eq!(
+            actions[0].after.as_ref().unwrap(),
+            &json!({ "cameras": 1, "stream_events": 1 })
+        );
     }
 
     #[tokio::test]
@@ -97,7 +119,10 @@ mod tests {
         let repository = Arc::new(FakeCameraRepository::default());
 
         PurgeCompanyUseCase::new(repository.clone())
-            .handle(&Actor::system(None, Uuid::now_v7()), PurgeCompanyRequest { inbox: entry() })
+            .handle(
+                &Actor::system(None, Uuid::now_v7()),
+                PurgeCompanyRequest { inbox: entry() },
+            )
             .await
             .unwrap();
 
@@ -108,7 +133,10 @@ mod tests {
     async fn only_the_system_runs_it() {
         assert!(matches!(
             PurgeCompanyUseCase::new(Arc::new(FakeCameraRepository::default()))
-                .handle(&crate::application::usecases::fixtures::owner(Uuid::now_v7()), PurgeCompanyRequest { inbox: entry() })
+                .handle(
+                    &crate::application::usecases::fixtures::owner(Uuid::now_v7()),
+                    PurgeCompanyRequest { inbox: entry() }
+                )
                 .await,
             Err(UseCaseError::Forbidden(_))
         ));

@@ -5,7 +5,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{PublishEndpoint, PublishUrls, kick_best_effort};
+use super::{PublishEndpoint, PublishUrls, kick_best_effort, require_member};
 use crate::application::gateways::media_server::MediaServer;
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::camera_repository::CameraRepository;
@@ -48,7 +48,7 @@ impl RotateCameraKeyUseCase {
         actor: &Actor,
         request: RotateCameraKeyRequest,
     ) -> Result<RotateCameraKeyResponse, UseCaseError> {
-        actor.require("camera:update")?;
+        require_member(actor, "camera:update")?;
 
         let mut camera = self
             .camera_repository
@@ -58,8 +58,9 @@ impl RotateCameraKeyUseCase {
         let secret = random_secret()?;
         camera.rotate_key(&secret, self.clock.now());
 
-        let action = ActionPerformed::new(actor, "monitoring.camera.rotate_key", "camera", camera.id())
-            .after(json!({ "secret_rotated_at": camera.secret_rotated_at() }));
+        let action =
+            ActionPerformed::new(actor, "monitoring.camera.rotate_key", "camera", camera.id())
+                .after(json!({ "secret_rotated_at": camera.secret_rotated_at() }));
         self.camera_repository.save(&camera, &action).await?;
 
         kick_best_effort(self.media_server.as_ref(), camera.id(), "rotate_key").await;
@@ -120,10 +121,14 @@ mod tests {
         let repository = Arc::new(FakeCameraRepository::with(vec![stored.clone()]));
         let actor = owner(company_id);
 
-        let response = usecase(&repository, &Arc::new(FakeMediaServer::default()), Arc::new(FixedClock::default()))
-            .handle(&actor, RotateCameraKeyRequest { id: stored.id() })
-            .await
-            .unwrap();
+        let response = usecase(
+            &repository,
+            &Arc::new(FakeMediaServer::default()),
+            Arc::new(FixedClock::default()),
+        )
+        .handle(&actor, RotateCameraKeyRequest { id: stored.id() })
+        .await
+        .unwrap();
 
         let action = &repository.actions()[0];
         assert_eq!(action.action, "monitoring.camera.rotate_key");
@@ -143,12 +148,24 @@ mod tests {
         let stored = camera(company_id, "Portaria");
         let repository = Arc::new(FakeCameraRepository::with(vec![stored.clone()]));
 
-        let result = usecase(&repository, &Arc::new(FakeMediaServer::failing()), Arc::new(FixedClock::default()))
-            .handle(&owner(company_id), RotateCameraKeyRequest { id: stored.id() })
-            .await;
+        let result = usecase(
+            &repository,
+            &Arc::new(FakeMediaServer::failing()),
+            Arc::new(FixedClock::default()),
+        )
+        .handle(
+            &owner(company_id),
+            RotateCameraKeyRequest { id: stored.id() },
+        )
+        .await;
 
         assert!(result.is_ok());
-        assert!(!repository.stored(stored.id()).unwrap().credential_matches(secret(1).as_str()));
+        assert!(
+            !repository
+                .stored(stored.id())
+                .unwrap()
+                .credential_matches(secret(1).as_str())
+        );
     }
 
     #[tokio::test]
@@ -170,11 +187,42 @@ mod tests {
         ));
         assert!(matches!(
             usecase
-                .handle(&owner(company_id), RotateCameraKeyRequest { id: foreign.id() })
+                .handle(
+                    &owner(company_id),
+                    RotateCameraKeyRequest { id: foreign.id() }
+                )
                 .await,
             Err(UseCaseError::NotFound("camera"))
         ));
         assert!(media_server.kicked().is_empty());
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_holding_the_permission_is_refused() {
+        let company_id = uuid::Uuid::now_v7();
+        let stored = crate::application::usecases::fixtures::camera(company_id, "Portaria");
+        let repository = std::sync::Arc::new(
+            crate::application::repositories::fakes::camera_repository::FakeCameraRepository::with(
+                vec![stored.clone()],
+            ),
+        );
+        let actor =
+            crate::application::usecases::fixtures::integration(company_id, &["camera:update"]);
+
+        assert!(matches!(
+            RotateCameraKeyUseCase::new(
+                repository.clone(),
+                Arc::new(
+                    crate::application::gateways::fakes::media_server::FakeMediaServer::default()
+                ),
+                crate::application::usecases::fixtures::endpoint(),
+                Arc::new(crate::application::ports::fakes::clock::FixedClock::default())
+            )
+            .handle(&actor, RotateCameraKeyRequest { id: stored.id() })
+            .await,
+            Err(UseCaseError::Forbidden("integration_key"))
+        ));
         assert!(repository.actions().is_empty());
     }
 }

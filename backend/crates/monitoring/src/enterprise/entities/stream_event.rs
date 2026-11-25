@@ -20,18 +20,6 @@ pub struct StreamEvent {
     occurred_at: DateTime<Utc>,
 }
 
-pub struct StreamEventRecord {
-    pub id: Uuid,
-    pub company_id: Uuid,
-    pub camera_id: Uuid,
-    pub kind: StreamEventKind,
-    pub reason: Option<StreamEventReason>,
-    pub codec: Option<String>,
-    pub has_audio: Option<bool>,
-    pub remote_ip: Option<String>,
-    pub occurred_at: DateTime<Utc>,
-}
-
 impl StreamEvent {
     pub fn started(
         company_id: Uuid,
@@ -44,7 +32,7 @@ impl StreamEvent {
         Self::of(
             company_id,
             camera_id,
-            StreamEventKind::PublishStarted,
+            StreamEventKind::Started,
             None,
             codec,
             Some(has_audio),
@@ -62,7 +50,7 @@ impl StreamEvent {
         Self::of(
             company_id,
             camera_id,
-            StreamEventKind::PublishStopped,
+            StreamEventKind::Stopped,
             media_server_unreachable.then_some(StreamEventReason::MediaServerUnreachable),
             None,
             None,
@@ -85,7 +73,7 @@ impl StreamEvent {
         Ok(Self::of(
             company_id,
             camera_id,
-            StreamEventKind::PublishRejected,
+            StreamEventKind::Rejected,
             Some(reason),
             codec,
             None,
@@ -124,34 +112,9 @@ impl StreamEvent {
         }
     }
 
-    pub fn restore(record: StreamEventRecord) -> Result<Self, DomainError> {
-        let reason_fits = match record.kind {
-            StreamEventKind::PublishStarted => record.reason.is_none(),
-            StreamEventKind::PublishStopped => matches!(
-                record.reason,
-                None | Some(StreamEventReason::MediaServerUnreachable)
-            ),
-            StreamEventKind::PublishRejected => {
-                record.reason.is_some_and(StreamEventReason::is_rejection)
-            }
-        };
-        if !reason_fits {
-            return Err(invalid("reason"));
-        }
-        if (record.kind == StreamEventKind::PublishStarted) != record.has_audio.is_some() {
-            return Err(invalid("has_audio"));
-        }
-        Ok(Self {
-            id: record.id,
-            company_id: record.company_id,
-            camera_id: record.camera_id,
-            kind: record.kind,
-            reason: record.reason,
-            codec: record.codec,
-            has_audio: record.has_audio,
-            remote_ip: record.remote_ip,
-            occurred_at: record.occurred_at,
-        })
+    #[cfg(test)]
+    pub fn erase_remote_ip(&mut self) {
+        self.remote_ip = None;
     }
 
     pub fn id(&self) -> Uuid {
@@ -206,25 +169,6 @@ mod tests {
         (Uuid::now_v7(), Uuid::now_v7())
     }
 
-    fn record(
-        kind: StreamEventKind,
-        reason: Option<StreamEventReason>,
-        has_audio: Option<bool>,
-    ) -> StreamEventRecord {
-        let (company_id, camera_id) = ids();
-        StreamEventRecord {
-            id: Uuid::now_v7(),
-            company_id,
-            camera_id,
-            kind,
-            reason,
-            codec: None,
-            has_audio,
-            remote_ip: None,
-            occurred_at: shared_kernel::now(),
-        }
-    }
-
     #[test]
     fn a_start_carries_the_audio_flag_and_no_reason() {
         let (company_id, camera_id) = ids();
@@ -237,7 +181,7 @@ mod tests {
             shared_kernel::now(),
         );
 
-        assert_eq!(event.kind(), StreamEventKind::PublishStarted);
+        assert_eq!(event.kind(), StreamEventKind::Started);
         assert_eq!(event.reason(), None);
         assert_eq!(event.has_audio(), Some(true));
         assert_eq!(event.codec(), Some("H264"));
@@ -298,39 +242,5 @@ mod tests {
 
         assert_eq!(event.codec().map(str::len), Some(MAX_CODEC_LENGTH));
         assert_eq!(event.remote_ip(), None);
-    }
-
-    #[test]
-    fn restore_refuses_a_rejection_without_reason_and_a_start_without_audio() {
-        assert!(
-            StreamEvent::restore(record(StreamEventKind::PublishRejected, None, None)).is_err()
-        );
-        assert!(
-            StreamEvent::restore(record(StreamEventKind::PublishStarted, None, None)).is_err()
-        );
-        assert!(
-            StreamEvent::restore(record(
-                StreamEventKind::PublishStopped,
-                None,
-                Some(false)
-            ))
-            .is_err()
-        );
-        assert!(
-            StreamEvent::restore(record(
-                StreamEventKind::PublishStopped,
-                Some(StreamEventReason::InvalidCredential),
-                None
-            ))
-            .is_err()
-        );
-        assert!(
-            StreamEvent::restore(record(
-                StreamEventKind::PublishStarted,
-                None,
-                Some(true)
-            ))
-            .is_ok()
-        );
     }
 }

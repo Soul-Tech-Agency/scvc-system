@@ -3,6 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::require_member;
 use crate::application::repositories::traits::camera_repository::CameraRepository;
 use crate::enterprise::entities::camera::Camera;
 
@@ -28,7 +29,7 @@ impl GetCameraUseCase {
         actor: &Actor,
         request: GetCameraRequest,
     ) -> Result<GetCameraResponse, UseCaseError> {
-        actor.require("camera:read")?;
+        require_member(actor, "camera:read")?;
 
         let camera = self
             .camera_repository
@@ -85,12 +86,17 @@ mod tests {
         let foreign = camera(Uuid::now_v7(), "Portaria");
         let mut removed = camera(company_id, "Silo");
         removed.remove(shared_kernel::now());
-        let repository = Arc::new(FakeCameraRepository::with(vec![foreign.clone(), removed.clone()]));
+        let repository = Arc::new(FakeCameraRepository::with(vec![
+            foreign.clone(),
+            removed.clone(),
+        ]));
         let usecase = GetCameraUseCase::new(repository);
 
         for id in [foreign.id(), removed.id(), Uuid::now_v7()] {
             assert!(matches!(
-                usecase.handle(&owner(company_id), GetCameraRequest { id }).await,
+                usecase
+                    .handle(&owner(company_id), GetCameraRequest { id })
+                    .await,
                 Err(UseCaseError::NotFound("camera"))
             ));
         }
@@ -100,7 +106,8 @@ mod tests {
     async fn needs_camera_read() {
         let company_id = Uuid::now_v7();
         let stored = camera(company_id, "Portaria");
-        let usecase = GetCameraUseCase::new(Arc::new(FakeCameraRepository::with(vec![stored.clone()])));
+        let usecase =
+            GetCameraUseCase::new(Arc::new(FakeCameraRepository::with(vec![stored.clone()])));
 
         assert!(matches!(
             usecase
@@ -111,5 +118,26 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("camera:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_holding_the_permission_is_refused() {
+        let company_id = uuid::Uuid::now_v7();
+        let stored = crate::application::usecases::fixtures::camera(company_id, "Portaria");
+        let repository = std::sync::Arc::new(
+            crate::application::repositories::fakes::camera_repository::FakeCameraRepository::with(
+                vec![stored.clone()],
+            ),
+        );
+        let actor =
+            crate::application::usecases::fixtures::integration(company_id, &["camera:read"]);
+
+        assert!(matches!(
+            GetCameraUseCase::new(repository.clone())
+                .handle(&actor, GetCameraRequest { id: stored.id() })
+                .await,
+            Err(UseCaseError::Forbidden("integration_key"))
+        ));
+        assert!(repository.actions().is_empty());
     }
 }

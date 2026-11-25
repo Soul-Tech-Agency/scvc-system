@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, camera_json, kick_best_effort};
+use super::{PERSONAL_FIELDS, camera_json, kick_best_effort, require_member};
 use crate::application::gateways::media_server::MediaServer;
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::camera_repository::CameraRepository;
@@ -42,7 +42,7 @@ impl RemoveCameraUseCase {
         actor: &Actor,
         request: RemoveCameraRequest,
     ) -> Result<RemoveCameraResponse, UseCaseError> {
-        actor.require("camera:delete")?;
+        require_member(actor, "camera:delete")?;
 
         let before = self
             .camera_repository
@@ -80,14 +80,15 @@ mod tests {
         let media_server = Arc::new(FakeMediaServer::default());
         let clock = Arc::new(FixedClock::default());
 
-        let camera = RemoveCameraUseCase::new(repository.clone(), media_server.clone(), clock.clone())
-            .handle(
-                &restricted(company_id, &["camera:delete"]),
-                RemoveCameraRequest { id: stored.id() },
-            )
-            .await
-            .unwrap()
-            .data;
+        let camera =
+            RemoveCameraUseCase::new(repository.clone(), media_server.clone(), clock.clone())
+                .handle(
+                    &restricted(company_id, &["camera:delete"]),
+                    RemoveCameraRequest { id: stored.id() },
+                )
+                .await
+                .unwrap()
+                .data;
 
         assert_eq!(camera.deleted_at(), Some(clock.now()));
         let saved = repository.stored(stored.id()).unwrap();
@@ -142,5 +143,32 @@ mod tests {
             Err(UseCaseError::NotFound("camera"))
         ));
         assert!(!repository.stored(foreign.id()).unwrap().is_removed());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_holding_the_permission_is_refused() {
+        let company_id = uuid::Uuid::now_v7();
+        let stored = crate::application::usecases::fixtures::camera(company_id, "Portaria");
+        let repository = std::sync::Arc::new(
+            crate::application::repositories::fakes::camera_repository::FakeCameraRepository::with(
+                vec![stored.clone()],
+            ),
+        );
+        let actor =
+            crate::application::usecases::fixtures::integration(company_id, &["camera:delete"]);
+
+        assert!(matches!(
+            RemoveCameraUseCase::new(
+                repository.clone(),
+                Arc::new(
+                    crate::application::gateways::fakes::media_server::FakeMediaServer::default()
+                ),
+                Arc::new(crate::application::ports::fakes::clock::FixedClock::default())
+            )
+            .handle(&actor, RemoveCameraRequest { id: stored.id() })
+            .await,
+            Err(UseCaseError::Forbidden("integration_key"))
+        ));
+        assert!(repository.actions().is_empty());
     }
 }

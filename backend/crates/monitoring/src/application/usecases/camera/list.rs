@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 
+use super::require_member;
 use crate::application::repositories::traits::camera_repository::CameraRepository;
 use crate::enterprise::entities::camera::Camera;
 
@@ -29,7 +30,7 @@ impl ListCamerasUseCase {
         actor: &Actor,
         request: ListCamerasRequest,
     ) -> Result<ListCamerasResponse, UseCaseError> {
-        actor.require("camera:read")?;
+        require_member(actor, "camera:read")?;
 
         let page = PageRequest::new(request.page, request.per_page)?;
         let cameras = self
@@ -116,5 +117,32 @@ mod tests {
                 .await,
             Err(UseCaseError::Domain(DomainError::Invalid { .. }))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_holding_the_permission_is_refused() {
+        let company_id = uuid::Uuid::now_v7();
+        let stored = crate::application::usecases::fixtures::camera(company_id, "Portaria");
+        let repository = std::sync::Arc::new(
+            crate::application::repositories::fakes::camera_repository::FakeCameraRepository::with(
+                vec![stored.clone()],
+            ),
+        );
+        let actor =
+            crate::application::usecases::fixtures::integration(company_id, &["camera:read"]);
+
+        assert!(matches!(
+            ListCamerasUseCase::new(repository.clone())
+                .handle(
+                    &actor,
+                    ListCamerasRequest {
+                        page: None,
+                        per_page: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("integration_key"))
+        ));
+        assert!(repository.actions().is_empty());
     }
 }

@@ -2,31 +2,27 @@ use shared_kernel::DomainError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StreamEventKind {
-    PublishStarted,
-    PublishStopped,
-    PublishRejected,
+    Started,
+    Stopped,
+    Rejected,
 }
 
 impl StreamEventKind {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::PublishStarted => "publish_started",
-            Self::PublishStopped => "publish_stopped",
-            Self::PublishRejected => "publish_rejected",
+            Self::Started => "publish_started",
+            Self::Stopped => "publish_stopped",
+            Self::Rejected => "publish_rejected",
         }
     }
 
     pub fn parse(value: &str) -> Result<Self, DomainError> {
         match value {
-            "publish_started" => Ok(Self::PublishStarted),
-            "publish_stopped" => Ok(Self::PublishStopped),
-            "publish_rejected" => Ok(Self::PublishRejected),
+            "publish_started" => Ok(Self::Started),
+            "publish_stopped" => Ok(Self::Stopped),
+            "publish_rejected" => Ok(Self::Rejected),
             _ => Err(invalid("kind")),
         }
-    }
-
-    pub fn is_state(self) -> bool {
-        matches!(self, Self::PublishStarted | Self::PublishStopped)
     }
 }
 
@@ -83,9 +79,9 @@ mod tests {
     #[test]
     fn kinds_round_trip_through_their_text() {
         for kind in [
-            StreamEventKind::PublishStarted,
-            StreamEventKind::PublishStopped,
-            StreamEventKind::PublishRejected,
+            StreamEventKind::Started,
+            StreamEventKind::Stopped,
+            StreamEventKind::Rejected,
         ] {
             assert_eq!(StreamEventKind::parse(kind.as_str()).unwrap(), kind);
         }
@@ -103,13 +99,6 @@ mod tests {
             assert_eq!(StreamEventReason::parse(reason.as_str()).unwrap(), reason);
         }
         assert!(StreamEventReason::parse("other").is_err());
-    }
-
-    #[test]
-    fn only_starts_and_stops_are_state_events() {
-        assert!(StreamEventKind::PublishStarted.is_state());
-        assert!(StreamEventKind::PublishStopped.is_state());
-        assert!(!StreamEventKind::PublishRejected.is_state());
     }
 
     #[test]
