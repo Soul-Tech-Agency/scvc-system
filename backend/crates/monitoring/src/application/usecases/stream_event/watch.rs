@@ -209,7 +209,8 @@ impl WatchStreamsUseCase {
             );
             writes.push(self.with_action(caller, camera, event));
             outcome.started += 1;
-        } else if camera.is_live() && (online.is_none() || kicked) {
+        } else if camera.is_live() && (online.is_none() || kicked || (camera.removed && !must_kick))
+        {
             let event = StreamEvent::stopped(camera.company_id, camera.camera_id, false, now);
             writes.push(self.with_action(caller, camera, event));
             outcome.stopped += 1;
@@ -609,6 +610,34 @@ mod tests {
 
             assert_eq!(!setup.media_server.kicked().is_empty(), kicked, "{offset}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_removed_live_camera_without_a_listed_publisher_is_stopped() {
+        let created = shared_kernel::now() - TimeDelta::days(2);
+        let mut camera = camera_at(Uuid::now_v7(), "Portaria", &secret(1), created);
+        camera.remove(created + TimeDelta::days(1));
+        let setup = setup_with(false, camera);
+        setup.repository.add_event(StreamEvent::started(
+            setup.camera.company_id(),
+            setup.camera.id(),
+            Some("H264"),
+            false,
+            None,
+            created,
+        ));
+        let mut path = path(&setup);
+        path.publisher_since = None;
+        path.publisher_conn_id = None;
+        setup.media_server.set_paths(vec![path]);
+
+        poll(&setup).await.unwrap();
+
+        assert_eq!(
+            kinds(&setup).last(),
+            Some(&(StreamEventKind::Stopped, None))
+        );
+        assert!(setup.media_server.kicked().is_empty());
     }
 
     #[tokio::test]
