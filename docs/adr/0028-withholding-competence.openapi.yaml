@@ -1,7 +1,7 @@
 # OpenAPI 3.1 fragment for ADR 0028 (withholding competence by NF), for the backend, MSW and the MCP catalog.
 # New: POST /purchase-withholdings/recompute-competence. Deltas: purchase fields, GET /purchase-withholdings rows and period.
 # Money in cents. Synthetic ids, names and figures; pt-BR texts provisional (aligned with the PO's spec).
-# Delta 2 (2026-11-25): held_installments, summary counts. Delta 1 (2026-11-25): outcomes, pending reasons, ignored_notes, kernel 403s, list schema, consistent example.
+# Delta 5 (2026-11-25): user answers F-3, F-5, F-8. Delta 2 (2026-11-25): held_installments, summary counts. Delta 1 (2026-11-25): outcomes, pending reasons, ignored_notes, kernel 403s, list schema, consistent example.
 openapi: 3.1.0
 info: { title: ADR 0028 withholding competence (fragment), version: 0.1.0 }
 paths:
@@ -86,7 +86,7 @@ paths:
               examples:
                 changed: { value: { error: { code: recompute_plan_changed, message: "Os dados mudaram desde a simulação. Simule de novo antes de aplicar." } } }
         "422":
-          description: invalid (mode, from/to, purchase_ids, note, plan_digest), recompute_too_large (counted before loading), withholding_month_emptied (apply with force while the plan holds emptying_settled_month); nothing written
+          description: invalid (mode, from/to, purchase_ids, note, plan_digest), recompute_too_large (counted before loading), (withholding_month_emptied is no longer answered, user F-8; a forced apply leaves emptying items pending); nothing written
           content:
             application/json:
               examples:
@@ -99,10 +99,9 @@ paths:
       operationId: finance_purchase_withholding_list
       description: >-
         Unchanged except (ADR 0028 D3, D9): rows join their month's payable by the stored competence and add competence,
-        competence_source, competence_pending; optional period chooses what from/to filter (default purchased_on until
-        the user answers spec Q-5).
+        competence_source, competence_pending; optional period chooses what from/to filter (default competence, user F-5).
       parameters:
-        - { name: period, in: query, required: false, schema: { type: string, enum: [purchased_on, competence], default: purchased_on } }
+        - { name: period, in: query, required: false, schema: { type: string, enum: [purchased_on, competence], default: competence } }
       responses:
         "200":
           description: >-
@@ -129,7 +128,7 @@ components:
         force: { type: boolean, default: false }
         note: { type: [string, "null"], maxLength: 200, description: "required when force; trimmed, no control characters; personal field in the audit" }
         plan_digest: { type: [string, "null"], pattern: "^[0-9a-f]{64}$", description: "required for apply: the dry run's digest with the same scope and force" }
-    CompetenceSource: { type: string, enum: [fiscal_invoice, access_key, purchased_on], description: "document is reserved (spec Q-3) and not emitted" }
+    CompetenceSource: { type: string, enum: [fiscal_invoice, access_key, document, purchased_on], description: "order fiscal_invoice > access_key > document (typed issue date, notes without a key) > purchased_on (user F-3)" }
     CompetencePendingReason: { type: [string, "null"], enum: [held_leaving_settled, held_entering_settled, held_installments, emptying_settled_month, awaiting_recompute, null] }
     CompetenceWarning:
       type: object

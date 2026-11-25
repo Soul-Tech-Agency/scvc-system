@@ -1,6 +1,6 @@
 # ADR 0028: Withholding competence by NF (Funrural)
 
-**Status:** **proposed** (2026-11-25), with **Deltas 1 to 4** (2026-11-25, end of this file), which answer the reviews of dad5944d, 36f78afb, 07791b59 and 48c28259. The later text wins: each delta over the ones before it, and all of them over D1–D11. D4's "pago a mais" model is **not decided**: Delta 1 §3 keeps both options open behind the user's question. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
+**Status:** **accepted** (2026-11-25; the user's answers F-1..F-10 are in Delta 5), with **Deltas 1 to 5** (2026-11-25, end of this file), which answer the reviews of dad5944d, 36f78afb, 07791b59 and 48c28259; Delta 5 records the user's answers. The later text wins: each delta over the ones before it, and all of them over D1–D11. The "pago a mais" model is option (a) of Delta 1 §3 (user F-7); option (b) is rejected. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
 
 **Sources:** only what survived.
 - `docs/delivery/decisions.md`: the user's spec (2026-11-18 ~14:10), his decision (~15:20), and two team decisions that still wait for his confirmation (2026-11-19 ~04:35 and ~07:20).
@@ -295,21 +295,9 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
 - (−) The fiscal projection depends on the next startup replay to learn the `issued_on` of existing notes. Until then, those purchases resolve from the key or from `purchased_on`. The dry run is run after a restart.
 - (−) A rollback after the first move is unsafe (D11).
 
-## Q. Questions for the user (pt-BR, with the recommendation)
+## Q. Questions for the user
 
-Spec Q-1..Q-5 (moves on deploy, emptying a paid month, the document's issue date, what counts as "paid", the list period) are asked by the PO and are not repeated here. The questions below are only the architecture's.
-
-- **Q-A1. Tornar a competência obrigatória (`NOT NULL`) na versão seguinte.**
-  - Na versão N a coluna nasce preenchida com o mês da data da compra, mas aceita vazio por segurança durante a troca de versão.
-  - Na versão seguinte, ela passa a ser obrigatória. É uma restrição sobre dados que já existem em produção, por isso precisa da sua aprovação.
-  - (a) Aprovar para a versão N+1, com a migração que prova antes que nenhuma compra está sem competência. (b) Deixar opcional para sempre.
-  - **Recomendação: (a).**
-- **Q-A2. "Pago a mais" sem mudar a conta.**
-  - Num mês já pago, a mudança forçada não reduz a conta do DARF abaixo do que foi pago: o banco de dados não permite parcela menor que o já baixado.
-  - A conta fica com o valor pago. O sistema mostra o total retido do mês (ex.: 09/2026 = R$ 25.679,94) e o "pago a mais" (R$ 197,21) ao lado.
-  - (a) Assim. (b) Reduzir a conta ao total retido, o que exige mudar a regra das parcelas para essas contas.
-  - **Recomendação: (a).** Os números que o senhor vê são os mesmos; só a conta do DARF mostra o valor efetivamente pago.
-- **Q-A3.** Withdrawn by Delta 1 (CR-14): it duplicates spec Q-2, which the user page already asks as F-8.
+All of them were answered on 2026-11-25 (Delta 5): Q-A1 = F-6, Q-A2 = F-7, Q-A3 = F-8, Q-A4 = F-9. None is open.
 
 ## Delta 1 (2026-11-25): answers to the reviews of dad5944d
 
@@ -837,3 +825,22 @@ This replaces Delta 3 §3's delta rule. Under the month-row lock, the payable is
 ### 3. Feasibility uses gross outflow
 
 The force-shrink feasibility check of Delta 3 §4 uses each month's **gross outflow** (the sum of everything leaving it), not its net.
+
+## Delta 5 (2026-11-25): the user's answers
+
+The user's answers (`docs/delivery/decisions.md`, 2026-11-25, "Funrural withholding competence") replace every default and question above where they differ. **Status: accepted.**
+
+| Answer | Effect on this ADR |
+|---|---|
+| **F-1** confirmed | Nothing moves on deploy. The startup replay only marks `awaiting_recompute` / `competence_only`, and moves no money (D6, Delta 2 §6, Delta 3 §2). |
+| **F-2** confirmed | A move that would empty an already paid month is never applied, even forced. For how that case is handled now, see F-8. |
+| **F-3 changed: four sources** | The order becomes: (1) `fiscal_invoice`, the fiscal invoice's `issued_on`; (2) `access_key`, the key's AAMM, typed or taken from the file name; (3) **`document`**, the **typed `issued_on` of an attached `nota_fiscal` document, only for a note with no key** (neither typed nor in the file name); (4) `purchased_on`. This uses the reserved `document` value of the `competence_source` CHECK (D1), so no migration is needed. The key wins over a typed date because it comes from SEFAZ. The same plausibility bounds (F-9), the several-notes rule (earliest within the winning source, with a warning) and `candidate_months` (Delta 4 §1, which now includes these dates) apply. The fragment's `CompetenceSource` gains `document`. |
+| **F-4** confirmed | Any settlement on the month's payable makes the month paid for the entering guard (D4). |
+| **F-5: list by competence** | `GET /purchase-withholdings` defaults to **`period=competence`**. `period=purchased_on` stays available (D9). |
+| **F-6: NOT NULL approved** | M-E (the `NOT NULL` on `competence` and `competence_source`, after the proof that no purchase lacks them) goes into **release N+1**, not this one (D11). |
+| **F-7: option (a)** | The payable keeps what was paid: `P = max(W, S)`, with `force_shrink` as in Delta 2 §4 and target-based growth as in Delta 4 §2. **Option (b) of Delta 1 §3 and Delta 2 §4 is rejected**: no `overpaid_allowed`, no CHECK change. |
+| **F-8: apply the rest** | A forced apply whose plan holds `emptying_settled_month` **no longer answers 422**. It applies every other move and leaves those purchases pending, with reason `emptying_settled_month`. The code `withholding_month_emptied` is no longer answered by the route, and the fragment's 422 example for it is void. This replaces D7, Delta 1 §4 and Delta 3 §4 step 4. |
+| **F-9: bounds (a)** | A note's month counts only when it is between 12 months before the purchase month and the current month (Delta 1 §5). The issuer check is not built. |
+| **F-10** | The text for `held_installments` is approved: "As parcelas da conta de {mm/aaaa} não permitem mover sem ajuste. Acerte as parcelas e simule de novo." |
+
+No question remains open.
