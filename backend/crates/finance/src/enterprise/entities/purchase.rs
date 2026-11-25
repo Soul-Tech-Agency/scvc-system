@@ -942,7 +942,10 @@ mod tests {
         let purchase = purchase(1_000);
 
         assert_eq!(purchase.competence().month(), "2026-03-01".parse().unwrap());
-        assert_eq!(purchase.competence().source(), CompetenceSource::PurchasedOn);
+        assert_eq!(
+            purchase.competence().source(),
+            CompetenceSource::PurchasedOn
+        );
         assert_eq!(purchase.competence().pending(), None);
     }
 

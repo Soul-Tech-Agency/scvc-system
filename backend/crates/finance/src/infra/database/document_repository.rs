@@ -10,26 +10,26 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::competence;
-use crate::enterprise::value_objects::calendar::today;
 use super::corrupt;
-use crate::application::usecases::withholding_competence::{CompetenceAudit, CompetenceTrigger};
-use crate::enterprise::value_objects::competence_plan::PlanMode;
-use shared_kernel::Caller;
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
     DuplicateReason, FiscalNote, Idempotency, IdempotencyCaller, KeyHolder, LinkView, LinkedNet,
     NewDocument, PurgeAction, Saved, SettlementBrief, SettlementDocuments, SettlementLabel,
     StoredIdempotency, TargetInfo, TargetLabel, TitleDocuments, Unlinked, Visibility,
 };
+use crate::application::usecases::withholding_competence::{CompetenceAudit, CompetenceTrigger};
 use crate::enterprise::entities::document::{
     BoletoFields, Document, DocumentLink, DocumentRecord, DocumentVersion, FieldSource, Fields,
     InvoiceFields, LIMIT_PER_TARGET, LinkTarget, PaymentProofFields, ReceiptFields, Satellite,
     SignatureStatus, Supersession,
 };
 use crate::enterprise::value_objects::boleto_line::BoletoLine;
+use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::competence_plan::PlanMode;
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::document_media::DocumentMedia;
 use crate::enterprise::value_objects::transaction_id::TransactionId;
+use shared_kernel::Caller;
 use shared_kernel::nfe::{AccessKey, ContentDigest};
 use shared_kernel::storage::OriginalName;
 use shared_kernel::text::normalize_for_search;
@@ -621,14 +621,22 @@ async fn lock_access_key(
     Ok(())
 }
 
-fn incoming_of(satellite: Option<&Satellite>, version: Option<&DocumentVersion>) -> competence::Incoming {
+fn incoming_of(
+    satellite: Option<&Satellite>,
+    version: Option<&DocumentVersion>,
+) -> competence::Incoming {
     let mut incoming = competence::Incoming::default();
     if let Some(Satellite {
         fields: Fields::Invoice(fields),
         ..
     }) = satellite
     {
-        incoming.keys.extend(fields.access_key.as_ref().map(|key| key.as_str().to_string()));
+        incoming.keys.extend(
+            fields
+                .access_key
+                .as_ref()
+                .map(|key| key.as_str().to_string()),
+        );
         incoming.issued_on.extend(fields.issued_on);
     }
     if let Some(name) = version.and_then(|version| version.original_name.as_ref()) {
@@ -1607,7 +1615,8 @@ impl DocumentRepository for PgDocumentRepository {
         } else {
             Vec::new()
         };
-        let held = !purchases.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
+        let held =
+            !purchases.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
         if let Some(key) = new.satellite.as_ref().and_then(Satellite::access_key) {
             lock_access_key(&mut tx, company_id, key.as_str()).await?;
         }
@@ -1692,7 +1701,8 @@ impl DocumentRepository for PgDocumentRepository {
         } else {
             Vec::new()
         };
-        let held = !purchases.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
+        let held =
+            !purchases.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
         match locked_document(&mut tx, company_id, document_id, false).await? {
             Some(document) if !document.is_purged() => {}
             _ => return Ok(Saved::DocumentGone),

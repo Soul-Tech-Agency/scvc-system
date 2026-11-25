@@ -42570,11 +42570,21 @@
               "type": "string"
             },
             "example": "reverted"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "`competence` (the default: the purchases' competence month, as the DARF) or\n`purchased_on`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "competence"
           }
         ],
         "responses": {
           "200": {
-            "description": "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases with `purchased_on` in the period (both dates required), latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`",
+            "description": "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source` and `competence_pending`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`",
             "content": {
               "application/json": {
                 "schema": {
@@ -42614,7 +42624,7 @@
             }
           },
           "422": {
-            "description": "Invalid page or period, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")",
+            "description": "Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -42643,6 +42653,120 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/purchase-withholdings/recompute-competence": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_purchase_withholding_recompute_competence",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "`mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 200 characters, no control characters)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecomputeCompetenceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a forced leave keeps the payable at what was paid); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecomputeCompetenceResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A purchase in `purchase_ids` that the company doesn't have (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The data changed since the dry run (`recompute_plan_changed`, \"Os dados mudaram desde a simulação. Simule de novo antes de aplicar.\"), or a lock wait or a concurrent change (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -58270,6 +58394,32 @@
           "exporting"
         ]
       },
+      "CompetenceWarningData": {
+        "type": "object",
+        "description": "A note about how the competence was resolved, with its pt-BR text (ADR 0028 Delta 1 §6).",
+        "required": [
+          "code",
+          "months",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "notes_in_different_months"
+          },
+          "message": {
+            "type": "string",
+            "example": "Esta compra tem notas fiscais de meses diferentes (09/2026 e 10/2026). A competência usa a mais antiga."
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        }
+      },
       "ConfirmCompanyPurgeBody": {
         "type": "object",
         "required": [
@@ -63468,6 +63618,39 @@
           "status": {
             "type": "string",
             "example": "ok"
+          }
+        }
+      },
+      "IgnoredNoteData": {
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "document_id",
+          "invoice_id",
+          "reason"
+        ],
+        "properties": {
+          "document_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "invoice_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "example": "out_of_range"
           }
         }
       },
@@ -70036,6 +70219,11 @@
               "withheld_value",
               "net_value",
               "commission",
+              "competence",
+              "competence_source",
+              "competence_pending",
+              "competence_pending_reason",
+              "competence_warnings",
               "created_at"
             ],
             "properties": {
@@ -70048,6 +70236,36 @@
                     "type": "null"
                   }
                 ]
+              },
+              "competence": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-10-01"
+              },
+              "competence_pending": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-11-01"
+              },
+              "competence_pending_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "held_leaving_settled"
+              },
+              "competence_source": {
+                "type": "string",
+                "example": "fiscal_invoice"
+              },
+              "competence_warnings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CompetenceWarningData"
+                }
               },
               "created_at": {
                 "type": "string",
@@ -71169,6 +71387,330 @@
             "items": {
               "$ref": "#/components/schemas/ThirdPartyGrainData"
             }
+          }
+        }
+      },
+      "RecomputeAmountData": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "tax_name",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 48900
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Funrural"
+          }
+        }
+      },
+      "RecomputeCompetenceBody": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "force": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-09-01"
+          },
+          "mode": {
+            "type": "string",
+            "example": "dry_run"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Notas de outubro conferidas com o contador."
+          },
+          "plan_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purchase_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-10-31"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecomputeCompetenceData": {
+        "type": "object",
+        "required": [
+          "mode",
+          "plan_digest",
+          "items",
+          "months",
+          "ignored_notes",
+          "link_suggestions",
+          "summary"
+        ],
+        "properties": {
+          "ignored_notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IgnoredNoteData"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomputeItemData"
+            }
+          },
+          "link_suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "mode": {
+            "type": "string",
+            "example": "dry_run"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomputeMonthData"
+            }
+          },
+          "plan_digest": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RecomputeSummaryData"
+          }
+        }
+      },
+      "RecomputeCompetenceResultBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecomputeCompetenceData"
+          }
+        }
+      },
+      "RecomputeItemData": {
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "purchased_on",
+          "producer_id",
+          "producer_name",
+          "competence",
+          "resolved",
+          "source",
+          "warnings",
+          "amounts",
+          "outcome"
+        ],
+        "properties": {
+          "amounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomputeAmountData"
+            }
+          },
+          "competence": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-09-01"
+          },
+          "outcome": {
+            "type": "string",
+            "example": "move"
+          },
+          "producer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "resolved": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-10-01"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "fiscal_invoice"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompetenceWarningData"
+            }
+          }
+        }
+      },
+      "RecomputeMonthData": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "tax_name",
+          "month",
+          "withheld_before",
+          "withheld_after",
+          "payable_id",
+          "payable_before",
+          "payable_after",
+          "settled",
+          "overpaid_after"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-09-01"
+          },
+          "overpaid_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payable_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payable_before": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payable_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "settled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Funrural"
+          },
+          "withheld_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "withheld_before": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RecomputeSummaryData": {
+        "type": "object",
+        "required": [
+          "moves",
+          "forced",
+          "held",
+          "emptying",
+          "held_installments",
+          "competence_only",
+          "issue_date_unknown",
+          "pending_cleared"
+        ],
+        "properties": {
+          "competence_only": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "emptying": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "forced": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "held": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "held_installments": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "issue_date_unknown": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "moves": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pending_cleared": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -82522,13 +83064,33 @@
           "amount",
           "status",
           "title_id",
-          "title_status"
+          "title_status",
+          "competence",
+          "competence_source",
+          "competence_pending"
         ],
         "properties": {
           "amount": {
             "type": "integer",
             "format": "int64",
             "example": 48900
+          },
+          "competence": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-10-01"
+          },
+          "competence_pending": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-11-01"
+          },
+          "competence_source": {
+            "type": "string",
+            "example": "fiscal_invoice"
           },
           "gross_value": {
             "type": "integer",

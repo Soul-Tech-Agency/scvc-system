@@ -1361,7 +1361,13 @@ mod tests {
         title
             .installments()
             .iter()
-            .map(|installment| (installment.number(), installment.amount(), installment.settled()))
+            .map(|installment| {
+                (
+                    installment.number(),
+                    installment.amount(),
+                    installment.settled(),
+                )
+            })
             .collect()
     }
 

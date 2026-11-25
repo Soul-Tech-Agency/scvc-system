@@ -188,7 +188,11 @@ pub fn settle_to(title: &Title, target: i64, referenced: &[i16]) -> Option<i64> 
     } else {
         after.force_shrink(-delta, referenced).ok()?;
     }
-    Some(if after.is_removed() { 0 } else { after.amount() })
+    Some(if after.is_removed() {
+        0
+    } else {
+        after.amount()
+    })
 }
 
 pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) -> Plan {
@@ -233,11 +237,7 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
     }
     leaving.sort_by_key(|&index| {
         let purchase = &purchases[index];
-        (
-            purchase.stored.month(),
-            purchase.purchased_on,
-            purchase.id,
-        )
+        (purchase.stored.month(), purchase.purchased_on, purchase.id)
     });
     let mut running: BTreeMap<MonthKey, i64> = BTreeMap::new();
     let mut forced_leave: BTreeSet<usize> = BTreeSet::new();
@@ -272,7 +272,9 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         for &index in admitted {
             let purchase = &purchases[index];
             for (tax_id, amount) in &purchase.counted {
-                *deltas.entry((*tax_id, purchase.stored.month())).or_default() -= amount;
+                *deltas
+                    .entry((*tax_id, purchase.stored.month()))
+                    .or_default() -= amount;
                 *deltas.entry((*tax_id, target(purchase))).or_default() += amount;
             }
         }
@@ -282,7 +284,9 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
     for &index in &admitted {
         let purchase = &purchases[index];
         for (tax_id, amount) in &purchase.counted {
-            *outflow.entry((*tax_id, purchase.stored.month())).or_default() += amount;
+            *outflow
+                .entry((*tax_id, purchase.stored.month()))
+                .or_default() += amount;
         }
     }
     let stuck: BTreeSet<MonthKey> = outflow
@@ -339,11 +343,13 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
     });
     for &index in &admitted {
         let purchase = &purchases[index];
-        outcomes[index] = Some(if forced_entry.contains(&index) || forced_leave.contains(&index) {
-            Outcome::ForcedMove
-        } else {
-            Outcome::Move
-        });
+        outcomes[index] = Some(
+            if forced_entry.contains(&index) || forced_leave.contains(&index) {
+                Outcome::ForcedMove
+            } else {
+                Outcome::Move
+            },
+        );
         afters[index] = purchase.resolved.resolution().map(Competence::resolved);
     }
     for &index in &candidates {
@@ -373,7 +379,9 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
             let target = withheld_after.max(settled);
             let payable_after = match payable {
                 Some(title) if delta != 0 => {
-                    let referenced = month.map(|month| month.referenced.as_slice()).unwrap_or_default();
+                    let referenced = month
+                        .map(|month| month.referenced.as_slice())
+                        .unwrap_or_default();
                     settle_to(title, target, referenced).unwrap_or(payable_before)
                 }
                 Some(_) => payable_before,
@@ -521,7 +529,10 @@ mod tests {
         let september = figures(&plan, tax, sep());
         assert_eq!((september.withheld_after, september.payable_after), (0, 0));
         let october = figures(&plan, tax, oct());
-        assert_eq!((october.withheld_after, october.payable_after), (48_900, 48_900));
+        assert_eq!(
+            (october.withheld_after, october.payable_after),
+            (48_900, 48_900)
+        );
     }
 
     #[test]
@@ -598,8 +609,14 @@ mod tests {
             category_id: Uuid::now_v7(),
             origin: TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
             installments: vec![
-                InstallmentDraft { due_on: date("2026-10-20"), amount: 500 },
-                InstallmentDraft { due_on: date("2026-10-21"), amount: 500 },
+                InstallmentDraft {
+                    due_on: date("2026-10-20"),
+                    amount: 500,
+                },
+                InstallmentDraft {
+                    due_on: date("2026-10-21"),
+                    amount: 500,
+                },
             ],
         })
         .unwrap();
@@ -615,7 +632,13 @@ mod tests {
 
         assert_eq!(outcomes(&plan), [Some(Outcome::HeldInstallments)]);
         assert_eq!(
-            plan.items[0].after.as_ref().unwrap().pending().unwrap().reason(),
+            plan.items[0]
+                .after
+                .as_ref()
+                .unwrap()
+                .pending()
+                .unwrap()
+                .reason(),
             PendingReason::HeldInstallments
         );
     }
@@ -651,7 +674,10 @@ mod tests {
                 description: "Funrural retido",
                 category_id: Uuid::now_v7(),
                 origin: TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
-                installments: vec![InstallmentDraft { due_on: date("2026-10-20"), amount: 150 }],
+                installments: vec![InstallmentDraft {
+                    due_on: date("2026-10-20"),
+                    amount: 150,
+                }],
             })
             .unwrap();
             title.settle(1, 150).unwrap();
@@ -696,7 +722,13 @@ mod tests {
 
         assert_eq!(outcomes(&first), [Some(Outcome::AwaitingRecompute)]);
         assert_eq!(
-            first.items[0].after.as_ref().unwrap().pending().unwrap().reason(),
+            first.items[0]
+                .after
+                .as_ref()
+                .unwrap()
+                .pending()
+                .unwrap()
+                .reason(),
             PendingReason::AwaitingRecompute
         );
         assert!(first.months.iter().all(|figures| figures.delta == 0));
@@ -707,7 +739,10 @@ mod tests {
     fn a_resolution_back_to_the_stored_month_clears_the_pending() {
         let tax = Uuid::now_v7();
         let mut pending = purchase(tax, "2026-09-10", 300, to(sep()));
-        pending.stored = pending.stored.held(to(oct()).resolution().unwrap(), PendingReason::HeldLeavingSettled);
+        pending.stored = pending.stored.held(
+            to(oct()).resolution().unwrap(),
+            PendingReason::HeldLeavingSettled,
+        );
 
         let plan = plan(&[pending], &[], PlanMode::Live);
 
@@ -719,7 +754,12 @@ mod tests {
     fn an_unknown_issue_date_changes_nothing() {
         let tax = Uuid::now_v7();
         let plan = plan(
-            &[purchase(tax, "2026-09-10", 300, Resolved::Unknown { ignored: vec![] })],
+            &[purchase(
+                tax,
+                "2026-09-10",
+                300,
+                Resolved::Unknown { ignored: vec![] },
+            )],
             &[month(tax, sep(), 300, 0)],
             PlanMode::Live,
         );
@@ -732,7 +772,10 @@ mod tests {
     fn a_held_purchase_already_pending_for_the_same_month_writes_nothing_again() {
         let tax = Uuid::now_v7();
         let mut held = purchase(tax, "2026-09-10", 300, to(oct()));
-        held.stored = held.stored.held(to(oct()).resolution().unwrap(), PendingReason::HeldEnteringSettled);
+        held.stored = held.stored.held(
+            to(oct()).resolution().unwrap(),
+            PendingReason::HeldEnteringSettled,
+        );
 
         let plan = plan(
             &[held],

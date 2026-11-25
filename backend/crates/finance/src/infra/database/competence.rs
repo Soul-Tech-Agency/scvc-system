@@ -72,10 +72,9 @@ fn warnings_of(value: &Value) -> Result<Vec<CompetenceWarning>, RepositoryError>
                 .and_then(Value::as_str)
                 .and_then(WarningCode::from_text)
                 .ok_or_else(|| bad("Aviso da competência inválido."))?;
-            let months: Vec<NaiveDate> = serde_json::from_value(
-                item.get("months").cloned().unwrap_or(Value::Array(vec![])),
-            )
-            .map_err(|_| bad("Meses do aviso inválidos."))?;
+            let months: Vec<NaiveDate> =
+                serde_json::from_value(item.get("months").cloned().unwrap_or(Value::Array(vec![])))
+                    .map_err(|_| bad("Meses do aviso inválidos."))?;
             Ok(CompetenceWarning::new(code, &months))
         })
         .collect()
@@ -103,9 +102,6 @@ pub(super) fn competence_of(
     )
     .map_err(corrupt)
 }
-
-
-
 
 pub(super) async fn try_lock_shared(
     conn: &mut PgConnection,
@@ -237,10 +233,14 @@ async fn sources(
         .fetch_all(&mut *conn)
         .await?
         {
-            found.entry(row.purchase_id).or_default().0.push(FiscalDate {
-                invoice_id: row.invoice_id,
-                issued_on: row.issued_on,
-            });
+            found
+                .entry(row.purchase_id)
+                .or_default()
+                .0
+                .push(FiscalDate {
+                    invoice_id: row.invoice_id,
+                    issued_on: row.issued_on,
+                });
         }
         for row in sqlx::query_as::<_, DocumentRow>(
             "SELECT DISTINCT t.origin_id AS purchase_id, d.id AS document_id, di.access_key,
@@ -262,12 +262,16 @@ async fn sources(
         .fetch_all(&mut *conn)
         .await?
         {
-            found.entry(row.purchase_id).or_default().1.push(DocumentKeys {
-                document_id: row.document_id,
-                typed_key: row.access_key,
-                original_name: row.original_name,
-                issued_on: row.issued_on,
-            });
+            found
+                .entry(row.purchase_id)
+                .or_default()
+                .1
+                .push(DocumentKeys {
+                    document_id: row.document_id,
+                    typed_key: row.access_key,
+                    original_name: row.original_name,
+                    issued_on: row.issued_on,
+                });
         }
     }
     Ok(found)
@@ -291,7 +295,12 @@ async fn candidate_months(
 ) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
     let mut months = BTreeSet::new();
     for (fiscal, documents) in sources(conn, company_id, purchase_ids).await?.values() {
-        months.extend(fiscal.iter().filter_map(|note| note.issued_on).map(first_of_month));
+        months.extend(
+            fiscal
+                .iter()
+                .filter_map(|note| note.issued_on)
+                .map(first_of_month),
+        );
         for document in documents {
             months.extend(document.typed_key.as_deref().and_then(key_month));
             if let Some(name) = document.original_name.as_deref() {
@@ -653,7 +662,12 @@ async fn write(
     audit: &CompetenceAudit,
     category_id: Option<Uuid>,
 ) -> Result<bool, RepositoryError> {
-    let moving: Vec<_> = planned.plan.items.iter().filter(|item| item.moves_money()).collect();
+    let moving: Vec<_> = planned
+        .plan
+        .items
+        .iter()
+        .filter(|item| item.moves_money())
+        .collect();
     let mut keys: BTreeSet<(Uuid, NaiveDate)> = BTreeSet::new();
     let mut tax_ids: BTreeSet<Uuid> = BTreeSet::new();
     for item in &moving {
@@ -686,20 +700,23 @@ async fn write(
     .map(|row| (row.id, row))
     .collect();
     let existing = month_rows(conn, company_id, &keys).await?;
-    let month_of = |tax_id: Uuid, month: NaiveDate| -> Result<MonthlyWithholding, RepositoryError> {
-        if let Some(found) = existing.get(&(tax_id, month)) {
-            return Ok(*found);
-        }
-        let tax = taxes.get(&tax_id).ok_or_else(|| conflict("withholding_taxes"))?;
-        Ok(MonthlyWithholding::restore(MonthlyWithholdingRecord {
-            id: Uuid::now_v7(),
-            company_id,
-            tax_id,
-            month,
-            payee_id: tax.payee_id,
-            due_on: due_date(month, tax.due_day),
-        }))
-    };
+    let month_of =
+        |tax_id: Uuid, month: NaiveDate| -> Result<MonthlyWithholding, RepositoryError> {
+            if let Some(found) = existing.get(&(tax_id, month)) {
+                return Ok(*found);
+            }
+            let tax = taxes
+                .get(&tax_id)
+                .ok_or_else(|| conflict("withholding_taxes"))?;
+            Ok(MonthlyWithholding::restore(MonthlyWithholdingRecord {
+                id: Uuid::now_v7(),
+                company_id,
+                tax_id,
+                month,
+                payee_id: tax.payee_id,
+                due_on: due_date(month, tax.due_day),
+            }))
+        };
     let mut created: HashMap<(Uuid, NaiveDate), MonthlyWithholding> = HashMap::new();
     let mut per_item: BTreeMap<Uuid, Vec<MonthlyWithholdingChange>> = BTreeMap::new();
     for item in &moving {
@@ -707,7 +724,9 @@ async fn write(
             continue;
         };
         for (tax_id, amount) in &item.amounts {
-            let tax = taxes.get(tax_id).ok_or_else(|| conflict("withholding_taxes"))?;
+            let tax = taxes
+                .get(tax_id)
+                .ok_or_else(|| conflict("withholding_taxes"))?;
             for (month, delta) in [(item.competence, -amount), (target, *amount)] {
                 let row = match created.get(&(*tax_id, month)) {
                     Some(row) => *row,
@@ -717,14 +736,19 @@ async fn write(
                         row
                     }
                 };
-                per_item.entry(item.purchase_id).or_default().push(MonthlyWithholdingChange {
-                    month: row,
-                    delta,
-                    payable: category_id.filter(|_| delta > 0).map(|category_id| MonthPayable {
-                        description: describe(&tax.name, month),
-                        category_id,
-                    }),
-                });
+                per_item
+                    .entry(item.purchase_id)
+                    .or_default()
+                    .push(MonthlyWithholdingChange {
+                        month: row,
+                        delta,
+                        payable: category_id.filter(|_| delta > 0).map(|category_id| {
+                            MonthPayable {
+                                description: describe(&tax.name, month),
+                                category_id,
+                            }
+                        }),
+                    });
             }
         }
     }
@@ -773,7 +797,12 @@ async fn write(
             .collect();
         subjects.sort();
         subjects.dedup();
-        actions.extend(competence_action(audit, item, months_json(&months), subjects));
+        actions.extend(competence_action(
+            audit,
+            item,
+            months_json(&months),
+            subjects,
+        ));
     }
     if !actions.is_empty() {
         enqueue(conn, &actions, &[]).await?;
@@ -833,12 +862,23 @@ impl Live {
     ) -> Result<Self, RepositoryError> {
         let candidates = candidate_months(conn, company_id, purchase_ids, incoming).await?;
         Ok(Self {
-            locked: lock(conn, company_id, purchase_ids, &candidates, extra_title_ids, true).await?,
+            locked: lock(
+                conn,
+                company_id,
+                purchase_ids,
+                &candidates,
+                extra_title_ids,
+                true,
+            )
+            .await?,
         })
     }
 
     pub(super) fn covers(&self, purchase_id: Uuid) -> bool {
-        self.locked.purchases.iter().any(|purchase| purchase.id == purchase_id)
+        self.locked
+            .purchases
+            .iter()
+            .any(|purchase| purchase.id == purchase_id)
     }
 
     pub(super) async fn finish(
@@ -990,10 +1030,7 @@ enum Scoped {
     Refused(Recomputed),
 }
 
-async fn scoped(
-    conn: &mut PgConnection,
-    request: &PlanRequest,
-) -> Result<Scoped, RepositoryError> {
+async fn scoped(conn: &mut PgConnection, request: &PlanRequest) -> Result<Scoped, RepositoryError> {
     if !all_named_exist(conn, request.company_id, &request.scope).await? {
         return Ok(Scoped::Refused(Recomputed::NotFound));
     }
@@ -1001,7 +1038,9 @@ async fn scoped(
     if count > MAX_SCOPE {
         return Ok(Scoped::Refused(Recomputed::TooLarge(count)));
     }
-    Ok(Scoped::Ids(scope_ids(conn, request.company_id, &request.scope).await?))
+    Ok(Scoped::Ids(
+        scope_ids(conn, request.company_id, &request.scope).await?,
+    ))
 }
 
 fn mode_of(request: &PlanRequest) -> PlanMode {
@@ -1052,7 +1091,8 @@ impl CompetenceMover for PgCompetence {
         };
         let candidates = resolved_months(&mut tx, company_id, &ids, plan_request.today).await?;
         let locked = lock(&mut tx, company_id, &ids, &candidates, &[], true).await?;
-        let planned = plan_locked(&mut tx, &locked, mode_of(plan_request), plan_request.today).await?;
+        let planned =
+            plan_locked(&mut tx, &locked, mode_of(plan_request), plan_request.today).await?;
         let digest = plan_digest(plan_request, &planned.plan);
         if digest != request.plan_digest || !planned.stale.is_empty() {
             return Ok(Recomputed::PlanChanged);
@@ -1067,7 +1107,15 @@ impl CompetenceMover for PgCompetence {
             replay: false,
             requested_by: None,
         };
-        if !write(&mut tx, company_id, &planned, &audit, Some(request.category_id)).await? {
+        if !write(
+            &mut tx,
+            company_id,
+            &planned,
+            &audit,
+            Some(request.category_id),
+        )
+        .await?
+        {
             return Err(conflict("categories"));
         }
         let run = crate::application::usecases::withholding_competence::recompute::run_action(
@@ -1093,8 +1141,14 @@ impl CompetenceMover for PgCompetence {
         if !try_lock_shared(&mut tx, company_id).await? {
             return Ok(Refreshed::Busy);
         }
-        let live = Live::lock(&mut tx, company_id, &request.purchase_ids, &Incoming::default(), &[])
-            .await?;
+        let live = Live::lock(
+            &mut tx,
+            company_id,
+            &request.purchase_ids,
+            &Incoming::default(),
+            &[],
+        )
+        .await?;
         let audit = CompetenceAudit {
             caller: request.actor.caller().clone(),
             company_id,

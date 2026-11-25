@@ -501,7 +501,10 @@ mod tests {
         assert_eq!(by_competence.data[0].competence_pending, None);
         assert!(matches!(
             wrong,
-            Err(UseCaseError::Domain(DomainError::Invalid { field: "period", .. }))
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "period",
+                ..
+            }))
         ));
     }
 }

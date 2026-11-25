@@ -100,7 +100,10 @@ fn scope_of(request: &RecomputeCompetenceRequest) -> Result<RecomputeScope, UseC
             return Err(invalid("from", "A data inicial deve ser anterior à final."));
         }
         (Some(_), None) | (None, Some(_)) => {
-            return Err(invalid("from", "Informe as duas datas do período, ou nenhuma."));
+            return Err(invalid(
+                "from",
+                "Informe as duas datas do período, ou nenhuma.",
+            ));
         }
         _ => {}
     }
@@ -115,7 +118,10 @@ fn scope_of(request: &RecomputeCompetenceRequest) -> Result<RecomputeScope, UseC
     unique.sort();
     unique.dedup();
     if unique.len() != purchase_ids.len() {
-        return Err(invalid("purchase_ids", "Uma compra foi informada mais de uma vez."));
+        return Err(invalid(
+            "purchase_ids",
+            "Uma compra foi informada mais de uma vez.",
+        ));
     }
     Ok(RecomputeScope {
         from: request.from,
@@ -333,7 +339,10 @@ mod tests {
         let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
 
         let member = usecase
-            .handle(&kit.member(&["purchase:update", "purchase:read"]), request("dry_run"))
+            .handle(
+                &kit.member(&["purchase:update", "purchase:read"]),
+                request("dry_run"),
+            )
             .await;
         let integration = usecase.handle(&key, request("dry_run")).await;
         let through_assistant = usecase.handle(&assistant, request("dry_run")).await;
@@ -381,7 +390,10 @@ mod tests {
         let usecase = usecase(&kit, &mover);
         let repeated = Uuid::now_v7();
 
-        assert_eq!(invalid_field(usecase.handle(&kit.owner(), request("run")).await), "mode");
+        assert_eq!(
+            invalid_field(usecase.handle(&kit.owner(), request("run")).await),
+            "mode"
+        );
         assert_eq!(
             invalid_field(
                 usecase
@@ -457,9 +469,10 @@ mod tests {
             );
         }
         let message = match usecase.handle(&kit.owner(), request("apply")).await {
-            Err(UseCaseError::Domain(DomainError::Invalid { field: "plan_digest", message })) => {
-                message
-            }
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "plan_digest",
+                message,
+            })) => message,
             other => panic!("expected plan_digest, got {:?}", other.err()),
         };
         assert_eq!(message, "Simule antes de aplicar.");

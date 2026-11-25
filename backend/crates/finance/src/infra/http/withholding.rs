@@ -10,7 +10,6 @@ use uuid::Uuid;
 
 use super::common::FinanceState;
 use super::purchase::CompetenceWarningData;
-use crate::enterprise::value_objects::competence::NoteRef;
 use crate::application::repositories::traits::purchase_withholding_repository::{
     WithheldEntry, WithheldTotal,
 };
@@ -44,6 +43,7 @@ use crate::application::usecases::withholding_tax::update::{
     UpdateWithholdingTaxRequest, UpdateWithholdingTaxUseCase,
 };
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::competence::NoteRef;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterWithholdingTaxBody {
@@ -771,7 +771,11 @@ impl RecomputeCompetenceData {
                         competence: item.competence,
                         resolved: item.resolved,
                         source: item.source.map(|source| source.as_str().to_string()),
-                        warnings: item.warnings.iter().map(CompetenceWarningData::of).collect(),
+                        warnings: item
+                            .warnings
+                            .iter()
+                            .map(CompetenceWarningData::of)
+                            .collect(),
                         amounts: item
                             .amounts
                             .iter()

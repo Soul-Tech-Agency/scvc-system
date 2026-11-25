@@ -39,11 +39,15 @@ impl FakeCompetenceMover {
     }
 
     fn answer(&self) -> Recomputed {
-        self.answer.lock().unwrap().clone().unwrap_or(Recomputed::Planned(Planned {
-            plan: Default::default(),
-            ignored: Vec::new(),
-            digest: String::new(),
-        }))
+        self.answer
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or(Recomputed::Planned(Planned {
+                plan: Default::default(),
+                ignored: Vec::new(),
+                digest: String::new(),
+            }))
     }
 }
 

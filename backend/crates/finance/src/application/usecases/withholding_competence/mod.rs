@@ -123,7 +123,11 @@ pub fn plan_digest(request: &PlanRequest, plan: &Plan) -> String {
     let mut purchase_ids = request.scope.purchase_ids.clone();
     purchase_ids.sort();
     purchase_ids.dedup();
-    let mut items: Vec<&PlanItem> = plan.items.iter().filter(|item| item.outcome.is_some()).collect();
+    let mut items: Vec<&PlanItem> = plan
+        .items
+        .iter()
+        .filter(|item| item.outcome.is_some())
+        .collect();
     items.sort_by_key(|item| item.purchase_id);
     let mut months: Vec<_> = plan.months.iter().collect();
     months.sort_by_key(|month| (month.tax_id, month.month));
@@ -223,11 +227,17 @@ mod tests {
         let base = plan_digest(&request(false, vec![]), &plan(0));
 
         assert_eq!(base.len(), 64);
-        assert!(base.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(
+            base.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
         assert_eq!(base, plan_digest(&request(false, vec![]), &plan(0)));
         assert_ne!(base, plan_digest(&request(false, vec![]), &plan(1)));
         assert_ne!(base, plan_digest(&request(true, vec![]), &plan(0)));
-        assert_ne!(base, plan_digest(&request(false, vec![Uuid::nil()]), &plan(0)));
+        assert_ne!(
+            base,
+            plan_digest(&request(false, vec![Uuid::nil()]), &plan(0))
+        );
     }
 
     #[test]

@@ -38,7 +38,8 @@ impl RefreshCompetenceUseCase {
         if event.purchase_ids.is_empty() {
             return Ok(());
         }
-        let category = system_category(&self.repositories, actor, SystemCategory::WithheldTax).await?;
+        let category =
+            system_category(&self.repositories, actor, SystemCategory::WithheldTax).await?;
         match self
             .mover
             .refresh(&RefreshRequest {
@@ -52,10 +53,9 @@ impl RefreshCompetenceUseCase {
             .await?
         {
             Refreshed::Done => Ok(()),
-            Refreshed::Busy => Err(RepositoryError::Conflict(
-                "finance.withholding_competence".to_string(),
-            )
-            .into()),
+            Refreshed::Busy => {
+                Err(RepositoryError::Conflict("finance.withholding_competence".to_string()).into())
+            }
         }
     }
 }

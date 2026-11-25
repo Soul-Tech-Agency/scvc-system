@@ -196,8 +196,7 @@ impl UpdatePurchaseUseCase {
         };
 
         if purchase != stored || title.is_some() {
-            let months =
-                month_changes(
+            let months = month_changes(
                 &self.repositories,
                 actor,
                 purchase.competence().month(),
@@ -635,7 +634,9 @@ mod tests {
         let mut purchase = pending(&kit, Some(kit.harvest.id));
         purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
         kit.store.seed(|state| {
-            state.purchases.retain(|stored| stored.id() != purchase.id());
+            state
+                .purchases
+                .retain(|stored| stored.id() != purchase.id());
             state.purchases.push(purchase.clone());
             state.competence_sources.insert(
                 purchase.id(),

@@ -20,8 +20,8 @@ use crate::application::usecases::purchase::update::{
     UpdatePurchaseRequest, UpdatePurchaseUseCase,
 };
 use crate::application::usecases::purchase::{ContractInput, SpotPriceInput};
-use crate::enterprise::value_objects::competence::CompetenceWarning;
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::value_objects::competence::CompetenceWarning;
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct SpotPriceBody {
@@ -274,7 +274,10 @@ impl PurchaseData {
             commission: DeliveryCommissionData::of(labels, purchase.id()),
             competence: purchase.competence().month(),
             competence_source: purchase.competence().source().as_str().to_string(),
-            competence_pending: purchase.competence().pending().map(|pending| pending.month()),
+            competence_pending: purchase
+                .competence()
+                .pending()
+                .map(|pending| pending.month()),
             competence_pending_reason: purchase
                 .competence()
                 .pending()

@@ -98,11 +98,9 @@ async fn can_take_off(
     month: NaiveDate,
     amount: i64,
 ) -> Result<bool, UseCaseError> {
-    Ok(
-        month_payable(repositories, company_id, tax_id, month)
-            .await?
-            .is_some_and(|title| title.can_adjust(-amount)),
-    )
+    Ok(month_payable(repositories, company_id, tax_id, month)
+        .await?
+        .is_some_and(|title| title.can_adjust(-amount)))
 }
 
 pub async fn changed(

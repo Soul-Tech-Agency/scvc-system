@@ -17,7 +17,8 @@ pub struct Finance {
     pub repositories: Repositories,
     pub ports: Ports,
     pub file_storage: Arc<dyn FileStorage>,
-    pub competence: Arc<dyn crate::application::repositories::traits::competence_mover::CompetenceMover>,
+    pub competence:
+        Arc<dyn crate::application::repositories::traits::competence_mover::CompetenceMover>,
 }
 
 pub type FinanceState = State<Arc<Finance>>;

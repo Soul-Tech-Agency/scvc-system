@@ -353,7 +353,10 @@ fn winner(months: &BTreeSet<NaiveDate>) -> Option<(NaiveDate, Vec<CompetenceWarn
     let month = *months.first()?;
     let warnings = if months.len() > 1 {
         let all: Vec<NaiveDate> = months.iter().copied().collect();
-        vec![CompetenceWarning::new(WarningCode::NotesInDifferentMonths, &all)]
+        vec![CompetenceWarning::new(
+            WarningCode::NotesInDifferentMonths,
+            &all,
+        )]
     } else {
         Vec::new()
     };
@@ -647,7 +650,11 @@ pub(crate) mod tests {
             let id = document.document_id;
             let resolution = known(resolve(date("2026-09-28"), today(), &[], &[document]));
 
-            assert_eq!(resolution.source, CompetenceSource::PurchasedOn, "{reason:?}");
+            assert_eq!(
+                resolution.source,
+                CompetenceSource::PurchasedOn,
+                "{reason:?}"
+            );
             assert_eq!(resolution.month, date("2026-09-01"));
             assert_eq!(
                 resolution.ignored,
@@ -808,10 +815,17 @@ pub(crate) mod tests {
     #[test]
     fn a_competence_is_the_first_day_of_a_month() {
         assert!(
-            Competence::restore(date("2026-09-02"), CompetenceSource::PurchasedOn, None, vec![])
-                .is_err()
+            Competence::restore(
+                date("2026-09-02"),
+                CompetenceSource::PurchasedOn,
+                None,
+                vec![]
+            )
+            .is_err()
         );
-        assert!(PendingCompetence::new(date("2026-10-05"), PendingReason::HeldLeavingSettled).is_err());
+        assert!(
+            PendingCompetence::new(date("2026-10-05"), PendingReason::HeldLeavingSettled).is_err()
+        );
         assert_eq!(
             Competence::of_purchase(date("2026-09-28")).month(),
             date("2026-09-01")
