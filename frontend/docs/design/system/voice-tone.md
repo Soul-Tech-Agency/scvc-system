@@ -73,7 +73,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Cliente (of a service contract); vincular, desvincular, "Sugerir tickets" | tomador, contratante; associar, importar | the partner whose grain is cleaned and dried; "vincular" is the module's word for linking a ticket |
 | Peso usado na cobrança: "Peso líquido, antes dos descontos" and "Peso final, depois dos descontos" | base de cálculo, peso base | which weight of the ticket a service contract bills |
 | Por saca, por tonelada, por ponto de umidade; umidade base; pontos | tabela de umidade, faixa de umidade | how each service is charged; the points are the moisture above the base, proportional (18,5% over 14% is 4,5 pontos) |
-| Isenta taxa de retirada; "Isenta até" (provisional, #84 Q-6) | sem taxa, desconto na retirada | the option that makes the client's withdrawals of the contract's product leave without the drying and cleaning fee |
+| Isenta taxa de retirada; "Isenta até" (#84 Q-6, decided); "Reabrir contrato"; "Não cobrável" (a ticket whose moisture the system cannot bill) | sem taxa, desconto na retirada | the option that makes the client's withdrawals of the contract's product leave without the drying and cleaning fee |
 | Compra de insumos; nota; conta a pagar (as the two kinds of expense) | compra de material; despesa de estoque | supplies bought from a supplier, from its nota. An input purchase enters the stock (gasoline into the farm's tank); a plain conta a pagar does not (gasoline into a car) |
 | Frete, CIF, FOB | | the freight of a trip; who pays it |
 | Categoria, despesa, receita | setor, centro de custo | what a conta or a lançamento is for |

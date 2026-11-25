@@ -12,7 +12,7 @@ The API's `message` is already in pt-BR and is shown as it comes (section 9). Th
 |---|---|---|
 | `service_contract_number_in_use` | "Já existe um contrato de serviço com o número {número}." | under "Número do contrato" (form, number dialog), focus on it |
 | `statement_changed` | "O contrato mudou desde a prévia (preços, tickets ou medições), ou o total não bate. Nada foi cobrado. Refaça a prévia e confira os valores." | `Alert` destructive above the bar of "Gerar medição", with "Refazer a prévia" (`service-statement-form.md`) |
-| `conflict` | "Este contrato de serviço foi alterado por outra pessoa. Atualize para ver o que mudou e tente de novo." | an `Alert` with "Atualizar" on the form, the page, and the dialogs; on a link, "Algum ticket da seleção foi vinculado por outra pessoa. Nada foi vinculado. Atualize a lista e tente de novo."; on an estorno, "A conta a receber desta medição mudou enquanto você estornava. Nada foi estornado. Atualize e tente de novo." (the screens write these three because one code means three things; the API's text is the generic one) |
+| `conflict` | "Este contrato de serviço foi alterado por outra pessoa. Atualize para ver o que mudou e tente de novo." | an `Alert` with "Atualizar" on the form, the page, and the dialogs; on a link, "Algum ticket da seleção foi vinculado por outra pessoa. Nada foi vinculado. Atualize a lista e tente de novo."; on an estorno, "A conta a receber desta medição mudou enquanto você estornava. Nada foi estornado. Atualize e tente de novo."; on a reopen, the generic text with "Atualizar" inside the dialog (the screens write these because one code means several things; the API's text is the generic one) |
 
 **The stale version (ADR 0034, note for UX).** Every link, unlink, confirm, reverse, update, and close of a contract changes its `version`. A form or a preview read before it gets 409 on submit. The rule of the module: **the screen never retries by itself.** It shows the `Alert`, reads the contract again on "Atualizar" (or "Refazer a prévia"), and lets the person look and retry. A form loses what was typed (the alert says so); a preview is simply calculated again, and, if the total changed, the new `Alert` says from how much to how much.
 
@@ -25,7 +25,7 @@ The API's `message` is already in pt-BR and is shown as it comes (section 9). Th
 | `ticket_already_linked` | "Este ticket já está vinculado a um contrato de serviço." | link. Covers "in this contract too"; the fragment's example said "em outro contrato de serviço" |
 | `ticket_billed` | "Este ticket já foi cobrado em uma medição. Para desvinculá-lo ou cobrá-lo de novo, estorne a medição." | unlink, preview (a flag), confirm |
 | `ticket_without_moisture` | "Este ticket não tem umidade medida. Corrija o ticket, ou marque o código de umidade da balança, para cobrar a secagem." | preview (a flag), confirm. The fragment's example was "O ticket não tem umidade medida." |
-| `ticket_moisture_ambiguous` | "Não foi possível ler a umidade deste ticket: há mais de um desconto de umidade com valor, ou o valor passa de 100%. Corrija o ticket ou os códigos da balança para cobrar a secagem." | **Provisório, #84 Q-2 e Q-7.** One code and one text for both causes (the user decides them apart, perhaps) |
+| `ticket_moisture_ambiguous` | "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor passa de 100%. Corrija na balança para cobrar a secagem." (the text of the finance doc, adopted) | Final rule (#84 Q-2 and Q-7, decided 2026-11-25): two marked discounts with a value, or a moisture above 100, make the ticket not billable. One code and one text for both causes; the screens that know the cause (the contract's ticket list, the suggestions) say it apart: "Há mais de um desconto marcado como umidade." / "A umidade passa de 100%." |
 
 ### 422 of the contract and of the statement
 
@@ -33,7 +33,8 @@ The API's `message` is already in pt-BR and is shown as it comes (section 9). Th
 |---|---|---|
 | `service_contract_billed` | "Este contrato de serviço já tem medição confirmada. Só dá para mudar o número, as observações, o fim do período, a quantidade estimada e a isenção da taxa de retirada." | `Alert` destructive at the top of the form, with "Atualizar" |
 | `service_contract_in_use` | "Este contrato de serviço tem tickets vinculados ou medições (as estornadas também contam). Desvincule os tickets para trocar o cliente ou o produto. Para parar de usar o contrato, encerre-o." | the form's `Alert` (client or product); `Alert` inside the removal dialog |
-| `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições." | `Alert` destructive in "Sugerir tickets" and "Gerar medição", with "Voltar ao contrato" |
+| `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo." | `Alert` destructive in "Sugerir tickets" and "Gerar medição", with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato". On a closed contract's `PATCH` that changes another field than the number or the waiver, the API names the field; the screens never send it |
+| `service_contract_open` | "Este contrato de serviço já está aberto." | reopen: the dialog closes, the page reads the contract again, and the toast shows this text |
 | `statement_reversed` | "Esta medição já foi estornada." | `Alert` inside the estorno dialog, with "Atualizar" |
 | `title_has_settlements` | the existing text of the code: "A conta já tem baixas. Estorne as baixas antes." | `Alert` inside the estorno dialog, with "Ver a conta a receber" |
 | `category_kind_mismatch` | the existing text of the code | under "Categoria da receita" |
@@ -45,10 +46,11 @@ The form already refuses most of these before it sends (the Zod schema repeats t
 
 | `field` | Text |
 |---|---|
-| `number` | "Informe o número do contrato." · "Use no máximo 30 caracteres." · "O número tem caracteres inválidos." |
+| `number` | "Não pode ficar em branco depois de definido." (edit and the number dialog) · "Use no máximo 30 caracteres." · "O número tem caracteres inválidos." (on register the number may be omitted: the API gives the suggestion) |
 | `partner_id`, `product_id`, `harvest_id` | "Escolha o cliente." · "Escolha o produto." · "Escolha a safra do contrato." |
 | `delivery_from`, `delivery_until` | "Informe o início do período." · "Informe o fim do período." · "A data final não pode ser antes da inicial." |
 | `estimated_quantity` | "A quantidade deve ser maior que zero." |
+| `waives_withdrawal_fee_until` | "Informe até quando a taxa é isenta." · "A data não pode ser antes do início do período." · "Só informe a data quando a taxa de retirada for isenta." (the form never sends it) |
 | `payment_modality` | "Escolha como será o pagamento." · for the value `on_fixation`: "Contrato de serviço não tem pagamento por fixação." |
 | `payment_term_days`, `payment_due_on` | "Informe os dias ou a data de vencimento, só um dos dois." · "Use um número inteiro, de 0 em diante." |
 | `billing_basis` | "Escolha o peso usado na cobrança." |
@@ -80,17 +82,11 @@ The form already refuses most of these before it sends (the Zod schema repeats t
 
 ## 3. Provisional register (open with the user)
 
-Everything marked **Provisório** in the six specs, in one list. Each is designed as the recommended option and has the fallback written beside it.
+The user decided #84 Q-1 to Q-8 on 2026-11-25; the specs follow the decisions and nothing about them is provisional any more (the number's suggestion, the assistant's rules, "Reabrir contrato", "Isenta até", the moisture rule). What is still provisional is the design's own choices and the texts.
 
 | Item | Designed as | Fallback if the user answers otherwise | Where |
 |---|---|---|---|
-| **#84 Q-1** number sequence | the number is **typed**, required, no suggestion, no `next-number` | answer (a): the field starts with the suggestion and the helper of `partner-contract-form.md`; (b) or (c): the same, with another helper | form, number dialog |
-| **#84 Q-2** several moisture marks | a ticket with two marked discounts carrying a value is flagged (`ticket_moisture_ambiguous`) and refused on a moisture line; the list marks it "Mais de uma umidade" | answer (b) (one mark per scale): the mark and half of the flag text go away | tickets table, suggestions, preview |
-| **#84 Q-4** assistant | nothing: not a screen matter | none | none |
-| **#84 Q-5** billing again on a closed contract | **(b) "Reabrir contrato"**: a button, a confirmation, and a call that the ADR fragment does not have yet; the statement page and the form say "reabra o contrato" | **(a)** "Gerar medição" stays on a closed contract for tickets already linked; every "Reabrir contrato" and its text is removed | list, contract page, statement, form |
-| **#84 Q-6** the waiver's end date | **(b) "Isenta até"**: a date under the checkbox, starting equal to the period's end; the texts say "mesmo depois de o contrato ser encerrado" | **(a)** the field and one sentence are removed; the helper says "enquanto o contrato estiver aberto" | form, contract page |
-| **#84 Q-7** moisture above 100% | **(a)** flagged and refused with `ticket_moisture_ambiguous`; the list marks it "Umidade acima de 100%" | **(b)** accept the value as it comes: the mark and the second half of the flag text go away | tickets table, preview |
-| The texts of section 1 and 2 | proposed | the user edits them | all |
+| The texts of section 1 and 2, and every new text of the 2026-11-25 round ("Reabrir contrato", "Mudar a isenção", "Não cobrável", the number's helper) | proposed | the user edits them | all |
 | The pricing model without a default (this design) | no model chosen at the start | preselect "Por saca" | form |
 | "Tirar da medição" (this design) | in the preview | removed | statement form |
 | The tab as `SectionNav` and the routes under `/comercial/contratos/servico` (this design) | as written | any other route | navigation |
@@ -106,16 +102,20 @@ The ADR fragment is enough to build the forms and the actions. These are small *
 | 3 | the links list takes `billed=true\|false` | "Gerar medição" (tickets escolhidos) lists only the unbilled; the current list mixes them and pages by 100 | needed |
 | 4 | `Statement` carries the conta's `title_status`, `title_overdue`, `title_next_due_on`, and the received amount (as `withdrawal` does) | the statements table and the page show the situation of the conta without a call to `GET /titles/{id}` that needs `title:read` | needed |
 | 5 | the contract list item carries `partner_name`, `product_name`, `harvest_name` and `lines[]` (the ADR fragment's `ServiceContract` has ids and lines; the names are the flat names every finance list has) | the list's columns | needed |
-| 6 | `POST /service-contracts/{id}/reopen` with `version` | **#84 Q-5 (b)** | only if Q-5 is (b) |
-| 7 | a field for the waiver's end date | **#84 Q-6 (b)** | only if Q-6 is (b) |
+| 6 | `POST /service-contracts/{id}/reopen` with `{ version }` (ADR 0034 D13.7; in the finance doc and the ADR, still **not in the OpenAPI file**) | "Reabrir contrato" (AC-5a) | needed |
+| 7 | `waives_withdrawal_fee_until` on the contract's read and write shapes (finance doc, ADR D13.8; still not in the OpenAPI file) | "Isenta até" (AC-20) | needed |
+| 10 | `GET /service-contracts/next-number` response `{ data: { number } }` (finance doc; not in the OpenAPI file) | the number's suggestion (AC-7a) | needed |
+| 11 | the contract list item carries `version` | "Reabrir contrato" from the list sends it; without it the list would read the contract first | needed, or the list reads `GET /service-contracts/{id}` before the dialog |
+| 12 | the withdrawal's `waived_by_service_contract: { id, number }`, only with `service_contract:read` (AC-20) replaces addition 8's flat names | section 5 | needed |
 | 8 | the withdrawal's `get` and list carry `waived_by_service_contract_id` and the contract's number and client name | `withdrawal.md` must say "Isenta pelo contrato de serviço 001/2026" instead of "Taxa definida R$ 0,00"; see section 5 | needed |
-| 9 | `PATCH` on a closed contract: say whether it is refused | the form is read-only on a closed contract; if the API allows it, the waiver's end date (Q-6 b) could be changed there | question |
+| 9 | `PATCH` on a closed contract: answered (ADR D13.9, finance doc): it accepts the number, the waiver and its end date; a changed value of another field is 422 `service_contract_closed` with that field | the contract's page changes the waiver in a dialog | settled |
 
 ## 5. The withdrawal that was waived (AC-20)
 
 A withdrawal created while a service contract waives the fee is `Priced` with fee 0 and no title, and names the contract (`waived_by_service_contract_id`). **Provisional, for `withdrawal.md`**, not edited here (the change belongs to the withdrawal's spec, and the API field is addition 8):
 
 - In the status block: title "Isenta pelo contrato de serviço", text "A taxa de secagem e limpeza não foi cobrada porque o contrato de serviço 001/2026 com Porto Cereais isenta a retirada.", the link "Ver o contrato" (`service_contract:read`). The button "Definir taxa" stays (the clerk can still set a fee by hand, which the module allows: `update` keeps the column as history).
+- The contract's number and the link come from `waived_by_service_contract` (addition 12), shown only to a caller with `service_contract:read`; anyone else sees the text "…porque um contrato de serviço isenta a retirada." and no link.
 - In the list, the situation badge keeps **Taxa definida**, and a second `outline` neutral badge **Isenta pelo contrato** (`FileSignature`) sits beside it.
 - The fee row reads "R$ 0,00 / sc" and nothing else changes.
 
@@ -123,8 +123,8 @@ A withdrawal created while a service contract waives the fee is `Priced` with fe
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
-| D-1 | A ticket flagged for moisture on a statement that has cleaning and drying lines: is it left out of the whole medição (cleaning too), or does only the drying line wait? | (a) out of the whole medição: the ticket is refused (the ADR says confirm "refuses it"); (b) bill the cleaning now and the drying later | (a), as designed (the preview says it). (b) would need a statement that bills a ticket in parts, which the one-ticket-one-statement rule forbids |
-| D-2 | A closed contract: is `update` refused? Can the waiver's end date change there? | (a) refused; the form is read-only on a closed contract (as designed); (b) allowed for the fields a closed contract may still change | (a); and under Q-6 (b) the date is set before closing |
+| D-1 | Settled by AC-12: a ticket flagged for moisture is not billed on the drying line nor on the contract's other lines (a ticket goes in one statement), so it is left out of the whole medição until fixed at the scale | none | none |
+| D-2 | Settled by the user's decisions and ADR D13.9: a closed contract still changes the number, the waiver, and its end date; everything else is refused. The edit page stays read-only; the waiver changes in the dialog "Mudar a isenção" of the contract's page | none | none |
 | D-3 | Unlinking tickets in bulk | (a) one at a time (the API has one `DELETE` per ticket; as designed); (b) a bulk `DELETE` with 1 to 500 ids, all or none, one audit record | (a) for v1; (b) if the first month shows wrong links by the dozen |
 | D-4 | The category of a statement with both services | (a) the user picks, no default (as designed); (b) always "Receita de limpeza"; (c) split into two contas | (a); (c) would break "one conta per statement" (S13) |
 | D-5 | A list of all statements across contracts | (a) none in v1; the contract's page lists its own, and the contas a receber list shows the contas (as designed); (b) a "Medições" tab | (a); the receivables list already answers "quanto cada cliente deve" (AC-21) |
