@@ -61,7 +61,7 @@ An IPv4-mapped IPv6 address is read as its IPv4 address.
 ## RequestHandled
 
 - The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the raw path when no route matched), route parameters and query string, status, duration, IP, user agent, and the caller's assistant connection (`None` unless an assistant token authenticated). It is the outermost layer after the request id and the client IP, so it also sees requests rejected with 401, 403, 404, 429, and 503.
-- For `GET`, the event is written before the response goes out, and if the write fails, the request fails with 500. For the other methods, it is written after the response is built, and a failure is only logged, because the change is already recorded by its `ActionPerformed`.
+- For `GET`, the event is written before the response goes out, and if the write fails, the request fails with 500. For the other methods, it is written after the response is built, and a failure is only logged, because the change is already recorded by its `ActionPerformed`. The one exception is `POST /cameras/{id}/viewer-tokens` (ADR 0033 D5, Q3): its record is the view start, so it is written before the response as for `GET`, and if the write fails the answer is 500 and the token is discarded.
 - The actor and company come from a record slot the audit layer puts in the request extensions and reads after the response, which the Caller and Actor layer fills before running the route. So a request cut by the Timeout layer keeps them too. A request rejected before that layer is recorded as anonymous.
 - A request whose response never finishes produces no record: one aborted at the shutdown deadline, or one whose client disconnected before the answer (the server drops the request, the audit layer with it). A request that panics inside the Catch panic layer is recorded with status 500.
 - For a user, the company is recorded only when the handler took the `Actor` (the kernel's `ActorUse`): a route that takes only the `Caller` (`/me`, `/auth/sessions`, `/auth/contact-changes`, `/company-exports/{id}/download`, `/companies/{id}/purge`, ...) is recorded with no company even when `X-Company-Id` is sent, and so is a request stopped before its handler (e.g., the 404 of a module the company's kind doesn't have).
@@ -70,3 +70,16 @@ An IPv4-mapped IPv6 address is read as its IPv4 address.
 - `params` is `{ "path": { ... }, "query": { ... } }`, with the values as text (a repeated query parameter becomes a list). Axum runs the router's layers after routing, so the audit layer reads the route template and its parameters itself, also for requests the middleware rejects.
 - In `params`, the values of `search` and `document` are recorded as `"[anonymized]"`, keeping the keys. A free-text search or a document can hold personal data of someone the record can never be linked to, so it couldn't be anonymized later. Ids, pagination, and the other filters stay as they came.
 - It is written with the kernel's `outbox::enqueue_events`, on its own connection.
+
+## The internal media listener
+
+With the cameras on (`MEDIA_*`, see `app/CLAUDE.md`), `app` serves `monitoring`'s internal router (`POST /internal/media/auth`, MediaMTX's HTTP authorization, ADR 0033 D4) on a second listener, `MEDIA_INTERNAL_BIND_ADDRESS`, with its own layers instead of the ones above (`middleware::apply_internal`), outermost first:
+
+1. **Request id**, as above.
+2. **Audit:** every call is a `RequestHandled`, actor `Anonymous`, no company, and **no IP** (there is no client IP layer: the caller is always the Tailscale sidecar, and the camera's or viewer's address in the body is never recorded); the route template `/internal/media/auth` tells these records apart. Written after the response, as every non-`GET`.
+3. **Call rate:** the calls are counted per minute in memory; above `MEDIA_AUTH_ALERT_PER_MINUTE` (600 by default) a `warn` is logged and, when `MEDIA_ALERT_URL` is set, `<MEDIA_ALERT_URL>/fail` is pinged (connect 3 s, total 5 s, no redirects; the URL is never logged), at most once an hour.
+4. **Timeout** 5 s (503) and **body limit** 16 KiB (413).
+5. **Service auth:** HTTP Basic, user `mediamtx`, password compared in constant time (SHA-256 of both) with `MEDIA_AUTH_SECRET`; anything else 401 with no body. It then puts an `Anonymous` `Caller` with the request id in the request.
+6. The route.
+
+No CORS, no cookie, no CSRF, no session, no class gate, no company-kind check. The public router never mounts `/internal/*` (404), and `/internal/*` isn't in `openapi.json` nor in `assistant-operations.txt`.

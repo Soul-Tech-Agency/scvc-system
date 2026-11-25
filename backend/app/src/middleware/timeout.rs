@@ -10,6 +10,7 @@ const DEFAULT: Duration = Duration::from_secs(30);
 const UPLOAD: Duration = Duration::from_secs(5 * 60);
 const SEFAZ: Duration = Duration::from_secs(3 * 60);
 const MEDIA_UPLOAD: Duration = Duration::from_secs(10 * 60);
+const INTERNAL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
 pub struct Timeouts {
@@ -26,6 +27,15 @@ impl Timeouts {
             upload: UPLOAD,
             media_upload: MEDIA_UPLOAD,
             sefaz: SEFAZ,
+        }
+    }
+
+    pub fn internal() -> Self {
+        Self {
+            default: INTERNAL,
+            upload: INTERNAL,
+            media_upload: INTERNAL,
+            sefaz: INTERNAL,
         }
     }
 

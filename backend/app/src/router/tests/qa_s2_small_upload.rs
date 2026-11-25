@@ -53,6 +53,7 @@ impl World {
             fiscal: Some(fiscal::FiscalGateways::new([7; 32]).unwrap()),
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+            media_server: None,
         };
         let router = build(
             api.pool.clone(),

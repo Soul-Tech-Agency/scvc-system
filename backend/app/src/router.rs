@@ -21,7 +21,7 @@ use crate::adapters::{
     PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
     StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
-use crate::config::{Config, Environment};
+use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
 use crate::middleware;
 use crate::middleware::company_kind;
@@ -231,6 +231,7 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(farming::PERMISSIONS)
         .chain(payroll::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
+        .chain(monitoring::PERMISSIONS)
         .copied()
         .collect()
 }
@@ -425,6 +426,14 @@ fn api_routes(
         None => routes,
     };
 
+    let routes = match (&config.media, &gateways.media_server) {
+        (Some(media), Some(media_server)) => routes.merge(company_kind::serving(
+            monitoring::router(pool.clone(), media.settings.clone(), media_server.clone()),
+            monitoring::COMPANY_KINDS,
+        )),
+        _ => routes,
+    };
+
     Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
             fiscal::router(
@@ -483,8 +492,23 @@ pub fn build(
     ))
 }
 
+pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate::BoxError> {
+    let alert = media
+        .alert_url
+        .as_deref()
+        .map(crate::gateways::MediaAlert::new)
+        .transpose()?;
+    Ok(middleware::apply_internal(
+        monitoring::internal_router(pool.clone(), media.settings.clone()),
+        &pool,
+        media,
+        alert,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
+    mod cameras_wiring;
     mod documents_app_integration;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
@@ -537,6 +561,7 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
+            media: None,
         }
     }
 
@@ -546,6 +571,7 @@ mod tests {
             fiscal: None,
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+            media_server: None,
         }
     }
 
@@ -1085,6 +1111,7 @@ mod tests {
                 + farming::PERMISSIONS.len()
                 + payroll::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
+                + monitoring::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
@@ -1102,6 +1129,15 @@ mod tests {
         assert!(catalog.contains(&"purchase_approval:create"));
         assert!(catalog.contains(&"drying_shift:create"));
         assert!(catalog.contains(&"field_cost:read"));
+        assert!(catalog.contains(&"camera:read"));
+        assert!(catalog.contains(&"camera:watch"));
+    }
+
+    #[test]
+    fn camera_watch_is_a_valid_permission_of_the_catalog() {
+        let catalog = permission_catalog();
+
+        assert!(shared_kernel::value_objects::Permission::new("camera:watch", &catalog).is_ok());
     }
 
     #[test]
@@ -1176,6 +1212,7 @@ mod tests {
             farming::migrate(&pool).await.unwrap();
             payroll::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
+            monitoring::migrate(&pool).await.unwrap();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),

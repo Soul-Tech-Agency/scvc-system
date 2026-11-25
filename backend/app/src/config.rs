@@ -5,6 +5,10 @@ use base64::Engine;
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
+mod media;
+
+pub use media::MediaConfig;
+
 const BASE64: GeneralPurpose = GeneralPurpose::new(
     &STANDARD,
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
@@ -118,6 +122,7 @@ pub struct Config {
     pub scale_app_download_base_url: Option<String>,
     pub fiscal_retention_purge_enabled: bool,
     pub inventory_batch: inventory::BatchLimits,
+    pub media: Option<MediaConfig>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -167,6 +172,7 @@ impl Config {
             scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
             fiscal_retention_purge_enabled: fiscal_retention_purge_enabled(&lookup)?,
             inventory_batch: inventory_batch(&lookup)?,
+            media: media::media(&lookup, environment)?,
         })
     }
 

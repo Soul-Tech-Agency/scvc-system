@@ -8,9 +8,11 @@ mod client_ip;
 pub mod company_kind;
 mod cors;
 mod csrf;
+mod media_auth_rate;
 mod rate_limit;
 mod request_id;
 mod response_headers;
+mod service_auth;
 mod timeout;
 mod upload_limit;
 mod user_rate_limit;
@@ -18,15 +20,18 @@ mod user_rate_limit;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::middleware::{from_fn, from_fn_with_state};
 use sqlx::PgPool;
 
 use crate::assistant_operations::Operations;
-use crate::config::{Config, Environment};
+use crate::config::{Config, Environment, MediaConfig};
+use crate::gateways::MediaAlert;
 
 pub use assistant_confirmation::employee_partner_ids;
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
+pub use audit::VIEW_START_ROUTE;
 pub use caller::ConnectionCompanies;
 pub use timeout::is_upload;
 
@@ -105,6 +110,35 @@ fn apply_with(
         .layer(from_fn(request_id::assign))
 }
 
+const INTERNAL_BODY_LIMIT: usize = 16 * 1024;
+
+pub fn apply_internal(
+    router: Router,
+    pool: &PgPool,
+    media: &MediaConfig,
+    alert: Option<MediaAlert>,
+) -> Router {
+    router
+        .layer(from_fn_with_state(
+            service_auth::ServiceAuth::new(service_auth::MEDIA_USER, &media.auth_secret),
+            service_auth::require,
+        ))
+        .layer(DefaultBodyLimit::max(INTERNAL_BODY_LIMIT))
+        .layer(from_fn_with_state(
+            timeout::Timeouts::internal(),
+            timeout::limit,
+        ))
+        .layer(from_fn_with_state(
+            media_auth_rate::MediaAuthRate::new(media.auth_alert_per_minute, alert),
+            media_auth_rate::count,
+        ))
+        .layer(from_fn_with_state(
+            audit::Audit::new(pool.clone()),
+            audit::record,
+        ))
+        .layer(from_fn(request_id::assign))
+}
+
 fn assistant_operations() -> Operations {
     let built = serde_json::to_value(crate::openapi::spec())
         .map_err(|error| error.to_string())
@@ -162,6 +196,7 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
+            media: None,
         }
     }
 
@@ -2682,6 +2717,39 @@ mod tests {
 
         assert_eq!(read.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(change.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_view_start_is_refused_when_its_record_cannot_be_written(pool: PgPool) {
+        let router = apply(
+            Router::new().route(
+                audit::VIEW_START_ROUTE,
+                post(|| async { "viewer-token-value" }),
+            ),
+            &config(),
+            &pool,
+        );
+        let view_start = || {
+            Request::post("/cameras/0196f0a0-0000-7000-8000-000000000000/viewer-tokens")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        let recorded = send(&router, view_start()).await;
+        assert_eq!(recorded.status(), StatusCode::OK);
+        let records = request_records(&pool).await;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["route"], audit::VIEW_START_ROUTE);
+
+        sqlx::query("DROP TABLE outbox.events")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let unrecorded = send(&router, view_start()).await;
+
+        assert_eq!(unrecorded.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(unrecorded.into_body(), usize::MAX).await.unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("viewer-token-value"));
     }
 
     mod logs {

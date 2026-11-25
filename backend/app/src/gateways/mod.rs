@@ -1,5 +1,6 @@
 mod cached_scale_program;
 mod local_file_storage;
+mod media_alert;
 mod s3_file_storage;
 mod scale_program_host;
 #[cfg(test)]
@@ -9,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::BoxError;
-use crate::config::{Config, Environment, FileStorageSettings};
+use crate::config::{Config, Environment, FileStorageSettings, MediaConfig};
 
 pub use cached_scale_program::CachedScaleProgramSource;
 pub use local_file_storage::LocalFileStorage;
+pub use media_alert::MediaAlert;
 pub use s3_file_storage::{S3FileStorage, S3Settings};
 pub use scale_program_host::{HttpScaleProgramHost, UnconfiguredScaleProgramHost};
 #[cfg(test)]
@@ -24,6 +26,7 @@ pub struct Gateways {
     pub fiscal: Option<fiscal::FiscalGateways>,
     pub client_metadata: Arc<dyn auth::ClientMetadataGateway>,
     pub scale_program: Arc<dyn weighing::ScaleProgramSource>,
+    pub media_server: Option<Arc<dyn monitoring::MediaServer>>,
 }
 
 impl Gateways {
@@ -39,6 +42,7 @@ impl Gateways {
                     .map_err(|error| crate::gateway_setup("ASSISTANT_*", &error))?,
             ),
             scale_program: scale_program(config.scale_app_download_base_url.as_deref())?,
+            media_server: config.media.as_ref().map(media_server).transpose()?,
         })
     }
 }
@@ -81,6 +85,12 @@ fn scale_program(
         }
         None => Ok(Arc::new(UnconfiguredScaleProgramHost)),
     }
+}
+
+fn media_server(media: &MediaConfig) -> Result<Arc<dyn monitoring::MediaServer>, BoxError> {
+    let gateway = monitoring::MediaMtxGateway::new(&media.api_url, media.proxy_url.as_deref())
+        .map_err(|_| "invalid MEDIA_API_URL or MEDIA_PROXY_URL settings: the media gateway could not start")?;
+    Ok(Arc::new(gateway))
 }
 
 fn fiscal_gateways(
@@ -178,6 +188,50 @@ mod tests {
     #[test]
     fn a_download_address_builds_the_http_host() {
         assert!(scale_program(Some("https://downloads.example.com/scale-app")).is_ok());
+    }
+
+    fn media_config(proxy_url: &str) -> MediaConfig {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let c = "c".repeat(64);
+        let variables = [
+            ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
+            ("BIND_ADDRESS", "127.0.0.1:0"),
+            ("APP_ENV", "development"),
+            ("ALLOWED_ORIGINS", "http://localhost:3000"),
+            (
+                "AUTH_CODE_SECRET",
+                "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
+            ),
+            ("APP_NAME", "Safra"),
+            (
+                "CERTIFICATE_KEY",
+                "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+            ),
+            ("MEDIA_INTERNAL_BIND_ADDRESS", "127.0.0.1:0"),
+            ("MEDIA_AUTH_SECRET", a.as_str()),
+            ("MEDIA_REMUX_SECRET", b.as_str()),
+            ("MEDIA_VIEWER_TOKEN_SECRET", c.as_str()),
+            ("MEDIA_PUBLIC_URL", "http://localhost:8889"),
+            ("MEDIA_RTMP_URL", "rtmp://localhost:1935"),
+            ("MEDIA_API_URL", "http://100.64.0.1:9997"),
+            ("MEDIA_PROXY_URL", proxy_url),
+        ];
+        Config::from_lookup(|name| {
+            variables
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+        })
+        .unwrap()
+        .media
+        .unwrap()
+    }
+
+    #[test]
+    fn the_media_gateway_starts_with_its_proxy_and_a_bad_proxy_stops_the_startup() {
+        assert!(media_server(&media_config("http://tailscale:1055")).is_ok());
+        assert!(media_server(&media_config("::not a proxy::")).is_err());
     }
 
     #[test]

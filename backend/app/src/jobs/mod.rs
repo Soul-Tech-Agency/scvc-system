@@ -13,6 +13,8 @@ mod invoice_import_zips;
 mod notes_in_processing;
 mod salary_launch;
 mod scheduled_company_purges;
+mod stream_event_cleanup;
+mod stream_watch;
 mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
@@ -116,6 +118,7 @@ pub fn all(
         expired_documents::job(gateways.file_storage.clone()),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
+        stream_event_cleanup::job(chrono::Utc::now()),
     ];
     if let Some(fiscal) = &gateways.fiscal {
         jobs.push(notes_in_processing::job(fiscal.clone()));
@@ -134,6 +137,10 @@ pub fn all(
         }
     }
     jobs
+}
+
+pub fn stream_watch(watch: Arc<monitoring::StreamWatch>) -> Job {
+    stream_watch::job(watch)
 }
 
 pub fn start(pool: PgPool, jobs: Vec<Job>, shutdown: CancellationToken) -> Vec<JoinHandle<()>> {
@@ -258,6 +265,7 @@ mod tests {
             fiscal: None,
             client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+            media_server: None,
         }
     }
 
@@ -294,6 +302,7 @@ mod tests {
                 ("expired_documents", DAY),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
+                ("stream_event_cleanup", DAY),
             ]
         );
     }
@@ -316,7 +325,10 @@ mod tests {
         for job in all(&gateways(), HOURLY, false) {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
-                "certificate_expiry" | "salary_launch" | "expired_documents" => {
+                "certificate_expiry"
+                | "salary_launch"
+                | "expired_documents"
+                | "stream_event_cleanup" => {
                     assert!(job.first_run_after <= DAY)
                 }
                 "ticket_reposts" => {
@@ -325,6 +337,37 @@ mod tests {
                 name => assert_eq!(job.first_run_after, Duration::from_secs(60), "{name}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn the_stream_watch_is_one_long_lived_job_every_five_seconds_after_the_first_minute() {
+        let media_server: Arc<dyn monitoring::MediaServer> =
+            Arc::new(monitoring::MediaMtxGateway::new("http://100.64.0.1:9997", None).unwrap());
+        let settings = monitoring::MediaSettings::new(
+            "https://media.example.com",
+            "rtmp://media.example.com:1935",
+            &"c".repeat(64),
+            &"b".repeat(64),
+            false,
+            None,
+        )
+        .unwrap();
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+        let job = stream_watch(Arc::new(monitoring::StreamWatch::new(
+            pool,
+            &settings,
+            media_server,
+        )));
+
+        assert_eq!(job.name, "stream_watch");
+        assert_eq!(job.first_run_after, MINUTE);
+        assert_eq!(job.every, Duration::from_secs(5));
+        assert!(!job.once);
+        assert!(
+            all(&gateways(), HOURLY, false)
+                .iter()
+                .all(|job| job.name != "stream_watch")
+        );
     }
 
     #[test]
@@ -348,6 +391,7 @@ mod tests {
         staff::migrate(&pool).await.unwrap();
         fiscal::migrate(&pool).await.unwrap();
         data_export::migrate(&pool).await.unwrap();
+        monitoring::migrate(&pool).await.unwrap();
 
         let mut jobs = all(&gateways(), HOURLY, false);
         jobs.push(awaiting_alerts::job());

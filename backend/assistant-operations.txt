@@ -307,6 +307,13 @@ inventory_product_register                 write      -        Cadastrar produto
 inventory_product_remove                   write      soft     Remover produto
 inventory_product_update                   write      -        Atualizar produto
 inventory_stock_balance_list               read       -        Listar saldos de estoque
+monitoring_camera_get                      read       -        Consultar câmera
+monitoring_camera_issue_viewer_token       closed     -        -
+monitoring_camera_list                     read       -        Listar câmeras
+monitoring_camera_register                 closed     -        Cadastrar câmera
+monitoring_camera_remove                   closed     soft     Remover câmera
+monitoring_camera_rotate_key               closed     -        Gerar nova chave da câmera
+monitoring_camera_update                   closed     -        Atualizar câmera
 party_company_cancel_purge                 write      -        Cancelar pedido de exclusão da empresa
 party_company_cancel_purge_removed         closed     -        -
 party_company_get                          read       -        Consultar empresa
