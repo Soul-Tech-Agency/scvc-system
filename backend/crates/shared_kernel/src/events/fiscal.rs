@@ -136,4 +136,25 @@ mod tests {
         assert!(!event.replay);
         assert_eq!(event.version, 4);
     }
+
+    #[test]
+    fn a_fiscal_note_changed_payload_with_an_unknown_field_still_decodes() {
+        let payload = serde_json::json!({
+            "company_id": Uuid::nil(),
+            "invoice_id": Uuid::nil(),
+            "access_key": null,
+            "direction": "issued",
+            "status": "inactive",
+            "operation": null,
+            "operation_id": null,
+            "version": 2,
+            "issued_on": "2026-05-14",
+            "replay": false,
+            "added_later": 1
+        });
+
+        let event: FiscalNoteChanged = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.issued_on, NaiveDate::from_ymd_opt(2026, 5, 14));
+    }
 }

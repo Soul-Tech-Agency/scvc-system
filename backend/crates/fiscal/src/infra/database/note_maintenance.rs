@@ -226,6 +226,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+    use crate::application::repositories::traits::note_maintenance::RetainedNote;
     use crate::application::usecases::fixtures::{date, received, received_data};
     use crate::enterprise::entities::invoice::ReceivedData;
     use crate::infra::database::invoice_repository::PgInvoiceRepository;
@@ -296,5 +297,55 @@ mod tests {
         assert_eq!(events[0].issued_on, Some(date("2026-10-01")));
         assert!(!events[1].replay);
         assert_eq!(events[1].issued_on, Some(date("2026-09-15")));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_retention_purge_publishes_a_live_purged_event_with_the_issue_date(pool: PgPool) {
+        migrate(&pool).await;
+        let note = received(Uuid::now_v7(), None);
+        PgInvoiceRepository::new(pool.clone())
+            .register_received(&note, &[], &action(note.id()))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
+            .bind(note.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let retained = RetainedNote {
+            company_id: note.company_id(),
+            invoice_id: note.id(),
+            issued_on: note.issued_on(),
+        };
+
+        PgNoteMaintenance::new(pool.clone())
+            .purge_retained(&retained, date("2030-01-01"), &action(note.id()))
+            .await
+            .unwrap();
+
+        let events = note_events(&pool).await;
+        let purged = events.last().unwrap();
+        assert_eq!(purged.status, "purged");
+        assert!(!purged.replay);
+        assert_eq!(purged.issued_on, Some(date("2026-10-01")));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_snapshot_of_a_second_run_is_a_replay_with_a_higher_version(pool: PgPool) {
+        migrate(&pool).await;
+        let note = received(Uuid::now_v7(), None);
+        PgInvoiceRepository::new(pool.clone())
+            .register_received(&note, &[], &action(note.id()))
+            .await
+            .unwrap();
+        let maintenance = PgNoteMaintenance::new(pool.clone());
+
+        maintenance.publish_snapshots(None, 100).await.unwrap();
+        maintenance.publish_snapshots(None, 100).await.unwrap();
+
+        let events = note_events(&pool).await;
+        assert_eq!(events.len(), 3);
+        assert!(events[1..].iter().all(|event| event.replay));
+        assert!(events[2].version > events[1].version);
     }
 }
