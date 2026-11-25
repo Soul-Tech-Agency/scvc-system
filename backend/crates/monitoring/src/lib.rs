@@ -1,4 +1,5 @@
 mod application;
+mod enterprise;
 
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
