@@ -81,6 +81,7 @@ Example used below (the same harvest as [harvest-position](harvest-position.md))
 - **AC-15** Given a farm (`Farm`), then the menu doesn't show the panel.
 - **AC-16** Opening the panel writes nothing. The release only adds: the sócios (empty for every company) and the two terms (unset), with no change to existing records ([production data](../../../backend/docs/production-data.md)). The data export's `configuracoes.csv` gains the two terms, and `socios.csv` lists the sócios; the company purge removes them ([finance Public queries](../../../backend/crates/finance/docs/integration.md#public-queries)).
 - **AC-17** The third parties' sacas are their balances in the stock: deliveries posted since "Stock by the final weight" ([stock-final-weight](stock-final-weight.md)) count at their final weight, as in the sheet; those posted before count at their net weight until reverted and reposted.
+- **AC-18** (built with #84 service contracts; the user's decision #84 Q-3, 2026-11-25; [Grão de terceiros](../../../backend/crates/finance/docs/receiving-capacity.md#the-capacity)) Given the example, when João becomes the client of an open service contract of Soja, then his 800 sc don't count: "Grão de terceiros: 1.200,00 sc de Soja × R$ 120,00 = R$ 144.000,00" and the capacity is R$ 658.000,00; his balances of other products still count. When that contract is closed or removed, his 800 sc count again from the next read. Whether the panel lists the service clients left out: [service-contracts](service-contracts.md) Q-3.1.
 
 ## Out of scope
 

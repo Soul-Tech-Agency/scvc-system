@@ -1,6 +1,6 @@
 # Live security cameras per company
 
-**Status:** specified, decided (A1–A14 and B1–B15 answered on 2026-11-23; ADR questions Q1–Q9, Q-S1, G1–G3 and the publish secret's form on 2026-11-24; [decisions](../../delivery/decisions.md)); ported 2026-11-24 from the archived lineage (`archive-main-2026-11-20`, old backlog #55) and adapted to this lineage. Slice 1 waits for the cameras ADR ([0033](../../adr/0033-live-cameras-media.md), proposed, under review) and the user's field test (A9, Q7). Q-D1 and ADR 0033's Q-P1 to Q-P12 and Q1 open · **Backlog:** #85 · **Modules:** new `monitoring`, `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, the media authorization route, jobs, new environment variables, assistant classification), `shared_kernel` (events), the infrastructure (a separate media server, linked to the API by Tailscale), CI (license gate) · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready for slice 1, decided (A1–A14 and B1–B15 answered on 2026-11-23; ADR questions Q1–Q9, Q-S1, G1–G3 and the publish secret's form on 2026-11-24; ADR 0033's Q-P1 to Q-P12 and the Q1 read-back on 2026-11-25; [decisions](../../delivery/decisions.md)); ported 2026-11-24 from the archived lineage (`archive-main-2026-11-20`, old backlog #55) and adapted to this lineage. The cameras ADR ([0033](../../adr/0033-live-cameras-media.md)) approved 2026-11-25. The user's field test (A9, Q7) is a check before go-live; Q-D1 (slice 2) open · **Backlog:** #85 · **Modules:** new `monitoring`, `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, the media authorization route, jobs, new environment variables, assistant classification), `shared_kernel` (events), the infrastructure (a separate media server, linked to the API by Tailscale), CI (license gate) · **Company kinds:** `Farm`, `GrainMerchant`
 
 Source: the user's request of 2026-11-23 ("comprei câmeras para adicionar na fazenda e na cerealista"), version 3 (AI event detection is future work, not in this project: slices 1–3 only prepare the ground), written with names from another project; and the user's answers. The module's rules go into `backend/crates/monitoring/CLAUDE.md`, created with the module from [Decisions](#decisions) below and the ADR.
 
@@ -33,8 +33,8 @@ Each slice starts only after the previous one is accepted by the user.
 
 | Slice | Delivers | Needs |
 |---|---|---|
-| 1 Live view | register a camera, its push URL shown once, rotate the key, the media authorization check, online/offline status, the viewer token and the live player; groundwork AC-44–AC-48 | the ADR; the field test (A9, Q7); the CI license gate |
-| 2 Recording and playback | recordings kept `retention_days` per camera, segments without motion deleted, a day/hour timeline, playback (also by timestamp), the disk estimate and the disk check; groundwork AC-49–AC-50 | slice 1 |
+| 1 Live view | register a camera, its push URL shown once, rotate the key, the media authorization check, online/offline status, the viewer token and the live player; groundwork AC-44–AC-48; the CI license gate (AC-47), built in parallel as its own step (Q-P10) | the ADR (approved); the field test (A9, Q7) before go-live |
+| 2 Recording and playback | recordings in 10-minute segments kept `retention_days` per camera, segments without motion deleted after 24 h, the recordings disk encrypted, a day/hour timeline, playback (also by timestamp), the disk estimate and the disk check; groundwork AC-49–AC-50 | slice 1 |
 | 3 Offline alerts | one alert per outage after N minutes, and on recovery, to the camera's responsible by WhatsApp | slice 1; `notification` (#3, built) |
 
 ## User stories
@@ -57,9 +57,9 @@ Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts a
 - **AC-1** Given an owner or a member with `camera:create` (B1), when they register a camera with a name (required, not empty, unique among the company's cameras not removed) and an optional location (free text, up to 100 characters; A6, B4), then the camera is created active, and the response carries, **this once only**, the ready-to-paste RTMP URL with the publish credential, in the query form whenever the camera accepts it (publish secret decision; placement confirmed by the A9 field test). The credential is ≥ 32 random bytes, URL-safe, stored only as a hash (as `auth`'s integration keys), and never shown again.
 - **AC-2** Given the registration was saved, then the screen shows the URL with a copy button, the warning "Esta URL aparece só agora. Guarde-a ou gere uma nova chave depois." and the field checklist ([Field setup checklist](#field-setup-checklist)).
 - **AC-3** Given a camera, when an owner or a member with `camera:update` generates a new key ("Gerar nova chave", confirmed with an `AlertDialog`), then the new URL is shown once, the old credential stops working at once (whether a live publish is cut at once: the ADR; recommended yes), and the rotation is audited (`monitoring.camera.rotate_key`, with who and when; never the secret).
-- **AC-4** The media server asks the API's authorization route (over Tailscale only, A7; the route stays `Anonymous`, protected by the private link, Q4) for every `publish`, `read`, `playback`, and `api` action; deny by default. **Depends on Q-P7:** ADR 0033 D4 proposes excluding the `api` action (the Control API, protected by the private network only); until the user answers, this criterion stands as written for `api`. A `publish` is allowed only when the credential matches an **active** camera of a company not removed, and is mapped to that camera's internal path (`cam/<id>`, which holds no secret, Q1); otherwise denied, with a `publish_rejected` stream event when the credential identifies a camera. A `read` or `playback` is allowed only with a valid viewer token (AC-10) for that camera and action, not expired. The `internal_service` reader (AC-45) is denied while disabled. Tests first: the decision table (A12).
-- **AC-5** (Q7) The accepted video codec follows the field test: if the camera pushes H.265 and current Chrome, Edge, and Safari decode it, a camera publishes H.265, and each camera can be set to H.264 as its fallback; otherwise every camera publishes H.264 at 512 kbps. A publish in a codec the camera isn't set to accept is refused, with a `publish_rejected` event with the codec, and the camera's detail says which codec to configure on the extra stream (text by the designer). The ADR records which outcome the test gave. **Depends on Q-P2:** ADR 0033 D7 proposes no per-camera codec field (the fallback is the camera's own setting; the system accepts H.264, plus H.265 when enabled, and shows which arrives); if the user picks that, "each camera can be set" and "a codec the camera isn't set to accept" are reworded, and B1 loses "codec fallback".
-- **AC-6** (Q1) Apart from the one registration or rotation response (AC-1, AC-3), no browser-visible response, URL, or log carries a publish credential, and no audit record or event either; no media server internal path carries a secret. The media VPS is single-purpose with `hidepid=2` (publish secret decision). **Depends on Q-P8:** with the path form, the secret appears in the media server's own logs (an accepted leak surface, ADR 0033 D3); whether "no log" reads "no log outside the media server" waits for the user.
+- **AC-4** The media server asks the API's authorization route (over Tailscale only, A7; the route stays `Anonymous`, protected by the private link, Q4) for every `publish`, `read`, and `playback` action; deny by default. The `api` action (the media server's Control API, which lists live connections and drops them) stays outside the API's authorization, protected by the private network only (Tailscale and isolated networks), each control an item of the deploy checklist (Q-P7; ADR 0033 D4); an `api` request that reaches the route anyway is denied. A `publish` is allowed only when the credential matches an **active** camera of a company not removed, and is mapped to that camera's internal path (`cam/<id>`, which holds no secret, Q1); otherwise denied, with a `publish_rejected` stream event when the credential identifies a camera. A `read` or `playback` is allowed only with a valid viewer token (AC-10) for that camera and action, not expired. The `internal_service` reader (AC-45) is denied while disabled. Tests first: the decision table (A12).
+- **AC-5** (Q7, Q-P2) The accepted video codecs follow the field test: H.264 always, plus H.265 when the camera pushes it and current Chrome, Edge, and Safari decode it (enabled for the whole system after the test); otherwise every camera publishes H.264 at 512 kbps. There is no codec field on the camera: a camera's fallback to H.264 is set in the camera's own panel (its extra stream), and the camera's detail shows which codec arrives. A publish in a codec the system doesn't accept is refused, with a `publish_rejected` event with the codec, and the camera's detail says which codec to configure on the extra stream (text by the designer). The ADR records which outcome the test gave.
+- **AC-6** (Q1, confirmed 2026-11-25; Q-P8) Apart from the one registration or rotation response (AC-1, AC-3), no browser-visible response, URL, or log outside the media server carries a publish credential, and no audit record or event either; no media server internal path carries a secret. With the path form, the secret may appear in the media server's own logs, an accepted leak surface (ADR 0033 D3): the media VPS is single-purpose with `hidepid=2`, and its logs stay local, rotated, and never shipped (publish secret decision).
 - **AC-53** (Q6) Given a camera that sends audio, then the publish is accepted and the media server discards the audio on ingest: it is never recorded nor relayed.
 
 ### Slice 1: status and live view (US-4, US-5)
@@ -73,29 +73,33 @@ Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts a
 - **AC-13** Given a company is a `Farm` or a `GrainMerchant`, then the module serves it (B2). The people at the grain merchant's office watch the farm's camera as members of the farm with `camera:watch`, switching the active company (B3); a camera is never shared with another company.
 - **AC-14** Given an integration key, then it can't reach any camera route, and camera permissions can't be given to a key (B11).
 - **AC-15** No audio is played (B6, Q6).
+- **AC-55** (Q-P3) Given the assistant (Claude, through MCP) on a member's connection, then it may list and read the company's cameras (name, location, Online/Offline status) only when the member has `camera:read`; registering, updating, removing a camera, generating a new key, and asking a viewer token stay closed to it (they show the publish secret or open the video) (ADR 0033 D9).
+- **AC-56** (Q-P12) No response shows the IP a camera connected from, to the owner or anyone: the camera list and detail carry no IP; the IP lives only on the stream events (AC-19).
 
 ### Slice 1: lifecycle and LGPD
 
 - **AC-16** Given a camera is removed (soft), then its credential stops working at once and it leaves the grid; its recordings stay until their retention ends (B15). Given the company is removed, then all its cameras' credentials stop working (as `auth` revokes integration keys on `CompanyRemoved`).
 - **AC-17** Given `CompanyPurged`, then the module deletes the company's cameras, stream events, and recordings on the media server at once (B15). Recordings don't go into the company's data export; the export lists the cameras only (B14).
 - **AC-18** Given `UserPurged`, then nothing of that user stays in the module in plain form: the module keeps no user id; a rotation's change record carries the rotating user as its actor (not in `subject_ids`), and `audit` anonymizes the actor (ADR 0033 D10).
-- **AC-19** Stream events keep the camera's `remote_ip`, as personal data in the audit, deleted with the company (A13). A daily job deletes stream events older than 90 days, keeping each camera's latest (Q5); the retained latest event of a camera has its IP erased once it is older than 90 days, the event itself kept (Q-S1).
+- **AC-19** Stream events keep the camera's `remote_ip`, as personal data, deleted with the company (A13). The IP stays out of the audit records of those events (their change record holds the kind, the reason, and the codec, never the IP), so the event is the only place it lives (Q-P1). A daily job deletes stream events older than 90 days, keeping each camera's latest (Q5); the retained latest event of a camera has its IP erased once it is older than 90 days, the event itself kept (Q-S1).
 
 ### Slice 1: infrastructure (verified in the deploy checklist)
 
 - **AC-20** The media server runs on its own server (Cloud VPS 4: 4 vCPU, 8 GB RAM, 100 GB SSD, Ubuntu 24.04 LTS, São Paulo if available) with Docker Compose and its own Caddy, single-purpose; the API stays on EasyPanel, unchanged apart from its new environment variables (in `app`'s table and the env example) and a Tailscale sidecar container next to it (Q8). Configuration comes from environment variables only; no secret in the repository (A7).
 - **AC-21** The API and the media server talk only over Tailscale, never the open internet: the API's media authorization route and the media server's API, playback, and internal read ports are reachable only on the private link or localhost. Public on the media server: 443/tcp (Caddy), 1935/tcp (RTMP ingest), and the WebRTC UDP port (A7, A11).
 - **AC-22** Nothing runs against production (migrations, configuration on the live servers) before the user's explicit "pode aplicar".
-- **AC-54** (Q9) The media server runs the image `bluenviron/mediamtx:1.21.4-ffmpeg` (GPL FFmpeg as a separate program on our own server), after confirming the build has no `--enable-nonfree`; the ADR states the decision is revisited if the system is ever installed on a customer's server instead of hosted by us. The license gate (AC-47) records this image as the approved exception. **Depends on Q-P10:** ADR 0033 doesn't schedule the gate; if the user defers it from slice 1, this last sentence waits for it and the image check stays manual.
+- **AC-54** (Q9) The media server runs the image `bluenviron/mediamtx:1.21.4-ffmpeg` (GPL FFmpeg as a separate program on our own server), after confirming the build has no `--enable-nonfree`; the ADR states the decision is revisited if the system is ever installed on a customer's server instead of hosted by us. The license gate (AC-47), built in slice 1 (Q-P10), records this image as the approved exception; container images are still checked by hand per version.
 - **AC-44** (groundwork, future detection, item 1) The media server has CPU headroom, and its Compose file leaves room for one more internal service. The ADR documents the expected future load: ~1 vCPU per 1–2 cameras at 1–2 frames per second on CPU.
 - **AC-45** (groundwork, item 2) The media server offers RTSP/RTMP **read** on the internal network interface only. The decision table (AC-4) has an `internal_service` reader principal (a service token plus a source address check), **disabled by default**, with tests: denied when disabled; when enabled, allowed only from the internal network with the token.
 - **AC-46** (groundwork, item 4) Camera, stream-event, and recording logic stay inside `monitoring`, behind interfaces a future detection submodule can depend on. No detection tables, enums, routes, or UI placeholders are created.
-- **AC-47** (groundwork, item 6; A14, G1–G3) GitHub Actions runs a license check over the backend's Rust dependencies (`backend/deny.toml`) and the frontend's (an allow-list like `deny.toml`, anything outside fails until the user approves it; 0BSD allowed), ready to cover a future worker: it **fails** on AGPL, GPL, and SSPL; LGPL and MPL are **reported only**, each new one approved by the user. For now it runs after each push to the deploy branch, as an alert (G1 b); with paying customers, pull requests with a required check (G1 a). Changing the gate files (`.github/`, `backend/deny.toml`) needs the user's approval and a security review.
+- **AC-47** (groundwork, item 6; A14, G1–G3) GitHub Actions runs a license check over the backend's Rust dependencies (`backend/deny.toml`) and the frontend's (an allow-list like `deny.toml`, anything outside fails until the user approves it; 0BSD allowed), ready to cover a future worker: it **fails** on AGPL, GPL, and SSPL; LGPL and MPL only **warn** (Q-P6: the Rust allow-list, which fails on them today, is adjusted so), each new one approved by the user. For now it runs on every push to the production branch `build/first-round`, and to `main` once `main` is the default branch, as an alert (G1 b, Q-P6); with paying customers, pull requests with a required check (G1 a). Built in slice 1, in parallel with the rest, as its own step with its owner and a security review (Q-P10). Changing the gate files (`.github/`, `backend/deny.toml`) needs the user's approval and a security review.
 - **AC-48** (groundwork, item 7) The cameras ADR has a short section "Future: detection" with the target design and the decisions in [Future: AI detection](#future-ai-detection).
 
 ### Slice 2: recording and playback (US-6, US-8)
 
-- **AC-23** Given an Online camera, then the media server records it continuously, on its own disk, in fMP4 segments (**length pending Q-P11**: 1 hour as written, or 10 minutes as ADR 0033 recommends, so deleting segments without motion is finer), deletes the segments without motion (Q7, option ii; how motion is known: the ADR), and deletes each segment older than the camera's `retention_days`: default 7, from 1 to 30, changed by an owner or `camera:update` (B7). Every camera records; there is no switch. Lowering the retention deletes the older segments at the next cleanup, after a confirmation that says so.
+- **AC-23** Given an Online camera, then the media server records it continuously, on its own disk, in 10-minute fMP4 segments (Q-P11); a segment in which a simple analysis on the media server finds no motion (ADR 0033 D12) is kept 24 hours after it was recorded, then deleted (Q7 option ii, Q-P5); and each segment older than the camera's `retention_days` is deleted: default 7, from 1 to 30, changed by an owner or `camera:update` (B7). Every camera records; there is no switch. Lowering the retention deletes the older segments at the next cleanup, after a confirmation that says so.
+- **AC-57** (Q-P9; LGPD: recordings are images of people, and the system may be sold to other companies) The recordings disk of the media server is encrypted at rest (the method, the provider's encrypted storage or LUKS with its key kept off that disk, and its cost: ADR 0033 D12), checked in the deploy checklist before slice 2 goes live.
+- **AC-58** (Q-P4) Recordings live only on the media server's disk and are not backed up: losing that disk loses the recent recordings. The camera's screen or docs never promise a backup.
 - **AC-24** The recordings list is derived from the media server's playback list for the camera and period; segments are never mirrored in the database.
 - **AC-25** Given a user with `camera_recording:read`, when they open a camera's "Gravações", then they see a day/hour timeline of the hours with recording, and play any hour with a playback viewer token, as in AC-10 and AC-12.
 - **AC-49** (groundwork, item 3) Playback accepts a camera and a timestamp and starts at that moment, so a future event can open the recording where it happened; a timestamp without recording (none made, or deleted for having no motion) answers that there is no recording at that time.
@@ -126,7 +130,7 @@ Plus the LGPD reminders (B6): "Coloque uma placa visível na área filmada: Ambi
 
 ## Disk sizing (slice 2)
 
-Per camera: `bit/s × 86 400 × days ÷ 8` bytes, before the motion deletion (which only lowers it).
+Per camera: `bit/s × 86 400 × days ÷ 8` bytes, before the motion deletion (which only lowers it; the last 24 hours are always kept whole, Q-P5).
 
 | Extra stream | Per day | 7 days | 30 days |
 |---|---|---|---|
@@ -136,7 +140,7 @@ The media server starts with 100 GB SSD, so ~80 GB usable at the 80% mark: about
 
 ## Decisions
 
-Answered by the user on 2026-11-23 and 2026-11-24 ([decisions](../../delivery/decisions.md)).
+Answered by the user on 2026-11-23, 2026-11-24, and 2026-11-25 ([decisions](../../delivery/decisions.md)).
 
 ### A. The request against this repository
 
@@ -154,14 +158,14 @@ Answered by the user on 2026-11-23 and 2026-11-24 ([decisions](../../delivery/de
 | A10 | Short-lived signed tokens or URLs for HLS playlists and segments, so segment fetches don't reach the API's request audit; the viewing-session start is audited through the API; no route is left out of the audit |
 | A11 | The authorization route is reachable only from the media server over Tailscale; how and its audit: the ADR |
 | A12 | The decision-table tests and the isolation tests are written with slice 1, an explicit exception to "end-to-end tests later" |
-| A13 | `remote_ip` kept on stream events, personal data in the audit, deleted with the company (and by Q5, Q-S1) |
+| A13 | `remote_ip` kept on stream events, personal data, deleted with the company (and by Q5, Q-S1); kept out of the audit records (Q-P1) |
 | A14 | GitHub Actions license gate, set up by the Software Architect; fails on AGPL, GPL, SSPL; LGPL and MPL report only, each new one approved by the user (when it runs: G1) |
 
 ### B. Business rules
 
 | # | Decision |
 |---|---|
-| B1 | Permissions `camera:create`, `camera:read` (grid, status, detail), `camera:update` (name, location, retention, codec fallback (depends on Q-P2), alert settings, a new key), `camera:delete`, `camera:watch` (live), `camera_recording:read` (playback). Owners have all; `Restricted` members those granted |
+| B1 | Permissions `camera:create`, `camera:read` (grid, status, detail), `camera:update` (name, location, retention, alert settings, a new key; no codec field, Q-P2), `camera:delete`, `camera:watch` (live), `camera_recording:read` (playback). Owners have all; `Restricted` members those granted |
 | B2 | `COMPANY_KINDS`: `Farm`, `GrainMerchant` |
 | B3 | Watching another company's camera = being its member with `camera:watch`; no sharing between companies |
 | B4 | `location`: optional, up to 100 characters |
@@ -196,11 +200,30 @@ Answered by the user on 2026-11-23 and 2026-11-24 ([decisions](../../delivery/de
 | G2 | (a) a frontend allow-list like `deny.toml`; anything outside fails until the user approves it |
 | G3 | (a) 0BSD allowed in the frontend |
 
+### D. ADR 0033's questions (2026-11-25)
+
+The questions are in [0033, Questions for the user](../../adr/0033-live-cameras-media.md).
+
+| # | Decision |
+|---|---|
+| Q-P1 | The camera's IP stays out of the audit records of the stream events; it lives only on the event, 90 days (AC-19) |
+| Q-P2 | No codec field: the H.264 fallback is set in the camera's own panel; the system accepts H.264, plus H.265 when enabled, and shows which arrives (AC-5, B1) |
+| Q-P3 | The assistant may list and read cameras, with the member's `camera:read`; everything else closed (AC-55) |
+| Q-P4 | Recordings only on the media server's disk, no backup (AC-58) |
+| Q-P5 | **Changed:** segments without motion are kept 24 h before deletion (AC-23); motion from a simple analysis on the media server (ADR 0033 D12) |
+| Q-P6 | The license gate runs on every push to `build/first-round`, and to `main` once it is the default branch; MPL and LGPL warn only (AC-47) |
+| Q-P7 | The media server's Control API stays outside the API's authorization, protected by the private network, with the deploy checks (AC-4) |
+| Q-P8 | AC-6 reads "no log outside the media server" |
+| Q-P9 | **Changed:** the recordings disk is encrypted (LGPD for the employees filmed; the system may be sold to other companies) (AC-57) |
+| Q-P10 | The license gate is built in slice 1, in parallel (AC-47, AC-54) |
+| Q-P11 | 10-minute segments (AC-23) |
+| Q-P12 | The owner doesn't see the camera's IP; the phrase is removed from the ADR (AC-56) |
+| Q1 | Confirmed: the URL with the publish secret is shown only at registration and on key rotation (AC-1, AC-3, AC-6) |
+
 ### Still open
 
-- **Q-D1 The disk estimate's warning (AC-51).** The user said the system "warns the admin" when a new camera or a retention change would pass ~80%. Read here as the platform's operator (B12), with the camera still saved. Also show the person registering or changing it a notice ("O disco de gravações está quase cheio; avise o suporte.")? Recommendation: yes, a notice, never blocking.
-- **A9 / Q7** wait for the user's field test.
-- **ADR 0033's questions for the user, Q-P1 to Q-P12 and the Q1 read-back** ([0033, Questions for the user](../../adr/0033-live-cameras-media.md)). Those that change a criterion here: Q-P2 (AC-5, B1), Q-P7 (AC-4), Q-P8 (AC-6), Q-P10 (AC-54), Q-P11 (AC-23). Q-P3 holds the assistant's classification (it replaces this spec's former Q-A1).
+- **Q-D1 The disk estimate's warning (AC-51).** The user said the system "warns the admin" when a new camera or a retention change would pass ~80%. Read here as the platform's operator (B12), with the camera still saved. Also show the person registering or changing it a notice ("O disco de gravações está quase cheio; avise o suporte.")? Recommendation: yes, a notice, never blocking. Needed before slice 2.
+- **A9 / Q7** wait for the user's field test (a check before go-live).
 
 ## Future: AI detection
 
@@ -214,10 +237,10 @@ Not in this project (request v3). The user intends to add automatic event detect
 
 ## Out of scope
 
-PTZ control, AI or object detection (future, see [Future: AI detection](#future-ai-detection); only the groundwork AC-44 to AC-50 is in scope), face recognition or person identification, two-way audio, a mobile app, transcoding, scaling over several media servers, playing or recording audio, alerts by e-mail or any channel other than WhatsApp, a notification center in the app, sharing a camera with another company, a view-session table, mirroring recordings in the database, recordings in the data export, GPS trackers (a future feature; `monitoring` leaves room for them).
+PTZ control, AI or object detection (future, see [Future: AI detection](#future-ai-detection); only the groundwork AC-44 to AC-50 is in scope), face recognition or person identification, two-way audio, a mobile app, transcoding, scaling over several media servers, playing or recording audio, alerts by e-mail or any channel other than WhatsApp, a notification center in the app, sharing a camera with another company, a view-session table, mirroring recordings in the database, recordings in the data export, a backup of the recordings (Q-P4), a per-camera codec setting (Q-P2), showing a camera's connection IP (Q-P12), GPS trackers (a future feature; `monitoring` leaves room for them).
 
 ## Needs for other roles
 
-- **Software Architect (the cameras ADR, before any code):** MediaMTX 1.21.4-ffmpeg (Q9); credential placement after the A9 test, the query form by default; the codec outcome of the field test and the per-camera fallback (Q7); how motion is known for the segment deletion (Q7); audio discarded on ingest (Q6); the viewer token (format, 15-minute live session, how the media server checks it, HLS segments); the Tailscale sidecar and the authorization route (A11, Q4, Q8); stream events from hooks vs polling, their 90-day job and the IP erasure (Q5, Q-S1); retention per camera over media artifact kinds; the disk estimate's bitrate (AC-51) and the operator alert job (AC-52); the media server's Compose and Caddy; the license gate (A14, G1–G3); the assistant classification (ADR 0033 Q-P3); the route contracts; AC-44 to AC-50; the section "Future: detection".
+- **Software Architect (the cameras ADR, before any code):** MediaMTX 1.21.4-ffmpeg (Q9); credential placement after the A9 test, the query form by default; the codec outcome of the field test (Q7; the fallback in the camera's panel, Q-P2); how motion is known for the segment deletion and the 24-hour hold (Q7, Q-P5); the recordings disk's encryption (Q-P9); audio discarded on ingest (Q6); the viewer token (format, 15-minute live session, how the media server checks it, HLS segments); the Tailscale sidecar and the authorization route (A11, Q4, Q8); stream events from hooks vs polling, their 90-day job and the IP erasure (Q5, Q-S1); retention per camera over media artifact kinds; the disk estimate's bitrate (AC-51) and the operator alert job (AC-52); the media server's Compose and Caddy; the license gate (A14, G1–G3, Q-P6, Q-P10); the assistant classification (Q-P3); the route contracts; AC-44 to AC-50; the section "Future: detection".
 - **Database Architect:** the `monitoring` schema, append-only stream events without `REVOKE` (A5).
-- **ux-ui-designer:** `/cameras` grid, camera detail (Ao vivo, Gravações, Configuração), the registration form with the URL shown once and the checklist with the LGPD reminders, the codec message and fallback setting, the player's states, the retention and alert settings, the disk notice (Q-D1). The farm's menu (#58) shows "Câmeras" too.
+- **ux-ui-designer:** `/cameras` grid, camera detail (Ao vivo, Gravações, Configuração), the registration form with the URL shown once and the checklist with the LGPD reminders, the codec message (no codec setting, Q-P2), the player's states, the retention and alert settings, the disk notice (Q-D1). The farm's menu (#58) shows "Câmeras" too.
