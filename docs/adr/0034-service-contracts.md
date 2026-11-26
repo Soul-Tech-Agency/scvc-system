@@ -10,6 +10,7 @@
 - **Delta 7 (2026-11-25, re-checks of Delta 6):** Code Review (changes requested, medium): M1 (in ADR 0033), M2 (D13.8 validated on the merged contract), M3 (`assistant_scope.rs` owned by #85's S1-U), L1 (D13.6), L4 (D14 tests), L5 (S1-C's base). QA [Security] (approved with changes, low): L4 (new question #84 Q-9), I1 (assistant previews). DBA (approved): DB-1 (as M2), DB-2 (`service_contracts_open_client_idx`), DB-3 (suggested-number retries), DB-4 (`NOT NULL`, named `CHECK`s). Each is marked where it lands. Documentation catching up: S1-F already started with these findings in its brief.
 - **Delta 8 (later 2026-11-25, the user's answers to Q-3.1 and Q-9):** Q-3.1: the receiving capacity's answer and panel list the service clients left out (D14, new field `service_clients`, S1-C now also owns `openapi.json` after S1-A); Q-9 (c): "Isenta até" at most `delivery_until` + 1 year, and always visible (D13.8, D10). **Re-check:** Code Review on D14 and D13.8; QA [Security] on D14's new field; the DBA on the new `CHECK`.
 - **Delta 9 (2026-11-25, QA [Security] re-check of Delta 8, approved with low notes):** L4 the waiver `CHECK` names as built on `agent/s84f` (D10, D13.8); I1 D14's partner-name call and isolation test.
+- **Delta 10 (2026-11-26, the user's answer on a negative moisture):** a **negative** measured moisture is treated like one above 100: `ticket_moisture_ambiguous`, not billable on the drying line, flagged for correction at the scale (D3). Exactly 0 and exactly 100 are accepted. Rejected: accepting it with the points floored to 0. **For `backend-dev`:** on `agent/s84f` the check is in `backend/crates/finance/src/…/tickets.rs` (around line 95), which today refuses two moisture discounts and a value above 100 on a `per_sack_per_moisture_point` line; it adds `< 0` to the same refusal, with tests for -0.001, 0, 100 and 100.001. **Re-check:** Code Review on D3.
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
 **User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), and #84 Q-1..Q-7 (2026-11-25; code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1), recorded in `docs/delivery/decisions.md`. Q-3.1 and Q-9 (later 2026-11-25, Delta 8). None open.
@@ -91,7 +92,8 @@ A foreign ticket, linked or not, and a nonexistent id give **identical 422 bodie
 - exactly one value in `moisture_values` is the measured moisture;
 - none: `ticket_without_moisture`;
 - more than one marked discount carrying a value: `ticket_moisture_ambiguous` (#84 Q-2, decided 2026-11-25: several moisture codes per scale stay allowed; the ticket isn't billed on the drying line until the marks or the ticket are fixed);
-- above 100: `ticket_moisture_ambiguous` too (#84 Q-7, decided 2026-11-25: not billable on the drying line, flagged for correction at the scale; `measured_value` has no upper bound, DBA).
+- above 100: `ticket_moisture_ambiguous` too (#84 Q-7, decided 2026-11-25: not billable on the drying line, flagged for correction at the scale; `measured_value` has no upper bound, DBA);
+- below 0: `ticket_moisture_ambiguous` too, like above 100 (Delta 10, decided 2026-11-26; `measured_value` has no lower bound either). Exactly 0 and exactly 100 are accepted.
 - These checks apply only on a `per_sack_per_moisture_point` line, as `ticket_without_moisture`.
 
 **Changed after billing** (S10, AC-17). It applies only to billed tickets, computed on read: the query no longer returns the ticket, or it isn't `posted`, or its basis weight differs from the item's. An unbilled ticket in that state is `ticket_not_linkable` (AC-17).
@@ -307,7 +309,7 @@ Every route takes the `Actor`, checks the permission first, filters by `actor.co
 
 **Error codes.** Texts come from `ux-ui-designer`, approved by the user.
 - **422:**
-  - per ticket, with `error.ticket_id`: `ticket_not_linkable`, `ticket_not_linked` (new), `ticket_already_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous` (#84 Q-2 and Q-7);
+  - per ticket, with `error.ticket_id`: `ticket_not_linkable`, `ticket_not_linked` (new), `ticket_already_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous` (#84 Q-2 and Q-7, and a negative moisture, Delta 10);
   - `service_contract_billed`, `service_contract_in_use` (also the partner or product change of D1), `service_contract_closed`, `service_contract_open` (reopen of a contract not closed, D13.7), `statement_reversed` (new), `title_has_settlements`;
   - `invalid` with `field`.
 - **409:** `statement_changed`, `service_contract_number_in_use`, `conflict`.
@@ -592,7 +594,7 @@ The user answered #84 Q-1..Q-7 (record: `docs/delivery/decisions.md`, "User deci
 - **Q-4** the assistant follows the purchase and sale contract rules (D7, D9, D13.6).
 - **Q-5 (b)** "Reabrir contrato", recording who reopened (D13.7).
 - **Q-6 (b)** the waiver's own end date "Isenta até", starting equal to the period end, not tied to the contract being open (D6, D13.8, migration 1).
-- **Q-7** a moisture above 100 makes the ticket not billable on the drying line, flagged for correction at the scale (D3).
+- **Q-7** a moisture above 100 makes the ticket not billable on the drying line, flagged for correction at the scale (D3). A negative moisture was added on 2026-11-26 (below).
 - **Q-8** (not this ADR's) NFS-e is a backlog idea, high priority; the PO records it.
 
 ## Answered later on 2026-11-25
@@ -601,6 +603,10 @@ The user answered #84 Q-1..Q-7 (record: `docs/delivery/decisions.md`, "User deci
 - **#84 Q-9 (c)** "Isenta até" at most 1 year after the end of the service period, and "Isenta até {data}" always visible on the list and the contract, also when closed (D13.8, D10).
 
 Record: `docs/delivery/decisions.md`, "User decisions (2026-11-25), Funrural withholding competence …, #84 Q-3.1 and Q-9".
+
+## Answered 2026-11-26
+
+- **Negative moisture** (Delta 10): treated like a moisture above 100, `ticket_moisture_ambiguous`, not billable on the drying line, flagged for correction at the scale (D3). 0 and 100 accepted. Rejected: accepting it with the points floored to 0.
 
 ## Questions for the user
 
@@ -638,7 +644,7 @@ Doc changes Delta 1 needs (the PO owns these files; cdad0afb aligned them with t
   - `search_service_tickets` takes `after` and `limit` and returns only `posted` tickets, replacing the 1 000-row cap;
   - both queries filter every joined table by `company_id`;
   - S1-W checks these rows, and the PO owns them.
-- **Spec AC-12:** `ticket_moisture_ambiguous` for two marks (#84 Q-2) and for a moisture above 100 (#84 Q-7), both decided. The DBA raised the value's missing upper bound.
+- **Spec AC-12:** `ticket_moisture_ambiguous` for two marks (#84 Q-2), for a moisture above 100 (#84 Q-7) and for a negative moisture (Delta 10, 2026-11-26), all decided. The DBA raised the value's missing upper bound. **Delta 10:** `finance/docs/service-contracts.md` (Moisture, the 422 list) adds the negative value, and its provisional text for `ticket_moisture_ambiguous` ("o valor passa de 100%") should cover it, e.g. "o valor está fora de 0 a 100%" (texts by `ux-ui-designer`, approved by the user).
 - **AC-24 / authorization:** service permissions show ticket weights and moisture without `ticket:read`, same company (security I4).
 - **AC-28:** the read-only query's rules of D11 (security I3).
 - **Delta 3 (D13):**
