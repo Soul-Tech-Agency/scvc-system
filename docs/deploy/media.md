@@ -8,7 +8,7 @@ Guia do servidor de vídeo das câmeras (ADR 0033). As câmeras das fazendas e d
 
 | Serviço | O que é | Exposto? |
 |---|---|---|
-| `mediamtx` | MediaMTX 1.21.4 com FFmpeg (imagem `bluenviron/mediamtx:1.21.4-ffmpeg`, fixada por digest). Recebe o RTMP das câmeras, tira o áudio (cópia só do vídeo, sem recompressão, de `in/<câmera>` para `cam/<câmera>`) e entrega WebRTC e HLS | 1935/tcp (RTMP, só IPv4) e 8189/udp (WebRTC) na internet; 9997 (API de controle) só no endereço Tailscale do servidor; 8554, 8888 e 8889 só na rede interna do Docker |
+| `mediamtx` | MediaMTX 1.21.4 com FFmpeg (imagem `bluenviron/mediamtx:1.21.4-ffmpeg`, fixada por digest). Recebe o RTMP das câmeras, tira o áudio (cópia só do vídeo, sem recompressão, de `in/<câmera>` para `cam/<câmera>`) e entrega WebRTC e HLS | 1935/tcp (RTMP, só IPv4) e 8189/udp (WebRTC, só IPv4) na internet; 9997 (API de controle) só no endereço Tailscale do servidor; 8554, 8888 e 8889 só na rede interna do Docker |
 | `caddy` | HTTPS automático em `media.<domínio>`; só repassa `/cam/<câmera>/whep` (e as sessões WHEP) e os arquivos HLS de `/cam/<câmera>/`; o resto é 404 | 80 e 443/tcp |
 
 Na rede interna do Docker (`media`, faixa `172.30.10.0/24`) ficam **só** `mediamtx` e `caddy`. A API de controle do MediaMTX (9997) não tem senha própria (a API do sistema é a única que a usa, protegida pela rede): **antes de qualquer outro serviço entrar nessa rede** (o detector futuro, por exemplo), o ADR 0033 D4 ("What the exclusion risks") é cumprido primeiro. O espaço do `detector` no compose fica comentado até lá.
@@ -44,11 +44,20 @@ Na rede interna do Docker (`media`, faixa `172.30.10.0/24`) ficam **só** `media
 
 ## Firewall
 
-- `ufw` permite só SSH, 80/tcp, 443/tcp, 1935/tcp e 8189/udp:
+- **SSH só com chave.** Antes de tudo, instale a sua chave pública (`ssh-copy-id <administrador>@<servidor>`) e confirme que entra com ela numa **segunda** sessão: com a senha desligada, quem não tem a chave fica de fora. Se isso acontecer, o caminho de volta é o console do provedor da VPS. Depois, crie `/etc/ssh/sshd_config.d/10-scvc.conf`:
+
+  ```
+  PasswordAuthentication no
+  KbdInteractiveAuthentication no
+  PermitRootLogin no
+  ```
+
+  e `sudo systemctl reload ssh`. Teste de novo, numa sessão nova, antes de fechar a atual. O administrador entra com a chave e usa `sudo`. Não use o SSH do Tailscale: ele exigiria uma regra na política chegando a `tag:media`, o que a política acima proíbe.
+- `ufw` deixa entrar só SSH (com limite de tentativas), 80/tcp, 443/tcp, 1935/tcp e 8189/udp:
 
   ```sh
   sudo ufw default deny incoming
-  sudo ufw allow OpenSSH
+  sudo ufw limit OpenSSH
   sudo ufw allow 80/tcp
   sudo ufw allow 443/tcp
   sudo ufw allow 1935/tcp
@@ -56,7 +65,7 @@ Na rede interna do Docker (`media`, faixa `172.30.10.0/24`) ficam **só** `media
   sudo ufw enable
   ```
 
-- O Docker passa por cima do `ufw` nas portas publicadas, por isso o próprio compose é o controle: 1935 só em IPv4 (`0.0.0.0:1935`) e 9997 só no endereço Tailscale. Não habilite IPv6 na 1935 sem refazer o limite abaixo para IPv6 (por /64): é uma mudança à parte, que volta ao ADR.
+- O Docker passa por cima do `ufw` nas portas publicadas, por isso o próprio compose é o controle: 1935 e 8189 só em IPv4 (`0.0.0.0:1935`, `0.0.0.0:8189`) e 9997 só no endereço Tailscale. Não habilite IPv6 na 1935 sem refazer o limite abaixo para IPv6 (por /64): é uma mudança à parte, que volta ao ADR.
 - **Limite por origem na 1935** (cadeia `DOCKER-USER`). As câmeras de uma fazenda saem todas pelo mesmo endereço da Starlink, então o limite é **por local, não por câmera**: `C = 2 × câmeras do maior local` conexões simultâneas por endereço e `R = 6 × câmeras do maior local` conexões novas por minuto. Outro valor só com o motivo registrado na tabela abaixo.
 
   ```sh
@@ -75,8 +84,19 @@ Na rede interna do Docker (`media`, faixa `172.30.10.0/24`) ficam **só** `media
 
 ## Logs
 
-- Todos os serviços usam o driver `local` do Docker com tamanho e número de arquivos limitados (`MEDIA_LOG_MAX_SIZE`, `MEDIA_LOG_MAX_FILE`; padrão 20 MB × 5 por contêiner). A linha mais antiga tem de ter menos de 90 dias.
-- journald guarda no máximo 90 dias: `/etc/systemd/journald.conf.d/retencao.conf` com `[Journal]` e `MaxRetentionSec=90d`, depois `sudo systemctl restart systemd-journald`.
+- A linha mais antiga tem de ter menos de 90 dias (a retenção dos eventos das câmeras). Por isso os serviços usam o driver `journald` do Docker (cada linha marcada com o nome do contêiner; `docker compose logs` continua funcionando), e o journald do servidor é a única retenção, dos contêineres e do sistema.
+- Instale os arquivos de `deploy/media/host/` (uma vez, e de novo quando mudarem no repositório):
+
+  ```sh
+  sudo install -d /etc/systemd/journald.conf.d
+  sudo install -m 0644 host/journald.conf.d/scvc-retention.conf /etc/systemd/journald.conf.d/
+  sudo install -m 0644 host/scvc-journal-vacuum.service host/scvc-journal-vacuum.timer /etc/systemd/system/
+  sudo systemctl restart systemd-journald
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now scvc-journal-vacuum.timer
+  ```
+
+  O journald guarda em disco (`Storage=persistent`), cada arquivo cobre no máximo um dia (`MaxFileSec=1day`), nada passa de 88 dias (`MaxRetentionSec=88d`) e o total fica em até 5 GB (`SystemMaxUse=5G`; pode apagar antes, nunca depois). O timer roda todo dia (`Persistent=true`: também ao ligar, se perdeu a hora) `journalctl --rotate --vacuum-time=88d`, então a linha mais antiga que sobra tem menos de 90 dias, mesmo num dia sem nenhum log.
 - Os logs ficam só no servidor, nunca são enviados para fora e são tratados como segredo: os do MediaMTX podem ter a chave das câmeras que usam a forma com a chave no caminho, e os dois têm IPs de câmeras e de quem assiste. O Caddy apaga dos logs a query inteira (onde vai a autorização de quem assiste) e os cabeçalhos `Authorization` e `Cookie`.
 
 ## Subir
@@ -118,7 +138,7 @@ Com câmeras de teste e com o "pode aplicar" do responsável; marque cada item. 
 - [ ] **Ordem do EasyPanel:** a `api` já estava em `172.31.255.2` na rede `media-link` antes de qualquer `MEDIA_*` ser preenchida ([easypanel.md](easypanel.md), "Câmeras").
 - [ ] **Relógios:** NTP sincronizado aqui e no servidor do EasyPanel.
 - [ ] **1935:** `docker port scvc-mediamtx` mostra 1935 só em `0.0.0.0`; de um endereço IPv6, a 1935 não responde.
-- [ ] **Portas da internet** (`nmap` de fora): só 80, 443/tcp, 1935/tcp e 8189/udp respondem; 8888, 8889, 8554, 9996 e 9997 não. O servidor do EasyPanel continua sem porta publicada e sem domínio para a 8082.
+- [ ] **Portas da internet** (`nmap` de fora): só 22 (com limite de tentativas e só com chave: um login com senha é recusado), 80, 443/tcp, 1935/tcp e 8189/udp respondem; a 8189 não responde em IPv6 (`docker port scvc-mediamtx` mostra só `0.0.0.0`); 8888, 8889, 8554, 9996 e 9997 não. O servidor do EasyPanel continua sem porta publicada e sem domínio para a 8082.
 - [ ] **Rede privada:** a API alcança a 9997; o MediaMTX alcança `/internal/media/auth`; uma chamada sem a senha recebe 401. Política sem `*:*`; de um aparelho sem tag, 9996 e 9997 não respondem.
 - [ ] **Nome:** de dentro do `mediamtx`, o nome de `MEDIA_API_AUTH_HOST` resolve para `100.64.0.0/10` (ou é o IP).
 - [ ] **Rede do Docker:** só `caddy` e `mediamtx` na rede `media` (`docker network inspect scvc-media_media`), e o Caddy não tem rota para 9996/9997.
@@ -132,6 +152,6 @@ Com câmeras de teste e com o "pode aplicar" do responsável; marque cada item. 
 - [ ] **Processos:** `hidepid=2` ativo; só este compose, o Tailscale e o sistema no servidor; nenhum usuário além do administrador.
 - [ ] **Limite da 1935:** N câmeras de teste (o número do maior local) atrás de um mesmo endereço conectam, e reconectam depois de uma queda simulada (cortar e voltar a internet) e depois de um `docker compose up -d` desta pilha; desse endereço, conexões além de `C` e conexões novas além de `R` por minuto são descartadas; valores na tabela de "Firewall".
 - [ ] **Configuração do MediaMTX:** `hlsCDNSecret` vazio na configuração em uso (`/v3/config/global/get`, pela API de controle).
-- [ ] **Logs:** os dois serviços no driver `local` com `max-size`/`max-file`; journald com `MaxRetentionSec=90d`; uma linha de acesso do Caddy de um pedido HLS não tem `vt` nem query nenhuma.
+- [ ] **Logs:** os dois serviços no driver `journald` (`docker inspect -f '{{.HostConfig.LogConfig.Type}}' scvc-mediamtx scvc-media-caddy`); `systemd-analyze cat-config systemd/journald.conf` mostra os valores de `scvc-retention.conf`; `systemctl list-timers scvc-journal-vacuum.timer` mostra o timer ativo; depois que ele rodar, `journalctl -o short-iso --no-pager | head -1` não mostra nenhuma entrada com mais de 90 dias; uma linha de acesso do Caddy de um pedido HLS não tem `vt` nem query nenhuma.
 - [ ] **Imagens:** `mediamtx` e `caddy` fixadas por digest em `deploy/media/docker-compose.yml`.
 - [ ] **FFmpeg:** `-buildconf` da imagem fixada sem `--enable-nonfree`, registrado em `backend/crates/monitoring/docs/media-server.md`.

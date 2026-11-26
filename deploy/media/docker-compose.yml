@@ -1,7 +1,7 @@
 # SCVC media stack for the media VPS (ADR 0033 D1, D2, D15). Run with the values of deploy/media/.env (copy of env.example,
 # filled on the VPS, never committed): docker compose up -d. Guide: docs/deploy/media.md.
-# Published: 80 and 443 (Caddy), 1935/tcp on IPv4 only, 8189/udp (WebRTC), and 9997 (Control API) bound to the host's
-# Tailscale address only. 8554, 8888 and 8889 stay on the media network: Caddy is the only way in from the browser.
+# Published: 80 and 443 (Caddy), 1935/tcp and 8189/udp (WebRTC) on IPv4 only, and 9997 (Control API) bound to the host's
+# Tailscale address only. Logs go to the host's journald (retention in deploy/media/host/). 8554, 8888 and 8889 stay on the media network: Caddy is the only way in from the browser.
 # Only mediamtx and caddy are on the media network. Before any other service joins it, ADR 0033 D4 ("What the exclusion
 # risks") is done first.
 name: scvc-media
@@ -17,10 +17,9 @@ x-hardening: &hardening
 
 x-logging: &logging
   logging:
-    driver: local
+    driver: journald
     options:
-      max-size: ${MEDIA_LOG_MAX_SIZE:-20m}
-      max-file: ${MEDIA_LOG_MAX_FILE:-5}
+      tag: "{{.Name}}"
 
 services:
   mediamtx:
@@ -37,7 +36,7 @@ services:
       - ./mediamtx.yml:/mediamtx.yml:ro
     ports:
       - "0.0.0.0:1935:1935"
-      - "8189:8189/udp"
+      - "0.0.0.0:8189:8189/udp"
       - "${MEDIA_TAILSCALE_IP:?set MEDIA_TAILSCALE_IP (the media VPS's Tailscale address, 100.x.y.z)}:9997:9997"
     networks:
       - media
