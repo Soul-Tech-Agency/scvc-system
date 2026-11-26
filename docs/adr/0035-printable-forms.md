@@ -1,0 +1,437 @@
+# ADR 0035: Printable forms: Typst engine, user-built block templates, issued-form record
+
+**Status:** **accepted (user approval 2026-11-26)**, revision 7 (at b24fe489), together with spec #87 v5. Database Architect, QA [Security] and Code Reviewer approved it (revision 6, plus revision 7's final DBA review). Not built.
+- **Revision 7 (2026-11-26, night), the user's answers and spec v5:** (amended for AC-50: `issued_forms.template_name` stores the name at issue; reprint file names, the issued list and the export read it, D5, D12, D13.) U-a (a) the only draft of a never-published template can't be discarded (D5, D12); U-b (a) `PATCH /printable-forms/templates/{id}` renames a template, also the way out of the reactivate conflict (D5, D12, D13); U-c (a) the 50 template logos per company kept, with a picker served by the new `GET /printable-forms/logos` (D5, D12); spec v5's cap message, `payload_too_large` (413), and an issue's lock-wait timeout answered with the spec's `render_busy` instead of a new `busy` text (D12).
+- **Revision 6 (2026-11-26, evening), round 2 of the reviews folded:** the issued-forms CSV carries `id`, issuer id and `field_values` (CR-N1, D13); a foreign or unknown `logo_id` is a hard 422 everywhere, previews included (CR-N2, Sec-N5, D4); line feeds allowed in text-box values only (CR-N3, D4); `lock_timeout` aligned with the bounded hold and its expiry answered 503 `busy` (CR-N4, D12); export folder suffix from the UUID's random tail (Sec-N1, D13); PNG chunks kept by allow-list (Sec-N2, D10); print rendition built under a render slot with bounded memory, resize/encoder crates pinned (Sec-N3, DBA, D10); `LIKE` escaping (Sec-N4, D5); `definition ? 'format'`, `copied_from_id` frozen except to `NULL`, the permit-while-waiting note (DBA lows, D5, D8); font coverage of system-list labels noted for the PO (CR-N5). U-a and U-b stay pending.
+- **Revision 5 (2026-11-26, evening), the three reviews folded** (Code Reviewer, QA [Security] "approve with changes", Database Architect "changes requested"): schema hardened with the company in every key and FK, the trigger semantics, `name_key`, `field_values`, `file_id`, no trigram (D5); issue transaction ordering, locks and timeouts (D12); every limit a hard 422 before any compile, body limits, preview budget, `comemo` eviction (D4, D8, D10); logos loaded by company, metadata stripped, decoded once, print rendition (D6, D10, D14); actor rules for assistants and integration keys (D12); kernel error-details change named (D12); export paths unique by construction (D13); public queries and their owners named (D6); `copy` takes a name; the duplicate answer splits `dropped`; engine upgrade re-checks published templates (D1); characters outside the fonts refused (D4). Two items are the user's: U-a (discard the only draft) and U-b (rename). Spec-side items are listed in "For the PO".
+- **Revision 4 (2026-11-26, afternoon), the user's answers folded:** Q-A3 (a), owner or `company:update` sets the company logo (D14); Q-PO-17 (a), `logo.source = none` kept; **Q-PO-18 and Q-A4 (a): a fixed list whose options don't fit one line of its cell (field row) or column (table) is refused at publish on that block**, so every row keeps the grid's height (rev 3 wrapped field-row options; D2, D3, D4 changed); **Q-PO-19 (a): a required table column must be filled in every filled row**, the table may stay empty (D2, D11); the company-logo rule (a later logo change reaches previews, later issues and the blank print without a new version; issued PDFs never change) confirmed.
+- **Revision 3 (2026-11-26, ~12:45 CET), the user's answers folded:** Q-A1 (a) and Q-A2 (a); **Q-PO-9 changed to a company default logo, optionally overridden per template** (the company logo in `party`, D14; the header's `logo` source, D2; the logo resolved at render, D3); Q-PO-10 limits approved as initial values and kept as constants changeable without a new ADR (D2); Q-PO-1, 4, 5, 7, 11..15 decided (a).
+- **Revision 2 (2026-11-26), scope change by the user:** users build their own forms with a block-based builder; templates belong to a company and are stored in the database; no pre-built template in this delivery. A **template definition (blocks as JSON, per version)** read by **one generic renderer** replaced revision 1's one `.typ` per template. Kept from revision 1: D1 engine (Typst, the user's Q-4 (a)), the issued-form record with the stored PDF, gap-free numbering, one page with per-field overflow, determinism.
+- **Revision 1 (2026-11-26):** folded spec v1's dose/L. BOMBA rules; superseded by v2's generic computed column (D11).
+- **License constraint (decisions 2026-11-23):** no AGPL/GPL/SSPL code without the user's approval; MPL/LGPL need approval. The engine adds no license outside `backend/deny.toml`'s allow-list (measured, D1).
+
+**Spec:** `docs/product/features/printable-forms.md` v5 (backlog #87, `agent/fa-po` @ 3f66f111, 49 AC, D-1..D-32, U-a..U-c), cited as AC-n.
+**Source:** `inbox/specs/ficha-aplicacao/request.md`, the user's scope change and answers of 2026-11-26 (relayed by the Maestro); the reviews of revision 4 (Code Reviewer, QA [Security], Database Architect).
+**Reference files:** `docs/product/features/printable-forms/` (`ficha-aplicacao-talhao-a.pdf` filled, `ficha-aplicacao-tratorista.pdf` blank, `logo-scvc.png`); measured layout `docs/adr/0035-printable-forms-reference-layout.txt`.
+**Related:** kernel File storage (`backend/crates/shared_kernel/docs/file-storage.md`, #33); kernel errors (`backend/crates/shared_kernel/docs/errors-and-http.md`); `party` companies (`backend/crates/party/docs/companies-and-members.md`, `company-purge.md`, `integration.md`); `backend/docs/production-data.md`, `authorization.md`, `gateways-and-audit.md`; `backend/app/docs/middleware.md`; `fiscal`'s DANFE (`krilla` 0.8); backlog #67 (contract print, the next consumer of the engine and of the company logo); ADR 0033 A14 (license gate).
+**Contract fragment:** `docs/adr/0035-printable-forms.openapi.yaml`.
+
+## Context
+
+- **The reference PDF** (ReportLab, A4 595.28 × 841.89 pt, one page) uses **DejaVu Sans** Regular, Bold and Oblique, embedded, one PNG logo (306 × 374 px), and the colors (RGB): green `31,107,58`, band fill `241,247,242`, body `17,17,17`, caption `85,85,85`, grid `122,122,122`, light rule `176,176,176`, **filled values `26,58,138`**. Labels bold 10.5 pt, captions 6.5 pt, values 11 pt (fields) and 10.5 pt (table).
+- **Its geometry is a grid** (measured, reference-layout file): left margin 36 pt and content width 523.28 pt; field rows every **26 pt**; 2 columns start at x = 36 and 307.6, 3 columns at 36, 217.1, 398.2, i.e. equal columns with a **20 pt gutter**; table rows every **23 pt**; title right-aligned at the right margin. A generic block layout with these metrics reproduces it (D3, AC-45).
+- **No template engine exists.** `fiscal`'s DANFE is ~1,000 lines of hand-placed `krilla` code.
+- **No company has a logo today.** `party.companies` holds name, document, kind, `assistant_enabled`; `company:update` changes only the name.
+- **File storage** keeps company files at `<module>/<company_id>/<file_id>`, served only through the API (PDF as `attachment`), deleted by `delete_prefix` on `CompanyPurged`.
+- **The server is shared** (12 vCPU, EasyPanel; one API container, `debian:bookworm-slim`, no fonts). Production runs PostgreSQL 16.
+
+## Decision drivers
+
+1. The recreated Ficha matches the reference (AC-45, Q-PO-15 (a)).
+2. Preview = paper, in the builder and when filling (AC-21, AC-23).
+3. One page always, with the offending block or field named (AC-22, AC-27).
+4. A template is **user data**: it can never become code, nor unbounded work (D10).
+5. Issued forms never change; a template edit or a logo change never touches them (D-3, D-7, Q-PO-9).
+6. Determinism, embedded fonts, no new container, licenses inside `deny.toml`.
+7. Releases only add data: every table and column here is new; nothing existing is dropped or narrowed (`backend/docs/production-data.md`).
+8. Company isolation by construction: every row, key and lookup carries the company (D5, D6).
+
+## D1. Engine: Typst embedded in the backend (decided by the user, Q-4 (a))
+
+Typst 0.15 as a library (`typst`, `typst-pdf`, `typst-svg`, `typst-layout`; Apache-2.0), versions pinned exactly in `[workspace.dependencies]`, compiled in-process through a `World` of our own. The evaluation of revision 1 stands:
+
+| Criterion | Typst embedded (chosen) | HTML/CSS + Chromium (Gotenberg) | Low-level crate (`krilla`/`printpdf`/`pdf-writer`) |
+|---|---|---|---|
+| Fidelity | absolute pt placement, the reference's fonts and RGB | good, but Chromium's writer and fontconfig | exact, every box hand-coded |
+| Determinism | same inputs + fonts + `PdfOptions { ident, timestamp }` = same bytes | Chromium writes its own dates/object order | yes |
+| One page, overflow | page count + per-field `measure` reported as queryable metadata | page count; per-field needs JS | manual |
+| Generic block layout | a Typst program iterating the blocks (D3) | an HTML generator | a layout engine to write |
+| Preview | the same compile answers SVG (screen) and PDF | browser ≠ Chromium print | needs a second renderer |
+| Deployment | no container; ~150 new crates (424 today; `krilla` 0.8 and `image` 0.25 shared); binary +20–30 MB (estimate, measured in slice 2) | extra ~1.5 GB container | nothing |
+| Licenses | `cargo deny check licenses` passes (2026-11-26) for `typst*` 0.15.1 incl. `typst-render` | image carries LibreOffice (MPL-2.0) | MIT/Apache |
+
+- **Where it lives:** `shared_kernel::typeset`, behind a new opt-in feature `typeset` (a module can't depend on another module, and #67 will reuse it): the `World`, the font book (DejaVu Sans Regular/Bold/Oblique, Bitstream Vera license, embedded with `include_bytes!`), `compile`, `pdf`, `svg`, `page_count`, metadata query, the font-coverage check (D4), the render semaphore and the `comemo` eviction (D8). The generic form renderer (D3) lives in `printable_forms`.
+- **No font from anywhere else:** `typst-assets`/`typst-kit` only without their bundled fonts, system font search off; the `World` knows the three embedded files only. The DejaVu license goes into a `NOTICE` file next to the fonts and in the release's third-party notices.
+- **Supply chain (slice 2):** the full `cargo deny check` (licenses, **advisories and bans**), not only licenses; `cargo tree -i rustybuzz` and `cargo tree -i ttf-parser`: if Typst pulls them, the existing `deny.toml` ignore entries for them get their reasons rewritten, since text shaped by them is now user input (untrusted), not our own strings.
+- **An engine upgrade** (Typst, or the pinned image resize/encoder crates of D10) is a deliberate change: the golden test is re-approved (D9), and **every published definition is re-checked** before the release: a read-only `app` subcommand (`check-printable-templates`) renders each published version blank with its `layout_revision` and reports any that fails or goes past one page; DevOps runs it against production (read-only) before switching the release, and the release waits while any fails. Issued forms are unaffected (their reprint is the stored file).
+
+## D2. The template definition (block model)
+
+A template version is one JSON document, `definition`, validated by the backend (D4) and stored per version (D5). It is **data**: the renderer reads it; nothing in it is ever evaluated (D10). Shape, `format: 1`:
+
+```json
+{
+  "format": 1,
+  "blocks": [
+    { "id": "b_hdr", "kind": "header", "logo": { "source": "company" }, "title": "FICHA DE APLICAÇÃO",
+      "subtitle": "Preencher no campo · entregar no escritório ao terminar o talhão" },
+    { "id": "b_r1", "kind": "field_row", "columns": 1, "cells": [
+      { "id": "f_talhao", "label": "TALHÃO:", "caption": "nome do talhão",
+        "type": "system_list", "list": "fields", "free_text": false, "required": false, "clear_on_duplicate": true } ] },
+    { "id": "b_r2", "kind": "field_row", "columns": 2, "cells": [
+      { "id": "f_trat", "label": "TRATORISTA:", "caption": "nome de quem aplicou", "type": "system_list", "list": "current_employees", "free_text": true },
+      { "id": "f_qb", "label": "Q/BOMBA:", "caption": "alqueires por bomba", "type": "number", "decimals": 2, "min_exclusive": "0", "max": "999.99", "suffix": "alq" } ] },
+    { "id": "b_s1", "kind": "section_title", "text": "HORÁRIOS BONS PARA APLICAR",
+      "side_note": "Ideal: temp. abaixo de 30 °C · umidade acima de 55% · vento de 3 a 10 km/h" },
+    { "id": "b_r5", "kind": "field_row", "columns": 3, "cells": [
+      { "id": "f_manha", "label": "MANHÃ:", "type": "time_range" }, { "id": "f_tarde", "label": "TARDE:", "type": "time_range" },
+      { "id": "f_noite", "label": "NOITE:", "type": "time_range" } ] },
+    { "id": "b_t1", "kind": "table", "rows": 13, "columns": [
+      { "id": "f_prod", "label": "PRODUTO", "type": "system_list", "list": "inputs", "free_text": true, "width": 4 },
+      { "id": "f_lalq", "label": "L. ALQ", "caption": "dose por alqueire", "type": "quantity", "units": ["ml", "L", "g", "kg", "un"], "decimals": 3, "width": 1 },
+      { "id": "f_lbomba", "label": "L. BOMBA", "caption": "quanto vai na bomba", "type": "quantity", "units": ["ml", "L", "g", "kg", "un"], "decimals": 3, "width": 1,
+        "computed": { "fn": "multiply", "source": "f_lalq", "factor": "f_qb" }, "overridable": true } ] },
+    { "id": "b_n1", "kind": "static_note", "text": "Exemplo: Off Road 6 L/alq × 10 alq por bomba = 60 L na bomba.", "style": "small_italic" },
+    { "id": "b_obs", "kind": "text_box", "field": { "id": "f_obs", "label": "OBS:", "max_chars": 1000 }, "lines": 6 },
+    { "id": "b_sig", "kind": "signatures", "lines": [
+      { "label": "ASSINATURA DO TRATORISTA", "caption": "quem aplicou" },
+      { "label": "ASSINATURA DE QUEM FEZ A FOLHA", "caption": "quem preencheu produtos e doses" },
+      { "label": "RECEBIDO NA ENTREGA", "caption": "assinatura e data" } ] }
+  ]
+}
+```
+
+(The D.i/D.f rows and the section "PRODUTOS" are left out of the example for length; the full AC-45 definition is the golden fixture of slice 2.)
+
+- **Block kinds** (`header`, `field_row`, `section_title`, `static_note`, `table`, `text_box`, `signatures`) and **field types** (`text`, `number`, `quantity` = number with unit, `date`, `time`, `time_range`, `choice` = fixed list, `system_list`) are closed enums: a new kind or type is a code change (a new `format` only when an existing shape changes).
+- **The header's logo (Q-PO-9, changed):** `logo` is one of
+  - `{ "source": "company" }`: the company's default logo (D14), resolved **when the page is rendered** (preview, blank print, issue). A new template starts with this. A company without a logo prints the header without one (the title keeps its place, as "Sem logotipo").
+  - `{ "source": "template", "logo_id": "<uuid>" }`: the template's own logo (`printable_forms.logos`, D5), overriding the company's; immutable, so the version pins it. It is always loaded by `(company_id, logo_id)` (D4, D10).
+  - `{ "source": "none" }`: "Sem logotipo" (AC-8), offered also when the company has a logo (Q-PO-17 (a), decided).
+
+  The version pins the **choice**, not the company's image: a later change of the company logo reaches the previews, the blank print and every form issued afterwards from any version that uses `company`, **without a new version**, and never an issued form (its PDF is stored, D5) (confirmed by the user, D-32). The logo is always drawn inside the fixed logo box with its proportions kept (AC-39), so no logo can change a template's height or its one-page check.
+- **Settings per type** are exactly the spec's (AC-8 to AC-20): `text.max_chars`; `number.decimals/min_exclusive|min/max/suffix`; `quantity.units/decimals/bounds`; `choice.options[{ id, label }]`; `system_list.list ∈ { fields, current_employees, inputs }` + `free_text`; every field `label`, `caption?`, `required` ("Obrigatório para emitir", default `false`, Q-PO-14 (a)), `clear_on_duplicate` (default true for `date`/`time`, false otherwise, AC-29). A table column is a field with `width` (in parts) and, for `number`/`quantity`, an optional `computed` + `overridable`. **`required` on a table column (Q-PO-19 (a), D-31)** means every filled row must have it; the table itself may be empty (D11). A computed cell left empty because its source or factor is empty (AC-35 rule 1) fails the column's `required` like any empty cell.
+- **Ids.** Every block and field has an `id` (`b_`/`f_` + 8 lowercase base32 chars), created by the builder, unique within the template **across all its versions**: a field keeps its id when edited in a new version, and an id is never reused for a field of another type (D4). Values are keyed by field id, so duplicate (AC-29) and a stale-version reload (AC-28) carry values by id and type.
+- **Limits (Q-PO-10, approved as initial values):** one constant table in `printable_forms` (`TemplateLimits::CURRENT`), the only place they are written; the builder reads them from `GET /printable-forms/limits`, so screen and API can't drift, and neither the database (no `CHECK` holds a limit) nor the OpenAPI fragment repeats them. **Changing a value is a code change with its tests and the module doc and spec updated, not a new ADR**, under two rules: limits on a **definition** are checked when a draft is saved, previewed and published (D4), never when a published version is read, rendered or issued, so a lowered limit never blocks a published template (an existing draft above it is refused at its next save, with the details); and any value raised must still let the limits' worst case fit one page or be refused by the one-page check (the slice-2 test runs against the current table). Limits on **values** (lengths, table rows) come from the version's own definition, so they hold for every published version. Rev 5 adds one entry: `template_logos` (the most template logos a company keeps, initial value 50; D5). The structural values decided by the spec (field rows of 1–3 columns, 1–4 signature lines, at most 3 decimals) are part of the model, not of the table.
+- **Choice printing (Q-PO-11 (a)):** every option is printed with a box, the chosen one marked with an X in blue ink (the filled-value color); blank and filled prints have the same layout. **The options print on one line**: after the label in a field-row cell, inside the column in a table. **A list whose options don't fit that line is refused at publish on its block** (D-29, D-30; D4), so a field row keeps the grid's 26 pt pitch and a table row its 23 pt. Rejected: options wrapping onto more lines with the row growing (Q-PO-18 (b)); a table column printing only the chosen option (Q-A4 (b)).
+- **The computed column** names a function (`multiply`), a `source` column of the same table and a `factor` field of type `number` in a `field_row`: column × header field only (D-13); the rules are AC-20, enforced at publish (D4).
+- **Stored JSON rule** (`backend/docs/production-data.md`): a published definition never changes; the renderer and the validator read every `format` ever published. `format` 1 is the only one now.
+- **Standard templates (Q-A1 (a), a design rule for later):** a future standard template is a **system definition copied into the company** as a new company template (its own name, versions and numbering), never a live shared template. **This delivery has none:** no seed, no table, no column for them.
+
+## D3. One generic renderer: how a definition becomes a page
+
+- **One Typst program**, `printable_forms/src/infra/render/form.typ` (embedded), with one function per block kind and one per field type. It reads three inputs as JSON data (`sys.inputs`): `definition`, `values` (already validated and **formatted pt-BR by Rust**: numbers, units, dates; the program never does arithmetic), and `meta` (`number_text` = `Nº 0001` or `Nº ____`, `blank: bool`, `has_logo: bool`). No per-template `.typ` exists.
+- **The logo** is resolved by Rust before compiling, from the header's `logo` (D2): `company` → the company's current logo through the `CompanyLogoSource` port (D6), or none; `template` → that `printable_forms.logos` row **of the same company** (`(company_id, id)`; not found = 422 before any compile, D4); `none` → none. The `World` serves the **print rendition** (D10) as the virtual file `/logo` only when `has_logo`.
+- **Flow:** blocks are laid out top to bottom in one column inside the A4 margins; each block has a **fixed height computed from its definition**, never from its values nor from the logo (field row = 1 pitch, or 2 for a row holding a `time_range`; a `choice` never adds a line, D2; table = header + `rows` × row pitch; text box = `lines` × line pitch + padding; signatures = fixed; header = the fixed logo box height). Values are drawn in fixed boxes (clipped), so **the page height of a template is known from the definition alone**: the blank and every filled form of a version have the same block positions, whatever logo is current.
+- **Metrics, layout revision 1** (from the reference; tuned in slice 2 until the AC-45 fixture is within ±2 pt, Q-PO-15 (a)):
+
+| Item | Value |
+|---|---|
+| page, margins | A4 portrait; left/right 36 pt; content width 523.28 pt; top/bottom set so the reference's first baseline (title 779.9) and signature captions (55.9) land in place |
+| header | logo box at left (the reference logo's box, proportions kept, AC-39; empty when no logo); title 18 pt bold green, right-aligned; subtitle 8 pt caption color, right-aligned; `Nº` 11 pt right-aligned below them (value in ink when issued) |
+| field row | pitch 26 pt; label bold 10.5 pt; caption 6.5 pt 9 pt below the label baseline; value 11 pt ink, starting after the label, on a write-on rule to the cell's end; columns equal, gutter 20 pt |
+| time range | label line + a "das __:__ às __:__" line 20 pt below; empty side prints the bold ":" guide |
+| choice | each option: a box (side = cap height of 10.5 pt text, grid color) + label 10 pt; 8 pt between options; the chosen box carries an X in ink; all on one line (field-row cell after the label; table column inside its padding) |
+| section title | bold 10.5 pt green; side note 7 pt oblique at x = center; 30 pt from the previous row baseline |
+| table | header band fill, labels bold 9.5 pt, captions 6.5 pt; row pitch 23 pt; values 10.5 pt ink; widths by parts; **alignment as the reference: header labels and captions centered in their column; `number`, `quantity`, `date`, `time`, `time_range` and `choice` values centered; `text` and `system_list` values left-aligned with the cell padding** |
+| static note | 7 pt oblique (small) or 9.5 pt regular |
+| text box | grid-color border; label bold 9.5 pt inside top-left; line pitch 13 pt |
+| signatures | 1–4 equal slots; rule; label bold 8.5 pt and caption 7 pt centered under it |
+
+- **Layout revision is pinned per version (Q-A2 (a), decided).** The renderer keeps every revision's metric table; a published version records the `layout_revision` it was validated with (D5) and is always rendered with it. A later fix to the metrics is a new revision, used only by versions published after it. Bugs that don't move anything (a wrong color) are fixed in place, with the golden test re-approved.
+- **The one-page measure:** the backend compiles once with an unbounded page height (`height: auto`) and reads each block's top and bottom from metadata the program places (`metadata((block: id, top, bottom))<block>`); the content height against the A4 usable height gives `fits`, the excess in mm and **the first block that doesn't fit** (AC-22). Then the A4 compile produces the SVG/PDF; a page count above 1 is an error by construction (both compiles use the same metrics).
+- **Per-field overflow (AC-27):** each value is measured in its box (`measure`); a value wider (one line) or taller (text box) than its box places `metadata((field: path))<overflow>`; the backend queries them. Paths: `values.<field_id>` and `values.<table_id>.<row>.<column_id>`. No shrinking (D-6). A `choice` whose options don't fit their one line places `metadata((options: path))<overflow>` with the path of the cell (`blocks.<row_id>.cells.<field_id>`) or of the column (`blocks.<table_id>.columns.<field_id>`); it depends on the definition only, so it is measured in the blank compile, used by the builder preview (warning) and by publish (refusal) (D4).
+
+## D4. Validating a template
+
+Two levels, both in the `printable_forms` domain (one code path for the API and the previews). **Hard vs warning (QA [Security] M1):** every *limit* (counts, lengths, rows, columns, options, line counts, `max_chars`) and every *safety* rule (characters, ids, a logo of another company) is a **hard 422 before any compile**, on draft save, on the builder preview and on publish; only *incompleteness* (a list without its options yet, a computed column without its source, a page over one A4 page, options that don't fit) is a warning in the builder preview and a saved draft.
+
+1. **Level 1, shape and safety (draft save, builder preview, publish):** the JSON is a `format` the server knows; kinds and types known; every limit of `TemplateLimits::CURRENT` respected; ids well-formed and unique; texts with **no control characters and no format or separator characters** (Unicode `Cc`, `Cf` (bidi controls, zero-width), `Zl`, `Zp`), the rule `OriginalName` already applies; **the only exception is a line feed in a `text_box` value** (CRLF and a lone CR are normalized to LF before validation and storage; every other control character, tab included, is refused); **every character printable with the embedded fonts** (the kernel's font-coverage check over DejaVu Sans): a character outside it is refused with "O texto tem caracteres que não podem ser impressos." (AC-23's message; accepting and printing a missing glyph was rejected: the paper would show a box the user never saw); a `header` first and only once, with a `logo` of a known `source`; a `template` logo's `logo_id` is a logo **of the same company** (loaded by `(company_id, id)`; unknown or another company's = a hard 422 `invalid` with a detail on `blocks.<header_id>.logo`, "Logotipo não encontrado. Envie o logotipo de novo.", on draft save, both previews, publish, blank print, issue and copy alike); at most one `signatures`; **removal guard (AC-20):** removing a column or field that a computed column uses is refused with "Esta coluna é usada no cálculo de {coluna}.". A failure is 422 `invalid` with `error.details: [{ path, message }]`. An incomplete draft **is saved**: drafts are work in progress.
+2. **Level 2, complete (publish):** level 1, plus: every `choice` has its options (2..max, unique); **every `choice`'s options fit one line** (measured, D3): in a field-row cell, else a detail on the cell, "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." (D-29); in a table column, else a detail on the column, "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." (D-30); every `computed` names an existing `number`/`quantity` column of the same table (not computed itself) and a `number` field in a `field_row`, and the result's type matches the source (AC-20); `system_list: fields` only on a `Farm` company (Q-PO-12 (a); the company kind is read in the usecase through `CompanyDirectory`, an explicit exception to "the kind is checked by the route's module guard", recorded in `authorization.md` by slice 3b); **ids stable across versions**: a field id of an earlier version used with another type is refused; the blank page fits one A4 page (D3) else 422 `template_overflow` with `error.block` and `error.excess_mm`. All errors are answered together (`details`), each on its block (AC-2). A `company` logo is valid with or without a company logo (the builder's preview tells when the company has none, D8).
+- **Options that don't fit, while drafting:** the fit is a measurement, so a draft save (no compile) accepts it, like a draft over one page; the builder preview returns the same message in `details` on that block; publish refuses it.
+- **Values (fill preview and issue):** the value limits of the version's definition (lengths, `max_chars`, decimals, the table's `rows` as the most filled rows, ids of known fields only) and the character rules above are **hard 422 before any compile** in both; only "required but empty" and system-list resolution are warnings in the fill preview (D8, D11).
+
+## D5. Storage, versions and numbering
+
+New module **`printable_forms`**, schema `printable_forms` (D6). Every table is new; the DBA writes the migration from this (slice 1). **Every table has `company_id UUID NOT NULL`, and every FK inside the module includes the company**, so a row can never point at another company's row; no FK crosses schemas. PostgreSQL 15+ features are used (production is 16).
+
+**`templates`**
+
+| Column | Type | Rules |
+|---|---|---|
+| id | UUID v7 | PK; `UNIQUE (company_id, id)` |
+| company_id | UUID NOT NULL | |
+| name | TEXT NOT NULL | `CHECK (btrim(name) <> '')`; its length limit is in `TemplateLimits` |
+| name_key | TEXT NOT NULL | written by Rust (`shared_kernel::text::normalize_for_search` of the name: lowercase, accents removed, spaces collapsed); `UNIQUE (company_id, name_key) WHERE archived_at IS NULL` |
+| archived_at | TIMESTAMPTZ NULL | |
+| copied_from_id | UUID NULL | FK `(company_id, copied_from_id)` → `templates (company_id, id)` `ON DELETE SET NULL (copied_from_id)`; partial index `WHERE copied_from_id IS NOT NULL` |
+| created_by, created_at | UUID NOT NULL, TIMESTAMPTZ NOT NULL | |
+
+**`template_versions`**: one row per version, the draft included.
+
+| Column | Type | Rules |
+|---|---|---|
+| company_id, template_id, number | UUID, UUID, INT | PK `(company_id, template_id, number)`; FK `(company_id, template_id)` → `templates`; `CHECK (number >= 1)`; `UNIQUE (company_id, template_id, number, status)` (target of the issued forms' FK) |
+| status | TEXT NOT NULL | `CHECK (status IN ('draft', 'published'))`; `UNIQUE (company_id, template_id) WHERE status = 'draft'` |
+| definition | JSONB NOT NULL | D2; `CHECK (jsonb_typeof(definition) = 'object' AND definition ? 'format')` |
+| layout_revision | INT NULL | set at publish (D3) |
+| published_at, published_by | TIMESTAMPTZ NULL, UUID NULL | one `CHECK`: `layout_revision`, `published_at`, `published_by` all set iff `status = 'published'` |
+| row_version | BIGINT NOT NULL | optimistic concurrency of draft saves (AC-1, 409 `conflict`) |
+| updated_at, updated_by | TIMESTAMPTZ NOT NULL, UUID NOT NULL | |
+
+- A new template starts with draft 1 holding one header (title = name, `logo: { source: company }`, AC-1); "Editar" creates draft `n + 1` copied from the newest published; "Publicar" flips the draft to `published` in place (same number); "Descartar" deletes the draft row (AC-3), **except the only draft of a never-published template**, which is refused with 422 `invalid` "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." (U-a (a)); that template leaves only through "Excluir modelo" (AC-4).
+- **Rename (U-b (a)):** `name` and `name_key` change together through the rename usecase; the name is not part of a version, so issued forms and their PDFs keep the name they were printed with: **each issued form stores its template's name at issue (`issued_forms.template_name`, AC-50)**, and nothing about an issued form reads the current template name. Renaming an active template is checked against the active names (409 `template_name_in_use`); renaming an archived one is checked when it is reactivated. The version offered to fill is the highest `published` number.
+- A template with a published version is never deleted (AC-4): `DELETE` of a template is allowed only when it has no published version and no issued form (checked in the usecase; the FKs are the backstop).
+
+**`logos`** (a template's own logo, Q-PO-9): `id` UUID v7 (PK, `UNIQUE (company_id, id)`), `company_id`, `file_id` UUID (the object key is derived, never stored: `printable_forms/<company_id>/<file_id>`), `media_type` (`CHECK IN ('image/png', 'image/jpeg')`), `width_px`, `height_px`, `size_bytes` (`CHECK > 0`), `sha256` (`CHECK (octet_length(sha256) = 32)`), `uploaded_by`, `uploaded_at`, all `NOT NULL`; immutable. At most `TemplateLimits.template_logos` (50) per company, counting every upload ever made (U-c (a), decided): logos are never deleted while the company lives, since a published version may print them. **The cap can't be raced:** the upload transaction takes `pg_advisory_xact_lock(hashtextextended('printable_forms.logos:' || company_id::text, 0))` before counting the company's logos and inserting, so two concurrent uploads of one company count one after the other (a slice-3b test uploads two at once at 49). The next upload is refused with 422 `invalid` "A companhia já enviou o máximo de {n} logotipos de modelos. Use um dos logotipos já enviados." (AC-39); the builder offers the logos already sent through `GET /printable-forms/logos` (the picker, AC-39). Index `(company_id, uploaded_at DESC, id DESC)` for that list. The company's default logo is not here: it is company data, in `party` (D14).
+
+**`form_counters`**: `company_id`, `template_id`, `last_number BIGINT NOT NULL CHECK (last_number >= 1)`; PK `(company_id, template_id)`, FK `(company_id, template_id)` → `templates`. Created lazily by the first issue (D12). Per template, across versions (AC-26); a copied template starts its own (AC-5).
+
+**`issued_forms`** (append-only):
+
+| Column | Type | Rules |
+|---|---|---|
+| id | UUID v7 | PK; `UNIQUE (company_id, id)` |
+| company_id | UUID NOT NULL | |
+| template_id, template_version | UUID, INT NOT NULL | FK `(company_id, template_id)` → `templates`; FK `(company_id, template_id, template_version, template_version_status)` → `template_versions (company_id, template_id, number, status)` |
+| template_version_status | TEXT NOT NULL DEFAULT 'published' | `CHECK (template_version_status = 'published')`: the FK can only reach a published version |
+| number | BIGINT NOT NULL | `CHECK (number >= 1)`; `UNIQUE (company_id, template_id, number)` |
+| template_name | TEXT NOT NULL | the template's name **at issue** (AC-50), set by the issue usecase from the row read `FOR SHARE` in the transaction, never updated (the table refuses `UPDATE`); `CHECK (btrim(template_name) <> '')`. The reprint file name, the issued list and the export use it, never `templates.name`, so a rename changes none of them |
+| field_values | JSONB NOT NULL | D11 shape (the API calls it `values`), keyed by field id, system-list labels as printed; `CHECK (jsonb_typeof(field_values) = 'object')` |
+| search_text | TEXT NOT NULL | `normalize_for_search` of every filled text and label, for the list's text filter (AC-34) |
+| file_id, file_sha256, file_size | UUID, BYTEA, INT, NOT NULL | the stored PDF at `printable_forms/<company_id>/<file_id>`; `octet_length(file_sha256) = 32`, `file_size > 0` |
+| logo_sha256 | BYTEA NULL | the logo printed on it, `NULL` when none (`octet_length = 32` when set) |
+| request_id | UUID NOT NULL | `UNIQUE (company_id, request_id)` (double click, AC-26) |
+| duplicated_from_id | UUID NULL | FK `(company_id, duplicated_from_id)` → `issued_forms (company_id, id)`; partial index `WHERE duplicated_from_id IS NOT NULL` |
+| issued_by, issued_at | UUID NOT NULL, TIMESTAMPTZ NOT NULL | |
+
+- **Indexes:** `(company_id, issued_at DESC, id DESC)` and `(company_id, template_id, issued_at DESC, id DESC)` for the list (stable pagination); `(company_id, number)` for the number filter. **No trigram index:** the text filter is `search_text LIKE $n ESCAPE '\'` inside the company over the first index, `$n` a bound parameter built in Rust as `'%' || escaped || '%'` where `escaped` is `normalize_for_search(search)` with `\`, `%` and `_` prefixed by `\` (a test searches for `50%`, `a_b` and `\`); a trigram index is added later (`CREATE INDEX CONCURRENTLY`) only if measured slow.
+- **Gap-free number:** taken inside the issue transaction (D12); a refused issue rolls back and takes none.
+- **Reprint = stored PDF**, never re-rendered (AC-31).
+- **Corrected form (Q-PO-5 (a), decided):** nothing more than duplicate: `duplicated_from_id`, and the screens show "Duplicado da Nº {n}"; the wrong form stays as it is.
+- **Link point (AC-44):** no column; a future consumer keeps the issued form's id on its side and reads the form through a public query `printable_forms::find_issued_form(company, id)`.
+- **PDF size (DBA M4):** the logo is embedded as its print rendition (D10), not the original; slice 2 measures the reference PDF (blank and filled) and records its size in the module doc; the export streams PDFs from storage (D13).
+
+**Guards (one trigger function, `printable_forms.forbid_change()`)**, with the company-purge bypass of `production-data.md`: the transaction-local `printable_forms.purging_company = '<company_id>:<txid_current()>'`, set only by the module's purge repository:
+
+| Table | `UPDATE` | `DELETE` |
+|---|---|---|
+| `template_versions` | refused when `OLD.status = 'published'` (never bypassed); a draft may change anything except `company_id`, `template_id`, `number` | a draft: allowed; a published row: only under the bypass |
+| `logos`, `issued_forms` | refused (never bypassed) | only under the bypass |
+| `form_counters` | only `last_number = OLD.last_number + 1` with the same key | only under the bypass |
+| `templates` | `id`, `company_id` never change; `copied_from_id` never changes except to `NULL` (the FK's `ON DELETE SET NULL`); other columns change | the usecase rules above; under the bypass always |
+
+Plus a statement-level `BEFORE TRUNCATE` trigger on each of the five tables that refuses. The purge deletes in this order: `issued_forms` → `form_counters` → `template_versions` → `templates` → `logos`.
+
+## D6. Module boundary
+
+- **New module `printable_forms`** (crate `backend/crates/printable_forms`), `COMPANY_KINDS = [Farm, GrainMerchant]` (Q-PO-12 (a), decided). Rejected: inside `farming` (templates serve both kinds and are not about land).
+- **Reads through ports implemented in `app`**, over public queries; each new query is written by the developer of the slice that owns that crate in the wave (one writer per crate):
+
+| Port | For | Public query (crate, owner) |
+|---|---|---|
+| `FieldDirectory` | system list `fields`: `search(company, search, limit)`, `find(company, ids)` → `{ id, label }` (label with the propriedade when two talhões share a name) | **new** `farming::search_fields`, `farming::find_fields` (`farming`, slice 3b); a `GrainMerchant` gets none (the list is refused at publish) |
+| `EmployeeDirectory` | `current_employees`: current (not terminated) employees; **option id = the person's `party` partner id**, label = the partner's name | **new** `staff::find_current_employee_partner_ids(company)` (`staff`, slice 3b), then **new** `party::search_partner_names(company, partner_ids, search, limit)` and the existing `party::find_partners` for `find` by ids (`party`, slice 3a, since 3a owns `party`) |
+| `InputCatalog` | `inputs`: products not removed, outside `Grain` | **new** `inventory::search_input_products(company, search, limit)`; `find` by ids over the existing `inventory::find_products` (`inventory`, slice 3b) |
+| `CompanyDirectory` | the company's kind (publish check of `fields`) and name (PDF author) | existing `party::find_companies` |
+| `CompanyLogoSource` | the company's default logo: `current(company)` → `Option<{ media_type, sha256, bytes }>` | **new** `party::find_company_logo` (D14, slice 3a) + the shared `FileStorage::get` of its key |
+
+- The option list answers only `{ id, label }` (AC-19): a filler sees employees' names without `employee:read`. Every query takes the company and searches with `normalize_for_search`.
+- `printable_forms` never writes the company logo and never reads `party`'s tables or storage folder itself: only the `app` adapter does, through `party`'s public query.
+- `shared_kernel` gains the `typeset` feature (D1) and, in `storage`, one shared logo policy (`LOGO_POLICY`) used by `party` and `printable_forms`: **media types `image/png` and `image/jpeg` named explicitly** (not the `Photo` kind, which includes WebP), `max_bytes` 1 MB, header dimensions ≤ 4096 × 4096, metadata stripped, decoded once (D10). Messages as AC-46: "Envie uma imagem PNG ou JPEG.", "A imagem deve ter no máximo 1 MB.", and for the other refusals "Não foi possível ler esta imagem." and the dimension message (wording for the PO).
+- **No events published.** `CompanyPurged` is consumed (D13).
+
+## D7. One page, always
+
+- **Template:** a draft over one page is saved and previewed with the warning and the first block that doesn't fit (AC-22); publish answers 422 `template_overflow` (D4).
+- **Form:** since block heights depend on neither values nor logo (D3), a published version always fits; what can overflow is a value in its box: 422 `form_overflow` with `error.fields` (paths), nothing stored, no number taken (AC-27). The page-count check stays as a last guard (`fields: [null]`).
+
+## D8. Previews and CPU
+
+- **Builder preview** `POST /printable-forms/templates/preview` takes a definition (the unsaved builder state) and answers `{ svg, fits, excess_mm, first_block_not_fitting, blocks: [{ id, top_mm, bottom_mm }], details, company_logo }`. Level-1 failures are a hard 422 (D4); incompleteness comes back as warnings in `details`; `company_logo: false` tells the builder that a `company` header prints without a logo, and the builder shows AC-39's hint "A companhia não tem logotipo. Cadastre-o nas configurações da companhia." without blocking anything. Blank, `Nº ____` (AC-21), with the logo resolved as at issue.
+- **Fill preview** `POST /printable-forms/templates/{id}/fill-preview` takes `template_version` and the values and answers `{ svg, overflow, computed, invalid }` (computed cells formatted, AC-35; required and resolution problems as warnings; value limits a hard 422, D4); 422 `template_archived` and 404 as the issue.
+- **Same compile, two outputs:** SVG for the screen (glyphs as outlines), PDF for the file. The screen shows the SVG only as an `<img>` from a `blob:` URL (no script runs; a slice-4 checklist item).
+- **CPU and memory:**
+  - compiles run in `spawn_blocking` behind a process-wide semaphore (`TYPESET_CONCURRENCY`, default 2 of 12 vCPUs); **the permit moves into the blocking closure** and is released when the compile ends, even when its caller has gone (an abandoned compile still holds its slot until it finishes, D10);
+  - an issue holds its render permit from before `BEGIN` while it waits on the counter lock (D12), so during a burst of issues of one template the previews may see more 503 `render_busy`; the module doc states it;
+  - a preview waiting more than 2 s answers 503 `render_busy` (the screen keeps the last preview); **one preview at a time per user** (a second one while the first runs answers `render_busy` at once), and a **per-user preview budget** in the rate limiter (120 per 10 minutes across both previews; 429 `too_many_requests` beyond);
+  - **`comemo::evict(k)`** after each compile (small `k`, set in slice 2), so Typst's memoization cache can't grow with user-controlled inputs; a slice-2 test renders many distinct definitions and asserts resident memory stays flat;
+  - **body limits** on the module's routes: 256 KB on preview, fill preview, draft save, publish and issue (the two logo uploads keep 1 MB plus the multipart's bytes); recorded in `app/docs/middleware.md` by slice 3b;
+  - fonts, the renderer program and print renditions of logos (by `sha256`, in an LRU **bounded by bytes**, 32 MB) are cached.
+- **The blank print** of a published version is cached in memory by `(company_id, template_id, version, logo sha256 or none)`, read only after the template was loaded with the company filter, so a new company logo is never served from a stale cache and no company reads another's entry.
+
+## D9. Determinism and the golden test
+
+- PDF options `ident = issued_form_id`, `timestamp = issued_at` (Brasília offset); same definition + layout revision + values + number + id/time + logo bytes → same bytes.
+- **Golden test (slice 2):** the AC-45 definition as a fixture (header `logo: { source: template }` with `logo-scvc.png`, so the fixture is self-contained), rendered blank and with the reference values: PDF SHA-256 pinned, page PNGs (`typst-render`, test-only) under `tests/golden/`; each text run compared with `0035-printable-forms-reference-layout.txt` within **±2 pt**, **except the `Nº` run** (the reference prints no number our way); the PNGs **approved once by the user side by side** with the references (Q-PO-15 (a)). A second fixture with `source: company` checks the same positions with the company logo and with none.
+- The **acceptance test proper** (D-12) is a frontend e2e: a user builds the same definition in the builder, publishes, fills, issues; the API's stored definition equals the fixture (ids aside) and the PDF passes the same check.
+
+## D10. Security: a template is untrusted data
+
+- **No Typst source is ever generated** from a definition or a value: `form.typ` is fixed code; definitions and values reach it only as JSON through `sys.inputs` and are placed as **text content**, never through `eval`, `read`, `include`, `image(path-from-input)` or `link`. A test feeds labels and values like `#eval("…")`, `]`, `$x$`, `<label>`, `@ref`, `#import "@preview/x:1.0.0"`, bidi overrides and zero-width characters (refused, D4) and asserts the first ones print literally.
+- The `World` serves only the embedded program, the kernel fonts and `/logo`: **no file system, no network, no packages**.
+- **Bounded work:** every limit is a hard 422 before compiling (D4), the request body is bounded (D8), the semaphore bounds concurrency, previews are budgeted per user (D8), `comemo` is evicted (D8); a compile over 3 s is abandoned (the blocking task finishes, its result is dropped and the slot logged).
+- **Logos (company's and template's, one policy, D6):**
+  - sniffed by bytes (PNG/JPEG only), ≤ 1 MB, dimensions read from the header and refused above 4096 × 4096 before anything decodes them;
+  - **metadata stripped before hashing, without re-encoding (LGPD):** JPEG drops `APP1` (EXIF/XMP), `APP3`–`APP13`, `APP15` and `COM`, and keeps `APP0`, `APP2` (ICC) and `APP14` (Adobe color); PNG keeps **only an allow-list** of chunks, `IHDR`, `PLTE`, `IDAT`, `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`, `pHYs`, `bKGD`, and drops every other (`eXIf`, text chunks, `tIME`, `caBX`, private chunks). The stored original is the stripped file; `sha256` is of it; tests with a GPS EXIF JPEG and a PNG with `caBX` and a private chunk;
+  - **decoded once at upload**, in `spawn_blocking`, with `image::Limits { max_alloc: 96 MiB }`: an image that doesn't decode is refused ("Não foi possível ler esta imagem.");
+  - **print rendition:** at render the logo is used as stored when its long side is ≤ 600 px, else downscaled to 600 px (same format: PNG stays PNG, transparency kept; JPEG re-encoded at a fixed quality) by a deterministic resize, cached by `sha256` (D8). It is **built under the render slot** (inside the same `spawn_blocking` and permit as the compile that needs it, D8), decoding with `image::Limits { max_alloc: 96 MiB }`. **The resize and encoder crates are pinned exactly** in `[workspace.dependencies]`; upgrading either re-approves the golden test, like an engine upgrade (D1, D9). The original stays stored, is what the thumbnail and the export serve, and is never altered;
+  - served `inline` with their type and `nosniff`;
+  - both logo routes are under the upload limiter (`app/docs/middleware.md` item 11, held-body counts) and a per-user budget of 20 per hour; template logos are capped per company (D5).
+- **Ids from the client are always loaded with the company:** `logo_id` (D4), `duplicated_from_id` (`(company_id, id)` and the same `template_id`, else 422 `invalid`), `copied_from_id` (set by the server from the template loaded by `(company_id, id)`).
+- **File names:** the slug of a PDF name keeps `[a-z0-9-]` after lowercasing and removing accents, collapses repeated hyphens, trims them, cuts at 60 characters and falls back to `formulario` when empty; a test with `../x"y` and an all-symbol name.
+- Stored PDFs are served as the storage rule says (`attachment`, `application/pdf`, `nosniff`); the screen prints from a `blob:` URL on the web origin.
+
+## D11. Values, formatting and the computed column
+
+- **Values shape** (stored in `field_values`, keyed by field id): `text` → string; `number` → canonical decimal string (`"10"`, dot); `quantity` → `{ amount, unit }`; `date` → `YYYY-MM-DD`; `time` → `HH:MM`; `time_range` → `{ from, to }`; `choice` → `{ id, label }` (label snapshotted); `system_list` → `{ id | null, label }` (`null` = free text, only where `free_text`); `text_box` → string; a table → `{ "<table_id>": [ { "<column_id>": value, … }, … ] }` with only filled rows, in order (AC-24), at most the table's `rows`; a computed cell → `{ amount, unit, overridden }`. Unknown keys are refused.
+- **Validation at issue:** types, decimals, bounds, lengths, characters (D4), required ("Obrigatório para emitir", Q-PO-14 (a); a required field empty: "Preencha {rótulo}." on `values.<field_id>`; **a required table column empty in a filled row: "Preencha {coluna} na linha {n}." on `values.<table_id>.<row>.<column_id>`**, `<row>` 0-based among the filled rows sent; a table with no filled row passes, D-31), system-list ids resolved through the ports in the company (refused with AC-25's messages; labels snapshotted), the same registered item twice in a column (AC-24). **Row number (AC-49):** the request carries only filled rows, so the server's `{n}` is the row's place among them (= the printed line); the filling screen, which may hold empty rows between filled ones, shows the message from the path on its own row with its own number (the client owns that text). Whether AC-49's "{n} = the row's number on the filling screen" stays as written is for the PO (below).
+- **`multiply(source, factor)`** implements AC-35 exactly, in `rust_decimal`, on **Q-PO-1 (a), decided**: base units ml/g/un; **ml and g rounded half up to 0,1**; ≥ 1.000 ml/g shown in **L/kg rounded to 3 decimals**; **un and plain numbers to 3 decimals**; un never converted; a result rounding to 0 refused. **The normative vectors are AC-37**; both suites encode that table, not a copy here.
+- **Override (AC-36):** allowed when `overridable`; same family as the source (any unit of the column when the source is empty); printed as typed (formatted, never normalized); stored with `overridden: true`; the server recomputes every non-overridden cell at issue and ignores computed values sent by the client.
+- **Formatting for the page:** pt-BR decimal comma, thousands dot, no trailing zeros; `number.suffix` appended ("10 alq"); dates `dd/mm/aaaa`.
+
+## D12. Routes and permissions
+
+Permissions (`printable_forms::PERMISSIONS`, the spec's names, AC-7): `printable_form_template:manage`, `printable_form:issue`, `printable_form:read`. Owners have all. Their actions (`manage`, `issue`) are outside the standard `create/read/update/delete` set: an **explicit exception recorded in `authorization.md`** by slice 3b. The company logo's routes are `party`'s (D14).
+
+**Who may call (Code Reviewer 4, QA [Security] L2):** every `printable_forms` usecase and the three `party` logo usecases call `caller.require_user()` (integration keys and the system refused) **and refuse an assistant** (`caller.assistant_connection_id().is_some()`, 403). Integration-key registration and update **refuse every `printable_form*` permission**, as `partner_payment_account:*` writes are refused today (`auth`'s `integration_key.rs`, slice 3b). Every new `operationId` is classified **closed** in `backend/assistant-operations.txt`; `party_company_logo_set` and `party_company_logo_remove` go into `backend/app/src/fixtures/assistant-requirements.txt`. Tests: an assistant and a key get 403 on each route; a key can't be granted the permissions.
+
+| Route | Permission | Answer |
+|---|---|---|
+| `GET /printable-forms/limits` | any of the three | `TemplateLimits::CURRENT` (D2) |
+| `GET /printable-forms/templates?status=&search=&page=` | read (published, not archived) / manage (all, with `status` = `draft`, `published`, `archived`) | name, status, newest published number, has draft, archived |
+| `POST /printable-forms/templates` | manage | 201; body `{ name }`; draft 1 with one header (`logo: { source: company }`, AC-1); 409 `template_name_in_use` |
+| `GET /printable-forms/templates/{id}` | read: the newest published definition; manage: also the draft (`definition`, `row_version`) | |
+| `PUT /printable-forms/templates/{id}/draft` | manage | body `{ definition, row_version }`; D4 level 1; 409 `conflict` on a stale `row_version` |
+| `POST /printable-forms/templates/{id}/draft` | manage | "Editar": draft `n + 1` copied from the newest published; 409 `conflict` if a draft exists |
+| `PATCH /printable-forms/templates/{id}` | manage | "Renomear modelo" (U-b (a)): body `{ name }`, AC-1's name rules; `name` and `name_key` updated, not part of a version; 409 `template_name_in_use`, 422 `invalid` (`field: name`); audited |
+| `DELETE /printable-forms/templates/{id}/draft` | manage | "Descartar rascunho"; the only draft of a never-published template: 422 `invalid` "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." (U-a (a)) |
+| `POST /printable-forms/templates/{id}/publish` | manage | body `{ row_version }`; D4 level 2; 422 `invalid` (`details`) or `template_overflow` (`block`, `excess_mm`); takes the template `FOR UPDATE` |
+| `POST /printable-forms/templates/{id}/archive`, `/reactivate` | manage | AC-4; take the template `FOR UPDATE`; reactivate answers 409 `template_name_in_use` if the name was taken meanwhile; the screen then offers "Renomear modelo" (U-b (a)): rename this template or the active one, then reactivate |
+| `POST /printable-forms/templates/{id}/copy` | manage | "Copiar modelo" (AC-5): optional body `{ name? }`, default "{nome} (cópia)"; new template with draft 1 copied from the newest published (or from the draft when never published), the header's `logo` as it was (a `template` logo is the same immutable row of the same company), own numbering from `Nº 0001`; ids kept (they are per template); 409 `template_name_in_use`, 422 `invalid` on the name (`field: name`) |
+| `DELETE /printable-forms/templates/{id}` | manage | only never published and without issued forms (AC-4); else 422 `invalid` |
+| `GET /printable-forms/templates/{id}/versions/{number}` | read | a published version's definition |
+| `POST /printable-forms/templates/preview` | manage | builder preview (D8) |
+| `GET /printable-forms/logos?page=` | manage | the company's template logos for the picker (AC-39, U-c (a)): `{ items: [{ id, media_type, width_px, height_px, uploaded_at }], total, page, per_page }`, newest first, 50 per page, only the active company's |
+| `POST /printable-forms/logos` | manage | a template's own logo: multipart, one file; 201 `{ id, width_px, height_px }`; 422 at the per-company cap (message in D5) |
+| `GET /printable-forms/logos/{id}` | manage | the stored image (`inline`, its type, `nosniff`), for the builder's thumbnail |
+| `GET /printable-forms/templates/{id}/blank` | read | `application/pdf`, newest published version, `Nº ____`, logo resolved now; not stored, not audited (AC-33); 422 `invalid` if never published; **an archived template answers 422 `template_archived`** (as fill and issue) |
+| `GET /printable-forms/templates/{id}/options/{field_id}?search=&limit=` | issue | `[{ id, label }]` for a `system_list` field or column of the newest published version; `limit` up to the search limit of `TemplateLimits` (AC-19) |
+| `POST /printable-forms/templates/{id}/fill-preview` | issue | D8; 404, 409 `template_version_changed`, 422 `template_archived` |
+| `POST /printable-forms/issued` | issue | body `{ request_id, template_id, template_version, values, duplicated_from_id? }`; 201 (200 for a repeated `request_id`); 404 for an unknown template |
+| `GET /printable-forms/issued?template_id=&number=&from=&to=&search=&page=` | read | 20 per page, newest first (AC-34); each row's `template_name` is the stored name at issue (AC-50); `from`/`to` are **dates in Brasília time** (`America/Sao_Paulo`), `to` inclusive |
+| `GET /printable-forms/issued/{id}` | read | the form, its values, its version number, `duplicated_from_number_text` |
+| `GET /printable-forms/issued/{id}/pdf` | read | the stored PDF, `attachment; filename="<slug>-0001.pdf"` (AC-31, slug D10, from the stored `template_name`, AC-50), `Cache-Control: private, max-age=86400` |
+| `GET /printable-forms/issued/{id}/duplicate` | issue | a draft of values for the newest published version (AC-29): `values`, `cleared` (fields with `clear_on_duplicate`), `became_free_text`, **`field_gone`** (the field is no longer in the version, or changed type) and **`not_registered`** (the registered item is gone and the field doesn't allow free text); 422 `template_archived` (AC-30); stores nothing |
+
+The text filter parameter is **`search`** (not `q`) on the three list routes, since `RequestHandled` already anonymizes `search` (QA [Security] M5).
+
+**Rename (U-b (a), decided):** `PATCH /printable-forms/templates/{id}` `{ name }` (manage; takes the template `FOR UPDATE`; not part of a version; audited `printable_forms.template.rename`), also the way out of the reactivate conflict.
+
+**The issue transaction** (`IssueFormUseCase`):
+1. Same `(company, request_id)` already issued → 200 with it.
+2. Load the template by `(company_id, id)` (404); not archived (422 `template_archived`); `template_version` = newest published (409 `template_version_changed`); `duplicated_from_id`, when sent, loaded by `(company_id, id)` with the same `template_id`.
+3. Validate and resolve values (D11; value limits a hard 422 first), compute every non-overridden computed cell; resolve the logo (D3).
+4. **Acquire the render permit before `BEGIN`**, waiting at most 10 s (else 503 `render_busy`), so no transaction holds a counter lock while waiting for CPU.
+5. `BEGIN`; `SET LOCAL lock_timeout = '15s'`, `SET LOCAL statement_timeout = '20s'` (the lock timeout is **aligned with the bounded hold** of a concurrent issue: compile ≤ 3 s + PDF put ≤ 10 s ≈ 13 s, so a wait behind a healthy issue never times out; if it still expires, the issue rolls back and answers **503 `render_busy`**, the spec's code for "an issue that waited too long" (nothing stored, no number taken), never 500); `SELECT … FROM templates WHERE company_id = $1 AND id = $2 FOR SHARE` and **recheck** not archived and `template_version` = the highest published (publish and archive take `FOR UPDATE`, so the check can't race them); **lock order: template, then counter**.
+6. Counter: `INSERT INTO printable_forms.form_counters (company_id, template_id, last_number) VALUES ($1, $2, 1) ON CONFLICT (company_id, template_id) DO UPDATE SET last_number = printable_forms.form_counters.last_number + 1 RETURNING last_number` (created lazily; the row stays locked to commit). **`issued_at` is taken after this lock**, so numbers and times rise together.
+7. Render with the number (the permit from step 4; dropped after the compile); overflow → rollback, 422 `form_overflow`.
+8. `FileStorage::put` with a **short total timeout** (10 s); failure or timeout → rollback (503).
+9. Insert the issued form (with `logo_sha256` and `template_name` = the name read in step 5) and its `ActionPerformed`; commit. A **unique violation on `(company_id, request_id)`** (a concurrent double click) → rollback, re-read the first form and answer 200 with it. A commit failing after step 8 leaves an orphan object in the company's folder (removed by the purge); accepted.
+
+**Errors:** the spec's table (`invalid`, `template_overflow`, `form_overflow`, `template_version_changed`, `template_archived`, `template_name_in_use`, `conflict`, `render_busy`, `not_found`, `too_many_requests` (429), `payload_too_large` (413, "O pedido é grande demais."), and the middleware's `busy` on the logo uploads), and the envelope fields this ADR adds: `error.details: [{ path, message }]`, `error.fields` (`form_overflow`), `error.block` and `error.excess_mm` (`template_overflow`). At issue, `invalid` carries every refused value in `details` and the first one's path in `field`.
+- **Kernel change (additive, named):** today `UseCaseError` and `ErrorDetail` can't carry dynamic paths, a list of details, `block` or `excess_mm` (`field` is `&'static str`). Slice 2's integration task (the owner of `shared_kernel` in that wave) adds a variant `UseCaseError::Detailed { status: 422, code: &'static str, message: String, field: Option<String>, details: Vec<PathMessage>, fields: Vec<Option<String>>, block: Option<String>, excess_mm: Option<String> }` and the matching optional `details`, `fields`, `block`, `excess_mm` on `ErrorDetail` (skipped when empty, so no existing answer changes), with its mapping test, and updates `shared_kernel/docs/errors-and-http.md`.
+
+## D13. Integration
+
+- **Audit (AC-41):** `printable_forms.template.create`, `.rename` (before and after name), `.publish` (with the version), `.archive`, `.reactivate`, `.copy`, `.delete`, `.draft.discard`, `printable_forms.form.issue` (template, version, number); ids, the template name, numbers only, never block texts nor values. **The template name is a free text, so it is listed in the event's `personal_fields`** (`gateways-and-audit.md`, "every free text"). Draft saves, previews, blank prints, template logo uploads and reprints are not audited. The company logo's audit is `party`'s (D14).
+- **Data export (AC-42, Q-PO-4 (a), decided):** through `CompanyDataSource`. **Paths are unique by construction, compared case-insensitively** (`data_export` fails the whole export on a duplicate path, and a scheduled company purge runs only after its export succeeded, so a collision would block a purge): each template gets the folder `<slug>-<tail>`, `<tail>` = the **last 12 hex digits of the template's UUID v7** (its random part; the first digits are the creation time and repeat within a second):
+  - `formularios/modelos/<slug>-<tail>/v<n>.json` per published version and `rascunho.json` for the draft; `formularios/modelos/<slug>-<tail>/logotipos/<logo_id>.png|jpg` for the template logos it references (each logo once per template);
+  - `formularios/emitidos.csv` (one line per issued form): `id`, template id and the stored `template_name` (AC-50), version, number, issued at, issuer id (`issued_by`) and name, duplicated from (id and number), file name, and **`field_values` as JSON** (the stored values, AC-42 / D-16), so the export holds every value and not only the PDF;
+  - `formularios/emitidos/<slug>-<tail>/<name-slug>-<number 4+ digits>.pdf`, the folder from the template (current name and id tail), the file name from the form's stored `template_name` (AC-50; unique inside the folder since the number is), each with `ExportEntry::stored_checked(path, key, size, sha256)` from `file_size` and `file_sha256`, streamed from storage while the zip is built.
+  The company logo is exported by `party` (D14).
+- **Company purge (AC-43):** on `CompanyPurged`, `delete_prefix("printable_forms/<company>/")` (template logos and PDFs) first, then the rows in the order of D5 under the bypass; one `ActionPerformed` with counts. Idempotent.
+- **Personal data (AC-40, Q-PO-7 (a), decided):** names and free texts live only in `field_values`, `search_text` and the stored PDF, and are **kept as long as the form, deleted only with the company's purge**; an employee's or partner's own purge changes nothing on issued forms. No `PartnerPurged` subscriber, no trigger exception. Logos carry no metadata (D10).
+
+## D14. The company's default logo (in `party`)
+
+The company logo is company data, so `party` owns it (`printable_forms` and later #67 read it through a port). It only **adds** data: one new table and one new storage folder; `party.companies` and the `Company` aggregate don't change.
+
+**`party.company_logos`** (new table):
+
+| Column | Type | Rules |
+|---|---|---|
+| company_id | UUID | PK, FK `party.companies (id)` |
+| file_id | UUID v7 NOT NULL | the object `party/<company_id>/<file_id>` (derived, not stored) |
+| media_type | TEXT NOT NULL | `CHECK IN ('image/png', 'image/jpeg')` |
+| width_px, height_px, size_bytes | INT NOT NULL | `CHECK > 0`; from the upload (D10) |
+| sha256 | BYTEA NOT NULL | `CHECK (octet_length(sha256) = 32)` |
+| updated_by, updated_at | UUID NOT NULL, TIMESTAMPTZ NOT NULL | |
+
+- One row per company with a logo. **Replace:** the new object is stored first, the row is updated in one transaction, the old object deleted after the commit; a failure leaves an orphan in the company's folder, removed by the purge. **Remove:** the row is deleted, then the object.
+- **Usecases** (`party`): `GetCompanyLogo` (any member), `SetCompanyLogo` and `RemoveCompanyLogo`: **owner or `company:update`** (Q-A3 (a), D-27); `company:update`'s rule widens from "only the name" to "the name and the logo"; `party`'s `companies-and-members.md` is updated by the slice 3a developer in the same change. All three call `require_user()` and refuse an assistant (D12). Uploads use `LOGO_POLICY` (D6, D10); `party` gains the kernel's `storage` feature.
+- **Routes** (`party`, the active company): `GET /company/logo` (any member: the image, `inline`, its type, `nosniff`, `ETag` = sha256; 404 `not_found` when none); `PUT /company/logo` (multipart, one file; 200 `CompanyLogo`); `DELETE /company/logo` (204). `GET /company` and `GET /companies` gain `logo: { media_type, width_px, height_px, updated_at } | null`. Upload limiter and per-user budget as D10.
+- **Public queries** (slice 3a): `party::find_company_logo(company_id) -> Option<CompanyLogo { file_key, media_type, width_px, height_px, sha256 }>` (a removed company answers `None`), read by `app`'s `CompanyLogoSource` adapter; and `party::search_partner_names` (D6).
+- **Audit:** `party.company.update_logo` and `party.company.remove_logo` (entity `company`; before and after `{ sha256, media_type, width_px, height_px }`, no file content).
+- **Export:** `party`'s `export_company` adds `companhia/logotipo.png` or `.jpg` (`stored_checked`) when the company has one.
+- **Purge:** `PurgeCompanyUseCase` deletes the folder **before the rows**: `delete_prefix("party/<company>/")`, then, in `company_repository.rs`, `DELETE FROM party.company_logos` before `party.companies` in the same transaction. A failure after the files leaves a row pointing at a missing object only for a company being purged, which the purge retries; no self-subscription to `CompanyPurged` is needed.
+- **Effect on forms:** a new, replaced or removed company logo reaches every page rendered afterwards from a version whose header says `company` (previews, blank prints, new issues); issued forms are never touched (D5).
+
+## Slices
+
+| # | Slice | Who | Content | Tests first |
+|---|---|---|---|---|
+| 1 | Schema | DBA (after approval), owns **both** migrations | `printable_forms`: crate `sqlx.toml` (`create-schemas = ["printable_forms"]`, `table-name = "printable_forms._sqlx_migrations"`), `app` calls its `migrate`; the five tables as D5 (company in every key and FK, `CHECK`s, partial unique indexes, list indexes), `forbid_change()` with the purge bypass, `BEFORE TRUNCATE` triggers; `SET LOCAL lock_timeout = '5s'` in each migration; down files. `party`: `company_logos` (additive), timestamp after `20261112100000` | each guard row of D5 (published version, logo, issued form, counter, template identity; outside and inside the bypass, another company's bypass refused, `TRUNCATE` refused); one draft per template; an issued form can't reference a draft or another company's template; duplicate number / request id refused; `name_key` unique among active; `company_logos` one row per company |
+| 2 | Engine + generic renderer | backend-dev: integration task first (`shared_kernel::typeset`, `LOGO_POLICY`, `UseCaseError::Detailed` + `ErrorDetail` fields + `errors-and-http.md`), then `printable_forms` domain | `typeset` (fonts only embedded, font coverage, `comemo` eviction, permit in the closure); the definition types, the logo sources and both validation levels (D4, limits hard); `TemplateLimits::CURRENT`; `form.typ` layout revision 1 (choice on one line, table alignment); height measure, per-field overflow, options-fit; `multiply` and formatting; logo strip/decode/rendition; full `cargo deny check`, `cargo tree -i rustybuzz/ttf-parser`; NOTICE; measure binary, build and reference PDF size | **computed: the AC-37 vectors**; definition validation (each AC-8..AC-20 rule, every limit a hard error, `Cf`/`Zl`/`Zp` and uncovered characters refused); **one page** (one row over reports block and excess; worst case of the limits; a value one char too long by path; same positions with tall, wide and no logo); choice boxes, X, options too wide refused on cell and column; determinism; **golden AC-45 blank and filled within ±2 pt** (Nº excluded), PNGs for the user's approval; injection strings literal; no file/network/package/system-font access; memory flat over many compiles; logo: GPS EXIF stripped and hash of the stripped file, PNG chunk allow-list (`caBX`, private chunk dropped), undecodable refused, >600 px rendition built under the slot within `max_alloc` |
+| 3a | Company logo | backend-dev (`party`), backend-qa | D14: usecases, routes, public queries (`find_company_logo`, `search_partner_names`), audit, export, purge (files before rows); `companies-and-members.md` updated | permission matrix (owner, `company:update`, a member without it, assistant, integration key); PNG/JPEG only, 1 MB, 4096 px, **a JPEG with GPS EXIF stored without it**; replace deletes the old object after commit; `GET /company` carries `logo`; tenant isolation; export holds the file; purge empties `party/<company>/` and the row |
+| 3b | Builder, issue and read API | backend-dev, backend-qa | ports and `app` adapters; new public queries in `farming`, `staff`, `inventory` (D6); every D12 route; issue transaction (D12); audit (name in `personal_fields`), export (paths D13), purge; `auth`: key permissions refused; `assistant-operations.txt` and the fixture; `authorization.md` exceptions; `middleware.md` body limits, budgets and limiter entries | **numbering** (per template, across versions, per company, gap-free on every refusal, concurrent issues consecutive, concurrent double click one form and 200, issue racing archive/publish refused cleanly, a lock wait past `lock_timeout` answers 503 `render_busy` with no number taken); `LIKE` escaping; CSV with `id`, issuer id and `field_values`; text-box CRLF stored as LF and other controls refused; draft concurrency 409; publish refusals (choice too wide in a row and in a column, `fields` on a `GrainMerchant`, a logo of another company); required table column; archive/reactivate/copy (with name)/delete; rename (409 on an active name, archived renamed then reactivated, audited; **after a rename, earlier forms keep their name in the list, the PDF file name and the export, AC-50**); discarding the only draft of a never-published template refused; the 51st template logo refused and the picker list scoped to the company; stale version 409; system-list ids, `logo_id`, `duplicated_from_id` of another company refused (**tenant isolation on every id**); reprint byte-identical after a new version and after the company logo changes; `logo_sha256`; blank cache per company and logo; export paths unique with two templates of the same slug created within the same second; permissions matrix (manage / issue / read / assistant / integration key); body limit 413; preview budget 429 |
+| 4 | Screens | ux-ui-designer, then frontend-dev, frontend-qa | company settings: the logo; builder; fill screen with preview, computed cells and override; issue/print; issued list with reprint, duplicate and "Duplicado da Nº {n}"; blank print; "Copiar modelo" with its name | pt-BR decimals; debounce/cancel; overflow, required and "Alterado à mão" states; company without logo; **SVG only as `<img>` from `blob:`**; e2e **AC-45 built in the builder**, issued, reprinted, duplicated |
+| 5 | Security | security-qa | the whole change, D10 first, D14's uploads | — |
+
+Slices 1 and 2 run in parallel (2 needs no table); 3a needs 1 (`party` part) and runs in parallel with 3b (disjoint crates; `app` wiring by one owner per wave; `party`'s new query is 3a's); 3b needs 1 and 2; the designer can start with slice 2; 4's screens can start on MSW from the fragment after approval.
+
+## Consequences
+
+- The office builds forms without a developer; the engine and the block model serve future forms and #67; #67 can print the same company logo through the same `party` query.
+- One company logo serves every form; a template can still carry its own. A logo change shows on the next print of every template that uses the company's, never on an issued form.
+- One generic layout means forms look like the reference's family; a form needing free positioning or another paper size is out (D-13).
+- Layout revisions accumulate metric tables in the code (cheap; never removed while a published version uses one).
+- Limits move with a code change and its tests, not an ADR.
+- ~150 new crates and a larger binary; pinned versions; an engine upgrade re-approves the golden test and re-checks every published template.
+- Gap-free numbering serializes concurrent issues of one template; the render permit is taken before the transaction so the serialization never waits for CPU while holding the counter.
+- `party` gains file storage (one folder per company, one object).
+- The kernel's error envelope gains optional fields (additive).
+
+## Alignment with the spec
+
+Aligned with spec #87 v5 @ 3f66f111 (49 AC; D-1..D-32; U-a..U-c, answered (a) by the user after v5): permissions (AC-7, D-27), blocks and types (AC-8..AC-20; AC-18, D-29, D-30), previews (AC-21, AC-22, AC-23's budget; AC-39's hint driven by `company_logo: false`, D8), issue and numbering (AC-25..AC-28), duplicate (AC-29's four cases `cleared`, `became_free_text`, `not_registered`, `field_gone`, as the fragment), reprint (AC-31), blank print (AC-33), computed values (AC-35..AC-38, vectors in AC-37 only), logo (AC-39 with the picker and the cap message, D-23, D-28; AC-46, D-27; AC-47, D-32), audit/export/purge (AC-41..AC-43), acceptance (AC-45), required (AC-48, AC-49), and the error table (`too_many_requests` 429, `payload_too_large` 413, `render_busy` 503 incl. an issue that waited too long, `template_archived` on fill preview, issue, duplicate and blank print). Spec v5 folded the "For the PO" items of revision 5; the remaining items are below.
+
+### For the PO (spec-side items; this ADR does not edit the spec)
+
+1. **U-a, U-b, U-c answered (a):** AC-3/AC-4 (discard refused with "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo."), AC-1/AC-4 ("Renomear modelo", offered on the reactivate conflict), AC-41 (rename audited), AC-39 (cap and picker kept); the header status.
+2. **AC-39, unknown or foreign logo:** v5 says "the builder's preview still shows the page, without that logo"; since revision 6 (CR-N2, Sec-N5) it is a hard 422 everywhere, previews included: the preview answers the error on the header and shows no page until it is fixed.
+3. **AC-42 PDF names:** v5 puts a PDF under the template's folder only "when two templates' names make the same file name"; the ADR puts **every** template's files under `<slug>-<last 12 hex of its id>/` (unique by construction, D13), and the CSV carries `id`, issuer id and the values as JSON (v5 already says so) plus template name, issuer name and the file name.
+4. **Font coverage of system-list labels at issue (CR-N5):** a registered talhão, employee or product name with a character the fonts can't print is refused on that field; the message for this case (the filler can't fix a registered name: free text where allowed, or fix the register).
+5. **Text boxes accept line breaks** (CRLF stored as LF); no other control character, tab included.
+6. **`render_busy`'s text** ("A prévia está ocupada…") is a preview text; it is also answered by an issue that waited too long for the engine or behind another issue's number (D12). A neutral text may read better on "Emitir".
+
+## Decided by the user (2026-11-26)
+
+| Question | Answer | Where |
+|---|---|---|
+| Q-A1 Standard templates later | (a) a future standard template is a system definition **copied** into the company; **none in this delivery** (no seed, no table) | D2 |
+| Q-A2 Renderer fix after publish | (a) layout revisions: a published version keeps the metrics it was validated with; metric changes apply only to versions published afterwards | D3, D5 |
+| Q-PO-1 Precision | (a) ml, g to 0,1; L, kg 3 decimals; un and plain numbers 3 decimals | D11 |
+| Q-PO-4 PDFs in the export | (a) yes, `formularios/emitidos/` | D13 |
+| Q-PO-5 Corrected form | (a) "Duplicado da Nº {n}" only | D5, D12 |
+| Q-PO-7 Names on issued forms | (a) kept until the company's purge | D13 |
+| **Q-PO-9 Logo (changed)** | **company default logo, optionally overridden per template** | D2, D3, D5, D6, D14 |
+| Q-PO-10 Limits | approved as initial values; constants changeable later without a new ADR | D2 |
+| Q-PO-11 Fixed list printing | (a) all options with boxes, X in blue for the chosen | D2, D3 |
+| Q-PO-12 Company kinds | (a) farms and grain merchants; "Talhões" only on farms | D4, D6 |
+| Q-PO-13 Copy | (a) "Copiar modelo" | D12 |
+| Q-PO-14 Required | (a) per field "Obrigatório para emitir", default off | D2, D11 |
+| Q-PO-15 Fidelity | (a) ±2 pt, one side-by-side approval by the user | D9 |
+| Q-A3 = Q-PO-16 Who sets the company logo (afternoon) | (a) owner or `company:update`; its rule becomes "the name and the logo". Rejected: a new permission `company_logo:update` (Q-A3 (b)); owner only (Q-A3 (c) / Q-PO-16 (b)); `printable_form_template:manage` (Q-PO-16 (c)) | D14, slice 3a |
+| Q-PO-17 "Sem logotipo" with a company logo (afternoon) | (a) kept: `logo.source = none`. Rejected: only company or own logo (b) | D2 |
+| Q-PO-18 Fixed list too wide for a field-row cell (afternoon) | (a) options on one line; refused at publish on the block ("As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha."), the row keeps the grid's height. Rejected: wrap and grow the row (b) | D2, D3, D4 |
+| Q-A4 Fixed list too wide for a table column (afternoon) | (a) refused at publish on the column ("As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga."). Rejected: print only the chosen option in table columns (b) | D2, D3, D4 |
+| Q-PO-19 Required table column (afternoon) | (a) every filled row must have it ("Preencha {coluna} na linha {n}."); the table may be empty. Rejected: also "Pelo menos uma linha" (b); no required on columns (c) | D2, D11 |
+| U-a Discard the only draft of a never-published template (night) | (a) refused, 422 "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo."; "Excluir modelo" removes it. Rejected: discarding it deletes the template (b) | D5, D12 |
+| U-b Renaming a template (night) | (a) `PATCH` rename, manage permission, not part of a version, audited with the name in `personal_fields`, 409 `template_name_in_use`, offered on the reactivate conflict. Rejected: reactivate asks a new name only on conflict (b); names fixed (c) | D5, D12, D13 |
+| U-c Template logos cap (night) | (a) keep 50 per company for the company's life, with a picker of the logos already sent (`GET /printable-forms/logos`). Rejected alternatives in the spec's U-c | D5, D12 |
+| Company logo reach (derived rule, confirmed afternoon) | a later company logo change reaches previews, later issues and the blank print of versions using `company`, without a new version; issued PDFs never change | D2, D5, D8, D14 |
+
+## Questions for the user
+
+None.

@@ -1,0 +1,723 @@
+# ADR 0035 revision 7 (2026-11-26; approved by the reviewers, awaiting the user's approval): printable forms built by users (block templates), issue and reprint,
+# and the company's default logo (party, D14). Limits are not repeated here: the screens read GET /printable-forms/limits.
+# Every route: session users only; assistants and integration keys 403 (D12). Body limit 256 KB on JSON writes and previews (413).
+# OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
+# Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm? } } (kernel UseCaseError::Detailed, D12).
+# Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
+openapi: 3.1.0
+info: { title: ADR 0035 printable forms fragment (rev 7), version: "0035.7" }
+paths:
+  /printable-forms/limits:
+    get:
+      operationId: printable_forms_limits
+      description: The template limits (Q-PO-10, approved initial values), TemplateLimits::CURRENT in the backend; may change without a new ADR. Any of M, I, R.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateLimits' } } } }
+  /printable-forms/templates:
+    get:
+      operationId: printable_forms_template_list
+      description: R sees published templates not archived; M sees all and may filter by status.
+      parameters:
+        - { name: status, in: query, schema: { enum: [draft, published, archived] } }
+        - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "ignoring case and accents (named search: anonymized in RequestHandled)" }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/TemplateSummary' } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  per_page: { type: integer }
+    post:
+      operationId: printable_forms_template_create
+      description: "M. Creates a template with draft 1 holding one header (title = name, logo = { source: company })."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 60 } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "409": { $ref: '#/components/responses/NameInUse' }
+        "422": { $ref: '#/components/responses/Invalid' }
+  /printable-forms/templates/preview:
+    post:
+      operationId: printable_forms_template_preview
+      description: >-
+        M. Builder preview of an unsaved definition, blank, "Nº ____". Limits and safety rules (characters, ids, an unknown logo_id or
+        one of another company) are a hard 422 before any compile (D4); incompleteness comes back as warnings in details (a list without options,
+        a computed column without source, options that don't fit one line, a page over A4). One preview at a time per user; per-user budget (429).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [definition], properties: { definition: { $ref: '#/components/schemas/Definition' } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BuilderPreview' } } } }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "422": { $ref: '#/components/responses/Invalid' }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
+        "503": { $ref: '#/components/responses/RenderBusy' }
+  /printable-forms/templates/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: printable_forms_template_get
+      description: R gets the newest published definition; M also gets the draft.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: printable_forms_template_rename
+      description: >-
+        M. "Renomear modelo" (U-b (a)). AC-1's name rules; not part of a version (issued forms keep the name they were printed with);
+        audited (printable_forms.template.rename). An active template is checked against the active names; an archived one when reactivated.
+        Offered by the screen when reactivate answers template_name_in_use.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 60 } } } } }
+      responses:
+        "200": { description: Renamed, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/NameInUse' }
+        "422": { $ref: '#/components/responses/Invalid' }
+    delete:
+      operationId: printable_forms_template_delete
+      description: M. Only a template never published and without issued forms.
+      responses:
+        "204": { description: Deleted }
+        "422": { $ref: '#/components/responses/Invalid' }
+  /printable-forms/templates/{id}/draft:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      operationId: printable_forms_template_draft_save
+      description: M. Saves the draft (shape validation only, no compile; an incomplete draft is saved, as is one over a page or with options that don't fit).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition, row_version]
+              properties: { definition: { $ref: '#/components/schemas/Definition' }, row_version: { type: integer } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "422": { $ref: '#/components/responses/Invalid' }
+    post:
+      operationId: printable_forms_template_draft_start
+      description: M. "Editar" — a new draft (newest published number + 1) copied from the newest published version. 409 if a draft exists.
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "409": { $ref: '#/components/responses/Conflict' }
+    delete:
+      operationId: printable_forms_template_draft_discard
+      description: M. "Descartar rascunho"; never a published version. The only draft of a never-published template is refused (U-a (a)); "Excluir modelo" removes that template.
+      responses:
+        "204": { description: Discarded }
+        "422":
+          description: "`invalid`"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." } }
+  /printable-forms/templates/{id}/publish:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: printable_forms_template_publish
+      description: >-
+        M. Full validation (every error at once in details), incl. every fixed list's options on one line of its field-row cell
+        or table column (Q-PO-18 (a), Q-A4 (a)), and the one-page check of the blank page; pins layout_revision.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [row_version], properties: { row_version: { type: integer } } } } }
+      responses:
+        "200": { description: Published, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "422":
+          description: "`invalid` with details, or `template_overflow` with block and excess_mm"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                overflow: { value: { error: { code: template_overflow, message: "O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar.", block: b_t1, excess_mm: "12.4" } } }
+                invalid:
+                  value:
+                    error:
+                      code: invalid
+                      message: "O modelo tem blocos incompletos."
+                      details:
+                        - { path: blocks.b_t1.columns.f_lbomba.computed, message: "Escolha uma coluna de número e um campo de número do cabeçalho." }
+                        - { path: blocks.b_r3.cells.f_tipo.options, message: "A lista precisa de pelo menos 2 opções." }
+                        - { path: blocks.b_r4.cells.f_clima.options, message: "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." }
+                        - { path: blocks.b_t1.columns.f_bico.options, message: "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." }
+                        - { path: blocks.b_hdr.logo, message: "Logotipo não encontrado. Envie o logotipo de novo." }
+  /printable-forms/templates/{id}/archive:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post: { operationId: printable_forms_template_archive, description: M, responses: { "200": { description: Archived } } }
+  /printable-forms/templates/{id}/reactivate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: printable_forms_template_reactivate
+      description: M. Keeps its numbering. 409 template_name_in_use when an active template took the name; the screen offers "Renomear modelo" (U-b (a)).
+      responses:
+        "200": { description: Reactivated }
+        "409": { $ref: '#/components/responses/NameInUse' }
+  /printable-forms/templates/{id}/copy:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: printable_forms_template_copy
+      description: M ("Copiar modelo", AC-5). New template named `name` (default "{nome} (cópia)"), draft 1 copied from the newest published (or the draft if never published), header logo as it was, own numbering from Nº 0001.
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { name: { type: [string, "null"], maxLength: 60, description: "default \"{nome} (cópia)\"; same rules as creation" } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/NameInUse' }
+        "422": { $ref: '#/components/responses/Invalid' }
+  /printable-forms/templates/{id}/versions/{number}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: printable_forms_template_version_get
+      description: R. A published version's definition.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [number, definition, layout_revision, published_at]
+                properties:
+                  number: { type: integer }
+                  definition: { $ref: '#/components/schemas/Definition' }
+                  layout_revision: { type: integer }
+                  published_at: { type: string, format: date-time }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /printable-forms/templates/{id}/blank:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: printable_forms_template_blank
+      description: R. Newest published version blank, "Nº ____", logo resolved now; not stored, no number, not audited. 422 invalid if never published, template_archived if archived.
+      responses:
+        "200":
+          description: PDF
+          headers: { Content-Disposition: { schema: { type: string }, example: 'attachment; filename="ficha-de-aplicacao-em-branco.pdf"' } }
+          content: { application/pdf: { schema: { type: string, format: binary } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/InvalidOrArchived' }
+  /printable-forms/templates/{id}/options/{field_id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: field_id, in: path, required: true, schema: { type: string } }
+      - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: ignoring case and accents }
+      - { name: limit, in: query, schema: { type: integer, minimum: 1 }, description: "up to the search limit of TemplateLimits (20 initially)" }
+    get:
+      operationId: printable_forms_template_options
+      description: I. Options of a system_list field or column of the newest published version; only id and label.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/RefValue' } }
+              example: [{ id: 0193a000-0000-7000-8000-000000000201, label: "A — Fazenda Boa Vista" }]
+        "404": { $ref: '#/components/responses/NotFound' }
+  /printable-forms/templates/{id}/fill-preview:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: printable_forms_template_fill_preview
+      description: >-
+        I. Renders the values with the given (newest published) version; stores nothing, takes no number. Value limits and characters
+        are a hard 422 before any compile; required and system-list problems come back as warnings in invalid. Per-user budget (429).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template_version, values]
+              properties: { template_version: { type: integer }, values: { $ref: '#/components/schemas/Values' } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/FillPreview' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/VersionChanged' }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "422": { $ref: '#/components/responses/InvalidOrArchived' }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
+        "503": { $ref: '#/components/responses/RenderBusy' }
+  /printable-forms/logos:
+    get:
+      operationId: printable_forms_logo_list
+      description: M. The active company's template logos, newest first, for the picker of "Logotipo próprio do modelo" (AC-39, U-c (a)).
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, per_page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, media_type, width_px, height_px, uploaded_at]
+                      properties:
+                        id: { type: string, format: uuid }
+                        media_type: { enum: [image/png, image/jpeg] }
+                        width_px: { type: integer }
+                        height_px: { type: integer }
+                        uploaded_at: { type: string, format: date-time }
+                  total: { type: integer }
+                  page: { type: integer }
+                  per_page: { type: integer, example: 50 }
+    post:
+      operationId: printable_forms_logo_upload
+      description: >-
+        M. A template's own logo (overrides the company's, Q-PO-9). One PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is;
+        stored with its metadata stripped (no re-encoding); immutable. 422 at the per-company cap (TemplateLimits.template_logos).
+        Upload limiter (503 busy) and 20 per hour per user (429).
+      requestBody:
+        required: true
+        content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } } }
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema: { type: object, required: [id, width_px, height_px], properties: { id: { type: string, format: uuid }, width_px: { type: integer }, height_px: { type: integer } } }
+        "422":
+          description: "`invalid`: the file rules (AC-46) or the per-company cap (AC-39)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "A companhia já enviou o máximo de 50 logotipos de modelos. Use um dos logotipos já enviados.", field: file } }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
+  /printable-forms/logos/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: printable_forms_logo_get
+      description: M. The image, inline, for the builder's thumbnail.
+      responses:
+        "200": { description: Image, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /printable-forms/issued:
+    post:
+      operationId: printable_forms_issued_create
+      description: >-
+        I. Validates and resolves the values, computes the computed cells, resolves the logo (company's, template's or none),
+        takes the render slot (up to 10 s, else 503), then in the transaction rechecks the template, takes the next number,
+        renders, stores the PDF, records the form (D12). Gap-free; a repeated request_id answers 200 with the form already issued.
+        A wait for the engine or on the counter past its bound answers 503 render_busy (nothing stored, no number taken).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueBody' }
+            example:
+              request_id: 0193a000-0000-7000-8000-0000000000aa
+              template_id: 0193a000-0000-7000-8000-000000000010
+              template_version: 1
+              duplicated_from_id: null
+              values:
+                f_talhao: { id: 0193a000-0000-7000-8000-000000000201, label: A }
+                f_trat: { id: null, label: Jeferson }
+                f_qb: "10"
+                f_manha: { from: "06:00", to: "10:00" }
+                f_tarde: { from: "15:00", to: "19:00" }
+                b_t1:
+                  - { f_prod: { id: 0193a000-0000-7000-8000-000000000101, label: Disperse }, f_lalq: { amount: "100", unit: ml }, f_lbomba: null }
+                  - { f_prod: { id: null, label: "Ubifol Zn + Multimicros" }, f_lalq: { amount: "600", unit: g }, f_lbomba: null }
+                  - { f_prod: { id: null, label: "Miravis Pro" }, f_lalq: { amount: "1.7", unit: L }, f_lbomba: { amount: "18", unit: L, overridden: true } }
+      responses:
+        "201": { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
+        "200": { description: Already issued with this request_id, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/VersionChanged' }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "503": { $ref: '#/components/responses/RenderBusy' }
+        "422":
+          description: "`invalid` with field (the first) and details (every refused value), `form_overflow` with fields, `template_archived`"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                required_column:
+                  summary: "Q-PO-19 (a): a required column empty in a filled row (row index 0-based among filled rows; the message counts from 1)"
+                  value:
+                    error:
+                      code: invalid
+                      message: "Corrija os campos marcados."
+                      field: values.b_t1.1.f_lalq
+                      details:
+                        - { path: values.b_t1.1.f_lalq, message: "Preencha L. ALQ na linha 2." }
+                overflow: { value: { error: { code: form_overflow, message: "O formulário não cabe em uma página. Encurte os campos marcados.", fields: [values.b_t1.1.f_prod] } } }
+                archived: { value: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para preencher ou duplicar." } } }
+    get:
+      operationId: printable_forms_issued_list
+      description: R. Newest first, 20 per page.
+      parameters:
+        - { name: template_id, in: query, schema: { type: string, format: uuid } }
+        - { name: number, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: from, in: query, schema: { type: string, format: date }, description: "a date in Brasília time (America/Sao_Paulo)" }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "a date in Brasília time, inclusive" }
+        - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "any filled text or name, ignoring case and accents" }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/IssuedFormRow' } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  per_page: { type: integer }
+  /printable-forms/issued/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: printable_forms_issued_get
+      description: R.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /printable-forms/issued/{id}/pdf:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: printable_forms_issued_pdf
+      description: R. The stored PDF, byte-identical to the issued one; never re-rendered. The file name comes from the name stored at issue (AC-50).
+      responses:
+        "200":
+          description: PDF
+          headers:
+            Content-Disposition: { schema: { type: string }, example: 'attachment; filename="ficha-de-aplicacao-0001.pdf"' }
+            Cache-Control: { schema: { type: string }, example: "private, max-age=86400" }
+          content: { application/pdf: { schema: { type: string, format: binary } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /printable-forms/issued/{id}/duplicate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: printable_forms_issued_duplicate
+      description: I. Values for the newest published version; stores nothing.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [template_id, template_version, duplicated_from_id, values, cleared, became_free_text, field_gone, not_registered]
+                properties:
+                  template_id: { type: string, format: uuid }
+                  template_version: { type: integer }
+                  duplicated_from_id: { type: string, format: uuid }
+                  values: { $ref: '#/components/schemas/Values' }
+                  cleared: { type: array, items: { type: string }, description: field ids with clear_on_duplicate }
+                  became_free_text: { type: array, items: { type: string }, description: value paths no longer registered, kept as free text }
+                  field_gone: { type: array, items: { type: string }, description: value paths not carried because the field is no longer in the version or changed type }
+                  not_registered: { type: array, items: { type: string }, description: value paths not carried because the registered item is gone and the field doesn't allow free text }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422":
+          description: "`template_archived`"
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+  /company/logo:
+    get:
+      operationId: party_company_logo_get
+      description: party (D14). Any member of the active company. The company's default logo; 404 when it has none.
+      responses:
+        "200":
+          description: Image, inline, nosniff
+          headers: { ETag: { schema: { type: string }, description: the logo's sha256 } }
+          content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: party_company_logo_set
+      description: >-
+        party (D14). Owner or company:update (Q-A3 (a), decided; company:update now covers the name and the logo). Sets or replaces the company's
+        default logo: one PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is, stored with its metadata stripped. Reaches every page
+        rendered afterwards from a version whose header logo is { source: company }; never an issued form. Assistants and integration keys 403.
+        Upload limiter (503 busy) and 20 per hour per user (429).
+      requestBody:
+        required: true
+        content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: '#/components/schemas/CompanyLogo' } } } }
+        "403": { description: "`forbidden`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+        "422": { $ref: '#/components/responses/Invalid' }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      operationId: party_company_logo_remove
+      description: party (D14). Same permission as put. Templates using the company logo print without one afterwards.
+      responses:
+        "204": { description: Removed }
+        "403": { description: "`forbidden`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+components:
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    NotFound: { description: "`not_found`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+    Invalid: { description: "`invalid` with field or details", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+    Conflict:
+      description: "`conflict`"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: conflict, message: "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual." } }
+    NameInUse:
+      description: "`template_name_in_use`"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: template_name_in_use, message: "Já existe um modelo com este nome.", field: name } }
+    VersionChanged:
+      description: "`template_version_changed`"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: template_version_changed, message: "O modelo foi atualizado. Confira a prévia e emita de novo." } }
+    RenderBusy:
+      description: "`render_busy`: waited more than 2 s (previews) or 10 s (issue) for a render slot, or a preview of this user already running; an issue that waited too long for the engine or for the counter (nothing stored, no number taken)"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: render_busy, message: "A prévia está ocupada. Tente de novo em instantes." } }
+    InvalidOrArchived:
+      description: "`invalid` (with field or details) or `template_archived`"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para preencher ou duplicar." } }
+    TooManyRequests:
+      description: "`too_many_requests`: the per-user budget of the route"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: too_many_requests, message: "Muitas tentativas. Tente novamente mais tarde." } }
+    TooLarge:
+      description: "`payload_too_large`: the request body is over the route's limit"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: payload_too_large, message: "O pedido é grande demais." } }
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: "invalid, template_overflow, form_overflow, template_version_changed, template_archived, template_name_in_use, conflict, render_busy, not_found, forbidden, too_many_requests, payload_too_large, busy (upload limiter)" }
+            message: { type: string }
+            field: { type: [string, "null"] }
+            fields: { type: array, items: { type: [string, "null"] }, description: "form_overflow: value paths; null = the page itself" }
+            details: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
+            block: { type: string, description: "template_overflow: the first block that doesn't fit" }
+            excess_mm: { type: string }
+    PathMessage:
+      type: object
+      required: [path, message]
+      properties: { path: { type: string, example: blocks.b_t1.columns.f_lbomba.computed }, message: { type: string } }
+    TemplateLimits:
+      type: object
+      description: Q-PO-10 values approved as initial values (2026-11-26); TemplateLimits::CURRENT, changeable without a new ADR. The example is today's table.
+      example:
+        fields: 40
+        blocks: 30
+        tables: 2
+        text_boxes: 3
+        signature_blocks: 1
+        signature_lines: { min: 1, max: 4 }
+        row_columns: { min: 1, max: 3 }
+        table_columns: { min: 1, max: 6 }
+        table_rows: { min: 1, max: 30 }
+        column_width_parts: { min: 1, max: 6 }
+        text_max_chars: { min: 1, max: 200, default: 60 }
+        text_box_lines: { min: 2, max: 20 }
+        text_box_max_chars: 1000
+        choice_options: { min: 2, max: 20, max_chars: 40 }
+        lengths: { name: 60, title: 60, subtitle: 120, label: 40, caption: 60, column_label: 30, column_caption: 40, section_title: 60, side_note: 120, static_note: 300, suffix: 10 }
+        number: { max_decimals: 3, default_max: "9999999" }
+        quantity: { max_decimals: 3, default_max: "9999" }
+        logo: { max_bytes: 1048576, max_px: 4096, types: [png, jpeg] }
+        template_logos: 50
+    TemplateSummary:
+      type: object
+      required: [id, name, status, published_version, has_draft, archived]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { enum: [draft, published], description: "draft = never published" }
+        published_version: { type: [integer, "null"] }
+        has_draft: { type: boolean }
+        archived: { type: boolean }
+        issued_count: { type: integer }
+    Template:
+      allOf:
+        - { $ref: '#/components/schemas/TemplateSummary' }
+        - type: object
+          properties:
+            published: { oneOf: [{ $ref: '#/components/schemas/VersionBody' }, { type: "null" }] }
+            draft: { oneOf: [{ $ref: '#/components/schemas/DraftBody' }, { type: "null" }], description: "M only" }
+            copied_from_id: { type: [string, "null"], format: uuid }
+    VersionBody:
+      type: object
+      required: [number, definition, layout_revision]
+      properties: { number: { type: integer }, definition: { $ref: '#/components/schemas/Definition' }, layout_revision: { type: integer } }
+    CompanyLogo:
+      type: object
+      description: "party (D14). Also carried as logo (or null) by GET /company and each item of GET /companies."
+      required: [media_type, width_px, height_px, updated_at]
+      properties:
+        media_type: { enum: [image/png, image/jpeg] }
+        width_px: { type: integer }
+        height_px: { type: integer }
+        updated_at: { type: string, format: date-time }
+    HeaderLogo:
+      description: "D2. company = the company's default logo, resolved at render (none if the company has none); template = the template's own immutable logo; none = Sem logotipo."
+      oneOf:
+        - { type: object, required: [source], properties: { source: { const: company } }, additionalProperties: false }
+        - { type: object, required: [source, logo_id], properties: { source: { const: template }, logo_id: { type: string, format: uuid } }, additionalProperties: false }
+        - { type: object, required: [source], properties: { source: { const: none } }, additionalProperties: false }
+    DraftBody:
+      type: object
+      required: [number, definition, row_version, updated_at]
+      properties:
+        number: { type: integer }
+        definition: { $ref: '#/components/schemas/Definition' }
+        row_version: { type: integer }
+        updated_at: { type: string, format: date-time }
+    Definition:
+      type: object
+      description: ADR 0035 D2, format 1. Data only, never evaluated.
+      required: [format, blocks]
+      properties:
+        format: { const: 1 }
+        blocks: { type: array, items: { $ref: '#/components/schemas/Block' }, description: count limited by TemplateLimits }
+    Block:
+      type: object
+      required: [id, kind]
+      properties:
+        id: { type: string, description: "b_ + 8 base32 chars" }
+        kind: { enum: [header, field_row, section_title, static_note, table, text_box, signatures] }
+        logo: { $ref: '#/components/schemas/HeaderLogo', description: header }
+        title: { type: string, description: header }
+        subtitle: { type: [string, "null"], description: header }
+        columns: { description: "field_row: 1|2|3; table: the column fields", oneOf: [{ type: integer, minimum: 1, maximum: 3 }, { type: array, items: { $ref: '#/components/schemas/Field' } }] }
+        cells: { type: array, items: { oneOf: [{ $ref: '#/components/schemas/Field' }, { type: "null" }] }, description: field_row }
+        text: { type: string, description: section_title, static_note }
+        side_note: { type: [string, "null"], description: section_title }
+        style: { enum: [normal, small_italic], description: static_note }
+        rows: { type: integer, minimum: 1, description: "table; maximum in TemplateLimits" }
+        field: { $ref: '#/components/schemas/Field', description: text_box }
+        lines: { description: "text_box: line count (range in TemplateLimits); signatures: 1..4 lines", oneOf: [{ type: integer }, { type: array, minItems: 1, maxItems: 4, items: { type: object, required: [label], properties: { label: { type: string }, caption: { type: [string, "null"] } } } }] }
+    Field:
+      type: object
+      required: [id, label, type]
+      properties:
+        id: { type: string, description: "f_ + 8 base32 chars, stable across versions" }
+        label: { type: string }
+        caption: { type: [string, "null"] }
+        type: { enum: [text, number, quantity, date, time, time_range, choice, system_list] }
+        required: { type: boolean, default: false, description: "Obrigatório para emitir (Q-PO-14 (a)). On a table column (Q-PO-19 (a)): every filled row must have it; the table may be empty." }
+        clear_on_duplicate: { type: boolean, description: "default true for date/time, false otherwise" }
+        max_chars: { type: integer }
+        decimals: { type: integer, minimum: 0, maximum: 3 }
+        min: { type: string }
+        min_exclusive: { type: string }
+        max: { type: string }
+        suffix: { type: [string, "null"], description: number }
+        units: { type: array, items: { enum: [ml, L, g, kg, un] }, description: quantity; the first is the default }
+        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "choice; all printed with boxes on one line, the chosen one with an X in blue (Q-PO-11 (a)); options that don't fit one line of the cell or column are refused at publish (Q-PO-18 (a), Q-A4 (a))" }
+        list: { enum: [fields, current_employees, inputs], description: system_list }
+        free_text: { type: boolean, default: true, description: system_list }
+        width: { type: integer, minimum: 1, description: "table column, in parts; maximum in TemplateLimits" }
+        computed: { type: [object, "null"], properties: { fn: { const: multiply }, source: { type: string }, factor: { type: string } }, description: table column }
+        overridable: { type: boolean, default: true }
+    RefValue:
+      type: object
+      required: [id, label]
+      properties:
+        id: { type: [string, "null"], format: uuid, description: "null = free text (only where free_text)" }
+        label: { type: string }
+    Values:
+      type: object
+      description: >-
+        Keyed by field id (and by table block id for a table: an array of filled rows keyed by column id). text/text box: string
+        (line feeds only in a text box, CRLF normalized to LF; no other control character);
+        number: decimal string; quantity: { amount, unit }; date: YYYY-MM-DD; time: HH:MM; time_range: { from, to };
+        choice: { id, label }; system_list: RefValue; computed cell: { amount, unit, overridden } or null (send only when overridden).
+        Bounded (D4, D11): keys are only field or table ids of the version (others refused), a table holds at most its rows,
+        every text within its field's limit, the body at most 256 KB; all checked before any compile. Sizes come from the version's
+        definition and TemplateLimits, so they are not repeated here.
+      propertyNames: { pattern: '^[bf]_[a-z2-7]{8}$' }
+      additionalProperties:
+        oneOf:
+          - { type: string }
+          - { type: object, maxProperties: 3 }
+          - { type: array, items: { type: object, propertyNames: { pattern: '^f_[a-z2-7]{8}$' } } }
+          - { type: "null" }
+    BuilderPreview:
+      type: object
+      required: [svg, fits, blocks, details, company_logo]
+      properties:
+        svg: { type: string, description: "show as an image (no scripts)" }
+        company_logo: { type: boolean, description: "false: the company has no logo, so a header with source company prints without one; the builder shows the AC-39 hint \"A companhia não tem logotipo. Cadastre-o nas configurações da companhia.\" without blocking" }
+        fits: { type: boolean }
+        excess_mm: { type: [string, "null"] }
+        first_block_not_fitting: { type: [string, "null"] }
+        blocks: { type: array, items: { type: object, properties: { id: { type: string }, top_mm: { type: string }, bottom_mm: { type: string } } } }
+        details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "shape warnings and fixed lists whose options don't fit one line (refused at publish)" }
+    FillPreview:
+      type: object
+      required: [template_version, svg, overflow, computed, invalid]
+      properties:
+        template_version: { type: integer }
+        svg: { type: string }
+        overflow: { type: array, items: { type: [string, "null"] } }
+        computed:
+          type: object
+          additionalProperties: { type: object, properties: { amount: { type: string }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L" } } }
+        invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
+    IssueBody:
+      type: object
+      required: [request_id, template_id, template_version, values]
+      properties:
+        request_id: { type: string, format: uuid }
+        template_id: { type: string, format: uuid }
+        template_version: { type: integer }
+        duplicated_from_id: { type: [string, "null"], format: uuid }
+        values: { $ref: '#/components/schemas/Values' }
+    IssuedFormRow:
+      type: object
+      required: [id, template_id, template_name, template_version, number, number_text, issued_at, issued_by_name]
+      properties:
+        id: { type: string, format: uuid }
+        template_id: { type: string, format: uuid }
+        template_name: { type: string, description: "the template's name at issue, stored on the form (AC-50); a later rename doesn't change it" }
+        template_version: { type: integer }
+        number: { type: integer }
+        number_text: { type: string, example: "Nº 0001" }
+        issued_at: { type: string, format: date-time }
+        issued_by_name: { type: [string, "null"] }
+        duplicated_from_id: { type: [string, "null"], format: uuid }
+        duplicated_from_number_text: { type: [string, "null"], example: "Nº 0003", description: "the screens show \"Duplicado da Nº {n}\" (Q-PO-5 (a))" }
+    IssuedForm:
+      allOf:
+        - { $ref: '#/components/schemas/IssuedFormRow' }
+        - type: object
+          required: [values, file_size]
+          properties:
+            values: { $ref: '#/components/schemas/Values' }
+            file_size: { type: integer }
