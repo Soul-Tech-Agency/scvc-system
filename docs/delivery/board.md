@@ -12,7 +12,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | #84 S1-F finance (service contracts) | Backend Dev F | implemented; QA Backend, Code Reviewer, QA [Security] running | agent/s84f 671b457d | — | verdicts; then #84 S1-A and S1-C |
 | #84 S1-A app, S1-C receiving capacity | — | specified (ADR 0034) | — | S1-F approved | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
-| #85 S1-M monitoring | Backend Dev A (fixes) | implemented; QA, Code Reviewer, QA [Security] re-check running | agent/c85m c231c565 | — | verdicts |
+| #85 S1-M monitoring | Backend Dev (Sec I1) | QA verified (4e5e0525, monitoring 208 tests green), reviewed; Sec I1 Debug ip redaction in progress | agent/c85m 4e5e0525 | app test `qa_s2_the_deadline_answers_409...` failed once in workspace run (unrelated timing, rerun on quiet machine) | I1 fix → QA re-check → integration |
 | #85 S1-A app | backend-dev (subagent) | in progress (finishing; one uncommitted line) | agent/c85a 60f2dfc6 | — | QA Backend 2, Code Reviewer, QA [Security] |
 | #85 S1-I deploy, S1-F web, UX | — | specified (ADR 0033) | — | S1-A; UX status to confirm | backend-dev C after S1-A |
 | #85 S1-G license gate | DevOps | approved by the user on condition it blocks GPL/AGPL; QA [Security] checking | — | — | build or adjust the gate |
