@@ -91,7 +91,7 @@ All the new state lives in `finance` and is stored, so a read never moves a mont
 | `withholding_month_settled` | its message names the stored `competence` |
 | `GET /purchases/{id}`, list | carry `competence`, `competence_source`, `competence_pending`, `competence_warnings` |
 | `GET /purchase-withholdings` | joins `monthly_withholdings` on the stored competence. Each row adds `competence`, `competence_source` and `competence_pending`. See D9 for the period |
-| export | `financeiro/compras.csv` adds the columns **"Competência"**, **"Origem da competência"** and **"Competência pendente"** (additive, one row per purchase; as built on `agent/whf1`, AC-13). `financeiro/retencoes_das_compras.csv` keeps its columns: it gets no competence column (CR-11, DB-7, Delta 3; corrected 2026-11-27, this row named only that file) |
+| export | `financeiro/compras.csv` adds the columns **"Competência"**, **"Origem da competência"** and **"Competência pendente"** (additive, one row per purchase; as built on `agent/whf1`, AC-13). `financeiro/retencoes_das_compras.csv` keeps its columns: it gets no competence column (CR-11, DB-7, Delta 1; corrected 2026-11-27, this row named only that file) |
 | `MonthlyWithholding::new` | takes the month, not `purchased_on` |
 
 ## D4. Moves between months and the guards
