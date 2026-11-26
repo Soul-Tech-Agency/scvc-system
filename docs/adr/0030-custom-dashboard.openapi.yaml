@@ -103,7 +103,7 @@ paths:
                     - { id: inventory.stock, name: "Estoque", unit: quantity, params: [product_id, harvest, owner, unit] }
                     - { id: inventory.negative_count, name: "Saldos negativos (quantidade)", unit: count, params: [] }
                   products: [ { id: "0d000000-0000-4000-8000-000000000010", name: "Soja", grain: true, crop: soja, unit_label: sc } ]
-                  harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja, starts_on: "2026-09-01", ends_on: "2027-08-31", current: true } ]
+                  harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja, season: first, starts_on: "2026-09-01", ends_on: "2027-08-31", current: true } ]
   /dashboard/values:
     get:
       operationId: dashboard_values
@@ -181,7 +181,7 @@ components:
                 owner: { type: string, enum: [company, third_parties] }
                 product_id: { type: string, format: uuid }
                 harvest: { type: string, description: "current (per crop of the product), or a harvest id" }
-                season: { type: string, description: "the harvest's type; only for the spec's Q-E (open, not built until answered)" }
+                season: { type: string, enum: [first, second, third], description: "the harvest's type (spec Q-E); with harvest current, the harvest of that crop and type. Required on a current-harvest grain leaf inside a formula (else 422)" }
                 unit: { type: string, enum: [kg, sc, t] }
         - type: object
           additionalProperties: false
@@ -242,13 +242,13 @@ components:
                   params: { type: array, items: { type: string, enum: [account_id, due_until, product_id, harvest, owner, unit] } }
             accounts: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
             products: { type: array, items: { type: object, required: [id, name, grain, crop, unit_label], properties: { id: { type: string, format: uuid }, name: { type: string }, grain: { type: boolean }, crop: { type: [string, 'null'] }, unit_label: { type: string } } } }
-            harvests: { type: array, items: { type: object, required: [id, name, crop, starts_on, ends_on, current], properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string }, starts_on: { type: string, format: date }, ends_on: { type: string, format: date }, current: { type: boolean, description: "its period contains today (Brasília); per crop, several may be current" } } } }
+            harvests: { type: array, items: { type: object, required: [id, name, crop, season, starts_on, ends_on, current], properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string }, season: { type: string, enum: [first, second, third] }, starts_on: { type: string, format: date }, ends_on: { type: string, format: date }, current: { type: boolean, description: "its period contains today (Brasília); per crop, several may be current" } } } }
     CardValue:
       type: object
       required: [id, state, value, unit, warnings, harvests, lines]
       properties:
         id: { type: string, format: uuid }
-        state: { type: string, enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, harvest_ambiguous, failed] }
+        state: { type: string, enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, failed] }
         value: { type: [string, 'null'], description: Decimal string rounded per unit; present only with ok. }
         unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
         warnings:
@@ -261,7 +261,7 @@ components:
               units: { type: array, items: { $ref: '#/components/schemas/Unit' } }
         harvests: { type: array, items: { $ref: '#/components/schemas/HarvestRef' } }
         lines:
-          description: Only for a one-leaf card whose crop has several current harvests (spec Q-E (a), open); otherwise null.
+          description: Only for a one-leaf card with harvest current and no season - one line per harvest in progress of the crop (spec Q-E); otherwise null.
           oneOf:
             - type: array
               items: { type: object, required: [harvest, value, unit], properties: { harvest: { $ref: '#/components/schemas/HarvestRef' }, value: { type: [string, 'null'] }, unit: { $ref: '#/components/schemas/Unit' } } }
