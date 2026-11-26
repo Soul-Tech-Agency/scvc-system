@@ -4,7 +4,8 @@
 - **User decisions this ADR is built on (2026-11-26, request + adjustments, "Approved to proceed with PO → Architect"):** (1) the issued PDF is **stored** and a reprint serves the stored file; pinning the template version alone is not enough; (2) the form number is printed top-right, below the title "FICHA DE APLICAÇÃO", as `Nº 0001`, sequential per company + template; (3) Tratorista and Produto accept free text when there is no matching record, so missing master data never blocks the slice. Issued forms are immutable (a correction is a new form); duplicate as a starting point; blank version printable; filled values in dark blue ink; always one A4 page (overflow flagged in the UI); templates declarative (no new tables per template). Out of scope: drag-and-drop editor, posting into stock/cost (but keep a link point), digital signatures.
 - **License constraint (decisions 2026-11-23):** no AGPL/GPL/SSPL code without the user's approval; MPL/LGPL need approval. The recommended engine adds **no license outside `backend/deny.toml`'s current allow-list** (measured, D1).
 
-**Spec:** `docs/product/features/printable-forms.md` (PO, `agent/fa-po`, being written in parallel; cited as AC-n once it lands; see "Alignment with the spec").
+**Spec:** `docs/product/features/printable-forms.md` (backlog #87, PO, `agent/fa-po` @ f8618677, 42 AC, Q-PO-1..8), cited as AC-n.
+- **Revision 1 (2026-11-26):** folded AC-14 (dose range and units by product), AC-15/AC-16 (the calculation and its vectors, replacing this ADR's first table), AC-18 (override: same family, printed as typed, never normalized), Q-PO-1 (precision: both options written, the answer picks one column) and Q-PO-2 (`un`: both options written). Pending the user: Q-PO-1, Q-PO-2.
 **Source:** `inbox/specs/ficha-aplicacao/request.md` (the user's request verbatim and the three adjustments).
 **Reference files:** `docs/product/features/printable-forms/` — `ficha-aplicacao-talhao-a.pdf` (filled), `ficha-aplicacao-tratorista.pdf` (blank), `logo-scvc.png`; the measured layout of the reference is `docs/adr/0035-printable-forms-reference-layout.txt`.
 **Related:** kernel File storage (`backend/crates/shared_kernel/docs/file-storage.md`, #33); `farming` applications (`backend/crates/farming/docs/applications.md`: Q/bomba, dose per alqueire, dose per bomba); `fiscal`'s DANFE (the only PDF the backend makes today, `krilla` 0.8 with hand-drawn stroke glyphs); backlog #67 (contract print, D5 "fixed templates, PDF": the next consumer of this engine); ADR 0033 A14 (license gate).
@@ -86,7 +87,7 @@ backend/crates/printable_forms/templates/ficha_aplicacao/v1/
     { "key": "night",       "label": "Noite",        "type": "time_range" },
     { "key": "items", "label": "Produtos", "type": "table", "max_rows": 13, "columns": [
       { "key": "product",     "label": "Produto",  "type": "ref", "ref": "product", "free_text": true, "max_chars": 45 },
-      { "key": "dose",        "label": "L. ALQ",   "type": "quantity", "units": ["ml", "L", "g", "kg"] },
+      { "key": "dose",        "label": "L. ALQ",   "type": "quantity", "units": ["ml", "L", "g", "kg"], "scale": 3, "min_exclusive": "0", "max": "9999" },
       { "key": "pump_amount", "label": "L. BOMBA", "type": "quantity", "units": ["ml", "L", "g", "kg"],
         "computed": { "fn": "per_pump", "args": ["dose", "pump_area"] }, "overridable": true }
     ]},
@@ -220,33 +221,45 @@ Three layers, the last one absolute:
 
 - Decimals are canonical strings (`"1.7"`, dot, no exponent, no trailing zeros), parsed with `rust_decimal` (already in the workspace). The API takes them as strings in that form; the screen converts pt-BR input ("1,7") before sending. Dates `YYYY-MM-DD`, times `HH:MM` (00:00–23:59).
 - **Stored JSON rule** (`production-data.md`): a version's shape never changes; a new shape is a new template version, and every version's reader stays in the code.
-- **`per_pump(dose, pump_area)`** (the only computed function now):
-  1. If `dose` or `pump_area` is empty, the result is empty (the cell prints blank).
-  2. Convert the dose to its base unit: `ml` ×1, `L` ×1000 (ml); `g` ×1, `kg` ×1000 (g).
-  3. `base = dose_base × pump_area` (exact decimal).
-  4. **Normalize by magnitude, whatever the input unit:** if `base ≥ 1000`, show it in `L`/`kg` (`base / 1000`), else in `ml`/`g`.
-  5. Round half up to **2 decimals in the shown unit**, drop trailing zeros, decimal comma, thousands with a dot (`1.250 ml` never happens, since ≥ 1000 becomes L).
-- **Vectors** (both the backend unit tests and the screen's display tests use this table; the PO's AC are authoritative and override it if they differ):
+- **The dose (L. ALQ, AC-14):** amount greater than 0, at most 3 decimals, at most 9.999 ("Informe a dose entre 0,001 e 9.999."); unit among `ml`, `L`, `g`, `kg`. For a registered product the units follow its `MeasurementUnit` (`Liter` → `ml`/`L`, `Kilogram` → `g`/`kg`), checked at issue against the `ProductCatalog` port's unit ("Este produto é medido em {litros|quilos}: use {ml ou L|g ou kg}."); a free-text product takes the four. A `Unit` product takes the four until Q-PO-2 is decided (below).
+- **`per_pump(dose, pump_area)`** (the only computed function now; AC-15). Steps 1–3 and 5–6 are fixed; **step 4 is the user's Q-PO-1 answer**, and the code has exactly one of the two:
+  1. If `dose` or `pump_area` is empty, the result is empty (the cell prints blank; AC-17).
+  2. Convert the dose to its base unit, staying in the dose's family: `ml` ×1, `L` ×1.000 (volume, ml); `g` ×1, `kg` ×1.000 (mass, g).
+  3. `base = dose_base × pump_area`, exact (`rust_decimal`).
+  4. **Round half up** — **Q-PO-1 (a), PO's recommendation:** to **0,1 ml or g** (`base`, 1 decimal); **Q-PO-1 (b):** to **2 decimals in the unit shown** (decide the unit by step 5 on the exact `base`, round there; a result that reaches 1.000 ml/g after rounding moves to L/kg).
+  5. **Normalize by magnitude, whatever the input unit:** a rounded result of 1.000 ml/g or more is shown in `L`/`kg` (÷ 1.000); below, in `ml`/`g`. With (a), a result at or above 1.000 that still has a tenth (1.234,5 ml) is rounded half up once more to the whole ml/g, so L/kg show **at most 3 decimals** ("1,235 L"), as AC-15 step 4 says ("up to 3 decimals, exact to the ml or g"); the tenth of ml/g is kept only below 1.000. **[to confirm with the PO: AC-15 steps 3 and 4 leave this case open]**
+  6. Drop trailing zeros, decimal comma, thousands with a dot.
+  - **A result that rounds to 0 is refused** at preview (flag on the row) and at issue, 422 `invalid` on `items.<i>.dose`: "A quantidade na bomba fica menor que 0,1. Confira a dose e o Q/Bomba." (with (b), "menor que 0,01").
+  - `amount` in `computed` and in the stored `pump_amount` is the shown value as a canonical decimal string in the shown unit (`{ "amount": "1.125", "unit": "L" }`).
+- **Vectors (AC-16; normative, both suites encode the column of the chosen option):**
 
-| Dose | Q/bomba | L. BOMBA |
-|---|---|---|
-| 100 ml | 10 | 1 L |
-| 600 g | 10 | 6 kg |
-| 1,7 L | 10 | 17 L |
-| 500 ml | 10 | 5 L |
-| 200 ml | 10 | 2 L |
-| 400 ml | 10 | 4 L |
-| 1 L | 10 | 10 L |
-| 6 L | 10 | 60 L (the sheet's own example) |
-| 50 ml | 10 | 500 ml |
-| 1 L | 0,5 | 500 ml (normalized down) |
-| 150 ml | 7,5 | 1,13 L (1.125 ml rounded half up) |
-| 0,25 kg | 3 | 750 g |
-| 999 ml | 1 | 999 ml |
-| 100 ml | (empty) | (empty) |
+| L. ALQ | Q/Bomba | Q-PO-1 (a): exact to 0,1 ml/g | Q-PO-1 (b): 2 decimals in the unit shown | Case |
+|---|---|---|---|---|
+| 100 ml | 10 | 1 L | 1 L | the reference |
+| 600 g | 10 | 6 kg | 6 kg | the reference |
+| 1,7 L | 10 | 17 L | 17 L | the reference |
+| 1 L | 10 | 10 L | 10 L | the reference (Galil) |
+| 500 ml | 10 | 5 L | 5 L | the reference |
+| 200 ml | 10 | 2 L | 2 L | the reference |
+| 400 ml | 10 | 4 L | 4 L | the reference |
+| 6 L | 10 | 60 L | 60 L | the sheet's own example (Off Road) |
+| 50 ml | 10 | 500 ml | 500 ml | stays in ml |
+| 1 L | 0,5 | 500 ml | 500 ml | normalized down |
+| 0,25 kg | 3 | 750 g | 750 g | normalized down |
+| 150 ml | 7,5 | **1,125 L** | **1,13 L** | the option's difference |
+| 33,3 ml | 3 | 99,9 ml | 99,9 ml | one decimal of ml |
+| 12,345 ml | 2 | **24,7 ml** | **24,69 ml** | rounding step |
+| 99,996 ml | 10 | **1 L** (999,96 → 1.000,0 ml) | **999,96 ml** | the edge after rounding |
+| 999 ml | 1 | 999 ml | 999 ml | the edge below L |
+| 1.000 ml | 1 | 1 L | 1 L | the edge |
+| 2,5 kg | 999,99 | **2.499,975 kg** | **2.499,98 kg** | thousands with a dot |
+| 0,001 ml | 0,01 | (refused) | (refused) | rounds to 0 |
+| 100 ml | (empty) | (empty) | (empty) | no Q/Bomba |
+| (empty) | 10 | (empty) | (empty) | no dose |
 
-- **Override:** the user may type L. BOMBA; it is stored with `"overridden": true` and printed as typed (same formatting). Clearing it goes back to the computed value. At issue the backend **recomputes** every non-overridden L. BOMBA and ignores a computed value sent by the client.
-- **Formatting for the page** (backend, pt-BR): decimal comma, no trailing zeros, `"10 alq"` for Q/bomba, units as typed (`ml`, `L`, `g`, `kg`), dates `dd/mm/aaaa`, times `HH:MM`. An empty time slot prints the blank line with the bold ":" guide, exactly as the blank reference.
+- **Unit `un` (Q-PO-2, pending the user):** with **(a)** (PO's recommendation) `un` is a fifth unit, offered **only** for a registered product whose `MeasurementUnit` is `Unit`; it is its own family, never converted nor normalized ("2 un × 10 alq = 20 un"), rounded by step 4's option as if `un` were the base unit (0,1 un, or 0,01 un); `units` in `form.json` gains `"un"` and the `ProductCatalog` check above refuses it for any other product ("Use un só para produtos medidos em unidades."). With **(b)** the four units stay, a `Unit` product takes any of them (as AC-14 says today) and the user writes the real dose in OBS. Adding `un` later is additive (the stored shape of `quantity` already carries the unit as text), so it does not need a new template version if decided before slice 2; after v1 ships, it is a `v2`.
+- **Override (AC-18):** the user may type L. BOMBA: amount as the dose (> 0, ≤ 9.999, ≤ 3 decimals), **unit in the same family as the row's dose** (any of the four when the dose is empty; with Q-PO-2 (a), `un` only with an `un` dose); another family is 422 `invalid` on `items.<i>.pump_amount`, "Use a mesma medida da dose ({ml ou L|g ou kg})." It is stored with `"overridden": true` and **printed as typed**: formatted by step 6 but **never normalized** ("1.500 ml" typed stays "1.500 ml"). A typed value equal to the computed one stays typed (`overridden: true`). Clearing it ("Voltar ao cálculo") sends `pump_amount: null`, and the row goes back to the computed value. The paper shows no mark (same blue ink). An override still prints when Q/Bomba is empty (AC-17). At issue the backend **recomputes** every non-overridden L. BOMBA and ignores a computed value sent by the client.
+- **Formatting for the page** (backend, pt-BR): decimal comma, no trailing zeros, `"10 alq"` for Q/bomba, units as typed (`ml`, `L`, `g`, `kg`, and `un` with Q-PO-2 (a)), dates `dd/mm/aaaa`, times `HH:MM`. An empty time slot prints the blank line with the bold ":" guide, exactly as the blank reference.
 
 ## D10. Routes and permissions
 
@@ -314,7 +327,7 @@ Slices 1 and 2 can run in parallel (2 has no table); 3 needs both; 4 needs 3's c
 
 ## Alignment with the spec
 
-The PO spec is written in parallel on `agent/fa-po`; it had not been pushed when this version was written. Items marked **[align with AC]** are architect defaults the spec overrides; differences found are folded in the next revision of this ADR.
+Revision 1 is aligned with spec #87 (`agent/fa-po` @ f8618677) on the doses and L. BOMBA (AC-14 to AC-18, Q-PO-1, Q-PO-2). Where the spec and an earlier line of this ADR differ, the spec wins; the other items still marked **[align with AC]** (text limits AC-13 match D2's starting values; duplicate AC-35 matches D10; export AC-41 / Q-PO-4) are folded in the next revision. The spec's Q-PO-3..Q-PO-8 are the PO's questions; Q-PO-4 (a) would add the stored PDFs to the export (D11), and Q-PO-8 (b) a one-time starting number (a `form_counters` row written before the first issue).
 
 ## Questions for the user
 
@@ -322,4 +335,6 @@ The PO spec is written in parallel on `agent/fa-po`; it had not been pushed when
 - **Q-2. Talhão as free text.** The request has Tratorista and Produto accept free text; Talhão is "select from the company's registered talhões". Recommended: (a) Talhão stays select-only (a talhão is quick to register, and its id is what the future application posting needs); (b) free text for Talhão too.
 - **Q-3. A value too long for its cell.** Recommended: (a) the form is not issued until the marked field is shortened (nothing printed cut off); (b) print it cut with "…" and a warning; (c) shrink the font to fit, down to a minimum.
 - **Q-4. Engine.** Recommended: (a) Typst embedded in the backend (no new container, preview = PDF, licenses already allowed); (b) Gotenberg (extra ~1.5 GB container, LibreOffice under MPL needs your approval).
+- **Q-PO-1 (spec). L. BOMBA precision.** Recommended (PO): (a) exact to 0,1 ml/g, L/kg up to 3 decimals ("1,125 L"); (b) 2 decimals in the unit shown ("1,13 L"). D9 has both columns; the answer picks one.
+- **Q-PO-2 (spec). Products measured in units.** Recommended (PO): (a) a fifth unit `un`, only for `Unit` products, never converted; (b) the four units only, real dose in OBS. D9 has both.
 - **Q-5. Assistant (MCP).** Recommended: (a) not now; a later item can let the assistant list and reprint issued forms; (b) include reading issued forms in this slice.

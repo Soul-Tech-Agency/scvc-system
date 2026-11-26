@@ -270,14 +270,14 @@ components:
       type: object
       required: [amount, unit]
       properties:
-        amount: { type: string, example: "1.7" }
-        unit: { enum: [ml, L, g, kg] }
+        amount: { type: string, example: "1.7", description: "> 0, at most 3 decimals, at most 9999 (AC-14)" }
+        unit: { enum: [ml, L, g, kg], description: "with Q-PO-2 (a), also un (only for Unit products); pending the user" }
     PumpAmount:
       allOf:
         - { $ref: '#/components/schemas/Quantity' }
         - type: object
           required: [overridden]
-          properties: { overridden: { type: boolean, description: "true = typed by the user; false = computed (the server recomputes at issue)" } }
+          properties: { overridden: { type: boolean, description: "true = typed by the user (same family as the dose, printed as typed, never normalized; AC-18); false = computed (the server recomputes at issue)" } }
     TimeRange:
       type: object
       properties:
@@ -321,7 +321,7 @@ components:
           additionalProperties:
             type: object
             required: [amount, unit, text]
-            properties: { amount: { type: string }, unit: { type: string }, text: { type: string, example: "1,13 L" } }
+            properties: { amount: { type: string }, unit: { type: string }, text: { type: string, example: "1,125 L", description: "Q-PO-1 (a); with (b) 1,13 L" } }
         page_count: { type: integer }
     IssueBody:
       type: object
