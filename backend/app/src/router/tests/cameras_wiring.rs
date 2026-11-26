@@ -28,7 +28,7 @@ fn media_config() -> MediaConfig {
     }
 }
 
-fn cameras_on() -> (Config, Gateways) {
+pub(super) fn cameras_on() -> (Config, Gateways) {
     let config = Config {
         media: Some(media_config()),
         ..config(Environment::Production)
@@ -294,4 +294,12 @@ fn the_spec_documents_the_view_start_route_and_not_the_internal_one() {
         spec["paths"]["/cameras"]["get"]["parameters"][0]["$ref"],
         "#/components/parameters/XCompanyId"
     );
+}
+
+pub(super) fn internal_router_for_tests(pool: PgPool) -> Router {
+    build_internal(pool, &media_config()).unwrap()
+}
+
+pub(super) fn basic_for_tests() -> String {
+    basic(AUTH_SECRET)
 }

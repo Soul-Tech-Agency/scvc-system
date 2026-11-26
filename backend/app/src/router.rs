@@ -518,6 +518,7 @@ mod tests {
     mod qa_74_s3_join;
     mod qa_78_s1a;
     mod qa_78_s1b;
+    mod qa_85_s1a;
     mod qa_documents_app;
     mod qa_fix_invoice_detail;
     mod qa_partner_incomplete;
