@@ -149,7 +149,7 @@ components:
   schemas:
     UploadPurpose:
       type: string
-      description: S1 values; tasks_observation_attachment (S2), fiscal_invoice_import_file and fiscal_invoice (S3) and finance_service_contract_attachment (once ADR 0034 S1-F is integrated) are added with their slices.
+      description: S1 values; finance_service_contract_attachment (S1, added once ADR 0034 S1-F is integrated), tasks_observation_attachment (S2), fiscal_invoice_import_file and fiscal_invoice (S3) are added with their slices.
       enum: [finance_document, finance_document_replace, finance_contract_attachment, finance_partner_contract_attachment, payroll_run_document]
     UploadOpenInput:
       type: object

@@ -216,10 +216,9 @@ components:
                   type: string
                   enum: [first, second, third, none]
                   description: >-
-                    The harvest's type (spec Q-E); with harvest current, the harvest of that crop and type. Grain products
-                    only. PENDING U-1: 'none' (the untyped harvest) and the rule for a current-harvest leaf in a formula -
-                    option (a) always required there (422 without it), option (b) required only when the crop has more
-                    than one harvest in progress (else a saved card may answer season_required).
+                    The harvest's type (spec Q-E); with harvest current, the harvest of that crop and type; 'none' is the
+                    untyped harvest (U-1 (a)). Grain products only. A current-harvest leaf in a formula always names it
+                    (422 invalid without it).
                 unit: { type: string, enum: [kg, sc, t] }
         - type: object
           additionalProperties: false
@@ -295,11 +294,10 @@ components:
         id: { type: string, format: uuid }
         state:
           type: string
-          enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, failed, season_required]
+          enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, failed]
           description: >-
             From the leaves in this order - no_permission, unavailable, failed, no_current_harvest (any leaf, a formula
-            included), then division_by_zero or too_large, else ok. season_required exists only with option (b) of U-1
-            (pending). With lines, state is ok.
+            included), then division_by_zero or too_large, else ok. With lines, state is ok.
         value: { type: [string, 'null'], description: Decimal string rounded per unit; present only with ok and no lines (with lines, null). }
         unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
         warnings:

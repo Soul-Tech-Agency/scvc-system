@@ -11,7 +11,7 @@
 - **User decision (2026-11-18 ~14:00, "sim!"):** uploads move to chunked, resumable sending. Rejected: a presigned direct upload to the storage (the storage is behind the same proxy). Kept as part of the work: a clear message on the screen when an upload fails. Interim: the user raised the Traefik timeout with that night's deploy.
 - **User decisions (2026-11-18 ~16:50, "Concordo com tudo"):** Q-1 an interrupted upload can be resumed for **24 h**; Q-2 the **size limits stay as they are**; Q-3 the **fiscal files go in parts in a third stage**; Q-4 resuming is done by **selecting the same file again**.
 - **User decisions (2026-11-19 ~00:57, "faça o que foi recomendado por você"):** a session that received **no part expires in 1 h**; at most **100 MB in flight per person** (to be reviewed at S2, the videos); the oversize body on `POST /documents` answers **422 "O arquivo passa de 20 MB."** instead of 400 (F-4).
-- **User answers (2026-11-26, relayed by the Maestro; spec Q-1 to Q-3):** the 24 h count **from the opening and are shown on the screen**; the **A1 certificate and payroll's spreadsheet import stay out**; the **single-request upload is removed after 30 days without use**.
+- **User answers (2026-11-26, relayed by the Maestro; spec Q-1 to Q-3):** the 24 h count **from the opening and are shown on the screen**; the **A1 certificate and payroll's spreadsheet import stay out**; the **single-request upload is removed after 30 days without use**. Later the same day: **service contract attachments are in S1** once ADR 0034 S1-F is integrated (purpose `finance_service_contract_attachment`, D3).
 
 Facts on the code (c418fad7):
 - `shared_kernel::storage::FileStorage` has `put` (a `ByteStream`), `get`, `delete` and `delete_prefix` (only a whole company folder of one module, `check_company_folder`). Keys are `module/company_id/file_id`; `check_key` allows letters, digits, `-`, `_` and `.` in a segment. `app` builds one storage for every module (S3, or local in development).
@@ -91,7 +91,7 @@ A session is opened for one **purpose** and one **target**. The purpose binds it
 | `finance_document_replace` | `POST /documents/{id}/replace` | `{ document_id }` | as above (photo, PDF, XML) | `finance` | S1 |
 | `finance_contract_attachment` | `POST /contracts/{id}/attachments` | `{ contract_id }` | photo 10 MB, PDF 20 MB | `finance` | S1 |
 | `finance_partner_contract_attachment` | `POST /partner-contracts/{id}/attachments` | `{ partner_contract_id }` | as the route (ADR 0019) | `finance` | S1 |
-| `finance_service_contract_attachment` | `POST /service-contracts/{id}/attachments` | `{ service_contract_id }` | as the route (ADR 0034 D4) | `finance` | S1, once ADR 0034 S1-F is integrated |
+| `finance_service_contract_attachment` | `POST /service-contracts/{id}/attachments` | `{ service_contract_id }` | as the route (ADR 0034 D4) | `finance` | S1 (decided 2026-11-26), added once ADR 0034 S1-F is integrated |
 | `payroll_run_document` | `POST /payroll/runs/{id}/documents` | `{ run_id }` | the accountant's PDF, as the route (21 MB, ADR 0017 Amendment 12) | `payroll` | S1 (spec S1) |
 | `tasks_observation_attachment` | `POST /observations/{id}/attachments` | `{ observation_id }` | photo 10 MB, video 60 MB, the counts per observation | `tasks` | S2 |
 | `fiscal_invoice_import_file` | `POST /invoice-imports/{id}/files` | `{ import_id }` | as the route (archive 50 MB) | `fiscal` | S3 |
@@ -306,6 +306,7 @@ Aligned with the PO's rebuilt spec (`origin/agent/w198` @ 155916ac (#81 unchange
 - **24 h from the opening, shown on screen** (spec Q-1 (a), decided 2026-11-26): D4 Expiry and D8.
 - **The certificate and payroll's spreadsheet import stay out** (spec Q-2 (a), decided 2026-11-26): D3.
 - **S4 retires the single request after 30 days without use** (spec Q-3 (a), decided 2026-11-26): D8 and D12.
+- **Service contract attachments are in S1** (decided 2026-11-26), once ADR 0034 S1-F is integrated: D3 purpose `finance_service_contract_attachment`, slice S1-F.
 - **The texts of AC-5 and AC-16** are used as written: D4 and D5.
 - **A removed member's sessions** (AC-19): D9, through ADR 0030's `MemberRemoved` (S1-M), published on every membership end, staff termination and account removal included; until it ships, the 24 h expiry is the stated interim gap.
 - **Defaults this ADR sets where the spec defers to the Architect:** parts of 1 MiB; 3 retries per part after 1 s, 3 s and 9 s; the part pool of 32/4/8; 60 opens per hour. The spec's AC-17 says the existing upload slots keep protecting the server. Parts count in a pool of their own (D6), and the target route with `upload_id` still takes its media slot.
