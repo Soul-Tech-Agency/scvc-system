@@ -12,8 +12,9 @@ paths:
         Resolves the withholding competence of the company's purchases again (ADR 0028 D2) and either simulates the
         moves (dry_run, writes nothing) or applies them (apply, one transaction, all or nothing, re-planned under locks
         and checked against plan_digest). Held moves (a paid month left below what was paid, or a month with a settlement
-        entered) move only with force and a note. A paid month left with no withholding is never forced:
-        withholding_month_emptied. Owner only; refused to integration keys and to any assistant connection.
+        entered) move only with force and a note. A paid month left with no withholding is never moved, even forced:
+        a forced apply applies every other move and leaves those purchases pending with reason emptying_settled_month
+        (user F-8). Owner only; refused to integration keys and to any assistant connection.
         Assistant: closed. In production, apply runs only after the user's explicit "pode aplicar" on the dry run.
         Scope over 5.000 purchases answers 422 before loading. purchase_ids of another company answer 404 not_found.
         statement_timeout 60 s; lock_timeout 10 s. The month figures follow ADR 0028 Delta 1 §3; option (a) or (b)
@@ -93,7 +94,6 @@ paths:
                 note: { value: { error: { code: invalid, field: note, message: "Informe o motivo para mover meses já pagos." } } }
                 digest: { value: { error: { code: invalid, field: plan_digest, message: "Simule antes de aplicar." } } }
                 too_large: { value: { error: { code: recompute_too_large, message: "Há compras demais para recalcular de uma vez (5.214). Informe um período menor." } } }
-                emptied: { value: { error: { code: withholding_month_emptied, message: "O Funrural de 08/2026 já foi pago e ficaria sem nenhuma retenção. Acerte com o contador antes de mover." } } }
   /purchase-withholdings:
     get:
       operationId: finance_purchase_withholding_list
