@@ -6,6 +6,7 @@
 - **Delta 2026-11-25 (re-checks of the answers' delta):** Code Review M1 (= security I3: SPDX ids, D14) and M3 (`assistant_scope.rs` ownership, D16); QA [Security] L1 (the API enforces the 24 h hold), L2 (mount propagation, unlock and passphrase check), L3 (swap, `motion` hardening), I4 (gate hardening), I5 (Q-P13 notes); the DBA approved D8.3 with conditions DB-5..DB-8 (D8.3). Each is marked where it lands. S1-M, S1-U and S1-G briefs already carry them.
 - **Delta (later 2026-11-25, Q-P13 answered (b), automatic unlock):** D12's unlock design (the passphrase file on the EasyPanel host, the `/internal/media/recordings-key` route with its single-use boot window and an alert on every fetch, the media VPS's unlock unit, residual risk), D9's two slice-2 variables. Slice 2 only. **Re-check:** QA [Security] on D12's unlock.
 - **Delta (QA [Security] re-check of the automatic unlock, changes requested):** H1 (the window opened by a boot report with `boot_id` and a gap, state in Postgres, two-machines refusal, alert on open, Tailscale state, residual risk rewritten), M1 (the key file's owner and mode), L1 (re-arm), L2 (`text/plain`, curl config, same keyslot), L3 (boot report first, alert rules), I2 (passphrase strength, host snapshots). D12 only; Q-P13 goes back to the user for re-confirmation.
+- **Delta 2026-11-26 (S1-A reviews, Code Review L1 and S2, QA [Security] I1 on `agent/c85a` dd842a2e):** D4's internal listener has **no client-IP layer**, and its `RequestHandled` records carry no IP (`ip: null`): the only address it could record is the sidecar's fixed address on `media-link`, never a viewer's or a camera's, so the field would be the same constant on every record and carry no information; leaving it out keeps the records free of addresses that look like personal data (LGPD minimization) and matches the implementation (`app/docs/middleware.md`, `apply_internal`). Code Review L2: a catch-panic layer inside the audit layer, so a panic still writes its `RequestHandled` (status 500). D15: the `media-link` network and `api`'s fixed address are in place before any `MEDIA_*` variable is set. D4 and D15 only; no contract change.
 - **Gates before code:** the PO's module doc (S0); the DBA review of D8.3 is done (approved with conditions).
 - **Nothing runs against production** (VPS, DNS, Tailscale, EasyPanel, migrations) before the user's "pode aplicar" (spec AC-22).
 
@@ -118,8 +119,8 @@ MediaMTX: `authMethod: http`, `authHTTPAddress: http://mediamtx:<MEDIA_AUTH_SECR
 - **The exclusion is accepted by the user (Q-P7, decided 2026-11-25)**, with the deploy checklist's network checks (D15 item 3). The PO rewords AC-4 so.
 - **The internal listener** (`app`, `MEDIA_INTERNAL_BIND_ADDRESS`): its own Axum router, not the public stack. Layers, outermost first:
   1. request id;
-  2. client IP: the connection's address, no proxy header (it is the sidecar's address on `media-link`);
-  3. audit: every call is a `RequestHandled` (A10), actor `Anonymous`, no company (**Q4, decided**: no change to `audit`; the route template `/internal/media/auth` tells these records apart). As for every non-GET route, it is written after the response;
+  2. audit: every call is a `RequestHandled` (A10), actor `Anonymous`, no company, **no IP** (delta 2026-11-26: there is no client-IP layer on this stack; the only address would be the sidecar's on `media-link`, never a viewer's or a camera's) (**Q4, decided**: no change to `audit`; the route template `/internal/media/auth` tells these records apart). As for every non-GET route, it is written after the response;
+  3. catch panic: a panic in any layer or handler inside it answers 500 with no body detail, so it is still recorded as a `RequestHandled` with status 500 (delta 2026-11-26, code review L2);
   4. timeout 5 s, body limit 16 KiB;
   5. service auth: HTTP Basic, user `mediamtx`, password compared in constant time with `MEDIA_AUTH_SECRET`; anything else 401 with no body;
   6. the routes.
@@ -509,6 +510,7 @@ The user decided G1 (work reaches the production branch by direct push, so the g
 
 **EasyPanel stack (`deploy/docker-compose.yml`, `deploy/env.example`, `docs/deploy/easypanel.md`):**
 - `api`: the `MEDIA_*` variables as `${VAR:-}` (optional; D9), networks `default` and `media-link` (fixed `ipv4_address: 172.31.255.2` there).
+- **Order (delta 2026-11-26, code review S2):** the `media-link` network and `api`'s fixed address on it are deployed first, and the `MEDIA_*` variables are set only after that. With `MEDIA_*` set and `api` not on `media-link` at `172.31.255.2`, binding the internal listener fails and the whole API refuses to start (fail-fast by design, D9), public routes included.
 - `networks: media-link`: a bridge with `ipam.config: [{ subnet: 172.31.255.0/29, ip_range: 172.31.255.4/30 }]` (D2, code review CR-2).
 - `tailscale`: profile `media`, network `media-link` only, volume `tsstate`, `TS_AUTHKEY`, no ports, no domain (D2).
 - `web`: build argument `NEXT_PUBLIC_MEDIA_URL: ${MEDIA_PUBLIC_URL:-}`; the frontend's CSP adds that origin to `connect-src` (WHEP, hls.js) and `media-src` (Safari's native HLS) in `next.config.ts`, the frontend slice's change.
@@ -520,6 +522,7 @@ The user decided G1 (work reaches the production branch by direct push, so the g
 1. Media VPS up; Tailscale on it (`tag:media`); the sidecar in EasyPanel (`tag:scvc-api`, `COMPOSE_PROFILES=rustfs,media`); ACL as D2.
    - **Clocks (code review CR-10):** NTP on both the media VPS and the EasyPanel host (`timedatectl` shows `System clock synchronized: yes` on each), so the rotation kick's 30 s margin (D3) holds.
    - **1935 (code review CR-11):** `docker port` shows 1935 on `0.0.0.0` only; from an IPv6 address, 1935 doesn't answer.
+   - **Order (delta 2026-11-26, code review S2):** before any `MEDIA_*` variable is set in EasyPanel, a Deploy with the `media-link` network is done and `docker network inspect media-link` shows `api` on `172.31.255.2`; only then are the variables set.
 2. From the internet only 80, 443/tcp, 1935/tcp, 8189/udp answer on the media VPS (`nmap`); 8888, 8889, 8554, 9996, 9997 don't; the EasyPanel host still publishes nothing, and no domain points to the internal listener (8082) (AC-21).
 3. From the tailnet: the API reaches 9997; MediaMTX reaches `/internal/media/auth`; a call without the Basic credential gets 401.
    - **Tailnet policy (M2):** it has no `*:*` rule; from an untagged tailnet device, 9996 and 9997 of the media VPS don't answer.
