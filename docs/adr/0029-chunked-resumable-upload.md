@@ -1,7 +1,7 @@
 # ADR 0029: Chunked and resumable upload
 
 **Status:** proposed (2026-11-26). **Rebuilt.** The first ADR 0029 (Prancheta, 2026-11-18/19, accepted at 5cd2cea3 with its DBA and security deltas) was never pushed and is lost. This text rebuilds it from `docs/delivery/decisions.md` (2026-11-18 ~14:00, ~16:50; 2026-11-19 ~00:57), the board rows of 2026-11-18 16:10 to 2026-11-19 01:30, and the code on `port/cameras-service-contracts` @ c418fad7. Where the board names a finding of the lost reviews (Ferrolho N-1, N-2, I-6..I-8; Alicerce N1..N6), the decision that answers it is marked. Everything else is decided again here and needs a new review round (Code Review, QA [Security], Database Architect).
-**Spec:** `docs/product/features/chunked-upload.md` (backlog #81), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ 3512b900 and the user's answers of 2026-11-26: see "Alignment with the spec".
+**Spec:** `docs/product/features/chunked-upload.md` (backlog #81), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ fb75036a and the user's answers of 2026-11-26: see "Alignment with the spec".
 **Contract fragment:** [0029-chunked-resumable-upload.openapi.yaml](0029-chunked-resumable-upload.openapi.yaml).
 **Base:** `port/cameras-service-contracts` (production lineage `build/first-round`). **Related:** ADR 0016 (finance documents), ADR 0019 (partner contracts, attachments), ADR 0023 (the `/anexar` page), ADR 0034 (service contract attachments), `crates/shared_kernel/docs/file-storage.md`, `app/docs/middleware.md` items 6 and 11.
 
@@ -294,7 +294,7 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 
 ## Alignment with the spec
 
-Aligned with the PO's rebuilt spec (`origin/agent/w198` @ 3512b900, `docs/product/features/chunked-upload.md`) and with the user's answers of 2026-11-26, relayed by the Maestro, which the PO folds into the spec:
+Aligned with the PO's rebuilt spec (`origin/agent/w198` @ fb75036a, `docs/product/features/chunked-upload.md`, with R-1 to R-3 of 2026-11-26 folded in):
 - **S1 includes payroll's accountant PDF** (spec S1). It is purpose `payroll_run_document` with its own slice S1-P.
 - **Checks before any part** (AC-2): the module's precheck, D2 and D4 step 3. **Again at completion** (AC-6): D5.
 - **Same file means the same bytes on the same record** (AC-11, AC-12): the resume key, D4 step 4 and D10.

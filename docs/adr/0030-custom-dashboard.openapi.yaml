@@ -124,8 +124,8 @@ paths:
                   version: 3
                   evaluated_at: "2026-11-26T17:32:00Z"
                   cards:
-                    - { id: "0d000000-0000-4000-8000-000000000001", state: ok, value: "182340.55", unit: brl, warnings: [], harvest: null }
-                    - { id: "0d000000-0000-4000-8000-000000000002", state: no_permission, value: null, unit: null, warnings: [], harvest: null }
+                    - { id: "0d000000-0000-4000-8000-000000000001", state: ok, value: "182340.55", unit: brl, warnings: [], harvests: [], lines: null }
+                    - { id: "0d000000-0000-4000-8000-000000000002", state: no_permission, value: null, unit: null, warnings: [], harvests: [], lines: null }
         '503':
           description: Busy.
           content:
@@ -149,7 +149,7 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/CardValue' } } }
-              example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvest: { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27" } } }
+              example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja } ], lines: null } }
         '422': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 components:
@@ -180,7 +180,8 @@ components:
                 due_until: { type: string, format: date }
                 owner: { type: string, enum: [company, third_parties] }
                 product_id: { type: string, format: uuid }
-                harvest: { type: string, description: "current, or a harvest id" }
+                harvest: { type: string, description: "current (per crop of the product), or a harvest id" }
+                season: { type: string, description: "the harvest's type; only for the spec's Q-E (open, not built until answered)" }
                 unit: { type: string, enum: [kg, sc, t] }
         - type: object
           additionalProperties: false
@@ -244,10 +245,10 @@ components:
             harvests: { type: array, items: { type: object, required: [id, name, crop, starts_on, ends_on, current], properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string }, starts_on: { type: string, format: date }, ends_on: { type: string, format: date }, current: { type: boolean, description: "its period contains today (Brasília); per crop, several may be current" } } } }
     CardValue:
       type: object
-      required: [id, state, value, unit, warnings, harvest]
+      required: [id, state, value, unit, warnings, harvests, lines]
       properties:
         id: { type: string, format: uuid }
-        state: { type: string, enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, failed] }
+        state: { type: string, enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, harvest_ambiguous, failed] }
         value: { type: [string, 'null'], description: Decimal string rounded per unit; present only with ok. }
         unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
         warnings:
@@ -258,7 +259,17 @@ components:
             properties:
               code: { type: string, enum: [mixed_units] }
               units: { type: array, items: { $ref: '#/components/schemas/Unit' } }
-        harvest: { oneOf: [ { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }, { type: 'null' } ] }
+        harvests: { type: array, items: { $ref: '#/components/schemas/HarvestRef' } }
+        lines:
+          description: Only for a one-leaf card whose crop has several current harvests (spec Q-E (a), open); otherwise null.
+          oneOf:
+            - type: array
+              items: { type: object, required: [harvest, value, unit], properties: { harvest: { $ref: '#/components/schemas/HarvestRef' }, value: { type: [string, 'null'] }, unit: { $ref: '#/components/schemas/Unit' } } }
+            - type: 'null'
+    HarvestRef:
+      type: object
+      required: [id, name, crop]
+      properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string } }
     ValuesData:
       type: object
       required: [data]

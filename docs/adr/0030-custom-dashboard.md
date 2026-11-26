@@ -1,7 +1,7 @@
 # ADR 0030: Custom home dashboard (each member's own cards and charts)
 
 **Status:** proposed (2026-11-26). **Rebuilt.** The first ADR 0030 (Prancheta, 2026-11-18/19, accepted at 04a5cbaf, deltas at 083d7273 and cbc5a5e3) was never pushed and is lost. This text rebuilds it from `docs/delivery/decisions.md` (2026-11-18 ~12:45, ~16:50; 2026-11-19 ~00:57), the board rows of 2026-11-18 16:40 to 2026-11-19 01:50, and the code on `port/cameras-service-contracts` @ c418fad7. Where the board names a finding of the lost reviews (Ferrolho N-1, N-2, L-3, I-5..I-7; Alicerce N1..N3; Bússola negative_count, PO-4), the decision that answers it is marked. Everything else is decided again here and needs a new review round (Code Review, QA [Security], Database Architect).
-**Spec:** `docs/product/features/custom-dashboard.md` (backlog #80), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ 3512b900 and the user's answers of 2026-11-26: see "Alignment with the spec".
+**Spec:** `docs/product/features/custom-dashboard.md` (backlog #80), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ fb75036a and the user's answers of 2026-11-26: see "Alignment with the spec".
 **Contract fragment:** [0030-custom-dashboard.openapi.yaml](0030-custom-dashboard.openapi.yaml).
 **Base:** `port/cameras-service-contracts` (production lineage `build/first-round`). **Related:** ADR 0011 (contracts totals), ADR 0013 (negative balances), ADR 0004 (assistant classes), `backend/docs/events-and-queries.md` (ports), `backend/docs/gateways-and-audit.md`, `backend/docs/production-data.md` (stored JSON).
 
@@ -88,7 +88,11 @@ S1 catalog: the spec's table "The catalog (S1)", one metric per row. The names a
 | `finance.board_price` | Preço da lousa em vigor | R$/sc | `product_id` | the lousa's read permission (`docs/board-price-and-settings.md`) | `GrainMerchant` | the lousa in effect now |
 
 - **Units of quantity:** for a grain product the member picks `sc` (60 kg, the default), `kg` or `t`, and the value is converted from grams exactly. Any other product uses its own unit (`unit_label`, e.g. "L"). Two different products' own units count as different units (D5).
-- **`harvest`** is `current` or a harvest id. **`current` is per crop** (decided 2026-11-26, Q-6): it is the harvest of the **leaf's product's crop** whose period contains today in Brasília. Overlapping harvests of a crop are normal (a 1ª safra and a safrinha). When several contain today, the one that started last is used, then the smallest id, and the card names it ("Safra atual: Soja 2026/27"); a member who wants the other picks it as a fixed harvest. When **none** contains today, the leaf is `no_current_harvest` and the card shows "Nenhuma safra de {cultura} em andamento hoje." with no value.
+- **`harvest`** is `current` or a harvest id. **`current` is per crop** (decided 2026-11-26, Q-6, spec Q-C, AC-8a). It is the harvest of the **leaf's product's crop** whose period contains today in Brasília. Harvests of different crops overlap normally, and each leaf resolves its own crop. A formula whose leaves are of different crops lists every harvest it used ("Safra atual: Soja 2026/27 · Milho safrinha 2027"). When **none** contains today, the leaf is `no_current_harvest`, and the card shows "Nenhuma safra em andamento" with no value. It never falls back to another harvest.
+- **Two harvests of the same crop containing today** (a corn verão and a corn safrinha; inventory forbids overlap only within a crop and type): this is **the spec's Q-E, open with the user, and not built until it is answered**. The design below is for the PO's recommendation (a); only this bullet changes if the user picks another option.
+  - The leaf takes an optional `season` param (the harvest's type, `inventory`'s `HarvestSeason`).
+  - A **one-leaf card** without `season` answers one line per harvest in progress: `lines` (D6), each with its harvest and value.
+  - **Inside a formula**, a leaf whose crop has several current harvests needs `season`. Without it, the card is `harvest_ambiguous` ("Escolha o tipo de safra (verão ou safrinha) para {cultura}.").
 - **Products are never added inside a metric** (ADR 0011). A quantity metric requires `product_id`. The member may add two products in a formula. The units warning (D5) applies only to different units, not to different products.
 - **The catalog follows the company kind** (spec AC-17): a farm never gets the `GrainMerchant` rows or the purchase side.
 - **Ports** (in `dashboard/application/ports/`), one per source module, each taking the `company_id`, the member's needs and returning plain numbers: `FinanceFigures` (accounts, titles totals, receiving capacity, contracts totals), `StockFigures` (stock by product, harvest and owner; the negative count), `HarvestCalendar` (the harvests by crop with their periods), `ProductCatalog` (grain or not, crop, unit). The finance port also covers the harvest position totals and prices, the unsigned contracts count, the receiving capacity, and the lousa in effect. `app` implements them with adapters calling `finance::…`, `inventory::…` queries. Where a query that returns only the total does not exist (the title totals and the stock sums are inside list usecases today), the source module adds a **read-only query** returning the total, built from the same SQL its list route uses, with a test that both agree. These additions are listed per slice (D12, S1-Q).
@@ -135,10 +139,11 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 | `GET /dashboard/values` | `dashboard_values` | evaluates every stored card: `{ version, cards: [ { id, state, value, unit, warnings, harvest } ] }` |
 | `POST /dashboard/preview` | `dashboard_preview` | evaluates one unsaved card from the editor (the same answer for one card); stores nothing |
 
-- `state`: `ok`, `no_permission`, `unavailable`, `division_by_zero` ("—" and "Divisão por zero"), `too_large`, `no_current_harvest`, `failed`. `value` is present only with `ok`.
+- `state`: `ok`, `no_permission`, `unavailable`, `division_by_zero` ("—" and "Divisão por zero"), `too_large`, `no_current_harvest`, `harvest_ambiguous` (Q-E, D3), `failed`. `value` is present only with `ok`.
 - **`failed`** (spec AC-6): a source that errs or times out fails only the cards that use it, shown with "Não foi possível calcular." and "Tentar de novo". The other cards still answer, and the answer is 200. The answer carries `evaluated_at` for "Atualizado às 14:32"; "Atualizar" calls `GET /dashboard/values` again.
 - `POST /dashboard/suggestions` adds only the suggestions whose metric the member may read and the **company's kind and modules have** (decided 2026-11-26). A farm gets neither the contracts to deliver or receive nor the receiving capacity.
-- `harvest` (when a leaf used `current`): `{ id, name }` of the harvest used, so the card can say which.
+- `harvests`: every harvest a `current` leaf used, `{ id, name, crop }`, so the card can say which (AC-8, AC-8a).
+- `lines` (only for the one-leaf case of D3's Q-E bullet): `[ { harvest, value, unit } ]`; otherwise `null`.
 - Body limit 32 KB on `PUT` and `POST /dashboard/preview`; unknown fields 400, as elsewhere.
 - No route returns another member's data.
 
@@ -227,7 +232,7 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 
 ## Validation expectations
 
-- **dashboard:** the formula limits (depth, leaves, card count, size); the units table of D5 row by row; exact division (`(a ÷ 3) × 3 = a`), overflow → `too_large`, zero → `division_by_zero`, rounding per unit; each state; a leaf without permission never computes the card; the version rules (0 then 1, stale 409, reset keeps the row and `GET` returns its version, a tab before the reset gets 409); suggestions only on an empty dashboard, only readable metrics and only the company's kind and modules (a farm gets no contracts to deliver or receive and no capacity); the current harvest per crop (one, several overlapping, none); a failing source makes only its cards `failed`; `MemberRemoved` deletes the row once (a replayed event changes nothing); the audit's `personal_fields` for titles and labels; the purges; another member's row unreachable.
+- **dashboard:** the formula limits (depth, leaves, card count, size); the units table of D5 row by row; exact division (`(a ÷ 3) × 3 = a`), overflow → `too_large`, zero → `division_by_zero`, rounding per unit; each state; a leaf without permission never computes the card; the version rules (0 then 1, stale 409, reset keeps the row and `GET` returns its version, a tab before the reset gets 409); suggestions only on an empty dashboard, only readable metrics and only the company's kind and modules (a farm gets no contracts to deliver or receive and no capacity); the current harvest per crop (one crop, several crops in a formula, none; the Q-E cases once answered); a failing source makes only its cards `failed`; `MemberRemoved` deletes the row once (a replayed event changes nothing); the audit's `personal_fields` for titles and labels; the purges; another member's row unreachable.
 - **finance, inventory:** each new total query agrees with its list or report route on the same seed.
 - **party:** member remove and purge publish `MemberRemoved` once, in the same transaction.
 - **app:** the adapters; the caps (third concurrent evaluation waits, then 503; the `WARN` line); the `after_connect` timeout and the check item list; the export JSON has no value and only current members; the operations coverage; integration keys get 403.
@@ -243,11 +248,11 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 
 ## Alignment with the spec
 
-Aligned with the PO's rebuilt spec (`origin/agent/w198` @ 3512b900, `docs/product/features/custom-dashboard.md`) and the user's answers of 2026-11-26, which the PO folds into the spec:
+Aligned with the PO's rebuilt spec (`origin/agent/w198` @ fb75036a, `docs/product/features/custom-dashboard.md`, with the user's answers of 2026-11-26 folded in):
 - **Catalog:** D3 maps the spec's S1 catalog row by row to metric ids, sources, permissions and kinds.
 - **Suggestions** (AC-2, Q-A): the order is the spec's. Each one is added only when its metric is readable and **the company's modules and kind have it** (decided 2026-11-26): D6.
 - **"Saldos negativos" is informational** (decided 2026-11-26): D3.
-- **Current harvest per crop**, with none giving "Nenhuma safra de {cultura} em andamento hoje." (Q-6, Q-C, decided 2026-11-26): D3. **For the PO:** the user said overlapping harvests of a crop are normal. This ADR uses the one that started last, names it on the card, and lets the member fix another (the spec's Q-C (a)). If the user meant something else (both summed, or a choice on the card), it changes only D3's rule.
+- **Current harvest per crop**, with none giving "Nenhuma safra em andamento" (Q-6, Q-C, AC-8a, decided 2026-11-26): D3 and D6 `harvests`. **The spec's Q-E** (two harvests of one crop containing today) is open with the user. D3 is written for its recommendation (a) and marked as not built until the answer comes.
 - **Who lands on the home** (Q-B (b), decided): D11.
 - **A removed member's dashboard is deleted** (Q-D (a), decided): D8, with the new `MemberRemoved` event (S1-K, S1-P).
 - **Slices** follow the spec: S2 charts, S3 the assistant, S4 the company model, S5 ready-made dashboards. The lost ADR's S7 and S8 are not used.
@@ -257,4 +262,4 @@ Aligned with the PO's rebuilt spec (`origin/agent/w198` @ 3512b900, `docs/produc
 
 ## Questions for the user
 
-None open. The 2026-11-26 answers closed the spec's Q-A to Q-D. This ADR's earlier questions are settled: a removed member's dashboard is deleted, and charts over time belong to the spec's S2.
+- **The spec's Q-E** (two harvests of the same crop containing today): open, and asked by the PO. It blocks only D3's Q-E bullet and the S1 screens' harvest line. This ADR adds no question of its own: the 2026-11-26 answers closed Q-A to Q-D, a removed member's dashboard is deleted, and charts over time belong to the spec's S2.
