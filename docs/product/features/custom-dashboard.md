@@ -1,6 +1,6 @@
 # Custom dashboard (painel personalizado na tela inicial)
 
-**Status:** S1 ready (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26); no open question · S2 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (member removed, purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (being rebuilt by the Software Architect)
+**Status:** S1 specified (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26); **open: U-1** (blocks only the untyped harvest inside a formula, AC-8b) **and U-2** (a farm's position in the catalog; until answered a farm has none) · S2 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (the new event `MemberRemoved`, ADR 0030 D8; purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (rebuilt, proposed 2026-11-26; this spec aligned with its "Alignment with the spec")
 
 Rebuilt on 2026-11-26 from the user's decisions in [decisions.md](../../delivery/decisions.md) (2026-11-18 ~12:45, ~16:50; 2026-11-19 ~00:57; 2026-11-26 "pode colocar na fila"): the first version (Bússola, `build/po-custom-dashboard` @ 3ad6c88c) was never pushed and is lost. The suggestion list of AC-2 was reconstructed and approved again by the user on 2026-11-26, with a change (Q-A).
 
@@ -47,7 +47,7 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 
 | Slice | Delivers | Status |
 |---|---|---|
-| S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | ready |
+| S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | specified: everything but AC-8b (U-1) and the farm's position (U-2) is buildable now |
 | S2 | Charts: a measure over time or split by product/harvest | idea; specified with the user after S1 |
 | S3 | The assistant builds and changes the member's cards, with preview and confirmation (Q-7) | idea |
 | S4 | A company model: a dashboard the owner offers to members (Q-1, later) | idea |
@@ -77,12 +77,14 @@ A card shows one **measure** of the catalog, or a **formula** of measures and fi
 | Saldos negativos (quantidade), informational (Q-A) | count | — (company-wide) | [inventory, Stock balances](../../../backend/crates/inventory/docs/stock-balances.md) (`negative=true`) | same | same |
 | Contratos: a entregar / a receber | sc | product, harvest | [contracts-totals](contracts-totals.md) | `contract:read` | as contracts-totals AC-14 (a farm: sale side only) |
 | Contratos sem via assinada | count | — | [finance, contract attachments](../../../backend/crates/finance/docs/contract-attachments.md) | `contract:read` | every kind with contracts |
-| Posição da safra: comprado, vendido, descoberto | sc | product, harvest | [finance, harvest position](../../../backend/crates/finance/docs/harvest-position.md) | the position's permission | `GrainMerchant` (a farm's read-only position as #58) |
+| Posição da safra: comprado, vendido, descoberto | sc | product, harvest | [finance, harvest position](../../../backend/crates/finance/docs/harvest-position.md) | the position's permission | `GrainMerchant`; a farm's read-only position (#58, [The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position)) is **U-2, open**: until answered a farm has no position measure (ADR 0030 D3) |
 | Preço médio de compra / de venda | R$/sc | product, harvest | same | same | same |
-| Capacidade de recebimento | R$ and sc | — | [finance, receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md) | the panel's permission | `GrainMerchant` |
+| Capacidade de recebimento | R$ (the total), or sc of one grain product with a lousa in effect (`per_product`) | product (optional; needed for sc) | [finance, receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md) | the panel's permission | `GrainMerchant` |
 | Preço da lousa em vigor | R$/sc | product | [finance, lousa](../../../backend/crates/finance/docs/board-price-and-settings.md) | the lousa's read permission | `GrainMerchant` |
 
-The exact figures, permissions and kinds of each source are those of its module doc; the Architect maps each one to its public query (ADR 0030). A measure added to the catalog later is a change to this table.
+The exact figures, permissions and kinds of each source are those of its module doc; ADR 0030 D3 maps each one to a metric id and its public query.
+
+**Harvest type.** A harvest's type (`season`: 1ª safra or verão, 2ª safra or safrinha, 3ª safra) is optional, and **most harvests in production have none** ([inventory, Products and harvests](../../../backend/crates/inventory/docs/products-and-harvests.md): two harvests of a crop without a type count as the same type and never overlap; one without a type may overlap a typed one). Wherever the dashboard lists harvests, "sem tipo" is a group of its own (ADR 0030 D3). A measure added to the catalog later is a change to this table.
 
 ## Acceptance criteria
 
@@ -91,22 +93,22 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 ### The home
 
 - **AC-1** Given Carla opens the home, then she sees on top a section **"Avisos"** with today's home cards, unchanged (their rules, permissions and empty states, [contract-signed-copies](../../../frontend/docs/design/screens/finance/contract-signed-copies.md), [contracts-totals-home-card](../../../frontend/docs/design/screens/finance/contracts-totals-home-card.md)), and below it **"Meu painel"** with her cards (Q-2). "Precisa de atenção" is renamed "Avisos". **Who lands on the home (Q-B):** a member who has at least one card in "Meu painel" or one "Avisos" card they may see; any other member keeps today's redirect to their first menu entry ([navigation](../../../frontend/docs/design/system/navigation.md), the home redirect), so nobody lands on an empty page; the home stays reachable from "Resumo" in the menu for who may see it [the menu entry's visibility: the designer's].
-- **AC-2** Given a member with no card in this company (Q-5), then "Meu painel" is empty with "Monte seu painel com os números que você acompanha." and two actions, **"Começar com sugestões"** and "Adicionar card". "Começar com sugestões" adds, in this order, the suggestions whose source the member may read and whose module the company uses (Q-4, Q-A). A suggestion the company's kind or modules don't have is never added, and none is added as an empty card: a farm never gets cards 6 and 7 (it may still add "Contratos: a entregar" of its sale contracts by hand from the catalog, as contracts-totals AC-14), and card 5 only for products with a balance:
+- **AC-2** Given a member with no card in this company (Q-5), then "Meu painel" is empty with "Monte seu painel com os números que você acompanha." and two actions, **"Começar com sugestões"** and "Adicionar card". "Começar com sugestões" adds, in this order, the suggestions whose source the member may read and whose module the company uses (Q-4, Q-A). A suggestion the company's kind or modules don't have is never added, and **none is added as an empty card**: a suggestion, or a product of it, that would give no value at that moment is skipped. A farm never gets cards 6, 7 and 8 (it may still add "Contratos: a entregar" of its sale contracts by hand from the catalog, as contracts-totals AC-14). Cards 5 to 8 **expand to one card per grain product** (two for card 6), products in name order, each titled "{measure} · {produto}" (ADR 0030 D6):
   1. "Saldo das contas" (R$, every account);
   2. "A receber em aberto" (R$);
   3. "A pagar em aberto" (R$);
-  4. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto (R$; a formula, so the member sees one);
-  5. "Estoque da empresa" per grain product the company has a balance of, current harvest of its crop (sc);
-  6. "Contratos: a entregar" and "Contratos: a receber", current harvest per crop (sc) — grain merchant;
-  7. "Capacidade de recebimento" (sc) — grain merchant;
-  8. "Preço médio de compra", current harvest (R$/sc) — grain merchant;
+  4. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto (R$; a formula, so the member sees one); skipped if any of its three measures is unreadable;
+  5. "Estoque · {produto}": one per grain product with a positive balance of the company's own in a harvest in progress of its crop; current harvest, sc, one line per harvest in progress (AC-8a);
+  6. "Contratos: a entregar · {produto}" then "Contratos: a receber · {produto}": per grain product, each side only when it has an open quantity in a harvest in progress of the product's crop; current harvest, sc, one line per harvest in progress — grain merchant;
+  7. "Capacidade de recebimento · {produto}": one per grain product with a lousa in effect now (sc, the module's `per_product`; a product with no lousa would be an empty card) — grain merchant;
+  8. "Preço médio de compra · {produto}": one per grain product with purchases in a harvest in progress of its crop; current harvest, R$/sc, one line per harvest in progress — grain merchant;
   9. "Saldos negativos (quantidade)": informational, shown as a plain number with no alert color, icon or warning wording (Q-A: producers' negative balances are normal).
-  The added cards are ordinary cards: the member changes or removes them; the action is offered only while the dashboard is empty.
+  A title longer than the title limit is cut with "…". **The expansion stops at 24 cards** (the card limit, AC-4), in the order above; when some suggestions didn't fit, the screen says so [wording: the designer's]. Whether a suggestion "has a value" is read once, when the member taps the action; a card added then may later read zero or "Nenhuma safra em andamento", as any card. The added cards are ordinary cards: the member changes or removes them; the action is offered only while the dashboard is empty.
 - **AC-3** A member who becomes a member of a company starts with an empty dashboard there, even if they have one in another company (Q-5, Q-8); nobody's dashboard is copied.
 
 ### Cards
 
-- **AC-4** "Adicionar card": the member picks a measure of the catalog (only those they may read and the company's kind has), its filters, and types a title (suggested from the measure, e.g. "Estoque · Soja · Soja 2026/27"); the card shows the value, its unit, and the filters in words [title length and characters: the Architect's and the designer's].
+- **AC-4** "Adicionar card": the member picks a measure of the catalog (only those they may read and the company's kind has), its filters, and types a title (suggested from the measure, e.g. "Estoque · Soja · Soja 2026/27"); the card shows the value, its unit, and the filters in words [titles of 1 to 60 characters, at most 24 cards: ADR 0030 D2].
 - **AC-5** The member reorders the cards, picks each card's size from the designer's sizes, edits a card (measure, filters, formula, title) and removes it, with no confirmation beyond the designer's; every change is saved for that member in that company only (Q-1, Q-8).
 - **AC-6** Values are computed when the home opens and on "Atualizar", each card on its own: a slow or failing source shows the card with "Não foi possível calcular." and "Tentar de novo", and never blocks the other cards or the "Avisos"; the page shows "Atualizado às 14:32".
 - **AC-7** Numbers in pt-BR: R$ with two decimals ("R$ 1.234.567,89"), sacas with two decimals ("3.000,00 sc"), counts without decimals, R$/sc with two decimals ("R$ 128,50/sc").
@@ -114,7 +116,8 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 ### Current harvest (Q-6, Q-C)
 
 - **AC-8** Given a card with "safra atual" for soybean, then the harvest used is the company's soybean harvest whose period contains today's date in Brasília time: on 26/11/2026, "Soja 2026/27"; on 01/09/2027 it moves to the next one by itself, and the card says which harvest it used ("Safra atual: Soja 2026/27"). A card may also name a fixed harvest, which never moves.
-- **AC-8a** "Safra atual" is resolved **per crop and type** (Q-C, Q-E): harvests overlap normally (e.g. "Soja 2026/27" and "Milho safrinha 2027"; "Milho verão 2026/27" and "Milho safrinha 2027"), and each crop and type uses its own harvest in progress; a card covering several shows **one line per harvest in progress**, each naming it; a crop with no harvest containing today shows "Nenhuma safra em andamento" on its line, with no value, and never falls back to another harvest. In a formula, a "safra atual" measure names the product and the harvest type, so it reads one value.
+- **AC-8a** "Safra atual" is resolved **per crop and type** (Q-C, Q-E): harvests overlap normally (e.g. "Soja 2026/27" and "Milho safrinha 2027"; "Milho verão 2026/27" and "Milho safrinha 2027"), and each crop and type uses its own harvest in progress; a card covering several shows **one line per harvest in progress**, each naming it; **a harvest with no type is its own line**, named by the harvest's name (e.g. "Milho 2026/27" beside "Milho safrinha 2027"); a crop with no harvest containing today shows "Nenhuma safra em andamento" on its line, with no value, and never falls back to another harvest. In a formula, a "safra atual" measure names the product and the harvest type, so it reads one value.
+- **AC-8b** (pending U-1) How a "safra atual" measure inside a formula names a harvest **with no type** is open (U-1). Until it is answered, only what both options share is built: a formula's "safra atual" measure can name the three types; the "Sem tipo" choice, and what happens when the type is missing, wait for U-1.
 
 ### Formulas
 
@@ -151,11 +154,21 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 ## Open questions
 
-None. Q-A to Q-E were answered on 2026-11-26 (Decisions).
+Q-A to Q-E were answered on 2026-11-26 (Decisions). Raised by ADR 0030's revision (2026-11-26):
+
+- **U-1: "safra atual" in a formula when the crop's harvest has no type** (same as the Maestro's Q-F). Most harvests in production have no type. A single-measure card already shows each harvest in progress on its own line, the untyped one included (AC-8a). In a formula, one measure must read one harvest:
+  - **(a), recommended:** "Sem tipo" counts as a type. A "safra atual" measure in a formula always names the type, and "Sem tipo" is one of the choices ("Escolha o tipo de safra para {produto}." if it is missing, at saving). Stable: a saved card never breaks when a new harvest of the crop starts. Cost: one more choice for every grain measure in a formula, even when the crop has only one harvest.
+  - **(b):** the type is asked only when that crop has more than one harvest in progress today. Fewer clicks today, but because "more than one" changes with the calendar, a saved card can stop working later (when the safrinha starts beside the untyped verão) and shows "Escolha o tipo de safra para {produto}." until the member edits it.
+  - Blocks: AC-8b only.
+- **U-2: a farm's read-only "Posição da safra" (#58) as a dashboard measure.** The catalog row named it; ADR 0030 offers position and average-price measures only to a grain merchant. A farm's position is a different set of figures (Produzido, Vendido em contrato, Fixado, A vender; [The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position)), composed by the screen from `farming`'s harvest report and the contracts, with no route of its own and no prices.
+  - **(a), recommended:** not in S1. A farm has no position measure now (it already has "Estoque", the finance measures and, by hand, "Contratos: a entregar"); the farm's figures ("Produzido", "A vender") are added later as a change to the catalog when the user asks for them. Keeps S1 thin and needs no new source module.
+  - **(b):** in S1, add the farm's figures as measures (sc, product and harvest; `field_cost:read` for Produzido, `contract:read` for the contracts, as #58). Farms get their key number ("A vender") on the home now, but S1 grows: a new source (`farming`) with a total query, a new port and its tests in ADR 0030.
+  - Blocks: nothing; until answered a farm has none (ADR 0030 D3).
 
 ## Notes for the team
 
 - The home's "Avisos" cards keep their own components and rules; they are not catalog cards and can't be removed by the member.
 - Values are always computed from the modules' reads at view time; the `dashboard` module stores only the member's layout, titles, measures, filters and formulas.
-- Additive only: a new module and its tables; no other module's table changes.
+- Additive only: a new module and its tables; no other module's table changes. `finance` and `inventory` gain read-only total queries; `party` gains the event `MemberRemoved` (ADR 0030 D8), which ADR 0029 D9 also uses.
+- **Check for the Architect (AC-22):** a membership also ends by staff's termination (`party`'s `remove_employee_access`, on `EmployeeTerminated`) and by the user removing their own account (`remove`, which removes their memberships and publishes `UserRemoved`); ADR 0030 D8 names only the member remove and purge usecases as publishers of `MemberRemoved`. Q-D covers every removal from the company, so these paths should publish it too, or AC-22 is met another way.
 - Next owners: Software Architect (ADR 0030: the module, the catalog's queries, the formula's storage and evaluation with `num-rational`, the read limits, audit fields, export, purges, the OpenAPI), Product Designer (the home with "Avisos" and "Meu painel", the card editor, the formula editor, warnings and errors), `backend-dev`/`backend-qa`, `frontend-dev`/`frontend-qa`, `security-qa` (isolation per member, permission per source, titles as personal data, the new dependency).
