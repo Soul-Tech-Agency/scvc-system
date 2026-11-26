@@ -1,11 +1,11 @@
-# ADR 0035 revision 6 (2026-11-26, proposed; U-a and U-b pending): printable forms built by users (block templates), issue and reprint,
+# ADR 0035 revision 7 (2026-11-26; approved by the reviewers, awaiting the user's approval): printable forms built by users (block templates), issue and reprint,
 # and the company's default logo (party, D14). Limits are not repeated here: the screens read GET /printable-forms/limits.
 # Every route: session users only; assistants and integration keys 403 (D12). Body limit 256 KB on JSON writes and previews (413).
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
 # Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm? } } (kernel UseCaseError::Detailed, D12).
 # Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
 openapi: 3.1.0
-info: { title: ADR 0035 printable forms fragment (rev 6), version: "0035.6" }
+info: { title: ADR 0035 printable forms fragment (rev 7), version: "0035.7" }
 paths:
   /printable-forms/limits:
     get:
@@ -67,6 +67,20 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
         "404": { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: printable_forms_template_rename
+      description: >-
+        M. "Renomear modelo" (U-b (a)). AC-1's name rules; not part of a version (issued forms keep the name they were printed with);
+        audited (printable_forms.template.rename). An active template is checked against the active names; an archived one when reactivated.
+        Offered by the screen when reactivate answers template_name_in_use.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 60 } } } } }
+      responses:
+        "200": { description: Renamed, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/NameInUse' }
+        "422": { $ref: '#/components/responses/Invalid' }
     delete:
       operationId: printable_forms_template_delete
       description: M. Only a template never published and without issued forms.
@@ -98,10 +112,15 @@ paths:
         "409": { $ref: '#/components/responses/Conflict' }
     delete:
       operationId: printable_forms_template_draft_discard
-      description: M. "Descartar rascunho"; never a published version. The only draft of a never-published template is pending the user (ADR U-a; recommended 422 invalid pointing to "Excluir modelo").
+      description: M. "Descartar rascunho"; never a published version. The only draft of a never-published template is refused (U-a (a)); "Excluir modelo" removes that template.
       responses:
         "204": { description: Discarded }
-        "422": { $ref: '#/components/responses/Invalid' }
+        "422":
+          description: "`invalid`"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." } }
   /printable-forms/templates/{id}/publish:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -140,7 +159,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: printable_forms_template_reactivate
-      description: M. Keeps its numbering.
+      description: M. Keeps its numbering. 409 template_name_in_use when an active template took the name; the screen offers "Renomear modelo" (U-b (a)).
       responses:
         "200": { description: Reactivated }
         "409": { $ref: '#/components/responses/NameInUse' }
@@ -231,6 +250,34 @@ paths:
         "429": { $ref: '#/components/responses/TooManyRequests' }
         "503": { $ref: '#/components/responses/RenderBusy' }
   /printable-forms/logos:
+    get:
+      operationId: printable_forms_logo_list
+      description: M. The active company's template logos, newest first, for the picker of "Logotipo próprio do modelo" (AC-39, U-c (a)).
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, per_page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, media_type, width_px, height_px, uploaded_at]
+                      properties:
+                        id: { type: string, format: uuid }
+                        media_type: { enum: [image/png, image/jpeg] }
+                        width_px: { type: integer }
+                        height_px: { type: integer }
+                        uploaded_at: { type: string, format: date-time }
+                  total: { type: integer }
+                  page: { type: integer }
+                  per_page: { type: integer, example: 50 }
     post:
       operationId: printable_forms_logo_upload
       description: >-
@@ -246,7 +293,12 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [id, width_px, height_px], properties: { id: { type: string, format: uuid }, width_px: { type: integer }, height_px: { type: integer } } }
-        "422": { $ref: '#/components/responses/Invalid' }
+        "422":
+          description: "`invalid`: the file rules (AC-46) or the per-company cap (AC-39)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "A companhia já enviou o máximo de 50 logotipos de modelos. Use um dos logotipos já enviados.", field: file } }
         "429": { $ref: '#/components/responses/TooManyRequests' }
   /printable-forms/logos/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -263,7 +315,7 @@ paths:
         I. Validates and resolves the values, computes the computed cells, resolves the logo (company's, template's or none),
         takes the render slot (up to 10 s, else 503), then in the transaction rechecks the template, takes the next number,
         renders, stores the PDF, records the form (D12). Gap-free; a repeated request_id answers 200 with the form already issued.
-        A wait on the counter past lock_timeout answers 503 busy (nothing stored, no number taken).
+        A wait for the engine or on the counter past its bound answers 503 render_busy (nothing stored, no number taken).
       requestBody:
         required: true
         content:
@@ -434,8 +486,11 @@ components:
           schema: { $ref: '#/components/schemas/ErrorBody' }
           example: { error: { code: template_version_changed, message: "O modelo foi atualizado. Confira a prévia e emita de novo." } }
     RenderBusy:
-      description: "`render_busy`: waited more than 2 s (previews) or 10 s (issue) for a render slot, or a preview of this user already running; `busy` (issue): the counter lock wait timed out"
-      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+      description: "`render_busy`: waited more than 2 s (previews) or 10 s (issue) for a render slot, or a preview of this user already running; an issue that waited too long for the engine or for the counter (nothing stored, no number taken)"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: render_busy, message: "A prévia está ocupada. Tente de novo em instantes." } }
     InvalidOrArchived:
       description: "`invalid` (with field or details) or `template_archived`"
       content:
@@ -449,8 +504,11 @@ components:
           schema: { $ref: '#/components/schemas/ErrorBody' }
           example: { error: { code: too_many_requests, message: "Muitas tentativas. Tente novamente mais tarde." } }
     TooLarge:
-      description: "413: the request body is over the route's limit"
-      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+      description: "`payload_too_large`: the request body is over the route's limit"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: payload_too_large, message: "O pedido é grande demais." } }
   schemas:
     ErrorBody:
       type: object
@@ -460,7 +518,7 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string, description: "invalid, template_overflow, form_overflow, template_version_changed, template_archived, template_name_in_use, conflict, render_busy, not_found, forbidden, too_many_requests, busy" }
+            code: { type: string, description: "invalid, template_overflow, form_overflow, template_version_changed, template_archived, template_name_in_use, conflict, render_busy, not_found, forbidden, too_many_requests, payload_too_large, busy (upload limiter)" }
             message: { type: string }
             field: { type: [string, "null"] }
             fields: { type: array, items: { type: [string, "null"] }, description: "form_overflow: value paths; null = the page itself" }
