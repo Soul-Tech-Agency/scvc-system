@@ -22,8 +22,8 @@ mod unconfirmed_users;
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
@@ -38,6 +38,7 @@ const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const AFTER_STARTUP: Duration = MINUTE;
+const REPEATED_FAILURE_LOG_EVERY: Duration = MINUTE;
 
 type RunFuture = Pin<Box<dyn Future<Output = Result<usize, UseCaseError>> + Send>>;
 type Run = Arc<dyn Fn(PgPool, Option<Uuid>) -> RunFuture + Send + Sync>;
@@ -48,7 +49,30 @@ pub struct Job {
     every: Duration,
     /// Runs once after `first_run_after` and is not rescheduled.
     once: bool,
+    /// Logs a success at debug and a repeated failure at most once a minute.
+    quiet: Option<Mutex<FailureLog>>,
     run: Run,
+}
+
+#[derive(Debug, Default)]
+struct FailureLog {
+    last_logged: Option<Instant>,
+}
+
+impl FailureLog {
+    fn failed(&mut self, now: Instant) -> bool {
+        let log = self
+            .last_logged
+            .is_none_or(|last| now.duration_since(last) >= REPEATED_FAILURE_LOG_EVERY);
+        if log {
+            self.last_logged = Some(now);
+        }
+        log
+    }
+
+    fn succeeded(&mut self) -> bool {
+        self.last_logged.take().is_some()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +94,7 @@ impl Job {
             first_run_after,
             every,
             once: false,
+            quiet: None,
             run: Arc::new(run),
         }
     }
@@ -79,8 +104,36 @@ impl Job {
         self
     }
 
+    fn quiet(mut self) -> Self {
+        self.quiet = Some(Mutex::new(FailureLog::default()));
+        self
+    }
+
     fn lock_key(&self) -> i64 {
         lock_key(self.name)
+    }
+
+    fn finished(&self, count: usize) {
+        match &self.quiet {
+            None => tracing::info!(count, "job finished"),
+            Some(log)
+                if log
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .succeeded() =>
+            {
+                tracing::info!(count, "job recovered");
+            }
+            Some(_) => tracing::debug!(count, "job finished"),
+        }
+    }
+
+    fn reports_failure(&self) -> bool {
+        self.quiet.as_ref().is_none_or(|log| {
+            log.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .failed(Instant::now())
+        })
     }
 }
 
@@ -195,15 +248,23 @@ pub async fn run_once(pool: &PgPool, job: &Job) -> Outcome {
 
         let outcome = match tokio::spawn((job.run)(pool.clone(), Some(request_id))).await {
             Ok(Ok(count)) => {
-                tracing::info!(count, "job finished");
+                job.finished(count);
                 Outcome::Ran(count)
             }
-            Ok(Err(error)) => {
+            Ok(Err(error)) if job.reports_failure() => {
                 tracing::error!(error = %error, "job failed");
                 Outcome::Failed
             }
-            Err(error) => {
+            Ok(Err(error)) => {
+                tracing::debug!(error = %error, "job failed");
+                Outcome::Failed
+            }
+            Err(error) if job.reports_failure() => {
                 tracing::error!(error = %error, "job panicked");
+                Outcome::Failed
+            }
+            Err(error) => {
+                tracing::debug!(error = %error, "job panicked");
                 Outcome::Failed
             }
         };
@@ -363,11 +424,45 @@ mod tests {
         assert_eq!(job.first_run_after, MINUTE);
         assert_eq!(job.every, Duration::from_secs(5));
         assert!(!job.once);
+        assert!(job.quiet.is_some());
         assert!(
             all(&gateways(), HOURLY, false)
                 .iter()
                 .all(|job| job.name != "stream_watch")
         );
+    }
+
+    #[test]
+    fn only_the_stream_watch_is_quiet() {
+        assert!(
+            all(&gateways(), HOURLY, false)
+                .iter()
+                .all(|job| job.quiet.is_none())
+        );
+    }
+
+    #[test]
+    fn a_quiet_job_logs_the_first_failure_then_at_most_once_a_minute() {
+        let mut log = FailureLog::default();
+        let start = Instant::now();
+
+        assert!(log.failed(start));
+        assert!(!log.failed(start + Duration::from_secs(5)));
+        assert!(!log.failed(start + Duration::from_secs(59)));
+        assert!(log.failed(start + MINUTE));
+        assert!(!log.failed(start + MINUTE + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_quiet_job_logs_the_recovery_once_and_the_next_failure_again() {
+        let mut log = FailureLog::default();
+        let start = Instant::now();
+
+        assert!(!log.succeeded());
+        assert!(log.failed(start));
+        assert!(log.succeeded());
+        assert!(!log.succeeded());
+        assert!(log.failed(start + Duration::from_secs(5)));
     }
 
     #[test]

@@ -133,6 +133,7 @@ pub fn apply_internal(
             media_auth_rate::MediaAuthRate::new(media.auth_alert_per_minute, alert),
             media_auth_rate::count,
         ))
+        .layer(catch_panic::layer())
         .layer(from_fn_with_state(
             audit::Audit::new(pool.clone()),
             audit::record,
@@ -2901,6 +2902,67 @@ mod tests {
 
         let records = request_records(&pool).await;
 
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0]["request_id"], request_id.as_str());
+        assert_eq!(records[0]["route"], "/panics");
+        assert_eq!(records[0]["status"], 500);
+        assert!(!records[0].to_string().contains(PANIC_MESSAGE));
+    }
+
+    #[sqlx::test]
+    async fn a_panic_on_the_internal_listener_answers_500_and_is_recorded_with_status_500(
+        pool: PgPool,
+    ) {
+        use base64::Engine;
+        use base64::engine::general_purpose::STANDARD;
+
+        let secret = "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4";
+        let media = MediaConfig {
+            internal_bind_address: "127.0.0.1:0".parse().unwrap(),
+            auth_secret: secret.to_string(),
+            settings: monitoring::MediaSettings::new(
+                "https://media.example.com",
+                "rtmp://media.example.com:1935",
+                &"c".repeat(64),
+                &"b".repeat(64),
+                false,
+                None,
+            )
+            .unwrap(),
+            api_url: "http://100.64.0.1:9997".to_string(),
+            proxy_url: None,
+            alert_url: None,
+            auth_alert_per_minute: 600,
+        };
+        let internal = apply_internal(
+            Router::new().route("/panics", post(panics)),
+            &pool,
+            &media,
+            None,
+        );
+        let authorization = format!(
+            "Basic {}",
+            STANDARD.encode(format!("{}:{secret}", service_auth::MEDIA_USER))
+        );
+
+        let response = send(
+            &internal,
+            Request::post("/panics")
+                .header("authorization", authorization)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        let request_id = response.headers()[request_id::HEADER]
+            .to_str()
+            .unwrap()
+            .to_string();
+        let status = response.status();
+        let body = body_of(response).await;
+        let records = request_records(&pool).await;
+
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!body.to_string().contains(PANIC_MESSAGE));
         assert_eq!(records.len(), 1, "{records:?}");
         assert_eq!(records[0]["request_id"], request_id.as_str());
         assert_eq!(records[0]["route"], "/panics");

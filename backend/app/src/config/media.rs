@@ -14,9 +14,12 @@ const REQUIRED: [&str; 7] = [
     "MEDIA_API_URL",
 ];
 const MIN_SECRET: usize = 64;
+const MIN_DISTINCT_CHARACTERS: usize = 8;
 const DEFAULT_AUTH_ALERT_PER_MINUTE: u32 = 600;
 const HEX_SECRET: &str =
     "expected hex of at least 64 characters, such as the output of openssl rand -hex 32";
+const WEAK_SECRET: &str =
+    "expected a random value, such as the output of openssl rand -hex 32, never a repeated pattern";
 
 pub struct MediaConfig {
     pub internal_bind_address: SocketAddr,
@@ -42,6 +45,7 @@ pub(super) fn media(
     let remux_secret = secret(lookup, "MEDIA_REMUX_SECRET")?;
     let viewer_token_secret = secret(lookup, "MEDIA_VIEWER_TOKEN_SECRET")?;
     let reader_enabled = flag(lookup, "MEDIA_INTERNAL_READER_ENABLED")?;
+    let networks = networks(lookup)?;
     let reader_token = match optional(lookup, "MEDIA_INTERNAL_READER_TOKEN") {
         Some(_) => Some(secret(lookup, "MEDIA_INTERNAL_READER_TOKEN")?),
         None if reader_enabled => return Err(ConfigError::Missing("MEDIA_INTERNAL_READER_TOKEN")),
@@ -54,13 +58,13 @@ pub(super) fn media(
         ("MEDIA_INTERNAL_READER_TOKEN", reader_token.as_ref()),
     ])?;
     let internal_reader = match (reader_enabled, reader_token) {
-        (true, Some(token)) => Some(monitoring::InternalReaderSettings {
-            token,
-            networks: networks(lookup)?,
-        }),
+        (true, _) if networks.is_empty() => {
+            return Err(ConfigError::Missing("MEDIA_INTERNAL_NETWORKS"));
+        }
+        (true, Some(token)) => Some(monitoring::InternalReaderSettings { token, networks }),
         _ => None,
     };
-    let public_url = web_url(lookup, "MEDIA_PUBLIC_URL", environment)?;
+    let public_url = public_url(lookup, environment)?;
     let rtmp_url = rtmp_url(lookup)?;
     let settings = monitoring::MediaSettings::new(
         &public_url,
@@ -99,7 +103,22 @@ fn secret(
     if value.len() < MIN_SECRET || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(invalid(variable, HEX_SECRET));
     }
+    if is_weak(&value) {
+        return Err(invalid(variable, WEAK_SECRET));
+    }
     Ok(value)
+}
+
+fn is_weak(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut seen = [false; 256];
+    bytes
+        .iter()
+        .for_each(|byte| seen[usize::from(*byte)] = true);
+    let distinct = seen.iter().filter(|seen| **seen).count();
+    distinct < MIN_DISTINCT_CHARACTERS
+        || (1..=bytes.len() / 2).any(|period| bytes[period..] == bytes[..bytes.len() - period])
 }
 
 fn distinct(secrets: &[(&'static str, Option<&String>)]) -> Result<(), ConfigError> {
@@ -174,6 +193,26 @@ fn web_url(
     }
     if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none() {
         return Err(invalid(variable, "expected an https:// URL"));
+    }
+    Ok(value)
+}
+
+fn public_url(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<String, ConfigError> {
+    let value = web_url(lookup, "MEDIA_PUBLIC_URL", environment)?;
+    let url = parsed(&value, "MEDIA_PUBLIC_URL")?;
+    let origin_only = matches!(url.path(), "" | "/")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if !origin_only {
+        return Err(invalid(
+            "MEDIA_PUBLIC_URL",
+            "expected https://<host> with no path, query, fragment or user",
+        ));
     }
     Ok(value)
 }
@@ -259,10 +298,10 @@ mod tests {
 
     use super::*;
 
-    const AUTH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const REMUX: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    const VIEWER: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-    const READER: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+    const AUTH: &str = "3f9a1c7e5b2d8046af13c9e7d5b20864e1f7a3c9b5d20e86f4a1c7e3b9d50827";
+    const REMUX: &str = "8c2e4a6f0b1d3957ce8a2f4b6d0193e57a9c1e3f5b7d2048c6e0a2f4b8d1936e";
+    const VIEWER: &str = "d71b3f5a9e2c4086b1d73f5e9a0c2468fb3d5179e1a3c50d7f9b2e4a6c8013f5";
+    const READER: &str = "52e8b0d4f6a1c3970e5b8d2f4a6c19e3b7d5f0a2c4e6981b3d5f7a0c2e4b6d89";
 
     fn on(overrides: &[(&str, &str)]) -> HashMap<String, String> {
         let mut variables: HashMap<String, String> = [
@@ -371,9 +410,58 @@ mod tests {
             Some("MEDIA_INTERNAL_READER_TOKEN")
         );
         assert_eq!(
-            refused(&[("MEDIA_AUTH_SECRET", &"0123456789abcdefAB".repeat(4))]),
+            refused(&[("MEDIA_AUTH_SECRET", &AUTH.to_uppercase())]),
             None
         );
+    }
+
+    #[test]
+    fn a_media_secret_with_a_repeated_pattern_stops_the_startup() {
+        let weak = [
+            "0".repeat(64),
+            "ab".repeat(32),
+            "0123456789abcdef".repeat(4),
+            "0123456789abcdefAB".repeat(4),
+            "0123456".repeat(10),
+        ];
+        for variable in [
+            "MEDIA_AUTH_SECRET",
+            "MEDIA_REMUX_SECRET",
+            "MEDIA_VIEWER_TOKEN_SECRET",
+        ] {
+            for value in &weak {
+                assert_eq!(refused(&[(variable, value)]), Some(variable), "{value}");
+            }
+        }
+        for value in &weak {
+            assert_eq!(
+                refused(&[("MEDIA_INTERNAL_READER_TOKEN", value)]),
+                Some("MEDIA_INTERNAL_READER_TOKEN"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_random_media_secret_is_accepted() {
+        for value in [
+            "a4c1e93f07b25d68e1f3a5c7092b4d6f8e0a2c4b6d1f3e5a7c9b0d2e4f6a8c13",
+            READER,
+        ] {
+            assert_eq!(refused(&[("MEDIA_AUTH_SECRET", value)]), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_weak_secret_error_names_the_variable_and_never_the_value() {
+        let weak = "ab".repeat(32);
+        let error = load(&on(&[("MEDIA_REMUX_SECRET", &weak)]))
+            .err()
+            .unwrap()
+            .to_string();
+
+        assert!(error.contains("MEDIA_REMUX_SECRET"));
+        assert!(!error.contains(&weak));
     }
 
     #[test]
@@ -434,6 +522,56 @@ mod tests {
                 Some("MEDIA_INTERNAL_NETWORKS"),
                 "{networks}"
             );
+        }
+    }
+
+    #[test]
+    fn the_internal_networks_are_checked_even_with_the_reader_off() {
+        assert_eq!(
+            refused(&[("MEDIA_INTERNAL_NETWORKS", "172.30.0.0/24")]),
+            Some("MEDIA_INTERNAL_NETWORKS")
+        );
+        assert_eq!(
+            refused(&[("MEDIA_INTERNAL_NETWORKS", "172.30.0.5/32")]),
+            None
+        );
+    }
+
+    #[test]
+    fn the_internal_reader_needs_its_networks_when_on() {
+        for networks in [None, Some(""), Some(" , ")] {
+            let mut variables = on(&[
+                ("MEDIA_INTERNAL_READER_ENABLED", "true"),
+                ("MEDIA_INTERNAL_READER_TOKEN", READER),
+            ]);
+            if let Some(networks) = networks {
+                variables.insert("MEDIA_INTERNAL_NETWORKS".to_string(), networks.to_string());
+            }
+            assert_eq!(
+                load(&variables).err(),
+                Some(ConfigError::Missing("MEDIA_INTERNAL_NETWORKS")),
+                "{networks:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_public_url_is_an_origin_only() {
+        for url in [
+            "https://media.example.com/cam",
+            "https://media.example.com/?a=b",
+            "https://media.example.com#a",
+            "https://user:pass@media.example.com",
+            "https://user@media.example.com",
+        ] {
+            assert_eq!(
+                refused(&[("MEDIA_PUBLIC_URL", url)]),
+                Some("MEDIA_PUBLIC_URL"),
+                "{url}"
+            );
+        }
+        for url in ["https://media.example.com", "https://media.example.com/"] {
+            assert_eq!(refused(&[("MEDIA_PUBLIC_URL", url)]), None, "{url}");
         }
     }
 

@@ -97,7 +97,7 @@ async fn a_member_with_only_camera_read_lists_and_reads_but_cannot_write_or_watc
         ("POST", format!("{one}/rotate-key")),
         ("POST", format!("{one}/viewer-tokens")),
     ] {
-        let (status, body) = status_of(&world, &ana, &method, &path).await;
+        let (status, body) = status_of(&world, &ana, method, &path).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {body}");
         assert_eq!(body["error"]["code"], "forbidden");
     }
