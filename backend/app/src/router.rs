@@ -317,6 +317,20 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
+            finance::service_contracts_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+            ),
+            finance::SERVICE_COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
             finance::sharing_router(
                 pool.clone(),
                 Arc::new(PartyOwnerDirectory::new(pool.clone())),
@@ -5092,6 +5106,57 @@ mod tests {
         assert_eq!(requests_of_merchant, StatusCode::OK);
         assert_eq!(requests_of_farm, StatusCode::OK);
         assert_eq!(requests_of_anonymous, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn service_contracts_and_statements_exist_only_for_grain_merchants(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+
+        for path in [
+            "/service-contracts",
+            "/service-contracts/next-number",
+            "/service-statements",
+        ] {
+            let (of_merchant, _, merchant_body) = api
+                .call("GET", path, Some(&token), Some(&grain_merchant), None)
+                .await;
+            let (of_farm, _, farm_body) =
+                api.call("GET", path, Some(&token), Some(&farm), None).await;
+            let (of_anonymous, _, _) = api.call("GET", path, None, None, None).await;
+
+            assert_eq!(of_merchant, StatusCode::OK, "{path}: {merchant_body}");
+            assert_eq!(of_farm, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(farm_body["error"]["code"], "not_found", "{path}");
+            assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED, "{path}");
+        }
+
+        let (write_of_farm, _, _) = api
+            .call(
+                "POST",
+                "/service-statements/preview",
+                Some(&token),
+                Some(&farm),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test]

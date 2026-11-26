@@ -591,6 +591,8 @@ mod tests {
                 "finance_contract_attachment_remove",
                 "finance_contract_link_remove",
                 "finance_fixation_remove",
+                "finance_service_contract_attachment_remove",
+                "finance_service_ticket_link_remove",
                 "fiscal_partner_tax_profile_update",
                 "party_company_link_remove",
                 "procurement_purchase_request_undo_buy",

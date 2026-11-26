@@ -209,6 +209,27 @@ finance_sale_cancel                        write      soft     Cancelar venda
 finance_sale_get                           read       -        Consultar venda
 finance_sale_list                          read       -        Listar vendas
 finance_sale_update                        write      -        Atualizar venda
+finance_service_contract_attachment_file    closed     -        -
+finance_service_contract_attachment_preview closed     -        -
+finance_service_contract_attachment_remove  write      physical Remover via assinada do contrato de serviço
+finance_service_contract_attachment_send    closed     -        -
+finance_service_contract_close              write      -        Encerrar contrato de serviço
+finance_service_contract_get                read       -        Consultar contrato de serviço
+finance_service_contract_list               read       -        Listar contratos de serviço
+finance_service_contract_next_number        read       -        Consultar próximo número de contrato de serviço
+finance_service_contract_register           write      -        Cadastrar contrato de serviço
+finance_service_contract_remove             write      soft     Remover contrato de serviço
+finance_service_contract_reopen             write      -        Reabrir contrato de serviço
+finance_service_contract_ticket_suggestions read       -        Sugerir tickets do contrato de serviço
+finance_service_contract_update             write      -        Atualizar contrato de serviço
+finance_service_statement_get               read       -        Consultar medição
+finance_service_statement_list              read       -        Listar medições
+finance_service_statement_preview           read       -        Simular medição
+finance_service_statement_register          write      -        Gerar medição
+finance_service_statement_reverse           write      soft     Estornar medição
+finance_service_ticket_link_list            read       -        Listar tickets do contrato de serviço
+finance_service_ticket_link_register        write      -        Vincular tickets ao contrato de serviço
+finance_service_ticket_link_remove          write      physical Desvincular ticket do contrato de serviço
 finance_settings_get                       read       -        Consultar configurações financeiras
 finance_settings_update                    write_s    -        Atualizar configurações financeiras
 finance_settlement_get                     read       -        Consultar baixa
