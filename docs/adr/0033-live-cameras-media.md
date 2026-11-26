@@ -188,7 +188,7 @@ Tests first (A12): every row is a unit test of the decision usecase with fakes (
 - **Status is derived, never stored** (code review CR-1, CR-13), only from the latest state event: `online`, `since` that `publish_started`'s `occurred_at`, when it is a `publish_started`; `offline`, `since` that `publish_stopped`'s `occurred_at`, when it is a `publish_stopped`; `offline` with `since: null` when the camera has none (never connected). Online, `codec` and `audio_detected` come from that `publish_started`; offline, `codec` is the latest `publish_started`'s (`null` if none) and `audio_detected` is `false`. Rejections never touch the status. A status read never calls the media server.
 
 **Retention (Q5 and Q-S1, decided).** `PruneStreamEventsUseCase` (the job "Stream event cleanup", daily at 04:00 Brasília) in one transaction:
-- deletes stream events older than 90 days, except, per camera, the latest state event (it derives the status, codec and audio) and the latest `publish_rejected` of each reason (it derives the codec cooldown, the throttle and `last_rejection`) (code review CR-1);
+- deletes stream events older than 90 days, except, per camera, the latest state event (it derives the status, codec and audio), the latest `publish_started` (an offline camera's codec derives from it) and the latest `publish_rejected` of each reason (it derives the codec cooldown, the throttle and `last_rejection`) (code review CR-1);
 - sets `remote_ip` to `NULL` on each retained event older than 90 days;
 - records one `ActionPerformed` per company it touched, `monitoring.camera_stream_event.prune`, with only the counts (`deleted`, `ips_erased`) in `after`.
 
