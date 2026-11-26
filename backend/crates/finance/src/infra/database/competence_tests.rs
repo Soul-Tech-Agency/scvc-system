@@ -911,3 +911,6 @@ async fn a_link_racing_a_purchase_update_never_deadlocks_and_keeps_the_months_co
     .unwrap();
     assert_eq!(inconsistent, 0);
 }
+
+#[path = "qa_competence_tests.rs"]
+mod qa;
