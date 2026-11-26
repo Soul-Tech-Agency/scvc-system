@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { cargoLicense, classifyAllowed, denyAllowList, sanitize } from "./license-classify.mjs";
+import { cargoLicense, classifyAllowed, denyAllowList, packageLicense, sanitize } from "./license-classify.mjs";
 
 const allowed = [
   "0BSD",
@@ -63,6 +63,16 @@ const cases = [
   ["MPL-2.0 AND GPL-3.0-only", "strong"],
   ["GPL-3.0 / MIT", "strong"],
   ["(MIT OR AGPL-3.0", "strong"],
+  ["Apache-2.0+", "permissive"],
+  ["MIT OR Apache-2.0+", "permissive"],
+  ["MPL-2.0+", "weak"],
+  ["MIT OR UNLICENSED", "permissive"],
+  ["Unknown OR MIT", "permissive"],
+  ["MIT OR UNLICENSED OR GPL-3.0-only", "permissive"],
+  ["MIT AND UNLICENSED", "denied"],
+  ["UNLICENSED OR GPL-3.0-only", "denied"],
+  ["UNLICENSED AND GPL-3.0-only", "strong"],
+  ["CC-BY-4.0+", "denied"],
   ["CC-BY-4.0", "denied"],
   ["BlueOak-1.0.0", "denied"],
   ["EUPL-1.2", "denied"],
@@ -96,6 +106,11 @@ test("a strong copyleft license fails even when the allow-list names it", () => 
   }
 });
 
+test("a strong copyleft id with a plus fails even when its base id is allowed", () => {
+  assert.equal(classifyAllowed("GPL-3.0+", [...allowed, "GPL-3.0"]), "strong");
+  assert.equal(classifyAllowed("AGPL-3.0+", [...allowed, "AGPL-3.0"]), "strong");
+});
+
 test("MPL and LGPL are refused when the allow-list does not name them", () => {
   for (const id of ["MPL-2.0", "LGPL-2.1-only", "LGPL-2.1", "LGPL-3.0+"]) {
     assert.equal(classifyAllowed(id, ["MIT"]), "denied");
@@ -110,6 +125,18 @@ test("cargo licenses read a slash as OR, as cargo-deny does", () => {
   assert.equal(classifyAllowed(cargoLicense("GPL-3.0/MIT"), allowed), "permissive");
   assert.equal(classifyAllowed(cargoLicense("GPL-3.0/AGPL-3.0"), allowed), "strong");
   assert.equal(classifyAllowed(cargoLicense("MPL-2.0/LGPL-3.0"), allowed), "weak");
+});
+
+test("a package's license is read from license, then from the legacy licenses list", () => {
+  assert.equal(packageLicense({ license: "MIT" }), "MIT");
+  assert.equal(packageLicense({ license: " (MIT OR Apache-2.0) " }), "(MIT OR Apache-2.0)");
+  assert.equal(packageLicense({ license: { type: "ISC" } }), "ISC");
+  assert.equal(packageLicense({ licenses: [{ type: "MIT" }] }), "MIT");
+  assert.equal(packageLicense({ licenses: [{ type: "MIT" }, { type: "GPL-2.0" }] }), "(MIT) OR (GPL-2.0)");
+  assert.equal(packageLicense({ licenses: [{ type: "MIT" }, {}] }), "");
+  assert.equal(packageLicense({}), "");
+  assert.equal(packageLicense(null), "");
+  assert.equal(classifyAllowed(packageLicense({}), allowed), "denied");
 });
 
 test("sanitize removes newlines and control characters", () => {

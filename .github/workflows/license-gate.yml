@@ -3,16 +3,14 @@ name: License gate
 on:
   push:
     branches: [build/first-round, main]
-  pull_request:
-    branches: [build/first-round, main]
   workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: license-gate-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: license-gate-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -106,11 +104,14 @@ jobs:
         env:
           DIR: ${{ matrix.dir }}
         run: |
-          if [ -f "$DIR/package.json" ] && [ -f "$DIR/pnpm-lock.yaml" ]; then
+          if [ ! -d "$DIR" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "$DIR not found: license check skipped." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f "$DIR/package.json" ] && [ -f "$DIR/pnpm-lock.yaml" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "$DIR/package.json or $DIR/pnpm-lock.yaml not found: license check skipped." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$DIR needs both package.json and pnpm-lock.yaml for the license check."
+            exit 1
           fi
 
       - name: Set up pnpm
@@ -127,7 +128,17 @@ jobs:
           cache: pnpm
           cache-dependency-path: ${{ matrix.dir }}/pnpm-lock.yaml
 
-      - name: Install dependencies (no package scripts)
+      - name: Cover every platform in this checkout
+        if: steps.detect.outputs.present == 'true'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          if [ -f pnpm-workspace.yaml ] && grep -q '^supportedArchitectures:' pnpm-workspace.yaml; then
+            echo "::error::pnpm-workspace.yaml already sets supportedArchitectures; the license gate sets its own."
+            exit 1
+          fi
+          printf '\nsupportedArchitectures:\n  os: [current, linux, win32, darwin]\n  cpu: [current, x64, arm64]\n  libc: [current, glibc, musl]\n' >> pnpm-workspace.yaml
+
+      - name: Install dependencies for every platform (no package scripts)
         if: steps.detect.outputs.present == 'true'
         working-directory: ${{ matrix.dir }}
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -137,6 +148,4 @@ jobs:
         working-directory: ${{ matrix.dir }}
         env:
           LABEL: ${{ matrix.name }}
-        run: |
-          pnpm licenses list --json > "$RUNNER_TEMP/pnpm-licenses.json"
-          node "$GITHUB_WORKSPACE/.github/scripts/license-gate.mjs" pnpm "$RUNNER_TEMP/pnpm-licenses.json" "$DENY_TOML" "$LABEL"
+        run: node "$GITHUB_WORKSPACE/.github/scripts/license-gate.mjs" pnpm node_modules "$DENY_TOML" "$LABEL"

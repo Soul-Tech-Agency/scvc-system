@@ -1,14 +1,41 @@
-import { appendFileSync, readFileSync } from "node:fs";
-import { cargoLicense, classifyAllowed, denyAllowList, sanitize } from "./license-classify.mjs";
+import { appendFileSync, existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { cargoLicense, classifyAllowed, denyAllowList, packageLicense, sanitize } from "./license-classify.mjs";
 
-const fromPnpm = (data) =>
-  Object.entries(data).flatMap(([license, packages]) =>
-    packages.map((pkg) => ({
-      name: pkg.name,
-      version: Array.isArray(pkg.versions) ? pkg.versions.join(", ") : (pkg.version ?? ""),
-      license,
-    })),
-  );
+const packageDirs = (modules) =>
+  readdirSync(modules).flatMap((entry) => {
+    const path = join(modules, entry);
+    if (entry.startsWith(".") || lstatSync(path).isSymbolicLink()) return [];
+    if (entry.startsWith("@")) {
+      return readdirSync(path)
+        .map((scoped) => join(path, scoped))
+        .filter((scopedPath) => !lstatSync(scopedPath).isSymbolicLink());
+    }
+    return [path];
+  });
+
+const fromPnpmStore = (nodeModules) => {
+  const store = join(nodeModules, ".pnpm");
+  if (!existsSync(store)) throw new Error(`${store} not found: install the dependencies with pnpm first`);
+  const found = new Map();
+  for (const entry of readdirSync(store)) {
+    const modules = join(store, entry, "node_modules");
+    if (!existsSync(modules)) continue;
+    for (const dir of packageDirs(modules)) {
+      const manifest = join(dir, "package.json");
+      if (!existsSync(manifest)) continue;
+      const pkg = JSON.parse(readFileSync(manifest, "utf8"));
+      const license = packageLicense(pkg);
+      const key = `${pkg.name}\u0000${license}`;
+      const item = found.get(key) ?? { name: pkg.name, versions: new Set(), license };
+      item.versions.add(String(pkg.version ?? ""));
+      found.set(key, item);
+    }
+  }
+  return [...found.values()]
+    .map((item) => ({ name: item.name, version: [...item.versions].sort().join(", "), license: item.license }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+};
 
 const fromCargo = (metadata) =>
   metadata.packages
@@ -61,16 +88,15 @@ const check = (title, packages, allowed, outsideFails) => {
 const main = () => {
   const [mode, file, denyToml, label] = process.argv.slice(2);
   if (!(mode === "cargo" || mode === "pnpm") || !file || !denyToml) {
-    console.error("Usage: license-gate.mjs cargo|pnpm <cargo-metadata.json|licenses.json> <deny.toml> [label]");
+    console.error("Usage: license-gate.mjs cargo <cargo-metadata.json> <deny.toml> [label] | license-gate.mjs pnpm <node_modules> <deny.toml> [label]");
     process.exit(2);
   }
   const allowed = denyAllowList(readFileSync(denyToml, "utf8"));
-  const data = JSON.parse(readFileSync(file, "utf8"));
   const name = label ? ` (${sanitize(label)})` : "";
   const failures =
     mode === "cargo"
-      ? check(`Rust dependency licenses${name}`, fromCargo(data), allowed, false)
-      : check(`Node dependency licenses${name}`, fromPnpm(data), allowed, true);
+      ? check(`Rust dependency licenses${name}`, fromCargo(JSON.parse(readFileSync(file, "utf8"))), allowed, false)
+      : check(`Node dependency licenses${name}`, fromPnpmStore(file), allowed, true);
   if (failures.length) {
     console.error(`License gate failed: ${failures.join(" ")}`);
     process.exit(1);

@@ -1,6 +1,7 @@
 const STRONG = [/\bAGPL/i, /(^|[^A-Z])GPL/i, /\bSSPL/i];
 const WEAK = [/\bLGPL/i, /\bMPL/i];
-const UNKNOWN = /^$|unknown|unlicensed|see license in/i;
+const NO_EXPRESSION = /^$|see license in/i;
+const UNKNOWN = /unknown|unlicensed/i;
 const DEPRECATED = new Map([
   ["LGPL-2.1", "LGPL-2.1-ONLY"],
   ["LGPL-2.1+", "LGPL-2.1-OR-LATER"],
@@ -89,10 +90,12 @@ export const classifyAllowed = (expression, allowed) => {
   const leaf = (id) => {
     const kind = classifyId(id);
     if (kind === "strong") return "strong";
+    if (UNKNOWN.test(id)) return "denied";
     const upper = id.toUpperCase();
-    return ids.has(DEPRECATED.get(upper) ?? upper) ? kind : "denied";
+    const named = ids.has(DEPRECATED.get(upper) ?? upper) || (upper.endsWith("+") && ids.has(upper.slice(0, -1)));
+    return named ? kind : "denied";
   };
-  if (UNKNOWN.test(expression.trim())) return "denied";
+  if (NO_EXPRESSION.test(expression.trim())) return "denied";
   try {
     return parse(expression, leaf);
   } catch {
@@ -192,5 +195,15 @@ export const denyAllowList = (toml) => {
 };
 
 export const cargoLicense = (license) => String(license ?? "").replace(/\s*\/\s*/g, " OR ");
+
+const licenseText = (value) => (typeof value === "string" ? value : typeof value?.type === "string" ? value.type : "");
+
+export const packageLicense = (pkg) => {
+  const single = licenseText(pkg?.license).trim();
+  if (single) return single;
+  const list = Array.isArray(pkg?.licenses) ? pkg.licenses.map(licenseText).map((id) => id.trim()) : [];
+  if (list.length && list.every(Boolean)) return list.length === 1 ? list[0] : list.map((id) => `(${id})`).join(" OR ");
+  return "";
+};
 
 export const sanitize = (value) => String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
