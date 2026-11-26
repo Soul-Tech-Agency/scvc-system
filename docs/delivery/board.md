@@ -9,7 +9,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | Slice | Owner | Status | Revision | Blockers | Next step |
 |---|---|---|---|---|---|
 | #84 S1-W weighing, S1-K finance refactor | — | integrated in port branch (73046e4f) | — | — | — |
-| #84 S1-F finance (service contracts) | Backend Dev F (delta done) | delta implemented 655552b1 (finance 2186 green); QA [Security] approved (Sec L1 closed; N1 low: doc that `truncated` also means link scan hit 5 000); QA re-check running | agent/s84f 655552b1 | workspace red until #84 S1-A (app adapter); Sec I2 composite FK → DBA follow-up | delta → QA re-check → integration |
+| #84 S1-F finance (service contracts) | — | QA verified, reviewed, QA [Security] approved at 018ce40a (finance 2187 green) | agent/s84f 018ce40a | integrates only with #84 S1-A (app adapter, openapi); doc sync of the 5 000-link bound running (ADR 0034, module doc) | #84 S1-A |
 | #84 S1-A app, S1-C receiving capacity | — | specified (ADR 0034); S1-A owns openapi.json + app TicketDirectory adapter; S1-C owns AC-6a | — | code slot | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
 | #85 S1-A app | backend-dev (subagent) | implemented dd842a2e (includes final S1-M 720e64fb; check + clippy clean); QA [Security] approved (1 low, 4 info); Code Reviewer approved (3 low: no client-IP layer vs ADR D4, no catch_panic on internal stack, stream-watch log volume; nits); QA Backend running | agent/c85a dd842a2e | `the_deploy_compose_passes_every_variable_the_api_reads` red until S1-I (14 MEDIA_* vars in deploy/docker-compose.yml); integrate S1-A + S1-I together | QA Backend, Code Reviewer, QA [Security] |
