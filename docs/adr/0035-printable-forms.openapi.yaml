@@ -1,10 +1,10 @@
-# ADR 0035 revision 3 (2026-11-26, proposed): printable forms built by users (block templates), issue and reprint,
+# ADR 0035 revision 4 (2026-11-26, proposed, ready for approval): printable forms built by users (block templates), issue and reprint,
 # and the company's default logo (party, D14). Limits are not repeated here: the screens read GET /printable-forms/limits.
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
 # Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm? } }. Session users only; integration keys 403.
 # Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
 openapi: 3.1.0
-info: { title: ADR 0035 printable forms fragment (rev 3), version: "0035.3" }
+info: { title: ADR 0035 printable forms fragment (rev 4), version: "0035.4" }
 paths:
   /printable-forms/limits:
     get:
@@ -45,7 +45,9 @@ paths:
   /printable-forms/templates/preview:
     post:
       operationId: printable_forms_template_preview
-      description: M. Builder preview of an unsaved definition, blank, "Nº ____". Shape errors come back as warnings in details.
+      description: >-
+        M. Builder preview of an unsaved definition, blank, "Nº ____". Shape errors come back as warnings in details, and so does
+        a fixed list whose options don't fit one line of its cell or column (refused at publish, Q-PO-18 (a), Q-A4 (a)).
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [definition], properties: { definition: { $ref: '#/components/schemas/Definition' } } } } }
@@ -70,7 +72,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     put:
       operationId: printable_forms_template_draft_save
-      description: M. Saves the draft (shape validation only; an incomplete draft is saved).
+      description: M. Saves the draft (shape validation only, no compile; an incomplete draft is saved, as is one over a page or with options that don't fit).
       requestBody:
         required: true
         content:
@@ -98,7 +100,9 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: printable_forms_template_publish
-      description: M. Full validation (every error at once in details) and the one-page check of the blank page; pins layout_revision.
+      description: >-
+        M. Full validation (every error at once in details), incl. every fixed list's options on one line of its field-row cell
+        or table column (Q-PO-18 (a), Q-A4 (a)), and the one-page check of the blank page; pins layout_revision.
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [row_version], properties: { row_version: { type: integer } } } } }
@@ -120,6 +124,8 @@ paths:
                       details:
                         - { path: blocks.b_t1.columns.f_lbomba.computed, message: "Escolha uma coluna de número e um campo de número do cabeçalho." }
                         - { path: blocks.b_r3.cells.f_tipo.options, message: "A lista precisa de pelo menos 2 opções." }
+                        - { path: blocks.b_r4.cells.f_clima.options, message: "As opções de CLIMA não cabem na coluna. Use uma coluna mais larga ou menos opções." }
+                        - { path: blocks.b_t1.columns.f_bico.options, message: "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." }
   /printable-forms/templates/{id}/archive:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post: { operationId: printable_forms_template_archive, description: M, responses: { "200": { description: Archived } } }
@@ -258,11 +264,20 @@ paths:
         "200": { description: Already issued with this request_id, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
         "409": { $ref: '#/components/responses/VersionChanged' }
         "422":
-          description: "`invalid` with field, `form_overflow` with fields, `template_archived`"
+          description: "`invalid` with field (the first) and details (every refused value), `form_overflow` with fields, `template_archived`"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
+                required_column:
+                  summary: "Q-PO-19 (a): a required column empty in a filled row (row index 0-based among filled rows; the message counts from 1)"
+                  value:
+                    error:
+                      code: invalid
+                      message: "Corrija os campos marcados."
+                      field: values.b_t1.1.f_lalq
+                      details:
+                        - { path: values.b_t1.1.f_lalq, message: "Preencha L. ALQ na linha 2." }
                 overflow: { value: { error: { code: form_overflow, message: "O formulário não cabe em uma página. Encurte os campos marcados.", fields: [values.b_t1.1.f_prod] } } }
                 archived: { value: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para preencher ou duplicar." } } }
     get:
@@ -345,7 +360,7 @@ paths:
     put:
       operationId: party_company_logo_set
       description: >-
-        party (D14). Owner or company:update (Q-A3, recommended answer; changes with the user's answer). Sets or replaces the company's
+        party (D14). Owner or company:update (Q-A3 (a), decided; company:update now covers the name and the logo). Sets or replaces the company's
         default logo: one PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is. Reaches every page rendered afterwards from a
         version whose header logo is { source: company }; never an issued form. Integration keys 403.
       requestBody:
@@ -508,7 +523,7 @@ components:
         label: { type: string }
         caption: { type: [string, "null"] }
         type: { enum: [text, number, quantity, date, time, time_range, choice, system_list] }
-        required: { type: boolean, default: false, description: "Obrigatório para emitir (Q-PO-14 (a))" }
+        required: { type: boolean, default: false, description: "Obrigatório para emitir (Q-PO-14 (a)). On a table column (Q-PO-19 (a)): every filled row must have it; the table may be empty." }
         clear_on_duplicate: { type: boolean, description: "default true for date/time, false otherwise" }
         max_chars: { type: integer }
         decimals: { type: integer, minimum: 0, maximum: 3 }
@@ -517,7 +532,7 @@ components:
         max: { type: string }
         suffix: { type: [string, "null"], description: number }
         units: { type: array, items: { enum: [ml, L, g, kg, un] }, description: quantity; the first is the default }
-        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "choice; all printed with boxes, the chosen one with an X in blue (Q-PO-11 (a))" }
+        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "choice; all printed with boxes on one line, the chosen one with an X in blue (Q-PO-11 (a)); options that don't fit one line of the cell or column are refused at publish (Q-PO-18 (a), Q-A4 (a))" }
         list: { enum: [fields, current_employees, inputs], description: system_list }
         free_text: { type: boolean, default: true, description: system_list }
         width: { type: integer, minimum: 1, description: "table column, in parts; maximum in TemplateLimits" }
@@ -546,7 +561,7 @@ components:
         excess_mm: { type: [string, "null"] }
         first_block_not_fitting: { type: [string, "null"] }
         blocks: { type: array, items: { type: object, properties: { id: { type: string }, top_mm: { type: string }, bottom_mm: { type: string } } } }
-        details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: shape warnings }
+        details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "shape warnings and fixed lists whose options don't fit one line (refused at publish)" }
     FillPreview:
       type: object
       required: [template_version, svg, overflow, computed, invalid]
