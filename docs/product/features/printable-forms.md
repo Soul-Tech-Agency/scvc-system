@@ -1,79 +1,158 @@
-# Printable forms (formulários para imprimir): first template "Ficha de Aplicação"
+# Printable forms (formulários para imprimir): the template builder
 
-**Status:** specified, waiting for the user's approval with ADR 0035 · **Backlog:** #87 · **Modules:** new `printable_forms` (ADR 0035 D3); reads through ports from `farming` (talhões), `staff` + `party` (employees' names), `inventory` (products); kernel File storage (#33) for the stored PDFs; `shared_kernel` (`typeset`, ADR 0035 D1); `app`; `data_export`; `audit`; frontend · **Company kinds:** the module serves `Farm` and `GrainMerchant`; the Ficha de Aplicação is `Farm` only
+**Status:** specified (v2, scope change of 2026-11-26), waiting for the user's approval with ADR 0035 (being revised for the builder); DBA and backend on hold · **Backlog:** #87 · **Modules:** new `printable_forms`; reads through ports from `farming` (talhões), `staff` + `party` (current employees' names), `inventory` (insumos); kernel File storage (#33) for the logos and the stored PDFs; `shared_kernel` (`typeset`, the Typst engine); `app`; `data_export`; `audit`; frontend · **Company kinds:** `Farm` and `GrainMerchant` (Q-PO-12); the system list "Talhões" only on a `Farm`
 
-**Source:** the user's request and adjustments, 2026-11-26 (`inbox/specs/ficha-aplicacao/request.md`). **Design:** ADR 0035 (`docs/adr/0035-printable-forms.md`, proposed), its contract `docs/adr/0035-printable-forms.openapi.yaml`, and the measured reference layout `docs/adr/0035-printable-forms-reference-layout.txt`. **Reference files:** [`printable-forms/ficha-aplicacao-talhao-a.pdf`](printable-forms/ficha-aplicacao-talhao-a.pdf) (filled), [`printable-forms/ficha-aplicacao-tratorista.pdf`](printable-forms/ficha-aplicacao-tratorista.pdf) (blank), [`printable-forms/logo-scvc.png`](printable-forms/logo-scvc.png).
+**Source:** the user's request and adjustments (`inbox/specs/ficha-aplicacao/request.md`) and the user's scope change of 2026-11-26 (relayed by the Maestro), which replaces the "standard template" scope of v1 of this spec. **Design:** ADR 0035 (`docs/adr/0035-printable-forms.md`), revised in parallel on `agent/fa-arch`; its D1 (Typst embedded), D4 (issued-form record, stored PDF), D5 (one page, overflow) and D7 (determinism) still stand; its D2 (one template = one package in the repo) is replaced by templates built by the user. **Reference files:** [`printable-forms/ficha-aplicacao-talhao-a.pdf`](printable-forms/ficha-aplicacao-talhao-a.pdf) (filled), [`printable-forms/ficha-aplicacao-tratorista.pdf`](printable-forms/ficha-aplicacao-tratorista.pdf) (blank), [`printable-forms/logo-scvc.png`](printable-forms/logo-scvc.png); measured layout `docs/adr/0035-printable-forms-reference-layout.txt`.
 
-No module doc holds these rules yet: `printable_forms` is a new module. Its `CLAUDE.md` and topic files are written from this spec and ADR 0035 once the user approves both; until then each AC cites the ADR section or the existing module doc it relies on.
+No module doc holds these rules yet: `printable_forms` is a new module. Its `CLAUDE.md` and topic files are written from this spec and ADR 0035 once the user approves both.
+
+## Decided by the user (2026-11-26)
+
+| # | Decision |
+|---|---|
+| D-1 | Users build their own printable forms in the system, with a block-based builder (no free-form drag-and-drop). No pre-built template in this delivery; the Ficha de Aplicação as a standard template comes later. |
+| D-2 | Engine: Typst embedded in the backend (ADR Q-4 (a)). |
+| D-3 | Issued forms are immutable, numbered per company + template from `Nº 0001` (never set by hand, Q-PO-8 (a)), and the reprint serves the stored PDF. |
+| D-4 | The blank print shows `Nº ____` (ADR Q-1 (a)). |
+| D-5 | An issued form can be duplicated as a starting point. |
+| D-6 | A4, one page; issuing is blocked while a field overflows its space (ADR Q-3 (a)). |
+| D-7 | Editing a published template creates a new version; issued forms pin their version. |
+| D-8 | Blocks: header (company logo, title, optional subtitle); field rows on a 1–3 column grid; section titles and static notes; table with configurable columns and row count, a column may be computed as another column × a numeric header field, with unit normalization; text box with configurable height; 1–4 signature lines with label and caption. |
+| D-9 | Field types: text, number, number with unit (ml, L, g, kg, un, with normalization), date, time, time range ("das HH:MM às HH:MM"), list (fixed options), system list (talhões, current employees, insumos) with optional free text. `un` is a unit (Q-PO-2 settled). |
+| D-10 | Live A4 preview while editing, with a visible warning when the layout passes one page. |
+| D-11 | Templates belong to a company; the permission to create/edit templates is separate from the permission to fill/issue. |
+| D-12 | Acceptance test: a user recreates the reference Ficha de Aplicação with the builder only, including the L. BOMBA computed column and the three signature lines, and the issued PDF matches the reference layout. |
+| D-13 | Out of scope: free-form positioning, conditional fields, formulas beyond column × header field, linking issued forms to the lançamento da aplicação, the assistant (MCP) (ADR Q-5 (b) settled: out). |
+| D-14 | ADR Q-2 (Talhão registered-only) becomes a per-field option of the system list; v1's Q-PO-3 (what duplicate clears) and Q-PO-6 (who is in the employee list) become generic behavior (AC-29, AC-12). |
 
 ## Problem
 
-- On a farm, whoever plans a spraying (the agronomist, the manager, the owner) writes a paper Ficha de Aplicação for the tractor operator: talhão, operator, alqueires per tank (Q/bomba), the good hours to spray, and each product with its dose per alqueire and how much goes in each tank (L. BOMBA). The L. BOMBA is computed by hand (dose × Q/bomba, with ml → L and g → kg), which is where mistakes happen: 150 ml × 7,5 alq written as 112,5 ml instead of 1,125 L puts ten times less product in the tank.
-- The paper comes back to the office signed, and today nothing matches it to what was planned: there is no number and no copy.
-- The field team still needs the blank form to fill by hand when the office isn't involved.
+- Farms and grain merchants fill paper forms by hand: the spraying sheet for the tractor operator, POPs, checklists, cadastros. Each one is a Word file someone keeps, with arithmetic done by hand (the L. BOMBA of the Ficha de Aplicação: 150 ml × 7,5 alq written as 112,5 ml instead of 1,125 L puts ten times less product in the tank) and no number to match the signed paper that comes back.
+- Building each form into the system as code would make every new form a development task. The user wants the office to build its own.
 
 ## What exists in this lineage (checked 2026-11-26)
 
-| Need | What exists | Consequence for this feature |
+| Need | What exists | Consequence |
 |---|---|---|
-| Talhões | `farming` `Field` (with its `Property`), `Farm` only, removable (`backend/crates/farming/docs/fields-and-plantings.md`) | the Talhão picker lists the company's talhões not removed, through a port (ADR 0035 D3) |
-| Operators (tratoristas) | `staff` `Employee` with a free-text `job_title` ("Função"); the name lives in `party` as a partner of type `Funcionário` (`backend/crates/staff/CLAUDE.md`) | no "tratorista" role exists: the picker lists every current employee (Q-PO-6) |
-| Insumos/defensivos | `inventory` `Product` with `ProductCategory` (`Agrochemical`, `Fertilizer`, `Biological`, `SoilAmendment`, …) and `MeasurementUnit` `Kilogram` / `Liter` / `Unit` (`backend/crates/inventory/docs/products-and-harvests.md`) | the Produto picker lists products not removed outside `Grain` (the same filter as a field application); the product's unit narrows the dose units (AC-14) |
-| Dose and Q/bomba arithmetic | `farming` applications: `dose_per_area`, `area_per_pump_m2`, `dose_per_pump` (`backend/crates/farming/docs/applications.md`) | the Ficha is a paper instruction, not an application: it moves no stock and its values are typed decimals with units, not the stock's smallest unit. Its typed values (`field_id`, `product_id`, dose with unit) are what a future "lançar a aplicação a partir da ficha" needs (AC-40) |
-| File storage | kernel `FileStorage` (#33), PDFs as `Document` (20 MB), served only through the API as `attachment` (`backend/crates/shared_kernel/docs/file-storage.md`) | the issued PDF is stored under `printable_forms/<company_id>/<id>` and the reprint serves it (adjustment 1) |
-| Number sequences | contracts: `NNN/AAAA` per kind and year, suggested and editable (`backend/crates/finance/docs/contracts.md`, Contract number) | not reused: the form number is set by the system only, never typed, continuous (no year), gap-free (ADR 0035 D4) |
-| PDFs made by the backend | only `fiscal`'s DANFE | the engine is new (ADR 0035 D1) |
+| Talhões | `farming` `Field` with its `Property`, `Farm` only (`backend/crates/farming/docs/fields-and-plantings.md`) | the system list "Talhões" exists only on a `Farm` |
+| Employees | `staff` `Employee` (current = not terminated), name in `party`; the function is free text (`backend/crates/staff/CLAUDE.md`) | "Funcionários atuais" lists every current employee; no role filter |
+| Insumos | `inventory` `Product`, `ProductCategory`, `MeasurementUnit` `Kilogram` / `Liter` / `Unit` (`backend/crates/inventory/docs/products-and-harvests.md`) | "Insumos" lists products not removed outside `Grain`, as a field application does |
+| Company logo | none: no company has a logo field | where the logo comes from is Q-PO-9 |
+| File storage | kernel `FileStorage` (#33): photos and PDFs, served only through the API (`backend/crates/shared_kernel/docs/file-storage.md`) | keeps the template logos and the issued PDFs |
+| Personal data in the audit | every name and every free text a user types is a personal field (`backend/docs/gateways-and-audit.md`) | the audit of templates and issued forms carries no labels, texts or values (AC-41) |
+
+## Glossary (proposed)
+
+| Business term (pt-BR) | Code name |
+|---|---|
+| Modelo de formulário | `FormTemplate` |
+| Versão do modelo (rascunho, publicada) | `FormTemplateVersion` (`Draft`, `Published`) |
+| Arquivar o modelo | `archive` |
+| Bloco | `Block` (`Header`, `FieldRow`, `SectionTitle`, `StaticNote`, `Table`, `TextBox`, `Signatures`) |
+| Campo | `Field` (`Text`, `Number`, `Quantity`, `Date`, `Time`, `TimeRange`, `Choice`, `SystemList`) |
+| Lista do sistema (Talhões, Funcionários atuais, Insumos) | `SystemList` (`Fields`, `CurrentEmployees`, `Inputs`) |
+| Coluna calculada | `computed` column |
+| Formulário emitido | `IssuedForm` |
+| Emitir; reimprimir; duplicar; imprimir em branco | `issue`; reprint; duplicate; blank print |
 
 ## User stories
 
-- **US-1** As a farm manager, I want to fill the Ficha de Aplicação on screen and see the page as it will print, so that the sheet I hand to the operator is legible and right.
-- **US-2** As a farm manager, I want the L. BOMBA computed from the dose and the Q/bomba, with ml → L and g → kg, so that no tank gets the wrong amount by a mistake in the arithmetic.
-- **US-3** As a farm manager, I want to type a tratorista or a product that isn't registered, so that missing master data never stops me from printing the sheet.
-- **US-4** As a farm manager, I want each issued sheet numbered and kept, so that I can match the signed paper that comes back and reprint the very same sheet.
-- **US-5** As a farm manager, I want to duplicate an issued sheet for another talhão, so that I don't type the same products and doses again.
-- **US-6** As a field worker, I want the blank Ficha to print, so that I can fill it by hand when there is no one at the office.
-- **US-7** As an owner, I want to choose who can issue and who can only read and reprint, so that the sheets follow the farm's responsibilities.
-- **US-8** As an owner, I want the issued sheets in the company's export and gone with the company's purge, so that the farm keeps its records and the platform keeps nothing after it leaves.
+- **US-1** As an office user with the builder permission, I want to build a form from blocks and see the A4 page while I build it, so that the office makes its own forms without a developer.
+- **US-2** As an office user, I want a table column computed from another column and a header number, with ml → L and g → kg, so that the arithmetic on the sheet is never wrong.
+- **US-3** As an office user, I want fields that pick talhões, employees, or insumos from the system, with free text when I allow it, so that names are right and missing master data doesn't stop me.
+- **US-4** As an office user, I want to change a published form without changing the sheets already issued, so that every issued sheet stays what was handed out.
+- **US-5** As a member who fills forms, I want to fill a published form, see the page, and print it numbered, so that the signed paper can be matched later.
+- **US-6** As a member who fills forms, I want to reprint the very same sheet and duplicate a sheet as a starting point, so that I don't type it again.
+- **US-7** As a field worker, I want the blank form to print, so that I can fill it by hand.
+- **US-8** As an owner, I want to choose who builds forms and who only fills them, so that the forms follow the company's responsibilities.
+- **US-9** As an owner, I want templates and issued sheets in the company's export and gone with its purge.
 
 ## Slices
 
-As ADR 0035's slices: 1 schema (DBA), 2 engine + template, 3 issue and read (backend), 4 screens (designer, frontend), 5 security. The user gets value at the end of slice 4; the blank print (AC-30) may ship first in slice 4 if the screens of issue are late.
+| # | Slice | Delivers |
+|---|---|---|
+| 1 | Schema (DBA, after approval) | templates, versions, issued forms, counters |
+| 2 | Engine + generic layout (backend) | `typeset`; the page built from a template's blocks; one-page and per-field overflow; the computed column; the golden test of the Ficha recreated (AC-45) |
+| 3 | Builder API, issue and read (backend) | templates, versions, publish, archive, options, preview, issue, list, reprint, duplicate, blank |
+| 4 | Screens (designer, frontend) | the builder with its preview; filling, issuing, the issued list |
+| 5 | Security | the whole change |
 
 ## Acceptance criteria
 
-Texts users read are in pt-BR. "The reference" is the measured layout of the reference PDFs. Ana is a member of Fazenda Boa Vista (a `Farm`); Fazenda Boa Vista has the talhão "A", the employee Jeferson, and the products Disperse (`Liter`), Ubifol Zn + Multimicros (`Kilogram`), Galil (`Liter`), Miravis Pro (`Liter`).
+Texts users read are in pt-BR. Ana is a member of Fazenda Boa Vista (a `Farm`) with the builder permission; Bruno is a member who only fills forms. Limits written "(Q-PO-n)" are the recommended values of that question and change with the user's answer.
 
-### Templates and who sees them
+### Templates, versions, and who sees them
 
-- **AC-1** Given Ana in Fazenda Boa Vista with `printable_form:read`, when she opens "Fichas e formulários", then "Ficha de Aplicação" is listed (`GET /printable-forms/templates`) (ADR 0035 D2, Company kinds; D10).
-- **AC-2** Given a member of a `GrainMerchant` company, then "Ficha de Aplicação" is not listed and every route of the template (`/printable-forms/templates/ficha_aplicacao/...`) answers 404 `not_found`; the menu entry is hidden when the company's kind sees no template (ADR 0035 D2, D10).
-- **AC-3** Given a member without `printable_form:read`, then the menu entry is hidden and the routes answer 403; with read but without `printable_form:issue`, the list, blank print, issued list, form, and reprint work, and "Nova ficha", "Duplicar", the option lists, and the preview don't (hidden on screen, 403 on the API). Owners have both. An integration key gets 403 on every route (ADR 0035 D10, Q-5 of the ADR).
+- **AC-1** **Create:** Ana, with `printable_form_template:manage`, opens "Fichas e formulários" › "Modelos" › "Novo modelo", types the name (required, unique among the company's templates not archived, up to 60 characters; "Já existe um modelo com este nome."), and gets a template in **Rascunho** with one Header block (title = the name). A draft is saved as she edits (with the template's `version`; two people editing the same draft: the second save gets "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual.").
+- **AC-2** **Publish:** "Publicar" turns the draft into version 1, **Publicada**, offered to fill. Publishing is refused when the blank page passes one page ("O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar.") or a block is incomplete (a computed column without its source, a list without options, a block over its limits), each with its message on the block.
+- **AC-3** **Versions (D-7):** "Editar" on a published template opens a new draft copied from the newest published version; the published version stays the one offered to fill until the new draft is published as version 2. Published versions never change. Issued forms keep their version and their stored PDF. The number sequence is per template and continues across versions (`Nº 0007` on v1 is followed by `Nº 0008` on v2). "Descartar rascunho" deletes a draft that was never published, or the new draft of a published template, never a published version.
+- **AC-4** **Archive:** "Arquivar" removes a template from the list offered to fill; its issued forms stay listed, reprintable, and duplicable only into a template not archived (AC-30). "Reativar" brings it back with its numbering. A template with issued forms is never deleted; a template never published can be deleted ("Excluir modelo").
+- **AC-5** **Copy a template:** with Q-PO-13 (a), "Copiar modelo" creates a new draft with the same blocks, named "{nome} (cópia)", with its own numbering from `Nº 0001`.
+- **AC-6** **Company:** a template belongs to the company it was created in; another company's template or issued form answers 404. Templates and the builder are offered on `Farm` and `GrainMerchant` companies (Q-PO-12 (a)).
+- **AC-7** **Permissions (D-11):** `printable_form_template:manage` (create, edit, publish, archive, copy, delete a draft, upload the logo; includes reading templates and drafts); `printable_form:issue` (fill: option lists, preview, issue, duplicate); `printable_form:read` (the published templates, blank print, the issued list, an issued form and its PDF). Owners have all. Bruno with `issue` and `read` sees "Modelos" as the list of published templates to fill, never the builder; without `read`, the menu entry is hidden and the routes answer 403. An integration key gets 403 on every route (D-13).
 
-### Filling the form
+### The builder: blocks
 
-- **AC-4** Given Ana with `printable_form:issue` opens "Nova ficha de aplicação", then the screen shows every field of the reference, all optional, and a live preview of the A4 page beside (below, on a phone) that updates about 400 ms after she stops typing; the preview prints the number as `Nº ____` and takes no number (ADR 0035 D6).
-- **AC-5** **Talhão** is chosen from the company's talhões not removed, searched by name ignoring case and accents (`GET .../options/field?q=`); the option shows the talhão's name and, when two talhões share it, the propriedade ("A — Fazenda Boa Vista"); the page prints what the option shows. Whether a talhão may be typed as free text is the ADR's Q-2 (default: select only) (ADR 0035 D3).
-- **AC-6** **Tratorista** is chosen from the company's current employees by name, or typed as free text: with no match, the list offers "Usar “{texto}” sem cadastro"; the typed name is printed as typed (trimmed, inner spaces collapsed). A typed name equal to an employee's name (ignoring case and accents) is kept as free text, not matched silently (adjustment 3; ADR 0035 D3).
-- **AC-7** **Produto**, per row, is chosen from the company's products not removed outside `Grain`, or typed as free text the same way as the Tratorista ("Usar “{texto}” sem cadastro") (adjustment 3).
-- **AC-8** **Q/Bomba** takes a decimal with a decimal comma, greater than 0, at most 2 decimals, at most 999,99, and prints as "{valor} alq" ("10 alq", "7,5 alq"). "alq" is only the label of the farm's own alqueire: the L. BOMBA is dose per alqueire × alqueires per bomba, so no area conversion happens. Out of range: "Informe os alqueires por bomba entre 0,01 e 999,99." (ADR 0035 D2, D9).
-- **AC-9** **D.i, Hora início, D.f, Hora término** are optional and normally left blank to be written in the field. A date may be in the future (the sheet is made before the spraying). D.f before D.i: "A data final não pode ser antes da inicial." With D.i = D.f, Hora término before Hora início: "A hora de término não pode ser antes da hora de início." Dates print `dd/mm/aaaa`, hours `HH:MM`.
-- **AC-10** **Horários bons para aplicar:** Manhã, Tarde, Noite, each "das HH:MM às HH:MM", each side optional; a side left empty prints the blank line with the ":" guide, as the blank reference does; "às" earlier than "das" is accepted (a Noite slot from 19:00 to 05:00 crosses midnight). The note "Ideal: temp. abaixo de 30 °C · umidade acima de 55% · vento de 3 a 10 km/h" is printed text of the layout, not a field (ADR 0035 D2).
-- **AC-11** **Produtos:** up to 13 rows, the rows of the page. The screen starts with one row and "Adicionar produto" until 13; a 14th is not offered and the API answers 422 `invalid` on `items` ("A ficha tem no máximo 13 produtos."). Empty rows are dropped before issuing, and the filled rows print from the top in the order typed. A row with a dose or an L. BOMBA and no product: "Informe o produto." on that row. A product with no dose is accepted (the doses are written by hand). The same registered product twice: "Este produto já está na ficha." (as in a field application); two free-text products may repeat.
-- **AC-12** **OBS:** free text, optional, several lines, up to 600 characters; the box of the reference holds what fits at its font size (AC-28).
-- **AC-13** **Text limits** (characters, after trimming), checked on screen as she types and by the API (422 `invalid`, "O texto passa do espaço da ficha."): Tratorista 40, Produto 45, OBS 600, Talhão as printed 40. Control characters are refused ("O texto tem caracteres que não podem ser impressos."). These limits are the first filter; the measured fit of each cell decides (AC-28) (ADR 0035 D2, D5).
+The page is A4 portrait, one column of blocks from top to bottom, in the reference's metrics by default (margins, fonts DejaVu Sans, label 10,5 pt bold, caption 6,5 pt, values 11 pt, the reference's green palette, filled values in dark blue ink RGB 26, 58, 138). Ana adds a block with "Adicionar bloco", moves it with "Subir"/"Descer" (and by keyboard), duplicates or removes it. There is no free positioning (D-13).
 
-### Doses and units
+- **AC-8** **Header** (one, always first, cannot be removed or moved): the logo on the left (Q-PO-9), the title (required, up to 60 characters) and an optional subtitle (up to 120) on the right, and the number `Nº 0001` top right, below the title and subtitle (D-3). "Sem logotipo" leaves the logo out and the title keeps its place.
+- **AC-9** **Field row:** 1, 2 or 3 columns of equal width; each column holds one field or is left empty. Each field has a label (required, up to 40 characters, printed as typed, e.g. "TALHÃO:"), an optional caption printed small below the label (up to 60, e.g. "nome do talhão"), its type and the type's settings (AC-11 to AC-18), "Obrigatório para emitir" (Q-PO-14), and "Limpar ao duplicar" (AC-29). The filled value prints to the right of the label, in blue ink; empty, it prints a line to write on.
+- **AC-10** **Section title** (up to 60 characters, printed bold in the green of the palette) with an optional side note printed small in italic at its right (up to 120); **static note** (fixed text, up to 300 characters, normal or small italic, aligned left). Both are printed text, never filled.
+- **AC-11** **Table:** a title is a section title block above it; the table has 1 to 6 columns (Q-PO-10), each with a header label (up to 30), an optional caption under it (up to 40), a field type among the field types (text, number, number with unit, date, time, time range, list, system list), a relative width (1 to 6 parts, the page width split by the parts), and a row count of 1 to 30 (Q-PO-10). Every row is printed, the filled rows from the top, the rest empty for writing by hand.
+- **AC-12** **Text box:** a box with its label inside at the top left (e.g. "OBS:"), a height of 2 to 20 lines (Q-PO-10), and a character limit (up to 1.000). Filled text prints in blue ink, wrapped inside the box.
+- **AC-13** **Signature lines:** 1 to 4 lines side by side, each with a label (up to 40, e.g. "ASSINATURA DO TRATORISTA") and an optional caption (up to 60, e.g. "quem aplicou"). Never filled by the system (no digital signature, D-13). At most one signature block per template, which may sit anywhere in the order (usually last).
+- **AC-14** **Limits of a template** (Q-PO-10): up to 40 fields in total (a table column counts as one field), up to 2 tables, up to 3 text boxes, up to 30 blocks. Adding beyond a limit is not offered, and the API refuses it ("O modelo pode ter no máximo {n} {campos|tabelas|caixas de texto|blocos}.").
 
-- **AC-14** **L. ALQ** (dose per alqueire) takes an amount (decimal comma, greater than 0, at most 3 decimals, at most 9.999) and a unit among ml, L, g, kg. For a registered product the units follow its `MeasurementUnit`: `Liter` → ml or L, `Kilogram` → g or kg, and the unit starts as ml or g; a free-text product offers the four. A `Unit` product (units, e.g. sachês) offers the four until Q-PO-2 is decided. Out of range: "Informe a dose entre 0,001 e 9.999."; a unit outside the product's: "Este produto é medido em {litros|quilos}: use {ml ou L|g ou kg}." (ADR 0035 D9).
-- **AC-15** **L. BOMBA is computed** as L. ALQ × Q/Bomba, in the dose's family (volume ml/L, mass g/kg), by the server, at preview and again at issue (a value computed by the client is ignored) (ADR 0035 D6, D9):
-  1. convert the dose to ml or g (L × 1.000, kg × 1.000);
-  2. multiply by Q/Bomba, exactly;
-  3. round half up to 1 decimal of ml or g (default of Q-PO-1);
-  4. at 1.000 ml or g or more, show in L or kg (÷ 1.000, so up to 3 decimals, exact to the ml or g); below, in ml or g;
-  5. no trailing zeros, decimal comma, thousands with a dot.
-- **AC-16** The vectors, which the backend tests and the screen's display tests use (these override ADR 0035 D9's table where they differ):
+### The builder: field types
 
-| L. ALQ | Q/Bomba | L. BOMBA | Case |
+- **AC-15** **Text:** one line, a character limit chosen by Ana (1 to 200, default 60) (Q-PO-10).
+- **AC-16** **Number:** decimals 0 to 3 (default 2), an optional minimum and maximum (default greater than 0, at most 9.999.999), and an optional suffix printed after the value (up to 10 characters, e.g. "alq": "10 alq"); the suffix is a label, never converted. **Number with unit:** the units offered among ml, L, g, kg, un (at least one; the first is the default), decimals 0 to 3 (default 3), bounds as Number (default greater than 0, at most 9.999); the filler picks the unit. Families: volume (ml, L), mass (g, kg), count (un).
+- **AC-17** **Date** (`dd/mm/aaaa`, any date, future included), **Time** (`HH:MM`), **Time range** ("das HH:MM às HH:MM", each side optional; "às" before "das" is accepted, a night slot crosses midnight; an empty side prints the blank line with the ":" guide, as the blank reference).
+- **AC-18** **List (fixed options):** 2 to 20 options (Q-PO-10), each up to 40 characters, unique; one choice. How a list prints, filled and blank, is Q-PO-11 (default: every option with a box, the chosen one marked in blue ink).
+- **AC-19** **System list:** Ana chooses the list and "Aceitar texto livre" (on or off, default on):
+  - **Talhões** (only on a `Farm`): the company's talhões not removed; label the talhão's name, with the propriedade when two share a name ("A — Fazenda Boa Vista").
+  - **Funcionários atuais:** every current (not terminated) employee of the company; label the person's name.
+  - **Insumos:** the company's products not removed outside `Grain`; label the product's name.
+  The filler searches by name ignoring case and accents (20 results, Q-PO-10); with free text on and no match, "Usar “{texto}” sem cadastro"; a typed text equal to a registered name is kept as typed, never matched silently. With free text off, only a registered item is accepted ("Escolha um item da lista."). The option list answers only `{ id, label }`: who fills a form sees employees' names without `employee:read`, and nothing else of them.
+- **AC-20** **Computed column (D-8):** in a table, a column of type number or number with unit may be "Calculada" = another column of the same table (number or number with unit) × a Number field of the field rows (the "header field"). Ana picks both from lists; a computed column cannot be the source of another computed column, use a header field of another type, or reference a field of another table ("Escolha uma coluna de número e um campo de número do cabeçalho."). Its unit family follows the source column's; it offers "Permitir alterar à mão" (default on). Removing a column or field that a computed column uses is refused until the computed column changes ("Esta coluna é usada no cálculo de {coluna}.").
+
+### The builder's preview
+
+- **AC-21** **Live preview (D-10):** while Ana edits, the A4 page beside the builder (below, on a phone) updates about 400 ms after the last change, blank, with `Nº ____`, from the same engine that prints (preview = paper).
+- **AC-22** **One-page warning:** when the blocks pass one page, the preview shows "O modelo passa de uma página." over the page, marks the first block that doesn't fit, and "Publicar" stays disabled (AC-2); the page never spills to a second page.
+
+### Filling and issuing
+
+- **AC-23** Bruno opens a published template ("Preencher") and sees the form built from its newest published version, with the live preview of the page (filled values in blue ink, `Nº ____`). Validation messages appear on the field: a number out of bounds "Informe um valor entre {mín} e {máx}."; too many decimals "Use no máximo {n} casas decimais."; text too long "O texto passa do limite de {n} caracteres."; a required field empty "Preencha {rótulo}."; control characters "O texto tem caracteres que não podem ser impressos."; pt-BR decimals ("1,7", "1.000", "1.000,5"; "1.7" is "Use vírgula para os decimais.").
+- **AC-24** **Table rows:** empty rows are dropped before issuing and the filled rows print from the top in the order typed; a row with any value is a filled row. The same registered item twice in one system-list column: "Este item já está na tabela."; two free texts may repeat.
+- **AC-25** **Issue:** "Emitir" saves the form (company, template, version, values, issuer, time), takes the template's next number, renders and stores the PDF, and offers "Imprimir" and "Baixar PDF". A system-list id the company doesn't have (another company's, removed, an employee terminated meanwhile) is refused on that field: with free text on, "Este item não está mais cadastrado. Escolha outro ou digite o nome."; off, "Escolha um item da lista.". The names printed are those of the moment and never change afterwards.
+- **AC-26** **Numbering (D-3):** `Nº 0001`, 4 digits with leading zeros, more from 10.000 on (`Nº 10000`); per company and template; another template and another company have their own; a new version continues the template's. No gaps: an issue refused (invalid, overflow, storage failure, stale version) takes no number; two issues at the same moment get consecutive numbers; a double click issues one form.
+- **AC-27** **Overflow (D-6):** a value that doesn't fit its space at the printed font size (a long name in a narrow column, too many lines in a text box) marks that field on the form and in the preview ("Não cabe na ficha. Encurte o texto."), and "Emitir" stays disabled with "O formulário não cabe em uma página. Encurte os campos marcados."; the API answers 422 `form_overflow` with the fields; nothing is stored, no number taken. A registered name too long for its column is flagged the same way: Bruno uses free text (when allowed) or Ana widens the column in a new version.
+- **AC-28** **Stale version:** a version published while Bruno was filling makes the issue answer 409 `template_version_changed`, "O modelo foi atualizado. Confira a prévia e emita de novo."; the screen reloads the form keeping the values that still fit, and nothing is issued.
+
+### Duplicate, reprint, blank print, the issued list
+
+- **AC-29** **Duplicate (D-5):** "Duplicar" on an issued form opens the form of its template's newest published version, filled from the source, except the fields with "Limpar ao duplicar" (the builder's default: on for Date and Time, off for every other type; Ana changes it per field) and the table's columns marked the same way. A system-list value no longer registered carries over as free text when the field allows it, otherwise it is cleared, and the screen tells "{n} itens não estão mais cadastrados: {campos}."; a field the newest version no longer has is dropped ("Não veio do formulário original: {campos}."). Nothing is saved until "Emitir"; the new form shows "Duplicado da Nº {n}".
+- **AC-30** A duplicate of a form whose template is archived is refused ("Este modelo está arquivado. Reative-o para preencher ou duplicar.").
+- **AC-31** **Reprint:** "Reimprimir" and "Baixar PDF" serve the stored PDF, byte-identical (same SHA-256) to the issued one, after any new version of the template or upgrade of the engine; never rendered again. File name `{nome-do-modelo}-0001.pdf` (lowercase, accents and spaces removed: `ficha-de-aplicacao-0001.pdf`).
+- **AC-32** **Immutable:** an issued form has no edit, delete or cancel; a correction is a new form, and the wrong one stays listed (marking it replaced is Q-PO-5).
+- **AC-33** **Blank print (D-4):** "Imprimir em branco" on a published template prints its newest version blank, with `Nº ____`, every field as a line to write on, every table row empty; not saved, no number, not audited. A draft's blank print is the builder's preview (AC-21).
+- **AC-34** **Issued list:** "Formulários emitidos" lists the company's issued forms newest first, 20 per page: template, number, issued at (`dd/mm/aaaa HH:MM`, Brasília), issuer; filtered by template, number, period, and text (any filled text or name, ignoring case and accents). Opening one shows its values read-only, its version, and "Reimprimir", "Baixar PDF", "Duplicar".
+
+### Computed values and units (normative vectors)
+
+- **AC-35** **The computation** (server-side, at preview and again at issue; a value from the client is ignored):
+  1. either the source cell or the header field empty → the computed cell is empty and prints blank (the filler writes it);
+  2. a unit column: convert the source to its family's base (ml; g; un): L × 1.000, kg × 1.000;
+  3. multiply by the header field, exactly;
+  4. round half up (Q-PO-1 (a)): ml and g to 0,1; un and a plain number to 3 decimals;
+  5. a volume or mass result of 1.000 ml or g or more after rounding is shown in L or kg, rounded half up to 3 decimals ("1.234,5 ml" → "1,235 L"); below, in ml or g; un is never converted;
+  6. no trailing zeros, decimal comma, thousands with a dot;
+  7. a result that rounds to 0 is refused on the row: "O valor calculado fica menor que o mínimo. Confira {coluna} e {campo}.".
+- **AC-36** **Override:** with "Permitir alterar à mão", the filler may type the computed cell (bounds and decimals of the source column; a unit of the same family, any unit of the column when the source is empty: "Use a mesma medida de {coluna} ({unidades})."); it prints as typed, formatted by step 6 but not normalized ("1.500 ml" stays "1.500 ml"); the screen marks it "Alterado à mão" with "Voltar ao cálculo"; the paper shows no mark. Changing the header field recomputes every cell not overridden.
+- **AC-37** **Vectors** (L. ALQ = source column, Q/Bomba = header field; both suites use them):
+
+| Source | Header | Computed | Case |
 |---|---|---|---|
 | 100 ml | 10 | 1 L | the reference |
 | 600 g | 10 | 6 kg | the reference |
@@ -86,90 +165,92 @@ Texts users read are in pt-BR. "The reference" is the measured layout of the ref
 | 50 ml | 10 | 500 ml | stays in ml |
 | 1 L | 0,5 | 500 ml | normalized down |
 | 0,25 kg | 3 | 750 g | normalized down |
-| 150 ml | 7,5 | 1,125 L | exact to the ml (with Q-PO-1 (b): 1,13 L) |
+| 150 ml | 7,5 | 1,125 L | exact to the ml (Q-PO-1 (b): 1,13 L) |
+| 123,45 ml | 10 | 1,235 L | 1.234,5 ml → 3 decimals of L |
 | 33,3 ml | 3 | 99,9 ml | one decimal of ml |
 | 12,345 ml | 2 | 24,7 ml | rounded half up to 0,1 ml (24,69) |
-| 99,996 ml | 10 | 1 L | 999,96 rounds to 1.000,0 ml, so it goes up to L |
+| 99,996 ml | 10 | 1 L | 999,96 → 1.000,0 ml, so L |
 | 999 ml | 1 | 999 ml | the edge below L |
 | 1.000 ml | 1 | 1 L | the edge |
 | 2,5 kg | 999,99 | 2.499,975 kg | thousands with a dot |
-| 0,001 ml | 0,01 | (refused) | rounds to 0: "A quantidade na bomba fica menor que 0,1. Confira a dose e o Q/Bomba." |
-| 100 ml | (empty) | (empty) | no Q/Bomba: the cell prints blank |
-| (empty) | 10 | (empty) | no dose: the cell prints blank |
+| 2 un | 10 | 20 un | count, never converted |
+| 1.500 un | 2 | 3.000 un | count stays un above 1.000 |
+| 0,5 (number) | 3 | 1,5 | plain number, no unit |
+| 0,001 ml | 0,01 | (refused) | rounds to 0 |
+| 100 ml | (empty) | (empty) | no header value |
+| (empty) | 10 | (empty) | no source value |
 
-- **AC-17** **Q/Bomba empty:** every computed L. BOMBA is empty and prints blank (the operator writes it); typed L. BOMBA values (AC-18) still print. Changing Q/Bomba recomputes every row not overridden.
-- **AC-18** **Override:** Ana may type the L. BOMBA of a row (amount as in AC-14, unit in the same family as the row's dose, or any of the four when the dose is empty); it prints as typed, formatted as AC-15 step 5 but **not** normalized ("1.500 ml" typed stays "1.500 ml"). The screen marks the cell "Alterado à mão" with "Voltar ao cálculo", which clears it; a typed value equal to the computed one is still kept as typed. The paper shows no mark: on paper, every filled value is the same blue ink. A unit of the other family: "Use a mesma medida da dose ({ml ou L|g ou kg})." (ADR 0035 D9).
-- **AC-19** **Mixed units across rows** are independent: in one sheet, Disperse 100 ml → 1 L, Ubifol 600 g → 6 kg, Miravis Pro 1,7 L → 17 L, as the reference.
-- **AC-20** **pt-BR input:** "1,7", "1.000" and "1.000,5" are read as 1,7, 1000 and 1000,5; a dot followed by other than three digits ("1.7") is "Use vírgula para os decimais." The API receives canonical decimal strings (ADR 0035 D9).
+- **AC-38** **Mixed units:** each row is independent (Disperse 100 ml → 1 L, Ubifol 600 g → 6 kg, a sachê 2 un → 20 un in the same table). The unit of a number-with-unit cell is never narrowed by another column of the row (an insumo measured in liters typed as "600 g" is accepted: no conditional fields, D-13).
 
-### Issuing, numbering, the page
+### Logos, personal data, audit, export, purge
 
-- **AC-21** Given the Talhão A values of the reference (Talhão A, Jeferson, 10 alq, Manhã 06:00–10:00, Tarde 15:00–19:00, Noite empty, the 7 products), when Ana clicks "Emitir ficha", then the form is saved with the company, template, version, values, Ana as issuer, and the time; it gets the company's next number for this template; the PDF is stored; and the screen offers "Imprimir" and "Baixar PDF" (ADR 0035 D4, D10).
-- **AC-22** **The page matches the reference:** A4, one page, the SCVC logo, the green palette, the same texts, fonts, and positions (±1 pt per text run, ADR 0035 D7), every filled value in dark blue ink (RGB 26, 58, 138) and every printed label in the form's colors; the PDF embeds its fonts and opens identically on another computer (adjustment of the request; ADR 0035 D2, D7).
-- **AC-23** **The number** is printed top right, below the title "FICHA DE APLICAÇÃO", as `Nº 0001`: 4 digits with leading zeros, more digits from 10.000 on (`Nº 10000`). It is sequential per company and template: Fazenda Boa Vista's first Ficha is `Nº 0001`, the next `Nº 0002`; another farm starts its own at `Nº 0001`; a future template has its own sequence; a new version of the Ficha continues the same sequence (adjustment 2; ADR 0035 D4). The number is never typed or changed by a user.
-- **AC-24** **No gaps:** an issue refused (invalid, overflow, a storage failure, a stale version) takes no number; two issues at the same moment get two consecutive numbers; a double click (the same `request_id`) issues one form and answers it twice (ADR 0035 D10).
-- **AC-25** **The values printed are the values of the moment:** the talhão's, the employee's, and the product's names are printed and kept as they were at issue; renaming or removing them later changes neither the stored PDF nor the form's values on screen (ADR 0035 D3).
-- **AC-26** A registered talhão, employee, or product id the company doesn't have (another company's, or removed meanwhile) is refused on that field: "Escolha um talhão cadastrado.", "Este funcionário não está mais na empresa. Escolha outro ou digite o nome.", "Este produto não está mais cadastrado. Escolha outro ou digite o nome." (ADR 0035 D3).
-- **AC-27** **Stale template version:** given a new version of the Ficha was deployed while Ana was filling, then the issue answers 409 `template_version_changed`, "O modelo da ficha foi atualizado. Confira a prévia e emita de novo.", the screen reloads the form keeping what carries over, and nothing is issued (ADR 0035 D10).
-- **AC-28** **Always one page; overflow flagged:** given a value that doesn't fit its cell at the reference's font size (a product name of 45 wide letters, an OBS with too many lines), then the preview marks that cell in the form ("Não cabe na ficha. Encurte o texto.") and in the preview, and "Emitir ficha" stays disabled with "A ficha não cabe em uma página. Encurte os campos marcados."; the API answers 422 `form_overflow` with the fields; nothing is stored, no number taken, the PDF never spills to a second page. A registered name too long for its cell (a talhão named with 60 characters) is flagged the same way; what the user can do then depends on the ADR's Q-3 (ADR 0035 D5).
-- **AC-29** A blank form (nothing filled) can be issued: it gets a number and is stored like any other (useful to hand a numbered blank sheet). "Emitir ficha" on a blank form asks "Emitir a ficha sem nenhum campo preenchido?" first.
+- **AC-39** **Logo** (with Q-PO-9 (a)): uploaded in the Header block, PNG or JPEG, up to 1 MB, through the file storage; printed within the reference logo's box keeping its proportions; part of the version (a new logo is a new version; an issued PDF keeps the logo it was printed with).
+- **AC-40** **Personal data:** a name chosen from "Funcionários atuais", any free text typed in a system list, a text field or a text box are personal data (`backend/docs/gateways-and-audit.md`); they live only in the issued form's values and its stored PDF, readable with `printable_form:read` in the company; logs never carry them; retention per Q-PO-7.
+- **AC-41** **Audit:** create, publish (with version), archive, reactivate, copy, delete a draft, and each issue ("{modelo} Nº 0001 emitido") write one change record with ids, name, version and number, never the blocks' texts nor the values. Draft saves, previews, blank prints and reprints are not audited.
+- **AC-42** **Export:** the company's export has `formularios/modelos/` (each version's definition as JSON, with its logo) and `formularios/emitidos.csv` (id, template, version, number, issued at, issuer id, duplicated from, values as JSON), and with Q-PO-4 (a) each issued PDF in `formularios/emitidos/`.
+- **AC-43** **Purge:** the company's purge deletes its templates, versions, logos, issued forms, counters, and stored PDFs.
+- **AC-44** **Link point, not built:** issued forms keep typed values (system-list ids, numbers, units) so a later feature can read a form by id; nothing posts into the stock or a plantio from a form (D-13).
 
-### Blank print
+### Acceptance test: the Ficha de Aplicação recreated (D-12)
 
-- **AC-30** Given Ana with `printable_form:read`, when she clicks "Imprimir em branco", then the blank Ficha opens to print, identical to the blank reference (the ":" guides of the hours, 13 empty product rows, the signatures), with the number line as the ADR's Q-1 decides (default `Nº ____`); it is not saved, takes no number, and is not audited (ADR 0035 D6, D10).
+- **AC-45** Given Ana in Fazenda Boa Vista, using only the builder, builds "Ficha de Aplicação":
+  1. Header: logo `logo-scvc.png`, title "FICHA DE APLICAÇÃO", subtitle "Preencher no campo · entregar no escritório ao terminar o talhão";
+  2. field row, 1 column: "TALHÃO:" / "nome do talhão", system list Talhões, free text off, "Limpar ao duplicar" on;
+  3. field row, 2 columns: "TRATORISTA:" / "nome de quem aplicou", system list Funcionários atuais, free text on; "Q/BOMBA:" / "alqueires por bomba", Number, 2 decimals, greater than 0, at most 999,99, suffix "alq";
+  4. field row, 2 columns: "D.i:" / "data de início", Date; "HORA INÍCIO:" / "hora que começou a aplicar", Time;
+  5. field row, 2 columns: "D.f:" / "data de fim", Date; "HORA TÉRMINO:" / "hora que terminou", Time;
+  6. section title "HORÁRIOS BONS PARA APLICAR" with side note "Ideal: temp. abaixo de 30 °C · umidade acima de 55% · vento de 3 a 10 km/h";
+  7. field row, 3 columns: "MANHÃ:", "TARDE:", "NOITE:", Time range each;
+  8. section title "PRODUTOS";
+  9. table, 13 rows: "PRODUTO" (system list Insumos, free text on, width 4); "L. ALQ" / "dose por alqueire" (number with unit ml, L, g, kg, un, width 1); "L. BOMBA" / "quanto vai na bomba" (number with unit, computed = L. ALQ × Q/BOMBA, alterável à mão, width 1);
+  10. static note, small italic: "Exemplo: Off Road 6 L/alq × 10 alq por bomba = 60 L na bomba.";
+  11. text box "OBS:", the height of the reference box;
+  12. signature lines: "ASSINATURA DO TRATORISTA" / "quem aplicou"; "ASSINATURA DE QUEM FEZ A FOLHA" / "quem preencheu produtos e doses"; "RECEBIDO NA ENTREGA" / "assinatura e data".
 
-### Issued forms: list, reprint, duplicate, immutability
-
-- **AC-31** "Fichas emitidas" lists the company's issued Fichas, newest first, 20 per page: number, talhão, tratorista, number of products, issued at (`dd/mm/aaaa HH:MM`, Brasília), and who issued it; filtered by number, by period, and by text (talhão or tratorista, ignoring case and accents) (ADR 0035 D10).
-- **AC-32** Opening an issued Ficha shows its values read-only, its number, issuer, time, and "Duplicada da Nº {n}" when it came from a duplicate, with "Reimprimir", "Baixar PDF", and "Duplicar".
-- **AC-33** **Reprint serves the stored file:** the PDF downloaded or printed months later is byte-identical (same SHA-256) to the one issued, even after a new version of the template or an upgrade of the engine; it is never rendered again (adjustment 1; ADR 0035 D4). The file is named `ficha-aplicacao-0001.pdf`.
-- **AC-34** **Immutable:** an issued Ficha has no edit, no delete, and no cancel, on screen or in the API; a correction is a new Ficha (usually by "Duplicar"), with its own number, and the wrong one stays listed (ADR 0035 D4). Marking a Ficha as replaced is Q-PO-5.
-- **AC-35** **Duplicate:** "Duplicar" opens "Nova ficha de aplicação" filled from the source, for the newest version of the template: Tratorista, Q/Bomba, the Horários bons, the products with their doses and overrides, and OBS carry over; **Talhão, D.i, Hora início, D.f, and Hora término are cleared** (default of Q-PO-3). Nothing is saved until "Emitir ficha"; the new Ficha records which one it came from (ADR 0035 D10).
-- **AC-36** **Duplicate with master data gone:** a tratorista or product of the source no longer registered (employee terminated or removed, product removed) carries over as free text with the name printed on the source, and the screen tells "{n} itens viraram texto livre porque não estão mais cadastrados."; a value the newest version no longer has is dropped and listed ("Não veio da ficha original: {campos}.").
-
-### Permissions, audit, personal data, export, purge
-
-- **AC-37** **Permissions:** `printable_form:read` (templates, blank print, the issued list, an issued Ficha, its PDF) and `printable_form:issue` (option lists, preview, issue, duplicate), granted on the member's screen like any other, in a "Fichas e formulários" group. The option lists answer only `{ id, label }`: a member who issues Fichas sees employees' names in the Tratorista list without `employee:read`, and nothing else of them (ADR 0035 D3, D10).
-- **AC-38** **Audit:** each issue writes one change record ("Ficha de aplicação Nº 0001 emitida") with the template, version, number, and the form's id, never the values (the Tratorista's name and OBS stay out of the audit). Blank prints, previews, and reprints are not audited (ADR 0035 D11).
-- **AC-39** **Personal data:** the Tratorista's name (an employee's or a typed one) and OBS are personal data (`backend/docs/gateways-and-audit.md`, personal fields); they live only in the form's values and in its stored PDF, readable only with `printable_form:read` in the company; logs never carry them; they are kept as long as the form (Q-PO-7).
-- **AC-40** **Link point, not built:** nothing posts into the stock or the plantio's cost from a Ficha. The issued form keeps typed values (the talhão's id, each product's id, the dose with its unit) so a later "Lançar aplicação a partir da ficha" in `farming` can read it by id and keep the link on its side (ADR 0035 D4).
-- **AC-41** **Export:** the company's data export has `formularios/fichas_emitidas.csv` (id, template, version, number, issued at, issuer id, duplicated from, values as JSON) and, with Q-PO-4 (a), each stored PDF in `formularios/fichas_emitidas/` named `ficha-aplicacao-0001.pdf` (ADR 0035 D11).
-- **AC-42** **Purge:** on the company's purge, every stored PDF of the company under `printable_forms/<company_id>/` and every issued form and counter are deleted (ADR 0035 D11).
+  When she publishes it and Bruno fills the reference values (Talhão A; Jeferson; 10 alq; Manhã 06:00–10:00; Tarde 15:00–19:00; Noite empty; Disperse 100 ml, Ubifol Zn + Multimicros 600 g, Galil 1 L, Match 500 ml, Miravis Pro 1,7 L, Abamectina 200 ml, Aureo 400 ml) and issues it, then: the L. BOMBA column shows 1 L, 6 kg, 10 L, 5 L, 17 L, 2 L, 4 L; the PDF is one A4 page with the reference's texts, fonts, sizes and colors, the filled values in blue ink, `Nº 0001` top right below the title, and every text run of the reference within ±2 pt of its position (Q-PO-15); its blank print matches the blank reference the same way, with `Nº ____`. The rendered pages are approved once by the user side by side with the references and kept as the golden test.
 
 ### Errors (pt-BR)
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `invalid` | 422 | the field's message (AC-8 to AC-20, AC-26) | a value outside the rules, with `field` |
-| `form_overflow` | 422 | A ficha não cabe em uma página. Encurte os campos marcados. | AC-28, with the fields |
-| `template_version_changed` | 409 | O modelo da ficha foi atualizado. Confira a prévia e emita de novo. | AC-27 |
-| `render_busy` | 503 | A prévia está ocupada. Tente de novo em instantes. | a preview waited too long (ADR 0035 D6); the screen keeps the last preview and tries again on the next change |
-| `not_found` | 404 | | an unknown template, a template the company's kind doesn't see, another company's form |
+| `invalid` | 422 | the field's or block's message (AC-1 to AC-38) | a value or a block outside the rules, with `field` |
+| `template_overflow` | 422 | O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar. | AC-2, AC-22 |
+| `form_overflow` | 422 | O formulário não cabe em uma página. Encurte os campos marcados. | AC-27, with the fields |
+| `template_version_changed` | 409 | O modelo foi atualizado. Confira a prévia e emita de novo. | AC-28 |
+| `template_archived` | 422 | Este modelo está arquivado. Reative-o para preencher ou duplicar. | issue or duplicate on an archived template |
+| `template_name_in_use` | 409 | Já existe um modelo com este nome. | AC-1 |
+| `conflict` | 409 | Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual. | AC-1, concurrent draft saves |
+| `render_busy` | 503 | A prévia está ocupada. Tente de novo em instantes. | a preview waited too long; the screen keeps the last preview |
+| `not_found` | 404 | | another company's template or form; the list "Talhões" on a `GrainMerchant` |
 
-## Out of scope
+## Out of scope (D-13)
 
-- A visual (drag-and-drop) template editor; templates are made by the team, one version per folder (ADR 0035 D2).
-- Posting the application into the stock or the plantio's cost from a Ficha (link point only, AC-40).
-- Digital or electronic signatures; marking a Ficha as returned signed ("Recebido na entrega" stays on paper).
-- Other templates (POPs, cadastro de produtor, checklists, #67's contract print): each comes as its own item reusing the engine.
-- The assistant (MCP) operations (the ADR's Q-5).
-- Editing or canceling an issued Ficha.
+- Free-form drag-and-drop positioning; landscape or other paper sizes; more than one page.
+- Conditional fields (a field shown or narrowed by another's value), formulas other than column × header field, chained computations.
+- Pre-built standard templates (the Ficha as a standard template comes later).
+- Linking issued forms to the lançamento da aplicação, posting into stock or cost.
+- Digital signatures; marking a sheet as returned signed.
+- The assistant (MCP).
+- Editing or canceling an issued form.
 
 ## Notes for the team
 
-- **Designer:** whether the number `Nº 0001` is printed in the blue ink (a value the system filled) or in the form's colors (part of the sheet's identity) is a layout call; the reference has no number. The overflow flag and "Alterado à mão" need states on the form's cells.
-- The screen shows the L. BOMBA from the preview's computed values (ADR 0035 D6); no arithmetic is duplicated in TypeScript.
-- A Ficha is not an application: a farm can print a Ficha for a talhão with no plantio in the current safra.
+- The architect's revision replaces ADR 0035 D2 (a template as a repo package) with a stored template definition (blocks as JSON, per version), still with no table per template; the computed function stays a named function, not an expression.
+- The layout's default metrics are the reference's, so AC-45 tests the generic layout, not a special case.
+- Designer: the builder (block list + properties + preview), the filling screen with its preview, the overflow and "Alterado à mão" states, the archived state, the issued list.
 
 ## Open questions
 
-The ADR's Q-1 (number line on the blank), Q-2 (Talhão free text), Q-3 (a value too long for its cell), Q-4 (engine), and Q-5 (assistant) are asked with the ADR; they are not repeated here.
+Decided and not repeated: ADR Q-1 to Q-5, v1's Q-PO-2, Q-PO-3, Q-PO-6, Q-PO-8 (see Decided by the user).
 
-- **Q-PO-1. L. BOMBA precision.** (a) **Recommended:** exact to 0,1 ml/g, L/kg up to 3 decimals ("1,125 L"): a measuring jug is marked in ml, and 1,13 L puts 5 ml more than planned; (b) 2 decimals in the unit shown ("1,13 L", the ADR's default): shorter, rounds up to 5 ml/g per tank.
-- **Q-PO-2. Products measured in units** (`Unit`, e.g. sachês, doses). (a) **Recommended:** add "un" as a fifth unit, only for those products, multiplied without conversion ("2 un × 10 alq = 20 un"); (b) leave the four units only and let the user type the dose in the OBS.
-- **Q-PO-3. What "Duplicar" clears.** (a) **Recommended:** Talhão, D.i, D.f, Hora início, Hora término cleared; Tratorista, Q/Bomba, Horários bons, products, doses, overrides, OBS kept (the usual case: same mix, next talhão, same day); (b) also clear the Horários bons and the Tratorista; (c) clear only the Talhão.
-- **Q-PO-4. Stored PDFs in the company's export.** (a) **Recommended:** yes, every issued Ficha's PDF, besides the CSV: the PDF is the record that went to the field, and the export is what the farm keeps when it leaves; (b) only the CSV (smaller export).
-- **Q-PO-5. A corrected Ficha.** (a) **Recommended:** nothing more in this slice: the new Ficha shows "Duplicada da Nº {n}", and the wrong one stays as it is; (b) when issuing from a duplicate, an option "Substitui a Nº {n}" that marks the old one "Substituída pela Nº {m}" on the list and screen (the stored PDF never changes).
-- **Q-PO-6. Who appears in the Tratorista list.** (a) **Recommended:** every current employee of the company (there is no "tratorista" role; the function is free text), with free text for anyone else; (b) only employees whose function contains "tratorista" or "operador" (fragile: free text).
-- **Q-PO-7. Names on issued Fichas after the person leaves.** An issued Ficha keeps the Tratorista's name in its values and its PDF. (a) **Recommended:** kept as long as the Ficha (it is the company's record of who applied an agrochemical, the same reasoning that keeps punches when an employee's partner is purged), deleted only with the company's purge; the employee's own purge changes nothing on issued Fichas; (b) on the employee's partner purge, his name is replaced in the values by "[removido]" (the stored PDF would then disagree with the record, or would have to be deleted).
-- **Q-PO-8. Starting number.** A farm may already use numbered paper pads. (a) **Recommended:** every company starts at `Nº 0001`, never set by hand (simplest, no gaps by construction); (b) the owner may set the first number once, before the first Ficha is issued.
+- **Q-PO-1. Precision of computed values.** (a) **Recommended:** ml and g to 0,1, L and kg to 3 decimals ("1.234,5 ml" → "1,235 L"; 150 ml × 7,5 → "1,125 L"), un and plain numbers to 3 decimals: a jug is marked in ml, and 1,13 L puts 5 ml more per tank; (b) 2 decimals in the unit shown ("1,13 L", "24,69 ml").
+- **Q-PO-4. Issued PDFs in the company's export.** (a) **Recommended:** yes, beside the CSV and the template definitions: the PDF is the sheet that went to the field; (b) only the CSV.
+- **Q-PO-5. A corrected form.** (a) **Recommended:** nothing more now; the new form shows "Duplicado da Nº {n}" and the wrong one stays as it is; (b) when issuing a duplicate, "Substitui a Nº {n}", which marks the old one "Substituído pela Nº {m}" in the list (the stored PDF never changes).
+- **Q-PO-7. Names and free text on immutable forms (LGPD), for any "Funcionários atuais" field and any free text.** (a) **Recommended:** kept as long as the form (the company's record of who did what), deleted only with the company's purge; an employee's own purge changes nothing on issued forms (as `staff` keeps punches); (b) on the employee's partner purge, his name in the values becomes "[removido]" (the stored PDF would no longer match its record, or would be deleted).
+- **Q-PO-9. Where the logo comes from.** No company has a logo today. (a) **Recommended:** uploaded in each template's Header (PNG/JPEG up to 1 MB), kept with the version: no change to company data, each form may carry a different logo; (b) one company logo in the company's settings (a new `party` field and screen), used by every template, and a change of logo reaches only forms issued afterwards.
+- **Q-PO-10. Limits.** **Recommended** (each fits one A4 page at the reference's sizes and keeps the builder simple): per template up to 40 fields, 30 blocks, 2 tables, 3 text boxes, 1 signature block (1–4 lines); field rows of 1–3 columns (decided); per table 1–6 columns and 1–30 rows; text field 1–200 characters (default 60); text box 2–20 lines and up to 1.000 characters; list 2–20 options of up to 40 characters; labels 40, captions 60, column headers 30, column captions 40, title 60, subtitle 120, section title 60, side note 120, static note 300, template name 60, number suffix 10; Number up to 3 decimals, default bounds greater than 0 and up to 9.999.999 (number with unit up to 9.999); 20 results per system-list search. Any of them may be raised later without breaking issued forms.
+- **Q-PO-11. How a fixed list prints.** (a) **Recommended:** every option printed with a box, the chosen one marked with an X in blue ink, so the blank print can be filled by hand and the filled and blank layouts are the same; (b) only the chosen option is printed (blank: a line), shorter but the blank print doesn't show the choices.
+- **Q-PO-12. Company kinds.** (a) **Recommended:** the builder on farms and grain merchants (POPs and checklists exist in a cerealista), with "Talhões" only on farms; (b) farms only for now.
+- **Q-PO-13. Copy a template.** (a) **Recommended:** "Copiar modelo" as a starting point for a new template (own name and numbering), cheap and saves rebuilding similar forms; (b) not now.
+- **Q-PO-14. Required fields.** (a) **Recommended:** a per-field "Obrigatório para emitir", default off (a blank form is a valid form), so a template can demand e.g. the talhão; (b) every field optional, no option.
+- **Q-PO-15. How close "matches the reference layout" must be for the recreated Ficha.** (a) **Recommended:** the same texts, fonts, sizes and colors, every text run within ±2 pt of its reference position, approved by the user once side by side (the generic grid can't reproduce ReportLab's exact positions without making the builder a positioning tool); (b) ±1 pt, as v1's fixed template (forces the generic layout to the reference's exact coordinates; may need per-block spacing settings); (c) visual approval only, no measured tolerance.
