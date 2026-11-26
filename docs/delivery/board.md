@@ -9,8 +9,8 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | Slice | Owner | Status | Revision | Blockers | Next step |
 |---|---|---|---|---|---|
 | #84 S1-W weighing, S1-K finance refactor | — | integrated in port branch (73046e4f) | — | — | — |
-| #84 S1-F finance (service contracts) | Backend Dev F | implemented; QA Backend, Code Reviewer, QA [Security] running | agent/s84f 671b457d | — | verdicts; then #84 S1-A and S1-C |
-| #84 S1-A app, S1-C receiving capacity | — | specified (ADR 0034) | — | S1-F approved | backend-dev |
+| #84 S1-F finance (service contracts) | Backend Dev F (delta) | QA verified (1a34a47a, finance 2183 green), reviewed; delta in progress: CR L1/L2, Sec L1, negative moisture refused | agent/s84f 1a34a47a | workspace red until #84 S1-A (app adapter); Sec I2 composite FK → DBA follow-up | delta → QA re-check → integration |
+| #84 S1-A app, S1-C receiving capacity | — | specified (ADR 0034); S1-A owns openapi.json + app TicketDirectory adapter; S1-C owns AC-6a | — | code slot | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
 | #85 S1-M monitoring | Backend Dev (Sec I1) | QA verified (4e5e0525, monitoring 208 tests green), reviewed; Sec I1 Debug ip redaction in progress | agent/c85m 4e5e0525 | app test `qa_s2_the_deadline_answers_409...` failed once in workspace run (unrelated timing, rerun on quiet machine) | I1 fix → QA re-check → integration |
 | #85 S1-A app | backend-dev (subagent) | in progress (finishing; one uncommitted line) | agent/c85a 60f2dfc6 | — | QA Backend 2, Code Reviewer, QA [Security] |
