@@ -504,3 +504,5 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
   3. MPL/LGPL produce warnings only. Rejected: a versioned approved-copyleft list.
   4. Node devDependencies are checked too. Rejected: production dependencies only.
   Canonical: ADR 0033 D14 (to be updated by the Architect, with the push/PR triggers of 2026-11-26).
+
+- **Correction (2026-11-27, Maestro), #85 S1-G triggers.** The entry above ("with the push/PR triggers of 2026-11-26") and the S1-G brief were wrong: the user never decided a `pull_request` trigger. What stands is ADR 0033 D14 G1 (2026-11-24, "direct push, the gate as an alert after the push", security I4: no `pull_request`) plus 2026-11-26 (a): the gate green on the exact commit is a manual deploy checklist item and the scale installer publishes only when the gate passes; branch protection with PRs was rejected. Fix: the workflow drops `pull_request`; triggers are `push` (to `build/first-round` and `main`, the two names of the production lineage since the main swap) and `workflow_call` from the scale-app release. Found by the Code Reviewer on agent/c85g 80ff10cb.
