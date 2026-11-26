@@ -1,6 +1,6 @@
 # Saldo negativo do produtor (#72, ADR 0013)
 
-**Surfaces:** the ticket page (`weighing/ticket.md`), the stock screen (`stock-balances.md`), the home "Resumo" (`contract-signed-copies.md`), the hand-posting forms (`movement-form.md`, `finance/purchase-form.md`) and the harvest position (`finance/harvest-position.md`) · **Users:** the scale operator and clerk (ticket), the office and the owner (cover the producer) · **Permissions:** `stock_balance:read` for any number, `movement:create` for "Registrar transferência"
+**Surfaces:** the ticket page (`weighing/ticket.md`), the stock screen (`stock-balances.md`), the hand-posting forms (`movement-form.md`, `finance/purchase-form.md`) and the harvest position (`finance/harvest-position.md`) · **Users:** the scale operator and clerk (ticket), the office and the owner (cover the producer) · **Permissions:** `stock_balance:read` for any number, `movement:create` for "Registrar transferência"
 
 Rules: `docs/adr/0013-negative-producer-balance.md` (D1 to D9; texts there are proposals, this document fixes them), the spec of the PO (in progress). Patterns: `design-system.md` 6.4, 6.9, 7.2, 8, 9. A balance below zero is a **fact to resolve**, not an error: the grain left on a producer's name beyond what he had, and the clerk covers it with a transfer (from another producer, "Correção"; or from the company's stock, "Venda"). **Since 2026-11-15 (ADR 0013 Amendment 1; spec `docs/product/features/negative-producer-balance.md`, amendment 2026-11-15): a partner's balance of any product can be negative**, not only grain; the company's own stock never is. Sections 2 and 4 are written for any product. Sections 1, 3, 5 and 6 still carry the grain texts of 2026-11-04; their non-grain variants come with slice H2.
 
@@ -90,13 +90,12 @@ The API now sends negative owners and `owing_total`; `house_total` and `third_pa
 ## Accessibility
 
 - The ticket alert is `role="status"` only when it appears after "Atualizar"; on load it is plain content. The sign is "−" (U+2212) with the hidden word "negativo"; the badge has text. Nothing depends on color.
-- The card's count and the call are one `section`; "Ver saldos" has the name "Ver saldos negativos". The confirm dialog is the standard `ConfirmDialog` (6.4) with the focus on "Voltar" and returned to "Quantidade".
+- The confirm dialog is the standard `ConfirmDialog` (6.4) with the focus on "Voltar" and returned to "Quantidade".
 - Targets 44 px; the new switch has a visible label; 360 px has no sideways scroll.
 
 ## Open points
 
 - The texts of the ADR's table D9 are adopted as they are; "Devendo" and "Total no silo" (net) are the PO's labels (ADR open question 3): confirm.
 - The tickets list could filter `?negative_balance=true` (the API has it); not designed in this slice.
-- Whether a member without `stock_balance:read` should see the card count is decided here as no (the count is a stock read).
 
 **Implementation:** Vitral (frontend against ADR D9 on MSW), QA Frontend; PO confirms the texts.
