@@ -227,3 +227,80 @@ New module **`printable_forms`**, schema `printable_forms` (D6). Tables (the DBA
 - **`multiply(source, factor)`** implements AC-35 exactly, in `rust_decimal`, written on Q-PO-1 (a): base units ml/g/un, round half up to 0,1 ml/g and 3 decimals for un and plain numbers, ≥ 1.000 ml/g shown in L/kg rounded to 3 decimals, un never converted, a result rounding to 0 refused. With Q-PO-1 (b) only step 4/5's rounding constants change (2 decimals in the unit shown). **The normative vectors are AC-37**; both suites encode that table, not a copy here.
 - **Override (AC-36):** allowed when `overridable`; same family as the source (any unit of the column when the source is empty); printed as typed (formatted, never normalized); stored with `overridden: true`; the server recomputes every non-overridden cell at issue and ignores computed values sent by the client.
 - **Formatting for the page:** pt-BR decimal comma, thousands dot, no trailing zeros; `number.suffix` appended ("10 alq"); dates `dd/mm/aaaa`.
+
+## D12. Routes and permissions
+
+Permissions (`printable_forms::PERMISSIONS`, the spec's names, AC-7): `printable_form_template:manage`, `printable_form:issue`, `printable_form:read`. Owners have all. Integration keys: 403 on every route (D-13).
+
+| Route | Permission | Answer |
+|---|---|---|
+| `GET /printable-forms/limits` | any of the three | `TemplateLimits` (D2) |
+| `GET /printable-forms/templates?status=&q=&page=` | read (published, not archived) / manage (all, with `status` = `draft`, `published`, `archived`) | name, status, newest published number, has draft, archived |
+| `POST /printable-forms/templates` | manage | 201; body `{ name }`; draft 1 with one header (AC-1); 409 `template_name_in_use` |
+| `GET /printable-forms/templates/{id}` | read: the newest published definition; manage: also the draft (`definition`, `row_version`) | |
+| `PUT /printable-forms/templates/{id}/draft` | manage | body `{ definition, row_version }`; D4 level 1; 409 `conflict` on a stale `row_version` |
+| `POST /printable-forms/templates/{id}/draft` | manage | "Editar": draft `n + 1` copied from the newest published; 409 `conflict` if a draft exists |
+| `DELETE /printable-forms/templates/{id}/draft` | manage | "Descartar rascunho" |
+| `POST /printable-forms/templates/{id}/publish` | manage | body `{ row_version }`; D4 level 2; 422 `invalid` (`details`) or `template_overflow` (`block`, `excess_mm`) |
+| `POST /printable-forms/templates/{id}/archive`, `/reactivate` | manage | AC-4; reactivate answers 409 `template_name_in_use` if the name was taken meanwhile |
+| `POST /printable-forms/templates/{id}/copy` | manage | Q-PO-13 (a): new template "{nome} (cópia)" with a draft copied from the newest published (or from the draft when never published); new ids are **not** generated (ids are per template) |
+| `DELETE /printable-forms/templates/{id}` | manage | only never published and without issued forms (AC-4); else 422 `invalid` |
+| `GET /printable-forms/templates/{id}/versions/{number}` | read | a published version's definition (to show an issued form's values with its own labels) |
+| `POST /printable-forms/templates/preview` | manage | builder preview (D8) |
+| `POST /printable-forms/logos` | manage | multipart, one file; 201 `{ id, width_px, height_px }` |
+| `GET /printable-forms/logos/{id}` | manage | the image (`inline`, its type, `nosniff`), for the builder's thumbnail |
+| `GET /printable-forms/templates/{id}/blank` | read | `application/pdf`, newest published version, `Nº ____`; not stored, not audited (AC-33); 422 `invalid` if never published |
+| `GET /printable-forms/templates/{id}/options/{field_id}?q=&limit=` | issue | `[{ id, label }]` for a `system_list` field or column of the newest published version; limit 20 (AC-19) |
+| `POST /printable-forms/templates/{id}/fill-preview` | issue | D8 |
+| `POST /printable-forms/issued` | issue | body `{ request_id, template_id, template_version, values, duplicated_from_id? }`; 201 (200 for a repeated `request_id`) |
+| `GET /printable-forms/issued?template_id=&number=&from=&to=&q=&page=` | read | 20 per page, newest first (AC-34) |
+| `GET /printable-forms/issued/{id}` | read | the form, its values, its version number |
+| `GET /printable-forms/issued/{id}/pdf` | read | the stored PDF, `attachment; filename="<slug>-0001.pdf"` (AC-31), `Cache-Control: private, max-age=86400` |
+| `GET /printable-forms/issued/{id}/duplicate` | issue | a draft of values for the newest published version (AC-29): `values`, `cleared` (fields with `clear_on_duplicate`), `became_free_text`, `dropped`; 422 `template_archived` (AC-30); stores nothing |
+
+**The issue transaction** (`IssueFormUseCase`):
+1. Same `(company, request_id)` already issued → 200 with it.
+2. Template not archived (`template_archived`), `template_version` = newest published (409 `template_version_changed`).
+3. Validate and resolve values (D11), compute every non-overridden computed cell.
+4. Begin; increment the counter (`INSERT … ON CONFLICT (company_id, template_id) DO UPDATE SET last_number = last_number + 1 RETURNING last_number`; the row stays locked to commit).
+5. Render with the number (semaphore); overflow → rollback, 422 `form_overflow`.
+6. `FileStorage::put`; failure → rollback.
+7. Insert the issued form with its `ActionPerformed`; commit. A commit failing after step 6 leaves an orphan object in the company's folder (removed by the purge); accepted.
+
+**Errors:** the spec's table (`invalid`, `template_overflow`, `form_overflow`, `template_version_changed`, `template_archived`, `template_name_in_use`, `conflict`, `render_busy`, `not_found`), plus the envelope fields this ADR adds: `error.details: [{ path, message }]` (several block errors at once), `error.fields` (`form_overflow`), `error.block` and `error.excess_mm` (`template_overflow`).
+
+## D13. Integration
+
+- **Audit (AC-41):** `printable_forms.template.create`, `.publish` (with the version), `.archive`, `.reactivate`, `.copy`, `.delete`, `.draft.discard`, `printable_forms.form.issue` (template, version, number); ids, the template name, numbers only, never block texts nor values. Draft saves, previews, blank prints, logo uploads and reprints are not audited.
+- **Data export (AC-42):** through `CompanyDataSource`: `formularios/modelos/<template>-v<n>.json` per published version (and the draft), logos as files, `formularios/emitidos.csv`, and with Q-PO-4 (a) each stored PDF in `formularios/emitidos/` (read from the storage while building the zip).
+- **Company purge (AC-43):** on `CompanyPurged`, `delete_prefix("printable_forms/<company>/")` (logos and PDFs), then the rows (issued forms, counters, versions, templates, logos) under the trigger bypass; one `ActionPerformed` with counts.
+- **Personal data (AC-40):** names and free texts live only in `values`, `search_text` and the stored PDF. Retention per Q-PO-7: with (a) nothing else is needed; with (b), a `PartnerPurged` subscriber would rewrite `values`/`search_text` under a dedicated trigger exception and the stored PDF would no longer match (or be deleted), which is why the architect also recommends (a).
+
+## Slices
+
+| # | Slice | Who | Content | Tests first |
+|---|---|---|---|---|
+| 1 | Schema | DBA (after approval) | the five tables, constraints, partial unique indexes, the immutability triggers with the purge bypass, trigram index | migration test: published version, logo and issued form refuse `UPDATE`/`DELETE` outside the purge; one draft per template; duplicate number / request id refused |
+| 2 | Engine + generic renderer | backend-dev: `shared_kernel::typeset` (Integration task), then `printable_forms` domain | `typeset`; the definition types and both validation levels (D4); `form.typ` with layout revision 1; height measure and per-field overflow; `multiply` and formatting; measure binary/build growth | **computed: the AC-37 vectors**; definition validation (each AC-8..AC-20 rule, limits, ids stable across versions); **one page**: a definition one row over the page reports that block and the excess, the limits' worst case fits or is refused, a value one character too long is reported by path; determinism; **golden: the AC-45 fixture blank and filled within ±2 pt**; injection strings print literally; no file/network/package access |
+| 3 | Builder, issue and read API | backend-dev, backend-qa | ports and `app` adapters; every D12 route; audit, export, purge | **numbering** (per template, across versions, per company, gap-free on every refusal, concurrent issues consecutive, double click one form); draft concurrency 409; publish refusals; archive/reactivate/copy/delete rules; stale version 409; system-list ids of another company refused; reprint byte-identical after a new version; tenant isolation 404; permissions matrix (manage / issue / read / integration key) |
+| 4 | Screens | ux-ui-designer, then frontend-dev, frontend-qa | builder (block list, properties, live preview with the one-page warning); fill screen with preview, computed cells and override; issue/print; issued list with reprint and duplicate; blank print | pt-BR decimals; debounce/cancel; overflow and "Alterado à mão" states; e2e **AC-45 built in the builder**, issued, reprinted, duplicated |
+| 5 | Security | security-qa | the whole change, D10 first | — |
+
+Slices 1 and 2 run in parallel (2 needs no table); the designer can start with slice 2; 3 needs 1 and 2; 4's screens can start on MSW from the fragment after approval.
+
+## Consequences
+
+- The office builds forms without a developer; the engine and the block model serve future forms and #67 (as a later standard template copied into a company, Q-A1).
+- One generic layout means forms look like the reference's family; a form needing free positioning or another paper size is out (D-13) and would be a new block kind or a new layout, never a per-template script.
+- Layout revisions accumulate metric tables in the code (cheap; never removed while a published version uses one).
+- ~150 new crates and a larger binary; pinned versions; an engine upgrade re-approves the golden test.
+- Gap-free numbering serializes concurrent issues of one template.
+
+## Alignment with the spec
+
+Aligned with spec #87 v2 @ 92587658 (45 AC): permissions (AC-7), blocks and types (AC-8..AC-20), previews (AC-21, AC-22), issue and numbering (AC-25..AC-28), duplicate (AC-29, AC-30), reprint (AC-31), computed values (AC-35..AC-38, vectors in AC-37 only), logo (AC-39, Q-PO-9 (a)), audit/export/purge (AC-41..AC-43), acceptance (AC-45, Q-PO-15 (a)). Written on the PO's recommended answers to Q-PO-1, 4, 5, 7, 9..15; each place that changes with another answer says so. The spec's open questions are not repeated below.
+
+## Questions for the user (the architect's; the spec's Q-PO-* are asked separately)
+
+- **Q-A1. Standard templates later (the Ficha as a ready-made form).** Recommended: (a) a standard template is a definition shipped by the system that a company **copies** into its own templates (then edits and numbers it as its own), so every template stays company-owned and the tables don't change; (b) shared live templates owned by the system, used by every company without copying (needs a template without a company and rules for its versions across companies).
+- **Q-A2. A renderer fix after a template is published.** Recommended: (a) layout revisions: a published version keeps rendering with the metrics it was validated with, a metric change applies only to versions published afterwards (no published template can start failing the one-page check); (b) one current layout for every version (simpler, but a metric change could push a published template past one page and block its issue until it is edited).
