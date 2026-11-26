@@ -1034,6 +1034,8 @@ mod intercompany_tests;
 #[cfg(test)]
 mod qa_intercompany_tests;
 #[cfg(test)]
+mod qa_service_tests;
+#[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
 mod tests;
