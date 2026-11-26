@@ -50,26 +50,9 @@ Any balance of a **partner** (producer or sócio) can be below zero, whatever th
 - **Row action (not built; after the hotfix):** "Registrar transferência" (needs `movement:create`; shown only on a negative row), above "Registrar movimento". Link: `/estoque/movimentos/novo?tipo=transfer&produto={id}&destino={dono}&safra={id}&quantidade={|saldo| in the product's base unit}` (no `safra` for a product that is not grain). It needs the preset of section 6.
 - The sentence "A balance is never negative" in the criteria of that page is replaced by "Only a partner's balance can be negative, for any product (#72, amendment 2026-11-15)".
 
-## 3. The home card (`/`, "Resumo")
+## 3. The home card (`/`, "Resumo"): removed
 
-Card **"Saldos negativos"** (`h3`, a `section` with `aria-labelledby`) in the "Precisa de atenção" grid, one column, after "Contratos sem via assinada" and the contracts-totals card. Data: `GET /stock-balances?negative=true&per_page=1`, the count is `meta.total`; **the card shows only a count** (the list is one click away), so it needs no name and no quantity.
-
-```
-+--------------------------------------------+
-| Saldos negativos                           |
-| (!) 3 saldos de produtores abaixo de zero  |
-| Cada um precisa de uma transferência: de   |
-| outro produtor ou do estoque da companhia. |
-| Ver saldos                                 |
-+--------------------------------------------+
-```
-
-| State | What the user sees |
-|---|---|
-| 1 or more | icon `TriangleAlert` (warning), "{n} saldos de produtores abaixo de zero" ("1 saldo de produtor abaixo de zero"), the call "Cada um precisa de uma transferência: de outro produtor ou do estoque da companhia." and the `link` button **"Ver saldos"** to `/estoque/saldos?negativo=sim` (the rows there have "Registrar transferência") |
-| Zero | icon `CheckCircle2`, "Nenhum produtor com saldo negativo.", no link |
-| Loading / error | skeleton of two lines / one line "Não foi possível ver os saldos negativos." with "Tentar de novo" (`link`) |
-| Permission | owner or `stock_balance:read`. Without it, no card and no gap. The "Resumo" page shows when the member has `contract:read` **or** `stock_balance:read` (ADR 0013), so a member with only `stock_balance:read` now sees a page with this card alone; the page's other rules (`contract-signed-copies.md`) are unchanged |
+Removed by the user on 2026-11-26 (`negative-producer-balance.md` AC-7): producers' negative balances are normal, so the home has **no** "Saldos negativos" alert card, in "Precisa de atenção" or anywhere else, and `stock_balance:read` alone no longer makes the "Resumo" page appear (the page's rules stay in `contract-signed-copies.md`). A negative balance shows in the ticket warning and in the stock screen's badge and filter. The count exists only as the informational card "Saldos negativos (quantidade)" of the custom dashboard (`custom-dashboard.md`, #80): a plain number, no alert color, icon or warning wording.
 
 ## 4. Posting by hand: confirm before the balance goes negative
 
