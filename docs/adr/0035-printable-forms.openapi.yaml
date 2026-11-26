@@ -124,7 +124,7 @@ paths:
                       details:
                         - { path: blocks.b_t1.columns.f_lbomba.computed, message: "Escolha uma coluna de número e um campo de número do cabeçalho." }
                         - { path: blocks.b_r3.cells.f_tipo.options, message: "A lista precisa de pelo menos 2 opções." }
-                        - { path: blocks.b_r4.cells.f_clima.options, message: "As opções de CLIMA não cabem na coluna. Use uma coluna mais larga ou menos opções." }
+                        - { path: blocks.b_r4.cells.f_clima.options, message: "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." }
                         - { path: blocks.b_t1.columns.f_bico.options, message: "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." }
   /printable-forms/templates/{id}/archive:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -556,7 +556,7 @@ components:
       required: [svg, fits, blocks, details, company_logo]
       properties:
         svg: { type: string, description: "show as an image (no scripts)" }
-        company_logo: { type: boolean, description: "false: the company has no logo, so a header with source company prints without one" }
+        company_logo: { type: boolean, description: "false: the company has no logo, so a header with source company prints without one; the builder shows the AC-39 hint \"A companhia não tem logotipo. Cadastre-o nas configurações da companhia.\" without blocking" }
         fits: { type: boolean }
         excess_mm: { type: [string, "null"] }
         first_block_not_fitting: { type: [string, "null"] }
