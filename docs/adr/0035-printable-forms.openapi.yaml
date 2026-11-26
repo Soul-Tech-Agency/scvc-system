@@ -394,7 +394,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
       operationId: printable_forms_issued_pdf
-      description: R. The stored PDF, byte-identical to the issued one; never re-rendered.
+      description: R. The stored PDF, byte-identical to the issued one; never re-rendered. The file name comes from the name stored at issue (AC-50).
       responses:
         "200":
           description: PDF
@@ -705,7 +705,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         template_id: { type: string, format: uuid }
-        template_name: { type: string }
+        template_name: { type: string, description: "the template's name at issue, stored on the form (AC-50); a later rename doesn't change it" }
         template_version: { type: integer }
         number: { type: integer }
         number_text: { type: string, example: "Nº 0001" }
