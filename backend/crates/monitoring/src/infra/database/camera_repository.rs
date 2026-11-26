@@ -777,6 +777,55 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn remove_all_hands_the_rows_actually_removed_to_the_action_and_skips_it_for_none(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgCameraRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let first = camera(company_id, "Portaria", shared_kernel::now());
+        let second = camera(company_id, "Silo", shared_kernel::now());
+        for camera in [&first, &second] {
+            repository
+                .register(camera, &action(camera.id()))
+                .await
+                .unwrap();
+        }
+        let seen = std::sync::Mutex::new(Vec::new());
+        let removal = |removed: u64| {
+            seen.lock().unwrap().push(removed);
+            action(company_id)
+        };
+        let before = outbox_actions(&pool).await.len();
+
+        let first_run = repository
+            .remove_all(
+                company_id,
+                &[first.id(), Uuid::now_v7()],
+                shared_kernel::now(),
+                &removal,
+                &entry("monitoring.CompanyRemoved"),
+            )
+            .await
+            .unwrap();
+        let empty_run = repository
+            .remove_all(
+                company_id,
+                &[first.id()],
+                shared_kernel::now(),
+                &removal,
+                &entry("monitoring.CompanyRemoved"),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(first_run, Some(1));
+        assert_eq!(empty_run, Some(0));
+        assert_eq!(*seen.lock().unwrap(), vec![1]);
+        assert_eq!(outbox_actions(&pool).await.len(), before + 1);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn purging_deletes_the_company_events_and_cameras_once(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgCameraRepository::new(pool.clone());
