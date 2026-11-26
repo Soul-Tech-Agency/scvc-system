@@ -132,7 +132,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 ### Permissions and isolation
 
-- **AC-15** A member sees and changes only their own dashboard, in the active company; no other member (an owner included) sees it on a screen or through the API (another member's: 404).
+- **AC-15** A member sees and changes only their own dashboard, in the active company; no other member (an owner included) sees it on a screen or through the API (another member's: 404), except the company export (AC-21).
 - **AC-16** Given a member loses a permission (e.g. `title:read`), then the cards that read it show "Sem permissão para ver este dado." with no value, and come back by themselves if the permission returns; the cards are not removed.
 - **AC-17** The catalog and the values follow the company kind: a farm never sees the lousa, the receiving capacity, or the purchase side of contracts (contracts-totals AC-14, [company kinds](../../../backend/crates/finance/docs/company-kinds.md)).
 - **AC-18** Building the dashboard has no load the other screens don't have: values are read through the modules' existing reads, with limits on how many reads one member and one company run at once [the numbers: ADR 0030]; a value is never kept in the dashboard's tables, the cache or a log.
@@ -163,5 +163,5 @@ None for S1. Q-A to Q-E (2026-11-26) and U-1, U-2 (2026-11-26 afternoon) are ans
 - The home's "Avisos" cards keep their own components and rules; they are not catalog cards and can't be removed by the member.
 - Values are always computed from the modules' reads at view time; the `dashboard` module stores only the member's layout, titles, measures, filters and formulas.
 - Additive only: a new module and its tables; no other module's table changes. `finance` and `inventory` gain read-only total queries; `party` gains the event `MemberRemoved` (ADR 0030 D8), which ADR 0029 D9 also uses.
-- **Check for the Architect (AC-22):** a membership also ends by staff's termination (`party`'s `remove_employee_access`, on `EmployeeTerminated`) and by the user removing their own account (`remove`, which removes their memberships and publishes `UserRemoved`); ADR 0030 D8 names only the member remove and purge usecases as publishers of `MemberRemoved`. Q-D covers every removal from the company, so these paths should publish it too, or AC-22 is met another way.
+- AC-22 covers every path that ends a membership (ADR 0030 D8): member remove or leave, member purge, user remove, user purge; staff's `remove_employee_access` is bound by the same rule when it is built.
 - Next owners: Software Architect (ADR 0030: the module, the catalog's queries, the formula's storage and evaluation with `num-rational`, the read limits, audit fields, export, purges, the OpenAPI), Product Designer (the home with "Avisos" and "Meu painel", the card editor, the formula editor, warnings and errors), `backend-dev`/`backend-qa`, `frontend-dev`/`frontend-qa`, `security-qa` (isolation per member, permission per source, titles as personal data, the new dependency).
