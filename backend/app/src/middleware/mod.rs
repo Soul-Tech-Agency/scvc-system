@@ -31,6 +31,7 @@ use crate::gateways::MediaAlert;
 pub use assistant_confirmation::employee_partner_ids;
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
+#[cfg(test)]
 pub use audit::VIEW_START_ROUTE;
 pub use caller::ConnectionCompanies;
 pub use timeout::is_upload;
