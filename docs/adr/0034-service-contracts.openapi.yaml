@@ -331,7 +331,7 @@ paths:
                             ticket_id: { type: string, format: uuid }
                             scale_code: { type: [string, "null"], description: "only for tickets linked to this contract; null for any other id (another company's, removed, nonexistent, not linked) (D13.1)" }
                             second_weighing_at: { type: [string, "null"], format: date-time }
-                            code: { type: string, enum: [ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous], description: "ticket_moisture_ambiguous: two marked moisture discounts with a value, or a moisture above 100 (#84 Q-2, Q-7)" }
+                            code: { type: string, enum: [ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous], description: "ticket_moisture_ambiguous: two marked moisture discounts with a value, or a moisture above 100 or below 0 (#84 Q-2, Q-7, Delta 10)" }
                       billable_ticket_ids: { type: array, items: { type: string, format: uuid } }
                       total: { type: integer, description: cents }
         "404": { description: "not_found: no such contract in the company, or removed" }
