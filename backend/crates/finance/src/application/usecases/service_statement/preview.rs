@@ -380,6 +380,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_period_with_exactly_5000_links_is_not_truncated() {
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let start: chrono::DateTime<Utc> = "2026-11-02T12:00:00Z".parse().unwrap();
+        let first = ticket_at(&kit, start, &["18"]);
+        linked(&kit, &contract, &first);
+        kit.store.seed(|state| {
+            for _ in 0..PERIOD_LINKS_LIMIT - 1 {
+                state.service_links.push(ServiceTicketLink::new(
+                    kit.company_id,
+                    contract.id(),
+                    Uuid::now_v7(),
+                ));
+            }
+        });
+
+        let preview = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                PreviewServiceStatementRequest {
+                    service_contract_id: contract.id(),
+                    ticket_ids: None,
+                    from: Some(date("2026-11-01")),
+                    until: Some(date("2026-11-30")),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(preview.computed.billable, vec![first.id]);
+        assert!(!preview.truncated);
+    }
+
+    #[tokio::test]
     async fn the_body_the_contract_and_the_permission_are_checked() {
         let kit = Kit::new();
         let other = Kit::new();
