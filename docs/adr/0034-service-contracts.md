@@ -11,6 +11,7 @@
 - **Delta 8 (later 2026-11-25, the user's answers to Q-3.1 and Q-9):** Q-3.1: the receiving capacity's answer and panel list the service clients left out (D14, new field `service_clients`, S1-C now also owns `openapi.json` after S1-A); Q-9 (c): "Isenta até" at most `delivery_until` + 1 year, and always visible (D13.8, D10). **Re-check:** Code Review on D14 and D13.8; QA [Security] on D14's new field; the DBA on the new `CHECK`.
 - **Delta 9 (2026-11-25, QA [Security] re-check of Delta 8, approved with low notes):** L4 the waiver `CHECK` names as built on `agent/s84f` (D10, D13.8); I1 D14's partner-name call and isolation test.
 - **Delta 10 (2026-11-26, the user's answer on a negative moisture):** a **negative** measured moisture is treated like one above 100: `ticket_moisture_ambiguous`, not billable on the drying line, flagged for correction at the scale (D3). Exactly 0 and exactly 100 are accepted. Rejected: accepting it with the points floored to 0. **For `backend-dev`:** on `agent/s84f` the check is in `backend/crates/finance/src/…/tickets.rs` (around line 95), which today refuses two moisture discounts and a value above 100 on a `per_sack_per_moisture_point` line; it adds `< 0` to the same refusal, with tests for -0.001, 0, 100 and 100.001. **Re-check:** Code Review on D3.
+- **Delta 11 (2026-11-26, as built in S1-F, no decision change):** the period preview's per-request cost is bounded (security L1 on S1-F). It reads at most 5 000 unbilled links, and the weighing lookup goes in batches of 500 ids (D5).
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
 **User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), and #84 Q-1..Q-7 (2026-11-25; code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1), recorded in `docs/delivery/decisions.md`. Q-3.1 and Q-9 (later 2026-11-25, Delta 8). None open.
@@ -130,7 +131,12 @@ A foreign ticket, linked or not, and a nonexistent id give **identical 422 bodie
 
 **Preview** (`POST /service-statements/preview`).
 - It takes `service_contract_id` and either `ticket_ids` (1..500) or a period `{from, until}` (code review CR-12, security L3).
-- A period resolves to the contract's linked, unbilled tickets weighed in it (Brasília dates), at most 500 by `(second_weighing_at, id)`, with `truncated: true` when there are more. Their links come from `finance`'s own table, and their summaries from `service_tickets`, called in batches of at most 500 ids. With the 500-ticket cap, that is one `weighing` call per preview (code review re-check N3).
+- A period resolves to the contract's linked, unbilled tickets weighed in it (Brasília dates), at most 500 by `(second_weighing_at, id)`. Their links come from `finance`'s own table, and their summaries from `service_tickets` (code review re-check N3).
+- **Bounded per request (Delta 11, security L1 on S1-F):**
+  - the period reads at most `PERIOD_LINKS_LIMIT` = 5 000 of the contract's unbilled links, the oldest by the link's `(created_at, id)`, reading limit + 1 to know there are more;
+  - `truncated: true` when the contract has more than 5 000 unbilled links **or** more than 500 tickets in the period;
+  - with more than 5 000 unbilled links, a period ticket outside that window is reached only by picking it in `ticket_ids`;
+  - the weighing lookup is batched in `service_tickets` calls of at most 500 ids, so up to 10 per preview (replacing "one `weighing` call per preview").
 - A missing, removed or other company's contract is 404 on preview and confirm (code review re-check N4).
 - **The answer** has:
   - `contract_version`;
