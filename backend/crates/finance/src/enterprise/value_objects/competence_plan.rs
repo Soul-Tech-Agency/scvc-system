@@ -818,4 +818,116 @@ mod tests {
         }
         assert_eq!(plan.items[0].outcome, Some(Outcome::EmptyingSettledMonth));
     }
+
+    #[test]
+    fn a_three_month_chain_of_emptying_purchases_is_held_whole_when_forced() {
+        let tax = Uuid::now_v7();
+        let november = date("2026-11-01");
+        let december = date("2026-12-01");
+        let plan = plan(
+            &[
+                purchase(tax, "2026-09-10", 100, to(december)),
+                purchase(tax, "2026-10-10", 100, to(sep())),
+                purchase(tax, "2026-11-10", 100, to(oct())),
+            ],
+            &[
+                month(tax, sep(), 100, 100),
+                month(tax, oct(), 100, 100),
+                month(tax, november, 100, 100),
+            ],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(outcomes(&plan), [Some(Outcome::EmptyingSettledMonth); 3]);
+        for month in [sep(), oct(), november] {
+            let figures = figures(&plan, tax, month);
+            assert_eq!((figures.withheld_after, figures.delta), (100, 0));
+        }
+    }
+
+    #[test]
+    fn a_hold_that_re_empties_a_month_already_checked_holds_its_leavers_too() {
+        let tax = Uuid::now_v7();
+        let december = date("2026-12-01");
+        let plan = plan(
+            &[
+                purchase(tax, "2026-09-10", 60, to(december)),
+                purchase(tax, "2026-09-12", 40, to(december)),
+                purchase(tax, "2026-10-10", 30, to(sep())),
+            ],
+            &[month(tax, sep(), 100, 100), month(tax, oct(), 30, 30)],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(outcomes(&plan), [Some(Outcome::EmptyingSettledMonth); 3]);
+        assert_eq!(figures(&plan, tax, sep()).withheld_after, 100);
+        assert_eq!(figures(&plan, tax, oct()).withheld_after, 30);
+    }
+
+    #[test]
+    fn a_paid_month_that_keeps_a_partner_inflow_is_not_held_by_the_cascade() {
+        let tax = Uuid::now_v7();
+        let december = date("2026-12-01");
+        let plan = plan(
+            &[
+                purchase(tax, "2026-09-10", 100, to(december)),
+                purchase(tax, "2026-10-10", 40, to(sep())),
+            ],
+            &[month(tax, sep(), 100, 100), month(tax, oct(), 80, 40)],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(outcomes(&plan), [Some(Outcome::ForcedMove); 2]);
+        assert_eq!(figures(&plan, tax, sep()).withheld_after, 40);
+        assert_eq!(figures(&plan, tax, oct()).withheld_after, 40);
+    }
+
+    #[test]
+    fn no_paid_month_is_left_empty_and_the_total_is_kept_in_any_cascade() {
+        let tax = Uuid::now_v7();
+        let months = [sep(), oct(), date("2026-11-01"), date("2026-12-01")];
+        let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move |bound: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % bound
+        };
+        for round in 0..600 {
+            let count = 1 + next(6) as usize;
+            let mut purchases = Vec::new();
+            let mut stored = [0_i64; 4];
+            for _ in 0..count {
+                let from = next(4) as usize;
+                let amount = 10 * (1 + next(5) as i64);
+                let target = next(4) as usize;
+                let day = format!("2026-{:02}-10", 9 + from);
+                stored[from] += amount;
+                purchases.push(purchase(tax, &day, amount, to(months[target])));
+            }
+            let paid: Vec<bool> = (0..4).map(|_| next(2) == 0).collect();
+            let plan_months: Vec<PlanMonth> = (0..4)
+                .filter(|&index| stored[index] > 0)
+                .map(|index| {
+                    let settled = if paid[index] {
+                        1 + next(stored[index] as u64) as i64
+                    } else {
+                        0
+                    };
+                    month(tax, months[index], stored[index], settled)
+                })
+                .collect();
+            for mode in [PlanMode::Live, PlanMode::Recompute { force: true }] {
+                let plan = plan(&purchases, &plan_months, mode);
+                let delta: i64 = plan.months.iter().map(|figures| figures.delta).sum();
+                assert_eq!(delta, 0, "round {round}");
+                for figures in &plan.months {
+                    assert!(
+                        figures.settled == 0 || figures.withheld_after > 0,
+                        "round {round}: paid month emptied: {figures:?}"
+                    );
+                }
+            }
+        }
+    }
 }
