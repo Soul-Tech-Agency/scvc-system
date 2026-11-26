@@ -3,6 +3,7 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -185,6 +186,8 @@ pub struct Changes {
     pub harvest_closings: Vec<Stored<HarvestClosing>>,
     pub partner_contracts: Vec<Stored<PartnerContract>>,
     pub suggested_partner_numbers: Vec<uuid::Uuid>,
+    /// ADR 0034: the service contracts' writes.
+    pub service: ServiceChanges,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

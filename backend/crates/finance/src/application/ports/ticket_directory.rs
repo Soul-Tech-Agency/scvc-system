@@ -1,5 +1,6 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
@@ -25,6 +26,45 @@ pub struct RefusedExit {
     pub second_weighing_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketStockStatus {
+    Posted,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceTicketInfo {
+    pub id: Uuid,
+    pub scale_code: String,
+    pub direction: TicketDirection,
+    pub third_party: bool,
+    pub net_weight_kg: i32,
+    pub final_weight_grams: Option<i64>,
+    pub owner_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub stock_status: TicketStockStatus,
+    pub moisture_values: Vec<Decimal>,
+    pub second_weighing_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceTicketCursor {
+    pub second_weighing_at: DateTime<Utc>,
+    pub id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceTicketSearch {
+    pub owner_id: Uuid,
+    pub product_id: Uuid,
+    pub from: NaiveDate,
+    pub until: NaiveDate,
+    pub after: Option<ServiceTicketCursor>,
+    pub limit: u8,
+}
+
+pub const MAX_SERVICE_TICKET_PAGE: u8 = 200;
+
 #[async_trait]
 pub trait TicketDirectory: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<TicketInfo>, UseCaseError>;
@@ -37,4 +77,16 @@ pub trait TicketDirectory: Send + Sync {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Result<Vec<RefusedExit>, UseCaseError>;
+
+    async fn service_tickets(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<ServiceTicketInfo>, UseCaseError>;
+
+    async fn search_service_tickets(
+        &self,
+        company_id: Uuid,
+        search: ServiceTicketSearch,
+    ) -> Result<Vec<ServiceTicketInfo>, UseCaseError>;
 }

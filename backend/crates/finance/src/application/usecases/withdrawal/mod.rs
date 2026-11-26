@@ -27,6 +27,7 @@ pub fn withdrawal_json(withdrawal: &Withdrawal) -> serde_json::Value {
         })),
         "status": withdrawal.status().as_str(),
         "created_at": withdrawal.created_at(),
+        "waived_by_service_contract_id": withdrawal.waived_by_service_contract_id(),
     })
 }
 
@@ -41,6 +42,8 @@ pub fn label_ids<'a>(withdrawals: impl Iterator<Item = &'a Withdrawal>) -> Label
         ids.titles.push(TitleOrigin::Withdrawal(withdrawal.id()));
         ids.partner_contracts
             .extend(withdrawal.partner_contract_id());
+        ids.service_contracts
+            .extend(withdrawal.waived_by_service_contract_id());
         pairs.push((withdrawal.producer_id(), withdrawal.product_id()));
     }
     ids.linkable_pairs = Some(pairs);

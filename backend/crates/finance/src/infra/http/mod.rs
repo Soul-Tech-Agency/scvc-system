@@ -23,6 +23,8 @@ mod purchase;
 mod quality_standard;
 mod receiving_capacity;
 mod sale;
+mod service_contract;
+mod service_statement;
 mod settings;
 mod settlement;
 mod sharing;
@@ -317,6 +319,97 @@ pub fn router(
         .with_state(Arc::new(finance))
 }
 
+/// The service contracts' routes (ADR 0034 D2, D8). `app` mounts this router behind its
+/// company-kind gate with `SERVICE_COMPANY_KINDS`, so a farm gets 404 on all of them.
+#[allow(clippy::too_many_arguments)]
+pub fn service_contracts_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
+    let finance = Finance {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+        },
+        file_storage,
+    };
+    Router::new()
+        .route(
+            "/service-contracts",
+            post(service_contract::register).get(service_contract::list),
+        )
+        .route(
+            "/service-contracts/next-number",
+            get(service_contract::next_number),
+        )
+        .route(
+            "/service-contracts/{id}",
+            get(service_contract::get)
+                .patch(service_contract::update)
+                .delete(service_contract::remove),
+        )
+        .route(
+            "/service-contracts/{id}/close",
+            post(service_contract::close),
+        )
+        .route(
+            "/service-contracts/{id}/reopen",
+            post(service_contract::reopen),
+        )
+        .route(
+            "/service-contracts/{id}/tickets",
+            get(service_contract::link_list).post(service_contract::link_register),
+        )
+        .route(
+            "/service-contracts/{id}/tickets/{ticket_id}",
+            delete(service_contract::link_remove),
+        )
+        .route(
+            "/service-contracts/{id}/ticket-suggestions",
+            get(service_contract::ticket_suggestions),
+        )
+        .route(
+            "/service-contracts/{id}/attachments",
+            post(service_contract::attachment_send)
+                .layer(DefaultBodyLimit::max(contract_attachment::BODY_LIMIT)),
+        )
+        .route(
+            "/service-contracts/{id}/attachments/{attachment_id}",
+            get(service_contract::attachment_file).delete(service_contract::attachment_remove),
+        )
+        .route(
+            "/service-contracts/{id}/attachments/{attachment_id}/preview",
+            get(service_contract::attachment_preview),
+        )
+        .route(
+            "/service-statements",
+            post(service_statement::register).get(service_statement::list),
+        )
+        .route(
+            "/service-statements/preview",
+            post(service_statement::preview),
+        )
+        .route("/service-statements/{id}", get(service_statement::get))
+        .route(
+            "/service-statements/{id}/reverse",
+            post(service_statement::reverse),
+        )
+        .with_state(Arc::new(finance))
+}
+
 /// The documents routes (ADR 0016). `app` merges this router beside `router` and puts the
 /// upload limits and concurrency on `POST /documents` and `POST /documents/{id}/replace`
 /// (slice S3); the body limit is set here.
@@ -525,6 +618,27 @@ pub struct DocumentsApiDoc;
         partner_contract::close,
         partner_contract::reopen,
         partner_contract::remove,
+        service_contract::register,
+        service_contract::list,
+        service_contract::next_number,
+        service_contract::get,
+        service_contract::update,
+        service_contract::close,
+        service_contract::reopen,
+        service_contract::remove,
+        service_contract::link_list,
+        service_contract::link_register,
+        service_contract::link_remove,
+        service_contract::ticket_suggestions,
+        service_contract::attachment_send,
+        service_contract::attachment_file,
+        service_contract::attachment_preview,
+        service_contract::attachment_remove,
+        service_statement::preview,
+        service_statement::register,
+        service_statement::list,
+        service_statement::get,
+        service_statement::reverse,
         contract_attachment::send,
         contract_attachment::file,
         contract_attachment::preview,
@@ -682,6 +796,35 @@ pub struct DocumentsApiDoc;
         contract::ContractNumberData,
         contract::ContractNumberBody,
         partner_contract::RegisterPartnerContractBody,
+        service_contract::ServiceLineBody,
+        service_contract::RegisterServiceContractBody,
+        service_contract::UpdateServiceContractBody,
+        service_contract::ServiceContractVersionBody,
+        service_contract::ServiceLineData,
+        service_contract::ServiceFiguresData,
+        service_contract::FlaggedTicketData,
+        service_contract::ServiceContractData,
+        service_contract::ServiceContractBody,
+        service_contract::ServiceContractListBody,
+        service_contract::ServiceContractNumberData,
+        service_contract::ServiceContractNumberBody,
+        service_contract::TicketSummaryData,
+        service_contract::ServiceTicketLinkData,
+        service_contract::ServiceTicketLinkListBody,
+        service_contract::ServiceTicketLinksBody,
+        service_contract::RegisterServiceTicketLinksBody,
+        service_contract::ServiceTicketSuggestionsBody,
+        service_contract::TicketErrorDetail,
+        service_contract::TicketErrorBody,
+        service_statement::PreviewServiceStatementBody,
+        service_statement::RegisterServiceStatementBody,
+        service_statement::StatementItemData,
+        service_statement::StatementFlagData,
+        service_statement::StatementPreviewData,
+        service_statement::StatementPreviewBody,
+        service_statement::StatementData,
+        service_statement::StatementBody,
+        service_statement::StatementListBody,
         partner_contract::UpdatePartnerContractBody,
         partner_contract::PartnerContractVersionBody,
         partner_contract::PartnerContractLoadData,
@@ -728,6 +871,7 @@ pub struct DocumentsApiDoc;
         withdrawal::WithdrawalData,
         withdrawal::WithdrawalBody,
         withdrawal::WithdrawalPartnerContractData,
+        withdrawal::WithdrawalWaiverData,
         withdrawal::LinkPartnerContractBody,
         withdrawal::WithdrawalListBody,
         input_purchase::InputPurchaseItemBody,
@@ -889,6 +1033,8 @@ mod document_tests;
 mod intercompany_tests;
 #[cfg(test)]
 mod qa_intercompany_tests;
+#[cfg(test)]
+mod qa_service_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]

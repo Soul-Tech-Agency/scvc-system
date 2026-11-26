@@ -71,6 +71,22 @@ impl CompanyDataRepository for FakeFinance {
                 .sum(),
             partner_contracts: count!(state.partner_contracts, company_id),
             partner_contract_attachments: count!(state.partner_contract_attachments, company_id),
+            service_contracts: count!(state.service_contracts, company_id),
+            service_lines: state
+                .service_contracts
+                .iter()
+                .filter(|contract| contract.company_id() == company_id)
+                .map(|contract| contract.lines().len() as i64)
+                .sum(),
+            service_ticket_links: count!(state.service_links, company_id),
+            service_statements: count!(state.service_statements, company_id),
+            service_statement_items: state
+                .service_statements
+                .iter()
+                .filter(|statement| statement.company_id() == company_id)
+                .map(|statement| statement.items().len() as i64)
+                .sum(),
+            service_contract_attachments: count!(state.service_contract_attachments, company_id),
             ..CompanyFinanceCounts::default()
         })
     }
@@ -116,6 +132,18 @@ impl CompanyDataRepository for FakeFinance {
         state.sales.retain(|item| item.company_id() != company_id);
         state
             .withdrawals
+            .retain(|item| item.company_id() != company_id);
+        state
+            .service_links
+            .retain(|item| item.company_id() != company_id);
+        state
+            .service_statements
+            .retain(|item| item.company_id() != company_id);
+        state
+            .service_contract_attachments
+            .retain(|item| item.company_id() != company_id);
+        state
+            .service_contracts
             .retain(|item| item.company_id() != company_id);
         state
             .partner_contract_attachments
