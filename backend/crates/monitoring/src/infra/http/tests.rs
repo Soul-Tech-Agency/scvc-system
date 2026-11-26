@@ -487,7 +487,7 @@ fn the_public_router_has_no_internal_route_nor_spec_entry() {
 #[test]
 fn debug_of_the_auth_body_hides_its_secrets() {
     let body: internal::MediaAuthBody = serde_json::from_value(json!({
-        "password": "p4ssw0rd-value", "token": "v1.token-value.sig", "path": "in/x/secret-path-value", "query": "pass=query-value"
+        "password": "p4ssw0rd-value", "token": "v1.token-value.sig", "path": "in/x/secret-path-value", "query": "pass=query-value", "ip": "198.51.100.20"
     }))
     .unwrap();
     let debug = format!("{body:?}");
@@ -496,6 +496,7 @@ fn debug_of_the_auth_body_hides_its_secrets() {
         "token-value",
         "secret-path-value",
         "query-value",
+        "198.51.100.20",
     ] {
         assert!(!debug.contains(secret), "{secret}");
     }

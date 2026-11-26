@@ -747,6 +747,18 @@ fn debug_of_the_request_hides_password_token_query_and_path() {
     assert!(!debug.contains("payload"));
 }
 
+#[test]
+fn debug_of_the_request_hides_the_remote_ip() {
+    let request = AuthorizeMediaRequest {
+        ip: "198.51.100.20".to_string(),
+        ..AuthorizeMediaRequest::default()
+    };
+    let debug = format!("{request:?}");
+
+    assert!(!debug.contains("198.51.100.20"));
+    assert!(debug.contains("[redacted]"));
+}
+
 #[tokio::test]
 async fn row_4_the_path_form_of_a_removed_camera_is_refused_as_camera_removed() {
     let setup = remove_camera(&setup());

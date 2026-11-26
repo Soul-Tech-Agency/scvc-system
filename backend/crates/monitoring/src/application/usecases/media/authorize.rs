@@ -43,7 +43,7 @@ impl fmt::Debug for AuthorizeMediaRequest {
             .field("user", &self.user)
             .field("password", &"[redacted]")
             .field("token", &"[redacted]")
-            .field("ip", &self.ip)
+            .field("ip", &"[redacted]")
             .field("action", &self.action)
             .field("path", &"[redacted]")
             .field("protocol", &self.protocol)
