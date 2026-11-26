@@ -1,6 +1,6 @@
 # Chunked and resumable upload (envio de arquivos em partes)
 
-**Status:** S1 ready (Q-1 to Q-4 decided 2026-11-18 ~16:50; session expiry and the per-person limit decided 2026-11-19 ~00:57) · S2, S3 ready after S1 · S4 proposal · **Backlog:** #81 · **Modules:** `app` (the upload sessions, their routes, limits and cleanup), `shared_kernel` (file storage: the parts and the assembled file), every module with an upload route (`finance`, `payroll`, `tasks`, `fiscal`), frontend (`src/lib/` upload helper, `FileInput`) · **Company kinds:** those of the module that keeps the file · **Architecture:** ADR 0029 (being rebuilt by the Software Architect)
+**Status:** S1 ready (Q-1 to Q-4 decided 2026-11-18 ~16:50; session expiry and the per-person limit decided 2026-11-19 ~00:57; the rebuild's R-1 to R-3 decided 2026-11-26) · S2, S3 ready after S1 · S4 ready (after S1 to S3) · **Backlog:** #81 · **Modules:** `app` (the upload sessions, their routes, limits and cleanup), `shared_kernel` (file storage: the parts and the assembled file), every module with an upload route (`finance`, `payroll`, `tasks`, `fiscal`), frontend (`src/lib/` upload helper, `FileInput`) · **Company kinds:** those of the module that keeps the file · **Architecture:** ADR 0029 (being rebuilt by the Software Architect)
 
 Rebuilt on 2026-11-26 from the user's decisions in [decisions.md](../../delivery/decisions.md) (2026-11-18 ~14:00, ~16:50; 2026-11-19 ~00:57; 2026-11-26 "pode colocar na fila"): the first version (Bússola, `build/po-chunked-upload` @ 3c391470) was never pushed and is lost. Rules reused, not repeated: [file-storage](file-storage.md) and [kernel, File storage](../../../backend/crates/shared_kernel/docs/file-storage.md) (types by the bytes, limits, SHA-256, original name, nothing half stored, viewing, export, purge), [app, Middleware](../../../backend/app/docs/middleware.md#layers) (time limits, uploads at once), [finance, Signed contract attached](../../../backend/crates/finance/docs/contract-attachments.md), [finance, Documents](../../../backend/crates/finance/docs/documents.md), [document-attachments](document-attachments.md), [assistant-document-upload](assistant-document-upload.md) (the attach page, ADR 0023), [invoice-import](invoice-import.md).
 
@@ -32,6 +32,9 @@ Options shown to the user (2026-11-18 ~14:00): **sending in parts (chosen)**; a 
 | Q-4 | The member **resumes by selecting the same file again** (the browser can't reopen a file by itself after the page is closed) | 2026-11-18 ~16:50 |
 | — | An upload **opened with no part received expires in 1 hour** | 2026-11-19 ~00:57 |
 | — | At most **100 MB in flight per person** (the sizes of their unfinished uploads, across companies); **to be reviewed with S2 (videos)** | 2026-11-19 ~00:57 |
+| R-1 | The 24 hours count **from the upload's opening**, and the screen shows the deadline ("continue até 27/11 às 14:30") | 2026-11-26 |
+| R-2 | The A1 certificate and payroll's spreadsheet import **stay single requests** (small files, rare use) | 2026-11-26 |
+| R-3 | A route's single-request upload is **removed after 30 days with no single-request use** (S4) | 2026-11-26 |
 | — | Related, not this spec: an oversize body on `POST /documents` answers 422 "O arquivo passa de 20 MB." instead of 400 (F-4), and the upload CORS proof go into the next production head | 2026-11-19 ~00:57 |
 
 ## Slices
@@ -41,7 +44,7 @@ Options shown to the user (2026-11-18 ~14:00): **sending in parts (chosen)**; a 
 | S1 | Documents in parts: a contract's signed copy (`POST /contracts/{id}/attachments`), a partner contract's notes (`POST /partner-contracts/{id}/attachments`), finance documents (`POST /documents`, `POST /documents/{id}/replace`), payroll's accountant PDF (`POST /payroll/runs/{id}/documents`), and the assistant's attach page, which uses the same screens' sending. AC-1 to AC-20 | ready |
 | S2 | Photos and videos of an observation (`POST /observations/{id}/attachments`) in parts (AC-21, AC-22); the 100 MB per person is reviewed here | ready after S1 |
 | S3 | Fiscal files in parts (Q-3): a received note's XML or PDF (`POST /invoices`) and the invoice import's files (`POST /invoice-imports/{id}/files`) (AC-23) | ready after S1 |
-| S4 | The single-request sending of the routes above is retired once the screens use parts and the logs show no single-request use (AC-24) | proposal (Q-3 below) |
+| S4 | The single-request sending of each route above is removed after 30 days with no single-request use on it (R-3, AC-24) | ready after S1 to S3 |
 
 ## User stories
 
@@ -67,7 +70,7 @@ Example: contract "Contrato de venda 004/2026 · Agro Comércio"; file `contrato
 ### Progress, interruption and resume
 
 - **AC-8** While sending, the screen shows the file's progress (percent and "3,5 de 7,0 MB") and lets the member cancel ("Cancelar envio"); canceling discards what was sent and attaches nothing [wording: proposal; final by the designer].
-- **AC-9** Given the connection drops at 60 %, then the screen retries the failed part by itself a few times [number and wait: the Architect's]; if it still fails, it shows "Envio interrompido em 60 %. Tente de novo ou, se fechar a página, escolha o mesmo arquivo em até 24 horas para continuar de onde parou." with "Tentar de novo", and keeps the parts already received.
+- **AC-9** Given the connection drops at 60 %, then the screen retries the failed part by itself a few times [number and wait: the Architect's]; if it still fails, it shows "Envio interrompido em 60 %. Tente de novo ou, se fechar a página, escolha o mesmo arquivo em até 24 horas para continuar de onde parou." with "Tentar de novo", and keeps the parts already received. While an upload is unfinished, the screen shows until when it can be resumed: "Você pode continuar este envio até 27/11 às 14:30." (R-1) [wording: proposal].
 - **AC-10** Given the clerk closes the page (or the computer restarts) at 60 %, when within 24 hours they open the same contract and choose the same file again (Q-4), then the screen recognizes it as the same file, says "Continuando o envio de contrato-004-assinado.pdf de onde parou (60 %).", and sends only the parts that are missing.
 - **AC-11** "The same file" means the same bytes: same size and same content [how it is recognized without sending it again: the Architect's]. A file with the same name but other content, or another file, starts a new upload from zero; the old unfinished one is discarded at its expiry and never mixed with the new one.
 - **AC-12** Resuming is only for the same member, in the same company, on the same record and route; nobody else can see, continue or complete it.
@@ -75,7 +78,7 @@ Example: contract "Contrato de venda 004/2026 · Agro Comércio"; file `contrato
 
 ### Expiry and limits
 
-- **AC-14** An unfinished upload can be resumed for **24 hours** (Q-1) [counted from its opening or from its last part: Q-1 below]; after that its parts are deleted from the storage and it can't be completed.
+- **AC-14** An unfinished upload can be resumed for **24 hours** (Q-1), **counted from its opening** (R-1); after that its parts are deleted from the storage and it can't be completed.
 - **AC-15** An upload opened that received **no part in 1 hour** expires and is cleaned up the same way.
 - **AC-16** Given a person whose unfinished uploads already add up to **100 MB** (declared sizes, in every company they belong to), when they try to open another that passes 100 MB, then it is refused before any part with "Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo." [wording: proposal]; completing, canceling or the expiry frees the room. Reviewed with S2 (videos).
 - **AC-17** The existing limits on uploads at once (per person, per company, and per server, 503 `busy`) keep protecting the server; a part refused as busy is retried by the screen and doesn't lose the upload [how parts count: the Architect's].
@@ -95,26 +98,22 @@ Example: contract "Contrato de venda 004/2026 · Agro Comércio"; file `contrato
 
 - **AC-23** Given a received note's XML or PDF, or an invoice import batch's file (an XML, a PDF or a .zip up to 50 MB), then it goes in parts as AC-1 to AC-19, and everything after completion is the fiscal route's processing, unchanged (parser, checks, duplicates, messages).
 
-### S4 — Retiring the single request (proposal)
+### S4 — Retiring the single request
 
-- **AC-24** Once every screen of a route sends in parts and the logs show no single-request upload on it for an agreed period, that route's single-request sending is removed; until then both work.
+- **AC-24** Once every screen of a route sends in parts and the logs show **no single-request upload on it for 30 days** (R-3), that route's single-request sending is removed; until then both work.
 
 ## Out of scope
 
 - Raising any limit (Q-2): sizes, types, files per record.
 - Pre-signed links or sending straight to the storage.
 - Sending while offline, or resuming without choosing the file again (Q-4).
-- The A1 certificate (`POST /fiscal-profile/certificate`, a few KB) and payroll's spreadsheet import (`POST /payroll/imports`, up to 6 MB): not in a slice; Q-2 below.
+- The A1 certificate (`POST /fiscal-profile/certificate`, a few KB) and payroll's spreadsheet import (`POST /payroll/imports`, up to 6 MB): not in a slice; they stay single requests (R-2).
 - Integration keys and the scale app: their uploads are not files (`POST /tickets` is JSON).
 - Moving `fiscal`'s files from the database to the bucket.
 
 ## Open questions
 
-- **Q-1 — Where the 24 hours start.** (a) From the upload's opening: a fixed deadline the screen can show ("continue até 27/11 às 14:30"); (b) from the last part received: a slow upload that keeps moving never expires midway. **Recommendation: (a)**, simple to explain, and 24 h is far more than the slowest 60 MB upload needs.
-- **Q-2 — The A1 certificate and payroll's spreadsheet import.** (a) Left as single requests (small files, rare use); (b) into S3. **Recommendation: (a)**; revisit if a failure is reported.
-- **Q-3 — S4.** (a) Retire the single request per route after an agreed quiet period (proposal: 30 days); (b) keep both forever. **Recommendation: (a)**: one way to send means one way to test and secure. Not blocking S1.
-
-The original Q-1 to Q-4 of the lost version were decided (table above); the three questions here are new to this rebuild or were the lost version's open defaults the decisions don't name.
+None. The rebuild's three questions were answered on 2026-11-26 as recommended (R-1 to R-3 in Decisions).
 
 ## Notes for the team
 
