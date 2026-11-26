@@ -1,0 +1,200 @@
+# OpenAPI 3.1 fragment for ADR 0029 (chunked and resumable upload, #81), for the backend, MSW and the frontend helper.
+# The four /uploads routes are mounted by app (operationIds app_upload_*). Only a user session with a company opens a session:
+# integration keys and assistant tokens get 403. Sizes in bytes, digests lowercase hex SHA-256, date-times UTC with Z.
+# Synthetic ids. Error texts are provisional (ux-ui-designer).
+# The target routes (POST /documents, POST /documents/{id}/replace, POST /contracts/{id}/attachments,
+# POST /partner-contracts/{id}/attachments, later the others of ADR 0029 D3) gain the multipart text fields upload_id and
+# file_name in place of the file part; see components/schemas/StagedFileFields. Their other fields and answers are unchanged.
+openapi: 3.1.0
+info: { title: ADR 0029 chunked upload (fragment), version: 0.1.0 }
+tags:
+  - { name: app, description: Envio de arquivos em partes }
+paths:
+  /uploads:
+    post:
+      operationId: app_upload_open
+      tags: [app]
+      description: >-
+        Opens a staging session for one file, or returns the live session of the same user, company, purpose, size and
+        sha256 (resume, 200). Checks in order: user session (403 for keys and assistant tokens), shape (422), the
+        purpose's coarse permission (403), resume, opens budget 60 per hour per user (429 too_many_requests), 100 MB in
+        flight per user across companies (429 upload_budget). A session with no part expires in 1 h; after each part,
+        24 h after it.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UploadOpenInput' }
+            example: { purpose: finance_contract_attachment, size_bytes: 7340032, sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
+      responses:
+        '201':
+          description: Session opened.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadSessionData' }
+              example:
+                data: { id: "0c000000-0000-4000-8000-000000000001", purpose: finance_contract_attachment, size_bytes: 7340032, part_size: 1048576, parts_total: 7, received: [], state: open, expires_at: "2026-11-26T15:00:00Z" }
+        '200':
+          description: The live session of the same file (resume); `received` lists the parts already stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadSessionData' }
+              example:
+                data: { id: "0c000000-0000-4000-8000-000000000001", purpose: finance_contract_attachment, size_bytes: 7340032, part_size: 1048576, parts_total: 7, received: [1, 2, 3], state: open, expires_at: "2026-11-27T13:20:00Z" }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422':
+          description: Invalid shape, or a size over the purpose's largest limit (field size_bytes, the limit's text).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "O arquivo passa de 20 MB.", field: size_bytes } }
+        '429':
+          description: too_many_requests (opens budget) or upload_budget (100 MB in flight).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: upload_budget, message: "Você já tem 100 MB em envio. Espere terminar ou cancele um envio." } }
+  /uploads/{id}:
+    get:
+      operationId: app_upload_get
+      tags: [app]
+      description: The session as at opening. Another user's or company's session is 404.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: The session.
+          content: { application/json: { schema: { $ref: '#/components/schemas/UploadSessionData' } } }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: app_upload_cancel
+      tags: [app]
+      description: Cancels an open or complete session (204); already ended is 204; claimed is 409 upload_in_use.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '204': { description: Canceled. }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /uploads/{id}/parts/{n}:
+    put:
+      operationId: app_upload_part_put
+      tags: [app]
+      description: >-
+        Stores part n (1..parts_total), exactly part_size bytes except the last. Part-Sha256 is the part's digest.
+        Part 1 also checks the media type from the bytes against the purpose and the type's limit (422; the session
+        becomes failed). The same part again with the same digest is 200 with nothing written; with another digest 409.
+        The last missing part makes the session complete. Timeout 50 s. Part pool: 32 server, 4 per user, 8 per company,
+        else 503 busy before the body is read.
+      parameters:
+        - { $ref: '#/components/parameters/XCompanyId' }
+        - { $ref: '#/components/parameters/Id' }
+        - { name: n, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 60 } }
+        - { name: Part-Sha256, in: header, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 1048576 }
+      responses:
+        '200':
+          description: Part stored (or already stored with the same digest).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadPartData' }
+              example: { data: { received: [1, 2, 3, 4], state: open, expires_at: "2026-11-27T13:21:00Z" } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          description: The part was already received with another content.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: conflict, message: "Esta parte já foi recebida com outro conteúdo. Selecione o arquivo de novo." } }
+        '410':
+          description: The session is expired, canceled, failed or settled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: upload_expired, message: "O envio expirou. Selecione o arquivo de novo." } }
+        '422':
+          description: Wrong size, number or digest (field part), or part 1's type or the type's limit.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "A foto passa de 10 MB.", field: part } }
+        '503':
+          description: Part pool full.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: busy, message: "Muitos arquivos sendo enviados agora. Tente novamente em instantes." } }
+components:
+  parameters:
+    XCompanyId: { name: X-Company-Id, in: header, required: true, schema: { type: string, format: uuid } }
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error body.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+  schemas:
+    UploadPurpose:
+      type: string
+      description: S1 values; tasks_observation_attachment (S2), fiscal_invoice_import_file and fiscal_invoice (S3) and finance_service_contract_attachment are added with their slices.
+      enum: [finance_document, finance_contract_attachment, finance_partner_contract_attachment]
+    UploadOpenInput:
+      type: object
+      additionalProperties: false
+      required: [purpose, size_bytes, sha256]
+      properties:
+        purpose: { $ref: '#/components/schemas/UploadPurpose' }
+        size_bytes: { type: integer, minimum: 1, maximum: 62914560 }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    UploadSession:
+      type: object
+      required: [id, purpose, size_bytes, part_size, parts_total, received, state, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { $ref: '#/components/schemas/UploadPurpose' }
+        size_bytes: { type: integer }
+        part_size: { type: integer, const: 1048576 }
+        parts_total: { type: integer, minimum: 1, maximum: 60 }
+        received: { type: array, items: { type: integer, minimum: 1 } }
+        state: { type: string, enum: [open, complete, claimed, settled, expired, canceled, failed] }
+        expires_at: { type: string, format: date-time }
+    UploadSessionData:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/UploadSession' } }
+    UploadPartData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [received, state, expires_at]
+          properties:
+            received: { type: array, items: { type: integer } }
+            state: { type: string, enum: [open, complete] }
+            expires_at: { type: string, format: date-time }
+    StagedFileFields:
+      description: >-
+        Multipart text fields a target route takes in place of the file part. Exactly one of file and upload_id (both or
+        neither: 422 invalid, field file). Claim errors: 404 not_found (field upload_id), 422 invalid (another purpose),
+        409 upload_incomplete, 409 upload_in_use, 410 upload_expired, 422 upload_corrupt ("O arquivo chegou incompleto.
+        Selecione o arquivo de novo."). A replay with the same Idempotency-Key is answered before the claim.
+      type: object
+      required: [upload_id, file_name]
+      properties:
+        upload_id: { type: string, format: uuid }
+        file_name: { type: string, maxLength: 255, description: The original file name, the same rules as the file part's name. }
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            field: { type: string }
