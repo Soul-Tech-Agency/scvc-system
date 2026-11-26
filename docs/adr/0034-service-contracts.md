@@ -12,6 +12,7 @@
 - **Delta 9 (2026-11-25, QA [Security] re-check of Delta 8, approved with low notes):** L4 the waiver `CHECK` names as built on `agent/s84f` (D10, D13.8); I1 D14's partner-name call and isolation test.
 - **Delta 10 (2026-11-26, the user's answer on a negative moisture):** a **negative** measured moisture is treated like one above 100: `ticket_moisture_ambiguous`, not billable on the drying line, flagged for correction at the scale (D3). Exactly 0 and exactly 100 are accepted. Rejected: accepting it with the points floored to 0. **For `backend-dev`:** on `agent/s84f` the check is in `backend/crates/finance/src/…/tickets.rs` (around line 95), which today refuses two moisture discounts and a value above 100 on a `per_sack_per_moisture_point` line; it adds `< 0` to the same refusal, with tests for -0.001, 0, 100 and 100.001. **Re-check:** Code Review on D3.
 - **Delta 11 (2026-11-26, as built in S1-F, no decision change):** the period preview's per-request cost is bounded (security L1 on S1-F). It reads at most 5 000 unbilled links, and the weighing lookup goes in batches of 500 ids (D5).
+- **Delta 12 (2026-11-27, S1-A's conflicts with existing rules):** (1) `finance_service_statement_preview` is `full_read`, not `read`: a read by `POST` is `full_read` and listed in `app`'s `READ_BY_POST` and `mcp`'s `PREVIEW_ONLY`, like the other `POST` previews; it is never an assistant tool, and the statement register's enricher reads it and fills `contract_version` and `total` (D9.1). (2) The pt-BR previews of D9 (security I1) are code in `backend/mcp`, owned by S1-A (D9.2, D12). (3) The 422 of link and confirm keeps `TicketErrorBody`, with `ticket_id` optional and `field`, `index` documented (D8.1). The earlier reference to `finance_preview_titles` was wrong: it is an `mcp` tool, not an operation of the file.
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
 **User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), and #84 Q-1..Q-7 (2026-11-25; code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1), recorded in `docs/delivery/decisions.md`. Q-3.1 and Q-9 (later 2026-11-25, Delta 8). None open.
@@ -322,6 +323,15 @@ Every route takes the `Actor`, checks the permission first, filters by `actor.co
 
 **Bounds:** `ticket_ids` is 1..500 on link, preview and confirm (code review CR-12).
 
+### D8.1 The 422 body of link and confirm (Delta 12)
+
+`POST /service-contracts/{id}/tickets` and `POST /service-statements` answer every 422 with the schema `TicketErrorBody`, which therefore covers the ticket refusals and the others (`invalid`, `service_contract_closed`, `category_kind_mismatch`, …). Its `error` (`TicketErrorDetail`) has:
+- `code` and `message`, required;
+- `ticket_id` (uuid), **optional**: present exactly on the per-ticket codes, absent otherwise (never `null`);
+- `field` (string) and `index` (integer), optional, as in `ErrorBody` (an `invalid` names its field; a non-ticket error at a list position names its index).
+
+Rejected: a `oneOf` of `TicketErrorBody` and `ErrorBody` (no discriminator, worse generated client types for the same information); a required `ticket_id` (false for half the answers). The runtime bodies don't change: the per-ticket arm of `ticket_error` still sends `ticket_id`, every other error still goes through the shared `ErrorBody` serialization, which is a subset of this schema.
+
 ## D9. The assistant (#84 Q-4, decided 2026-11-25)
 
 Every operation needs a line in `backend/assistant-operations.txt`. `mcp` reads that same file through `include_str!` (`mcp/src/operations.rs`), so there is no second edit (code review CR-3).
@@ -344,7 +354,7 @@ finance_service_contract_ticket_suggestions read       -        Sugerir tickets 
 finance_service_contract_update             write      -        Atualizar contrato de serviço
 finance_service_statement_get               read       -        Consultar medição
 finance_service_statement_list              read       -        Listar medições
-finance_service_statement_preview           read       -        Simular medição
+finance_service_statement_preview           full_read  -        Simular medição
 finance_service_statement_register          write      -        Gerar medição
 finance_service_statement_reverse           write      soft     Estornar medição
 finance_service_ticket_link_list            read       -        Listar tickets do contrato de serviço
@@ -354,9 +364,34 @@ finance_service_ticket_link_remove          write      physical Desvincular tick
 
 S1-A also:
 - adds `finance_service_contract_attachment_remove` and `finance_service_ticket_link_remove` to the hard-coded set in `the_removals_that_delete_the_row_are_exactly_the_ones_checked_in_the_code`;
-- adds the two read permissions to the `read` scope (D7), not to `NEVER_GRANTED`.
+- adds `finance_service_statement_preview` to `READ_BY_POST` in `app/src/assistant_operations.rs` (Delta 12);
+- leaves the two read permissions to #85's S1-U (D7), never `NEVER_GRANTED`.
 
-Every write goes through the assistant's preview and confirmation, as any `write` line. **The previews show in pt-BR what matters** (security I1): `finance_service_contract_update` (and `_register`) shows "Isenta até" (`waives_withdrawal_fee_until`, dd/mm/aaaa) whenever the waiver is on or changes; `finance_service_statement_register` shows the statement's total in reais, the client and the number of tickets, before confirmation. The statement preview is a `read` (it writes nothing), as `finance_preview_titles` is.
+Every write goes through the assistant's preview and confirmation, as any `write` line. **The previews show in pt-BR what matters** (security I1): `finance_service_contract_update` (and `_register`) shows "Isenta até" (`waives_withdrawal_fee_until`, dd/mm/aaaa) whenever the waiver is on or changes; `finance_service_statement_register` shows the statement's total in reais, the client and the number of tickets, before confirmation. ~~The statement preview is a `read` (it writes nothing), as `finance_preview_titles` is.~~ Replaced by D9.1 (Delta 12).
+
+### D9.1 The statement preview in the assistant (Delta 12)
+
+- **Class `full_read`.** It writes nothing, but it is a `POST`: `app`'s test `a_class_fits_the_method_of_its_operation` takes a read by `POST` only as `full_read` listed in `READ_BY_POST`, as `fiscal_invoice_issue_preview`, `fiscal_invoice_retry_preview` and `inventory_movement_batch_preview`. Its label stays "Simular medição" (`the_note_s_previews_are_full_reads…` requires one).
+- **In `mcp`'s `PREVIEW_ONLY`.** `mcp` offers only `GET` reads as tools; a `POST` read is reached only by an enricher. So the assistant never calls it directly.
+- **The statement register's enricher reads it.** As `fiscal_invoice_issue` reads its preview and adds `document_sha256`, `finance_service_statement_register`'s enricher posts `{service_contract_id, ticket_ids}` (the assistant's values, nothing else) to `/service-statements/preview` and puts the answer's `contract_version` and `total` in the body that is stored for `apply_confirmed`. The assistant sends `service_contract_id`, `ticket_ids` (from `finance_service_ticket_link_list`), `issued_on` and `category_id` only:
+  - `mcp` removes `contract_version` and `total` from this operation's body schema (`properties` and `required`), as it builds the catalog, so `describe_operation` doesn't show them and a body that carries them is refused as an unknown field. One constant names the filled fields per operation (`[("finance_service_statement_register", ["contract_version", "total"])]`), so no other operation changes.
+  - The confirmation is bound to the previewed total: if anything changes before `apply_confirmed`, the API answers 409 `statement_changed` (D5) and the member redoes the preview.
+- Rejected: a `read` class (breaks the method rule every other `POST` preview follows); offering `POST` reads as tools (a new rule for one operation, and the assistant would have to copy a version and a total it can get wrong).
+
+### D9.2 The assistant's pt-BR previews (security I1, Delta 12)
+
+Code in `backend/mcp/src/enrichers.rs` (the three ids join `ENRICHED`), owned by **S1-A** (D12). Texts are provisional until `ux-ui-designer` reviews them; where `frontend/docs/design/screens/finance/service-contract-messages.md` already has a text for a code, use it.
+- **`finance_service_contract_register`:** with `waives_withdrawal_fee` true, the line `Isenta da taxa de retirada até dd/mm/aaaa` (`waives_withdrawal_fee_until`, with `enrichers::date`). Off: no line.
+- **`finance_service_contract_update`:** the waiver after the change is the record (`before`) overlaid with the body's two fields.
+  - on after the change: `Isenta da taxa de retirada até dd/mm/aaaa`, on every update (also one that doesn't touch the waiver), and ` (antes: dd/mm/aaaa)` appended when it was on with another date, or ` (antes: sem isenção)` when it was off;
+  - turned off: `Isenção da taxa de retirada encerrada (antes: isenta até dd/mm/aaaa)`;
+  - off before and after: no line.
+- **`finance_service_statement_register`** (after D9.1's preview read):
+  - 404 from the preview: the tool failure with the API's message, as other enrichers do;
+  - 422 from the preview (`invalid`, `service_contract_closed`): `blocked` with its code and message;
+  - 200 with any `flagged` ticket or a `billable_ticket_ids` set different from the asked `ticket_ids`: not ready (`blocked`, the first flag's code, message `Há tickets que não podem entrar na medição. Tire-os da lista e faça a prévia de novo.`), and one line per flagged ticket: `Ticket <scale_code, else the id>: <text of its code>` (`ticket_not_linkable`: não pode entrar neste contrato; `ticket_not_linked`: não está vinculado a este contrato; `ticket_billed`: já está em outra medição; `ticket_without_moisture`: sem umidade medida; `ticket_moisture_ambiguous`: umidade fora de 0 a 100, corrija na balança);
+  - otherwise the lines `Contrato nº <number>`, `Cliente: <partner_name>`, `Tickets: <n>` and `Total: R$ <x>` (`enrichers::brl` of the preview's `total`), before confirmation. Number and client come from `GET /service-contracts/{id}` of the actor's company; a `null` `partner_name` shows `Cliente: não encontrado`.
+- No weight, moisture or price of a ticket appears in these lines (security I4), only the counts and the total.
 
 ## D10. Migrations outline (for the Database Architect)
 
@@ -467,7 +502,7 @@ Backend, UX and the frontend's MSW start in parallel. One writer per file. `back
 | S1-W | backend-dev A (`Owns: weighing`) | — | **integrated** |
 | S1-K | backend-dev B (`Owns: finance`) | — | **integrated** |
 | S1-F | backend-dev B (`Owns: finance`) | DBA (re-check of Delta 6) | `backend/crates/finance/**` except `docs/`: D1; D3 ports (`TicketDirectory` methods); D4 (number with its sequence, `register` without number, `next-number`, `label`; attachments as third parent, `BODY_LIMIT`); D5; D6 (waiver with its own end date); D7 (audit, export, purge); D8 routes in `service_contracts_router`, reopen included; D10 migrations 1–4 (with `waives_withdrawal_fee_until` in 1); D13.1–D13.10; tests first |
-| S1-A | backend-dev C (Integration) | S1-F (works on its branch, merged into its worktree); #85's S1-U for the scope | `backend/app/**` (`WeighingTicketDirectory` for the two weighing queries, the mount through `company_kind::serving(…, SERVICE_COMPANY_KINDS)`, the permission catalog, `timeout.rs` and `upload_limit.rs` with tests, `app/docs/middleware.md`) (not `assistant_scope.rs`: #85's S1-U adds the two read permissions, D7, code review M3), `openapi.json`, `assistant-operations.txt` (D9's lines as written, with the removals test set), `crates/data_export/docs/contents-and-format.md` |
+| S1-A | backend-dev C (Integration) | S1-F (works on its branch, merged into its worktree); #85's S1-U for the scope | `backend/mcp/src/enrichers.rs`, `backend/mcp/src/catalog.rs` (the filled fields of D9.1), `backend/mcp/src/tests/**` (D9.1, D9.2; Delta 12), the 422 schema of D8.1 in `backend/crates/finance/src/infra/http/service_contract.rs` and its tests (Delta 12, after S1-F's approval, so S1-F no longer writes there), `backend/app/**` (`WeighingTicketDirectory` for the two weighing queries, the mount through `company_kind::serving(…, SERVICE_COMPANY_KINDS)`, the permission catalog, `timeout.rs` and `upload_limit.rs` with tests, `app/docs/middleware.md`) (not `assistant_scope.rs`: #85's S1-U adds the two read permissions, D7, code review M3), `openapi.json`, `assistant-operations.txt` (D9's lines as written, with the removals test set), `crates/data_export/docs/contents-and-format.md` |
 | S1-C | backend-dev B, after S1-F | S1-F's QA-approved revision (branched from it; any later S1-F fix is merged into S1-C before S1-C's review, code review L5) | `backend/crates/finance/src/application/usecases/receiving_capacity.rs`, `backend/crates/finance/src/infra/http/receiving_capacity.rs` (the `service_clients` field), the `open_client_products` read in the service-contract repository trait, its Postgres implementation and its fake (D14); and `backend/openapi.json` once S1-F + S1-A are integrated (S1-A owns it until then) |
 | DevOps | DevOps | S1-A | the reverse proxy's upload body-timeout and min-rate rule for `/service-contracts/*/attachments` (D4); DevOps reports production's `finance.withdrawals` row count before S1-F writes migration 4 (D10) |
 | S2-FE | frontend-dev | UX; MSW from the fragment at once; S1-A for the real API | `frontend/**` |

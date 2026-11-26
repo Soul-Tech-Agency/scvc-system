@@ -221,6 +221,7 @@ paths:
           description: "ticket_not_linkable, ticket_already_linked, service_contract_closed; error.ticket_id names the ticket"
           content:
             application/json:
+              schema: { $ref: '#/components/schemas/TicketErrorBody' }
               example: { error: { code: ticket_already_linked, ticket_id: "0c000000-0000-4000-8000-000000000001", message: "Este ticket já está em outro contrato de serviço." } }
   /service-contracts/{id}/tickets/{ticket_id}:
     delete:
@@ -369,6 +370,7 @@ paths:
           description: "per ticket (error.ticket_id): ticket_not_linkable, ticket_not_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous; service_contract_closed; invalid (category_id, issued_on)"
           content:
             application/json:
+              schema: { $ref: '#/components/schemas/TicketErrorBody' }
               example: { error: { code: ticket_without_moisture, ticket_id: "0c000000-0000-4000-8000-000000000001", message: "O ticket não tem umidade medida." } }
     get:
       operationId: finance_service_statement_list
@@ -420,6 +422,20 @@ components:
     XCompanyId: { name: X-Company-Id, in: header, required: true, schema: { type: string, format: uuid } }
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
   schemas:
+    TicketErrorBody:
+      description: "Every 422 of link and confirm (D8.1, Delta 12). ticket_id only on the per-ticket codes, absent otherwise."
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            ticket_id: { type: string, format: uuid, description: "only on ticket_not_linkable, ticket_not_linked, ticket_already_linked, ticket_billed, ticket_without_moisture, ticket_moisture_ambiguous" }
+            field: { type: string }
+            index: { type: integer, minimum: 0 }
     PageMeta:
       type: object
       required: [page, per_page, total]
