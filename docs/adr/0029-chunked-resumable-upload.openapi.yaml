@@ -1,6 +1,6 @@
 # OpenAPI 3.1 fragment for ADR 0029 (chunked and resumable upload, #81), for the backend, MSW and the frontend helper.
 # The four /uploads routes are mounted by app (operationIds app_upload_*). Only a user session with a company opens a session:
-# integration keys and assistant tokens get 403. Sizes in bytes, digests lowercase hex SHA-256, date-times UTC with Z.
+# integration keys, System and assistant actors get 403 on open, parts and cancel (all four operations closed to the assistant). Sizes in bytes, digests lowercase hex SHA-256, date-times UTC with Z.
 # Synthetic ids. Error texts are provisional (ux-ui-designer). The examples follow session ...0001, opened 2026-11-26T14:00:00Z:
 # expires_at is 15:00 at opening (1 h with no part) and 2026-11-27T14:00:00Z from its first part on (24 h after the opening).
 # The target routes (POST /documents, POST /documents/{id}/replace, POST /contracts/{id}/attachments,
@@ -20,7 +20,7 @@ paths:
         purpose, target, size and sha256 (resume, 200). Checks in order: user session (403 for keys and assistant tokens),
         shape (422), the module's precheck of the target (the route's own 403/404/422 codes and texts, before anything is
         stored), resume, opens budget 60 per hour per user (429 too_many_requests), 100 MB in flight per user across
-        companies (429 upload_budget). A session with no part expires 1 h after opening; the first part sets the expiry to
+        companies, counting every session whose parts are not yet cleaned (429 upload_budget). A session with no part expires 1 h after opening; the first part sets the expiry to
         24 h after the opening, never moved again (shown on the screen).
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
@@ -88,11 +88,14 @@ paths:
       tags: [app]
       description: >-
         Stores part n (1..parts_total), exactly part_size bytes except the last. Part-Sha256 is the part's digest.
+        Checks in order (ADR 0029 D4): user session (403), part pool (503 busy, body unread), the session by id, company
+        and user (else 404), its state (410), n and size (422), part_order (409), a part already stored (200 or 409, nothing
+        written), the body's digest (422), part 1's type and limit in memory before anything is stored.
         Part 1 goes first: it checks the media type from the bytes against the purpose and the type's limit (422; the
         session becomes failed), and until it has passed any other part is 409 part_order with its body unread and
         nothing stored. The same part again with the same digest is 200 with nothing written; with another digest 409
         conflict. On a complete or claimed session every part is a repeat (200 with that state, or 409 conflict); a part
-        never changes a claimed session or its lease. The last missing part makes the session complete. Timeout 50 s. Part pool: 32 server, 4 per user, 8 per company,
+        never changes a claimed session or its lease. A session that ended while the part was in flight is 410 and the part is not kept. The last missing part makes the session complete. Timeout 50 s. Part pool: 32 server, 4 per user, 8 per company,
         else 503 busy before the body is read.
       parameters:
         - { $ref: '#/components/parameters/XCompanyId' }

@@ -54,7 +54,7 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               example: { error: { code: conflict, message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual." } }
         '422':
-          description: Invalid layout; field is the JSON path.
+          description: Invalid layout; field is the JSON path. Also a layout needing more than 48 distinct source calls (field cards).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
@@ -114,8 +114,9 @@ paths:
       operationId: dashboard_catalog
       tags: [dashboard]
       description: >-
-        The metrics the member may read in this company, with the accounts (only with account:read), products (crop null
-        for a non-grain product) and harvests (season null for an untyped harvest) to choose from (ids and names only).
+        The metrics the member may read in this company, with the accounts (only with account:read), products (only with
+        product:read; crop null for a non-grain product) and harvests (only with harvest:read; season null for an untyped
+        harvest) to choose from (ids and names only); a list the member may not read is empty.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       responses:
         '200':
@@ -140,9 +141,10 @@ paths:
       operationId: dashboard_values
       tags: [dashboard]
       description: >-
-        Evaluates every stored card, live. At most 2 evaluations at once per member and per company; waits up to 3 s for a
-        slot, then 503 busy. A card whose leaf the member cannot read is no_permission and carries no value. A failing
-        source makes only its cards failed; the answer is still 200. The current harvest is per crop of the leaf's product.
+        Evaluates every stored card, live, on one read-only snapshot. At most min(4, pool/4) evaluations at once on the
+        server and 2 per member and per company; waits up to 3 s for a slot, then 503 busy. A card whose leaf the member
+        cannot read is no_permission and carries no value. A failing source, or a source not reached within the
+        evaluation's 20 s deadline, makes only its cards failed; the answer is still 200. The current harvest is per crop of the leaf's product.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       responses:
         '200':

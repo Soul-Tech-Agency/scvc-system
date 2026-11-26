@@ -1,6 +1,7 @@
 # ADR 0029: Chunked and resumable upload
 
 **Status:** proposed (2026-11-26). **Rebuilt.** The first ADR 0029 (Prancheta, 2026-11-18/19, accepted at 5cd2cea3 with its DBA and security deltas) was never pushed and is lost. This text rebuilds it from `docs/delivery/decisions.md` (2026-11-18 ~14:00, ~16:50; 2026-11-19 ~00:57), the board rows of 2026-11-18 16:10 to 2026-11-19 01:30, and the code on `port/cameras-service-contracts` @ c418fad7. Where the board names a finding of the lost reviews (Ferrolho N-1, N-2, I-6..I-8; Alicerce N1..N6), the decision that answers it is marked. Everything else is decided again here and needs a new review round (Code Review, QA [Security], Database Architect).
+- **Delta 1 (2026-11-26, review round 1):** the Database Architect's findings H1..H4, M1..M4, L1..L8 and QA [Security]'s L-1..L-3, I-1..I-3 (approved with wording fixes), plus the corrected membership paths of ADR 0030 D8 (security L-4 there). Each fix is marked where it lands ("DBA H1", "security L-2").
 **Spec:** `docs/product/features/chunked-upload.md` (backlog #81), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ 155916ac (#81 unchanged since fb75036a) and the user's answers of 2026-11-26: see "Alignment with the spec".
 **Contract fragment:** [0029-chunked-resumable-upload.openapi.yaml](0029-chunked-resumable-upload.openapi.yaml).
 **Base:** `port/cameras-service-contracts` (production lineage `build/first-round`). **Related:** ADR 0016 (finance documents), ADR 0019 (partner contracts, attachments), ADR 0023 (the `/anexar` page), ADR 0034 (service contract attachments), `crates/shared_kernel/docs/file-storage.md`, `app/docs/middleware.md` items 6 and 11.
@@ -105,34 +106,45 @@ A session is opened for one **purpose** and one **target**. The purpose binds it
 ## D4. The session and its parts
 
 **Open: `POST /uploads`** (operationId `app_upload_open`), JSON `{ purpose, target, size_bytes, sha256 }`. `sha256` is the lowercase hex of the whole file, computed by the browser. Checks, in order:
-1. A **user session** with a company (`Actor` from a login). An integration key or an assistant token gets 403 `forbidden` (spec AC-20). Integration keys have no file uploads, and the assistant has no file channel (ADR 0023).
+1. A **user session** with a company (`Actor` from a login). `CallerKind::Integration`, `CallerKind::System` and an actor with `assistant_connection_id().is_some()` get 403 `forbidden` (spec AC-20; security L-1). Integration keys have no file uploads, and the assistant has no file channel (ADR 0023). The same refusal applies to `PUT …/parts/{n}` and `DELETE /uploads/{id}`, and the four `app_upload_*` operations are `closed` in `backend/assistant-operations.txt` (S1-A).
 2. 422 `invalid` on the shape: unknown `purpose`, `size_bytes` not 1..the purpose's largest limit, `sha256` not 64 hex. A size over the purpose's largest limit answers that limit's text ("O arquivo passa de 20 MB.", field `size_bytes`).
 3. **The module's precheck** (D2, spec AC-2): 403, 404 or 422 with the route's own codes and texts (for example `attachment_limit`, `settlement_reversed`, "O arquivo passa de 20 MB."), before anything is stored. It returns the target's key.
 4. **Resume (Q-4).** A live session (`open`, `complete` or `claimed`) of the same user, company, purpose, target key, `size_bytes` and `sha256` is returned as is, with **200** and the parts it already has. Selecting the same file again on the same record is the resume, and nothing is kept in the browser (spec AC-10, AC-11). Another file, or the same file on another record, opens a new session.
 5. **Opens budget** (Ferrolho N-1): at most **60 new sessions per hour per user**, counted in `upload.sessions` (`sessions_opens_idx`). Over it: 429 `too_many_requests` ("Muitas tentativas. Tente novamente mais tarde."). A resume does not count.
-6. **In flight per person** (decided 2026-11-19): the sum of `size_bytes` of the user's live sessions **in every company**, plus the new one, is at most **100 MB** (104 857 600 bytes). Over it: 429 `upload_budget` ("Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo.", spec AC-16, final wording by the Designer). To be reviewed with the user before S2 ships (spec AC-22).
+6. **In flight per person** (decided 2026-11-19): the sum of `size_bytes` of the user's sessions whose parts are still stored (`cleaned_at IS NULL`: the live ones and the ended ones not yet cleaned, security L-3) **in every company**, plus the new one, is at most **100 MB** (104 857 600 bytes). Over it: 429 `upload_budget` ("Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo.", spec AC-16, final wording by the Designer). To be reviewed with the user before S2 ships (spec AC-22).
 7. **201** `{ id, purpose, size_bytes, part_size: 1048576, parts_total, received: [], state: "open", expires_at }`.
 
-Steps 5 and 6 run in one transaction with the insert, under a per-user advisory lock (`pg_advisory_xact_lock` on the user id), so two tabs cannot both pass the budget.
+Steps 4 to 7 run in **one transaction, in this order** (DBA L2): the per-user advisory lock in the two-key form `pg_advisory_xact_lock(<upload namespace, an int4 constant in `app`>, hashtext(user_id::text))` (DBA L1, security I-1), so two tabs cannot both pass the budget and no other subsystem's lock collides with it; the select of the live session (step 4); the budgets (steps 5 and 6); the insert, `INSERT … ON CONFLICT (user_id, company_id, purpose, target_key, size_bytes, sha256) WHERE state IN ('open', 'complete', 'claimed') DO NOTHING` (the inference repeats the partial index's predicate literally), then the select of the live row. Every time is the database's `now()`: `created_at = now()`, `expires_at = now() + interval '1 hour'`, the opens window `created_at > now() - interval '1 hour'` (DBA L5).
 
 **Send a part: `PUT /uploads/{id}/parts/{n}`** (`app_upload_part_put`), body `application/octet-stream`, header `Part-Sha256` (lowercase hex of the part). `n` is 1..`parts_total`; every part is exactly `part_size` bytes except the last.
-- 404 `not_found` for an unknown session or one of another user or company (the same body: nothing is revealed).
-- 410 `upload_expired` ("O envio expirou. Selecione o arquivo de novo.") for a session that is `expired`, `canceled`, `failed` or `settled`.
-- 422 `invalid` (field `part`) on a wrong size, a wrong `n`, or a body whose SHA-256 differs from `Part-Sha256`; nothing is stored.
-- **Part 1 first, and its media check before any other part is stored.** Part 1 checks the media type from its first bytes (the kernel's reader): a type the purpose does not take answers the kernel's refusal text, and a declared size over that type's limit answers its text ("A foto passa de 10 MB."); either one marks the session `failed`. The type is stored on the session when part 1 passes. Until then (`media_type` empty), **any part other than 1 answers 409 `part_order`** ("Envie a primeira parte antes das outras.") without reading its body, and nothing is stored. The browser sends part 1 alone, waits for its 200, and only then sends the others 2 at a time (D8). So no byte of a file of a refused type is ever stored beyond part 1.
-- A part already received with the same digest: **200**, nothing written (a retry after a lost answer). With another digest: 409 `conflict` ("Esta parte já foi recebida com outro conteúdo. Selecione o arquivo de novo.").
-- **A session that is `complete` or `claimed`** has every part, so a part sent to it is always a repeat: the same digest answers 200 with the session's state (`complete` or `claimed`) and writes nothing; another digest answers 409 `conflict`. A part never changes the state of a `claimed` session, nor its lease.
-- The part is written to the storage at `upload/{company_id}/{session_id}.{n}` (one object per part, `check_key`-safe), then its row is inserted. The row is the truth: an object without a row is an orphan the sweep deletes (D7).
-- The last missing part moves the session to `complete`.
+
+**Checks, in this order** (security L-2), each answering before the next runs:
+1. **The caller:** a user session with a company, as the open's step 1 (403 for an integration key, `System` and the assistant).
+2. **The part pool** (D6): 503 `busy` without reading the body.
+3. **The session**, loaded by `(id, company_id, user_id)`: none is 404 `not_found` (an unknown id, another user's, another company's: the same body, nothing revealed).
+4. **Its state:** `expired`, `canceled`, `failed` or `settled` is 410 `upload_expired` ("O envio expirou. Selecione o arquivo de novo.").
+5. **`n` and the size:** `n` outside 1..`parts_total`, or a `Content-Length` other than the part's size, is 422 `invalid` (field `part`); nothing is read or stored.
+6. **Part 1 first:** while `media_type` is empty, any part other than 1 is 409 `part_order` ("Envie a primeira parte antes das outras.") without reading its body.
+7. **A part already received** (DBA M1): its row is read first. The same `Part-Sha256` answers **200** with the session's state and writes nothing (a retry after a lost answer, or a repeat on a `complete` or `claimed` session); another digest is 409 `conflict` ("Esta parte já foi recebida com outro conteúdo. Selecione o arquivo de novo."). A part never changes the state of a `claimed` session, nor its lease.
+8. **The body** is read into memory (at most 1 MiB) and its SHA-256 compared with `Part-Sha256`: a difference is 422 `invalid` (field `part`), nothing stored.
+9. **Part 1's media check, in memory, before any `put`** (security I-2): the media type from its first bytes (the kernel's reader); a type the purpose does not take answers the kernel's refusal text, and a declared size over that type's limit answers its text ("A foto passa de 10 MB."). Either one marks the session `failed` and stores nothing. The browser sends part 1 alone, waits for its 200, and only then sends the others 2 at a time (D8). So no byte of a file of a refused type is ever stored.
+
+Then the part is **written to the storage** at `upload/{company_id}/{session_id}.{n}` (one object per part, `check_key`-safe), and recorded in **one transaction** (DBA H4):
+1. `SELECT … FROM upload.sessions WHERE id = $1 AND company_id = $2 AND user_id = $3 FOR NO KEY UPDATE`;
+2. recheck: the session is still live (`open`, `complete` or `claimed`) and `expires_at > now()`. If it ended or expired while the part was in flight, the transaction rolls back, the object just written is deleted, and the answer is 410 `upload_expired`;
+3. `INSERT INTO upload.parts … ON CONFLICT (session_id, number) DO NOTHING`. A conflict means a concurrent request stored the same part: the same digest answers 200; another digest (two contents raced for one key, so the object may hold either) marks the session `failed` and answers 409 `conflict`;
+4. one `UPDATE upload.sessions` that, for part 1, sets `media_type` and `expires_at = created_at + interval '24 hours'`, and moves `open` to `complete` when `(SELECT count(*) FROM upload.parts WHERE session_id = $1) = parts_total`.
+
+If the commit fails, the object is deleted. The row is the truth: an object without a row is an orphan the sweep deletes (D7).
 - **200** `{ received: [n…], state, expires_at }`, `state` one of `open`, `complete`, `claimed`.
 
 **Read: `GET /uploads/{id}`** (`app_upload_get`): the same body as the open's answer, for a page that kept the id (optional; the resume of Q-4 does not need it).
 
-**Cancel: `DELETE /uploads/{id}`** (`app_upload_cancel`): `open` or `complete` → `canceled`, 204; `claimed` → 409 `upload_in_use`; already ended → 204. The sweep deletes the parts.
+**Cancel: `DELETE /uploads/{id}`** (`app_upload_cancel`), checked in the parts' order (security L-2): the caller (403 for an integration key, `System` and the assistant), the session by `(id, company_id, user_id)` (else 404), then its state: `open` or `complete` → `canceled` with `ended_at = now()`, 204; `claimed` → 409 `upload_in_use`; already ended → 204. The sweep deletes the parts.
 
 **Expiry** (Alicerce N1). Decided: 1 h with no part (2026-11-19), and **24 h from the opening, shown on the screen** (2026-11-26, spec Q-1 (a)).
-- `expires_at` is `created_at + 1 h` at opening.
-- The first part moves it to `created_at + 24 h`. It never moves again, so the screen can show the deadline ("continue até 27/11 às 14:30").
+- `expires_at` is `now() + 1 h` at opening (the database's clock, DBA L5).
+- Part 1, when accepted, moves it to `created_at + 24 h` in the part's transaction (step 4 above). It never moves again, so the screen can show the deadline ("continue até 27/11 às 14:30").
 - A `claimed` session does not expire while its lease holds. A lease that runs out after `expires_at` ends the session at the next sweep.
 
 ## D5. Using a staged file: claim, then settle or release
@@ -154,9 +166,9 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 
 **The lease is 15 minutes**, longer than the target route's longest timeout (10 minutes, D5 Timeouts), so a lease never runs out while the route that holds it is still running: a second claim cannot win while the first copy is in progress.
 
-**The stream** reads the parts in order from the storage and checks, while reading, that the total size and the SHA-256 match the session. A mismatch ends the stream with 422 `upload_corrupt` ("Não foi possível conferir o arquivo. Envie de novo.", spec AC-5) and marks the session `failed`; the module's guard deletes what it stored.
+**The stream** reads the parts in order from the storage and checks, while reading, that the total size and the SHA-256 match the session. A mismatch ends the stream with 422 `upload_corrupt` ("Não foi possível conferir o arquivo. Envie de novo.", spec AC-5) and marks the session `failed` (lease cleared, `ended_at` set, D10); the module's guard deletes what it stored.
 
-**`settle`**: `UPDATE … SET state = 'settled', settled_at = now(), ended_at = now(), lease_id = NULL WHERE id = $1 AND lease_id = $2`. **`release`**: back to `complete`, lease cleared, same `lease_id` condition. A settle that fails (database down after the module's commit) is logged and left: the lease runs out, the session goes back to `complete`, and it expires 24 h after its opening. A second use of it is harmless: `POST /documents` replays from its `Idempotency-Key`, and the contract attachments answer 200 with the existing attachment for the same bytes.
+**`settle`**: `UPDATE … SET state = 'settled', settled_at = now(), ended_at = now(), lease_id = NULL, leased_until = NULL WHERE id = $1 AND lease_id = $2`. **`release`**: back to `complete`, `lease_id` and `leased_until` cleared, same `lease_id` condition. Every transition is in D10's table (DBA M2). A settle that fails (database down after the module's commit) is logged and left: the lease runs out, the session goes back to `complete`, and it expires 24 h after its opening. A second use of it is harmless: `POST /documents` replays from its `Idempotency-Key`, and the contract attachments answer 200 with the existing attachment for the same bytes.
 
 **Checks again at the claim** (spec AC-6). The route's own checks run again in step 1 and inside its transaction, as today: a permission lost, a record removed, or a limit reached by another member's upload after the opening answers the route's usual message, and `release` leaves the parts for the 24 h.
 
@@ -169,15 +181,17 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 - Each part is held in memory (at most 1 MiB) while its digest is checked and it is written. **Part pool** (Ferrolho N-2): at most **32 parts in flight across the server, 4 per user, 8 per company**; beyond any of them, 503 `busy` ("Muitos arquivos sendo enviados agora. Tente novamente em instantes.") without reading the body, before the rate limit, as item 11 of the middleware does. It is a third set of counts in `upload_limit.rs`, not the media slots.
 - The browser sends **part 1 alone first** (D4), then **at most 2 parts at a time** per file and at most 2 files at a time (the page's existing rule for `POST /documents`).
 - **Part timeout:** `PUT /uploads/{id}/parts/{n}` gets its own **50 s** (under the proxy's 60 s) in `timeout.rs`; the other three routes keep the default 30 s. The target route keeps its upload timeout.
-- **Pool log line** (Ferrolho N-2, I-7): every 5 minutes, one `INFO` line "upload part pool" with the peak in flight, the number of `busy` answers, parts received, sessions opened, settled, expired and failed in the window. No path, id, name or digest. The pool sizes are re-rated at S4 from these lines. The same line counts the target routes called with a `file` part per route; it is the evidence for S4's 30 days without use. Because the current frontend sends every file of an enabled route in parts (D8), this count measures only old clients (a page loaded before the release, or a tool outside the frontend).
+- **Pool log line** (Ferrolho N-2, I-7): every 5 minutes, one `INFO` line "upload part pool" with the peak in flight, the number of `busy` answers, parts received, sessions opened, settled, expired and failed in the window, and the **staged bytes** at the time of the line (the sum of `size_bytes` with `cleaned_at IS NULL`, security L-3). No path, id, name or digest. The pool sizes are re-rated at S4 from these lines. The same line counts the target routes called with a `file` part per route; it is the evidence for S4's 30 days without use. Because the current frontend sends every file of an enabled route in parts (D8), this count measures only old clients (a page loaded before the release, or a tool outside the frontend).
 
 ## D7. The sweep job and cleanup
 
-`app/src/jobs/upload_sessions.rs`, every 5 minutes, under the jobs' advisory lock, in batches of 200:
-1. **Leases run out:** `claimed` with `leased_until < now()` → `complete`.
-2. **Expiry:** `open` or `complete` with `expires_at < now()` → `expired`, `ended_at = now()`.
-3. **Cleanup** (Alicerce N3): for each ended session with `cleaned_at IS NULL`, delete its part objects (one `delete` per part row, then the `parts_total` keys once more for orphans written before their row), then set `cleaned_at`. A storage error leaves `cleaned_at` empty for the next run.
-4. **Forget:** sessions with `cleaned_at` older than 7 days are deleted (their parts cascade). Nothing in a session is business data; 7 days keep the opens budget and the log windows honest.
+`app/src/jobs/upload_sessions.rs`, every 5 minutes, under the jobs' advisory lock, in batches of 200. Each step is one statement of the form (DBA M3)
+`UPDATE upload.sessions s SET … FROM (SELECT id FROM upload.sessions WHERE <predicate> ORDER BY <index column> LIMIT 200 FOR UPDATE SKIP LOCKED) b WHERE s.id = b.id AND <predicate>`,
+the predicate repeated literally in both places, so a row changed by a request between the select and the update is left alone and the partial indexes are used:
+1. **Leases run out:** `state = 'claimed' AND leased_until < now()` → `complete`, `lease_id` and `leased_until` cleared (`sessions_leases_idx`).
+2. **Expiry:** `state IN ('open', 'complete') AND expires_at < now()` → `expired`, `ended_at = now()` (`sessions_due_idx`).
+3. **Cleanup** (Alicerce N3): ended sessions with `cleaned_at IS NULL` **and `ended_at < now() - interval '2 minutes'`** (DBA H4: longer than the 50 s part timeout, so a part in flight when its session ended has finished and deleted its own object, D4): delete the part objects (one `delete` per part row, then the `parts_total` keys once more for orphans written before their row), then set `cleaned_at` (`sessions_cleanup_idx`). A storage error leaves `cleaned_at` empty for the next run.
+4. **Forget:** `DELETE` of the sessions with `cleaned_at < now() - interval '7 days'` (their parts cascade), in batches of 200 through `sessions_forget_idx` (DBA L4). Nothing in a session is business data; 7 days keep the opens budget and the log windows honest.
 
 ## D8. The frontend
 
@@ -195,17 +209,20 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 - **No personal data in the session:** no file name, no content beyond the parts. The original name goes to the target route in `file_name`, as the file part's name does today.
 - **Logs:** route template, status, sizes and durations; never the digest, the id in a path (the route template only), or any body.
 - **Audit:** no `ActionPerformed` for opening, parts or cancel (file transport, like the bucket writes). The module's existing records (`finance.document.create`, `finance.contract_attachment.create`, …) cover the business action, unchanged. Each request is still recorded as `RequestHandled` by the audit layer.
-- **Abuse bounds:** 60 opens per hour, 100 MB in flight per person, 1 h for a session with no part, 24 h from the opening, the part pool, and the module's precheck at opening.
-- **A member removed from the company** (spec AC-19): the session can no longer be used, because every route and `claim` need that member's `Actor` in the company. **`app` subscribes to `MemberRemoved`** (`{ company_id, user_id, removed_at }`, created by ADR 0030 S1-K and published by `party` in ADR 0030 S1-P on **every** path that ends a membership: a manager's removal, leaving, staff termination through `EmployeeTerminated`, the user removing their own account, and the purges, ADR 0030 D8) and marks that member's live sessions in that company `canceled`, idempotently through its inbox; the sweep deletes the parts (D7). This step is **gated on ADR 0030's S1-K** (the event type) and needs S1-P to receive anything. **If 0029 S1 ships before 0030 S1-K/S1-P**, the interim gap is explicit: a removed member's live sessions are unusable at once (no `Actor`) but their parts stay in the storage until the session expires, **at most 24 h after its opening** (1 h with no part), and they count against nobody's budget but that member's. The subscriber is then added in the first change after 0030 S1-K is integrated (slice S1-M, D12).
-- **Purge:** a company's purge deletes `upload/{company_id}/` with `delete_prefix` and its sessions; a user's purge marks that user's live sessions `canceled` (the sweep deletes the parts). Both are steps in `app`'s purge, before the module steps. The export does not include sessions.
+- **Abuse bounds:** 60 opens per hour, 100 MB in flight per person (counted until the parts are cleaned, security L-3), 1 h for a session with no part, 24 h from the opening, the part pool, and the module's precheck at opening. There is no per-company ceiling in S1; one is considered with S2's videos (security L-3). **For DevOps:** the worst-case bucket use of staged parts is about the number of active users × 100 MiB, held up to 24 h plus the sweep's delay (DBA note).
+- **A member removed from the company** (spec AC-19): the session can no longer be used, because every route and `claim` need that member's `Actor` in the company. **`app` subscribes to `MemberRemoved`** (`{ company_id, user_id, removed_at }`, created by ADR 0030 S1-K and published by `party` in ADR 0030 S1-P on **every** path that ends a membership; today these are member remove (a manager's removal, or the member leaving), member purge, the user removing their own account, and user purge, all persisted by the `Company` aggregate's save, ADR 0030 D8; the rule binds any future path, a staff termination included) and marks that member's live sessions in that company **created at or before `removed_at`** (DBA M4: a member added back and opening a new session keeps it) `canceled`, with `ended_at` (and the lease cleared for a `claimed` one), idempotently through `upload.inbox` (DBA H3); the sweep deletes the parts (D7). This step is **gated on ADR 0030's S1-K** (the event type) and needs S1-P to receive anything. **If 0029 S1 ships before 0030 S1-K/S1-P**, the interim gap is explicit: a removed member's live sessions are unusable at once (no `Actor`) but their parts stay in the storage until the session expires, **at most 24 h after its opening** (1 h with no part), and they count against nobody's budget but that member's. The subscriber is then added in the first change after 0030 S1-K is integrated (slice S1-M, D12).
+- **Purge** (DBA L6, security I-3): a company's purge first deletes `upload/{company_id}/` with `delete_prefix`, **then** its session rows (a failure between the two leaves rows the next run deletes, never objects without rows). A user's purge marks that user's live sessions `canceled` (the sweep deletes their parts) and deletes that user's ended sessions whose parts are already cleaned; the rows left hold only ids, sizes and digests, no name or content, and the forget step (D7) deletes them 7 days after their cleanup. `app/docs/jobs.md` states this. Both are steps in `app`'s purge, before the module steps. The export does not include sessions.
 - **Dependencies:** none new.
 
 ## D10. Migrations outline (for the Database Architect)
 
-In `app`'s migrations (`backend/app/migrations/`), new schema only; nothing in production changes.
+In `app`'s migrations, new schema only; nothing in production changes. One migration, **`backend/app/migrations/2026112xHHMMSS_create_upload_sessions.{up,down}.sql`** (timestamp at build time, after `20261014193222_create_outbox_events`).
+
+- **The schema** (DBA H1): `"upload"` is added to `backend/app/sqlx.toml`'s `create-schemas` (beside `"outbox"`), as every module does; the migration has **no `CREATE SCHEMA`**. The down migration drops the three tables only (only before production has used them; after that, forward only, `backend/docs/production-data.md`).
+- **Every migration of this ADR starts with `SET LOCAL lock_timeout = '5s';`** (DBA H2): this one, and S2's and S3's purpose widenings.
 
 ```sql
-CREATE SCHEMA upload;
+SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE upload.sessions (
     id UUID PRIMARY KEY,
@@ -217,7 +234,7 @@ CREATE TABLE upload.sessions (
     sha256 BYTEA NOT NULL CONSTRAINT sessions_sha256_length CHECK (octet_length(sha256) = 32),
     part_size INTEGER NOT NULL CONSTRAINT sessions_part_size CHECK (part_size = 1048576),
     parts_total INTEGER NOT NULL CONSTRAINT sessions_parts_total CHECK (parts_total BETWEEN 1 AND 60),
-    media_type TEXT NULL,
+    media_type TEXT NULL CONSTRAINT sessions_media_type_known CHECK (media_type IN ('image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime', 'video/webm', 'application/pdf', 'application/xml', 'application/zip')),
     state TEXT NOT NULL CONSTRAINT sessions_state_known CHECK (state IN ('open', 'complete', 'claimed', 'settled', 'expired', 'canceled', 'failed')),
     lease_id UUID NULL,
     leased_until TIMESTAMPTZ NULL,
@@ -226,33 +243,60 @@ CREATE TABLE upload.sessions (
     settled_at TIMESTAMPTZ NULL,
     ended_at TIMESTAMPTZ NULL,
     cleaned_at TIMESTAMPTZ NULL,
+    CONSTRAINT sessions_parts_total_from_size CHECK (parts_total = (size_bytes + part_size - 1) / part_size),
+    CONSTRAINT sessions_media_type_when_staged CHECK (state NOT IN ('complete', 'claimed', 'settled') OR media_type IS NOT NULL),
     CONSTRAINT sessions_lease_when_claimed CHECK ((state = 'claimed') = (lease_id IS NOT NULL AND leased_until IS NOT NULL)),
     CONSTRAINT sessions_ended_when_final CHECK ((state IN ('settled', 'expired', 'canceled', 'failed')) = (ended_at IS NOT NULL))
 );
 
 CREATE TABLE upload.parts (
     session_id UUID NOT NULL REFERENCES upload.sessions (id) ON DELETE CASCADE,
-    number INTEGER NOT NULL CONSTRAINT parts_number_positive CHECK (number >= 1),
+    number INTEGER NOT NULL CONSTRAINT parts_number_range CHECK (number BETWEEN 1 AND 60),
     size_bytes INTEGER NOT NULL CONSTRAINT parts_size_range CHECK (size_bytes BETWEEN 1 AND 1048576),
     sha256 BYTEA NOT NULL CONSTRAINT parts_sha256_length CHECK (octet_length(sha256) = 32),
     received_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (session_id, number)
 );
 
+CREATE TABLE upload.inbox (
+    event_id UUID NOT NULL,
+    subscriber TEXT NOT NULL,
+    processed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (event_id, subscriber)
+);
+
 CREATE INDEX sessions_opens_idx ON upload.sessions (user_id, created_at);
 CREATE UNIQUE INDEX sessions_live_file_key ON upload.sessions (user_id, company_id, purpose, target_key, size_bytes, sha256)
     WHERE state IN ('open', 'complete', 'claimed');
 CREATE INDEX sessions_in_flight_idx ON upload.sessions (user_id) INCLUDE (size_bytes)
-    WHERE state IN ('open', 'complete', 'claimed');
+    WHERE cleaned_at IS NULL;
 CREATE INDEX sessions_due_idx ON upload.sessions (expires_at) WHERE state IN ('open', 'complete');
 CREATE INDEX sessions_leases_idx ON upload.sessions (leased_until) WHERE state = 'claimed';
 CREATE INDEX sessions_cleanup_idx ON upload.sessions (ended_at) WHERE ended_at IS NOT NULL AND cleaned_at IS NULL;
+CREATE INDEX sessions_forget_idx ON upload.sessions (cleaned_at) WHERE cleaned_at IS NOT NULL;
 CREATE INDEX sessions_company_idx ON upload.sessions (company_id);
 ```
 
-- `sessions_live_file_key` makes the resume race-free: a second open of the same file inserts nothing and reads the live row (`ON CONFLICT DO NOTHING`, then select).
-- Each slice that adds a purpose widens `sessions_purpose_known` in its own migration (drop and add the named `CHECK`, wider only), and raises nothing else: 60 parts already cover the 60 MB video.
-- Down migrations drop the schema (only before production has used it; after that, forward only, `backend/docs/production-data.md`).
+**State transitions** (DBA M2), the only ones allowed; every query that moves a session names its source states in its `WHERE`:
+
+| From | To | By | Also sets |
+|---|---|---|---|
+| `open` | `complete` | the last part (D4) | — |
+| `open` | `failed` | part 1 refused, or two digests raced for a part (D4) | `ended_at` |
+| `open`, `complete` | `canceled` | `DELETE /uploads/{id}`, `MemberRemoved`, user purge | `ended_at` |
+| `open`, `complete` | `expired` | the sweep (D7 step 2) | `ended_at` |
+| `complete` (or `claimed` with a lease run out) | `claimed` | `claim` (D5) | `lease_id`, `leased_until` |
+| `claimed` | `complete` | `release`, or the sweep when the lease runs out (D7 step 1) | `lease_id`, `leased_until` cleared |
+| `claimed` | `settled` | `settle` | `settled_at`, `ended_at`; lease cleared |
+| `claimed` | `failed` | the stream's size or digest mismatch (D5) | `ended_at`; lease cleared |
+| `claimed` | `canceled` | `MemberRemoved`, user purge | `ended_at`; lease cleared |
+
+Every move out of `claimed` clears `lease_id` and `leased_until`; every move into a final state sets `ended_at` (both enforced by the two `CHECK`s above).
+
+- `sessions_live_file_key` makes the resume race-free: a second open of the same file inserts nothing and reads the live row (D4: the `ON CONFLICT` inference repeats the index's predicate).
+- `sessions_in_flight_idx` covers the 100 MB budget, which counts every session whose parts are not cleaned (security L-3).
+- `upload.inbox` is the standard inbox (as `audit.inbox`) for `app`'s `MemberRemoved` subscriber (DBA H3). It is created here, in S1-A, even when S1-M comes later.
+- **Each slice that adds a purpose** widens `sessions_purpose_known` in its own migration, under `SET LOCAL lock_timeout = '5s'`, in **one statement** (DBA L7): `ALTER TABLE upload.sessions DROP CONSTRAINT sessions_purpose_known, ADD CONSTRAINT sessions_purpose_known CHECK (purpose IN (…))`, wider only. Nothing else is raised: 60 parts already cover the 60 MB video.
 
 ## D11. F-4, recorded as built
 
@@ -268,13 +312,13 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 | DBA | Database Architect | this ADR | review of D10 and the queries of D4, D5 and D7 |
 | UX | ux-ui-designer | S0 | the texts of D4, D5 and D8; the dialog's resume row and the interrupted message |
 | S1-K | backend-dev (Integration, kernel) | DBA | `backend/crates/shared_kernel/src/storage/**` (`StagedUploads`, `StagedFile`, `StagedClaim`, `UploadPrecheck`, `UploadTargetKey`, `UploadPurpose`, `InMemoryStagedUploads`), `crates/shared_kernel/docs/file-storage.md` |
-| S1-A | backend-dev (Integration, app) | S1-K | `backend/app/**`: migrations (D10), `gateways/staged_uploads.rs`, `router/uploads.rs`, `jobs/upload_sessions.rs`, `upload_limit.rs` and `timeout.rs` with tests (D6), the purge steps (D9), `app/docs/middleware.md`, `app/docs/jobs.md`; `backend/openapi.json` |
+| S1-A | backend-dev (Integration, app) | S1-K | `backend/app/**`: `sqlx.toml` (`"upload"` in `create-schemas`), the migration of D10 (with `upload.inbox`), `gateways/staged_uploads.rs`, `router/uploads.rs`, `jobs/upload_sessions.rs`, `upload_limit.rs` and `timeout.rs` with tests (D6), the purge steps (D9), `app/docs/middleware.md`, `app/docs/jobs.md`; `backend/openapi.json`; `backend/assistant-operations.txt` (the four `app_upload_*` operations `closed`, security L-1) |
 | S1-F | backend-dev (`Owns: finance`) | S1-K (works against the fake); integrates with S1-A | `backend/crates/finance/**`: the `upload_id` + `file_name` fields on `POST /documents`, `POST /documents/{id}/replace`, `POST /contracts/{id}/attachments`, `POST /partner-contracts/{id}/attachments` (and the service contract route once ADR 0034 S1-F is integrated); the `UploadPrecheck` of each finance purpose (D2), and claim, settle and release (D5); tests for each route on the staged path, the precheck agreeing with the route's own checks, the replay order and the 422 of D11 |
 | S1-P | backend-dev (`Owns: payroll`) | S1-K; integrates with S1-A | `backend/crates/payroll/**`: `payroll_run_document` (its precheck with Folha, the `upload_id` + `file_name` fields on `POST /payroll/runs/{id}/documents`, claim, settle and release, and the body collected up to its limit); tests as S1-F |
 | S1-M | backend-dev (Integration, app) | S1-A, and ADR 0030 S1-K integrated (S1-P for real events) | `backend/app/**`: the `MemberRemoved` subscriber that cancels the member's live sessions in the company (D9), with its test (a replayed event changes nothing). Part of S1-A when ADR 0030 S1-K is already integrated |
 | S1-FE | frontend-dev (Integration) | UX; MSW from the fragment at once; S1-A for the real API | `frontend/src/lib/api/chunked-upload.ts`, `frontend/src/lib/api/upload.ts`, the finance upload dialogs and `/anexar` (D8) |
 | DevOps | DevOps | S1-A deployed | confirm the proxy's 60 s read timeout is back to normal for every route but the held uploads; report the pool log lines after a week |
-| S2 | backend-dev (`Owns: tasks`) + frontend-dev | S1 released | `tasks_observation_attachment` (purpose, its `CHECK` migration in `app`, the route's fields); review of the 100 MB in flight with the videos |
+| S2 | backend-dev (`Owns: tasks`) + frontend-dev | S1 released | `tasks_observation_attachment` (purpose, its `CHECK` migration in `app` as D10 says, the route's fields); review of the 100 MB in flight with the videos, and of a per-company ceiling (security L-3) |
 | S3 | backend-dev (`Owns: fiscal`) + frontend-dev | S1 released | `fiscal_invoice_import_file`, `fiscal_invoice` (decided Q-3: the third stage) |
 | S4 | backend-dev per module + frontend-dev | S1–S3 in production, and **30 days with no single-request use** of a route in the pool log lines (decided 2026-11-26; from S1 on the frontend sends every file of an enabled route in parts, D8, so the count is only old clients) | per route: remove the `file` part (only `upload_id` remains; the old shape answers 422), and the frontend's single-request branch for that route; `POST /documents/xml-preview` is not touched; re-rate the part pool and the opens budget from the log lines (D6) |
 
@@ -285,7 +329,7 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 ## Validation expectations
 
 - **shared_kernel:** the purpose table (types, limits), the fake's claim/settle/release rules.
-- **app:** each check of D4 in order (403 for keys and assistant tokens, the module's precheck refusals passed through, resume returns 200 with the parts only for the same target, the expiry moving once at the first part, the opens budget, the in-flight budget across companies, the advisory lock with two concurrent opens); parts (wrong size, wrong digest, repeated part same and other digest, part 1 type and size, a part other than 1 before part 1 passed is 409 `part_order` with nothing stored, a part on a `complete` or `claimed` session, the last part completes); claim's CAS (two concurrent claims: one wins, the other 409; another target key is 422), the 15-minute lease, lease expiry, settle and release with a stale `lease_id` change nothing; the stream's size and digest check; the sweep's four steps and orphan objects; the pool's 503 before the body; the 50 s timeout; isolation (D9); the purge steps; the `MemberRemoved` subscriber (S1-M); a Postgres test for `sessions_live_file_key` under two concurrent opens.
+- **app:** each check of D4 in order (403 for integration keys, `System` and assistant actors on open, parts and cancel, the module's precheck refusals passed through, resume returns 200 with the parts only for the same target, the expiry moving once at the first part, the opens budget, the in-flight budget across companies, the advisory lock with two concurrent opens); parts (wrong size, wrong digest, repeated part same and other digest, part 1 type and size, a part other than 1 before part 1 passed is 409 `part_order` with nothing stored, a part on a `complete` or `claimed` session, the last part completes); claim's CAS (two concurrent claims: one wins, the other 409; another target key is 422), the 15-minute lease, lease expiry, settle and release with a stale `lease_id` change nothing; the stream's size and digest check; the sweep's four steps and orphan objects; the pool's 503 before the body; the 50 s timeout; isolation (D9), with another user's and another company's session id on parts, cancel, read and claim (security L-2); a session ended while its part was in flight (the object is deleted, 410); a part race with two digests (`failed`); the in-flight budget counting ended sessions not yet cleaned; the sweep's `SKIP LOCKED` batches and the 2-minute cleanup delay; each transition of D10 and the `CHECK`s; the purge steps (the company's objects before its rows; a purged user's cleaned rows deleted); the `MemberRemoved` subscriber (S1-M: only sessions created at or before `removed_at`, a replayed event changes nothing); a Postgres test for `sessions_live_file_key` under two concurrent opens.
 - **finance:** each route with `upload_id` (created, an NF-e XML staged in one part on `POST /documents` and `/replace`, the replay with the same key after settle, both or neither of `file`/`upload_id`, 409/410 passed through, `upload_corrupt` leaves nothing stored), the release on a failed check after claim, the 422 of D11.
 - **frontend:** the hash, part 1 sent alone before the others, the resume from the received parts, the retries and `busy`, every file of an enabled route in parts (a small file and an XML as one part; xml-preview stays one request), the explicit company header, the interrupted message.
 - **E2E:** a 7 MB PDF on a contract with the network throttled so that one request would pass 60 s; an interrupted upload resumed by selecting the same file.
@@ -294,7 +338,7 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 
 - No upload request body is larger than 1 MiB; the proxy's read timeout stops mattering for uploads.
 - One protocol for every module, with the module's rules untouched.
-- A staged file is written twice (the parts, then the module's key) and read once; the parts live at most 24 h after the last one, then are deleted.
+- A staged file is written twice (the parts, then the module's key) and read once; the parts live at most 24 h from the session's opening (1 h when no part arrives), plus the sweep's delay, then are deleted (DBA L8).
 - Four routes, one table pair, one job and one gateway more in `app`.
 
 ## Alignment with the spec
@@ -308,7 +352,7 @@ Aligned with the PO's rebuilt spec (`origin/agent/w198` @ 155916ac (#81 unchange
 - **S4 retires the single request after 30 days without use** (spec Q-3 (a), decided 2026-11-26): D8 and D12.
 - **Service contract attachments are in S1** (decided 2026-11-26), once ADR 0034 S1-F is integrated: D3 purpose `finance_service_contract_attachment`, slice S1-F.
 - **The texts of AC-5 and AC-16** are used as written: D4 and D5.
-- **A removed member's sessions** (AC-19): D9, through ADR 0030's `MemberRemoved` (S1-M), published on every membership end, staff termination and account removal included; until it ships, the 24 h expiry is the stated interim gap.
+- **A removed member's sessions** (AC-19): D9, through ADR 0030's `MemberRemoved` (S1-M), published on every path that ends a membership (today: member remove or leave, member purge, user remove, user purge; binding on any future path, a staff termination included); until it ships, the 24 h expiry is the stated interim gap.
 - **Defaults this ADR sets where the spec defers to the Architect:** parts of 1 MiB; 3 retries per part after 1 s, 3 s and 9 s; the part pool of 32/4/8; 60 opens per hour. The spec's AC-17 says the existing upload slots keep protecting the server. Parts count in a pool of their own (D6), and the target route with `upload_id` still takes its media slot.
 - **For the PO, to add to the spec:** AC-5 says the file becomes the attachment "when its last part arrives". Here the browser makes **one more call after the last part**: the target route with `upload_id` and `file_name` (D1, D5). The member sees no difference, but the spec's notes (or AC-5) should name that extra call to the target route.
 - **For the PO:** AC-18's mention of the bucket's lifecycle rule for incomplete S3 multipart uploads is **not relevant**: this ADR uses no S3 multipart upload (D1). The PO may drop it.
