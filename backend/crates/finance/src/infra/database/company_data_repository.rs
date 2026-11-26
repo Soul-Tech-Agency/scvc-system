@@ -74,8 +74,6 @@ const PURGE_ORDER: [&str; 59] = [
     "DELETE FROM finance.contracts WHERE company_id = $1",
     "DELETE FROM finance.partner_contract_attachments WHERE company_id = $1",
     "DELETE FROM finance.withdrawals WHERE company_id = $1",
-    // ADR 0034 D7: the service contracts' six tables, after the withdrawals that name them and
-    // before the categories their statements use.
     "DELETE FROM finance.service_statement_items WHERE company_id = $1",
     "DELETE FROM finance.service_ticket_links WHERE company_id = $1",
     "DELETE FROM finance.service_statements WHERE company_id = $1",

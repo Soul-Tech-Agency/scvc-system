@@ -10,6 +10,8 @@ use crate::application::usecases::service_contract::{closed, find_contract, serv
 use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::value_objects::calendar::{end_of, start_of};
 
+pub const PERIOD_LINKS_LIMIT: usize = 5_000;
+
 pub struct PreviewServiceStatementRequest {
     pub service_contract_id: Uuid,
     pub ticket_ids: Option<Vec<Uuid>>,
@@ -48,11 +50,13 @@ impl PreviewServiceStatementUseCase {
         from: NaiveDate,
         until: NaiveDate,
     ) -> Result<(Vec<Uuid>, bool), UseCaseError> {
-        let links = self
+        let mut links = self
             .repositories
             .service_contracts
-            .first_links(company_id, contract_id, false, usize::MAX)
+            .first_links(company_id, contract_id, false, PERIOD_LINKS_LIMIT + 1)
             .await?;
+        let more_links = links.len() > PERIOD_LINKS_LIMIT;
+        links.truncate(PERIOD_LINKS_LIMIT);
         let ids: Vec<Uuid> = links.iter().map(|link| link.ticket_id()).collect();
         let tickets = service_tickets(&self.ports, company_id, &ids).await?;
         let (start, end) = (start_of(from), end_of(until));
@@ -62,7 +66,7 @@ impl PreviewServiceStatementUseCase {
             .map(|ticket| (ticket.second_weighing_at, ticket.id))
             .collect();
         weighed.sort();
-        let truncated = weighed.len() > MAX_TICKETS;
+        let truncated = more_links || weighed.len() > MAX_TICKETS;
         weighed.truncate(MAX_TICKETS);
         Ok((weighed.into_iter().map(|(_, id)| id).collect(), truncated))
     }
@@ -130,6 +134,7 @@ mod tests {
     };
     use crate::application::usecases::service_contract::tickets::Refusal;
     use crate::application::usecases::service_statement::fixtures::confirmed;
+    use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
 
     fn usecase(kit: &Kit) -> PreviewServiceStatementUseCase {
         PreviewServiceStatementUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -332,6 +337,45 @@ mod tests {
                 .service_calls()
                 .iter()
                 .all(|batch| *batch <= 500)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_period_reads_at_most_5000_links_and_says_there_may_be_more() {
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let start: chrono::DateTime<Utc> = "2026-11-02T12:00:00Z".parse().unwrap();
+        let first = ticket_at(&kit, start, &["18"]);
+        linked(&kit, &contract, &first);
+        kit.store.seed(|state| {
+            for _ in 0..PERIOD_LINKS_LIMIT {
+                state.service_links.push(ServiceTicketLink::new(
+                    kit.company_id,
+                    contract.id(),
+                    Uuid::now_v7(),
+                ));
+            }
+        });
+
+        let preview = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                PreviewServiceStatementRequest {
+                    service_contract_id: contract.id(),
+                    ticket_ids: None,
+                    from: Some(date("2026-11-01")),
+                    until: Some(date("2026-11-30")),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(preview.computed.billable, vec![first.id]);
+        assert!(preview.truncated);
+        assert_eq!(
+            kit.tickets.service_calls().iter().sum::<usize>(),
+            PERIOD_LINKS_LIMIT + 1
         );
     }
 

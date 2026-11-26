@@ -95,7 +95,9 @@ pub fn of_the_client(contract: &ServiceContract, ticket: &ServiceTicketInfo) -> 
 pub fn moisture(ticket: &ServiceTicketInfo) -> Result<Decimal, Refusal> {
     match ticket.moisture_values.as_slice() {
         [] => Err(Refusal::WithoutMoisture),
-        [value] if *value > Decimal::ONE_HUNDRED => Err(Refusal::MoistureAmbiguous),
+        [value] if *value < Decimal::ZERO || *value > Decimal::ONE_HUNDRED => {
+            Err(Refusal::MoistureAmbiguous)
+        }
         [value] => Ok(*value),
         _ => Err(Refusal::MoistureAmbiguous),
     }
@@ -199,6 +201,20 @@ mod tests {
             moisture(&ticket(&["18", "17"])),
             Err(Refusal::MoistureAmbiguous)
         );
+        assert_eq!(
+            moisture(&ticket(&["100.001"])),
+            Err(Refusal::MoistureAmbiguous)
+        );
+    }
+
+    #[test]
+    fn a_moisture_from_0_to_100_is_accepted_and_outside_it_is_ambiguous() {
+        assert_eq!(
+            moisture(&ticket(&["-0.001"])),
+            Err(Refusal::MoistureAmbiguous)
+        );
+        assert_eq!(moisture(&ticket(&["0"])), Ok(Decimal::ZERO));
+        assert_eq!(moisture(&ticket(&["100"])), Ok(Decimal::ONE_HUNDRED));
         assert_eq!(
             moisture(&ticket(&["100.001"])),
             Err(Refusal::MoistureAmbiguous)

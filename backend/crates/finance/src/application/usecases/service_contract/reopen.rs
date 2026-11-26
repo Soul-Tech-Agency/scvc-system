@@ -1,7 +1,8 @@
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{ServiceContractView, UPDATE, audited, check_version, find_contract, view_one};
+use super::{ServiceContractView, UPDATE, audited, check_version, find_contract, named, view_one};
+use crate::application::repositories::traits::service_contract_repository::CONTRACT_VERSION;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Labels, Ports, Repositories};
 
@@ -45,11 +46,32 @@ impl ReopenServiceContractUseCase {
             &contract,
         ));
         changes.service.contracts.push(Stored::Changed(contract));
-        self.repositories.unit_of_work.commit(changes).await?;
+        if let Err(error) = self.repositories.unit_of_work.commit(changes).await {
+            return Err(explain(&self.repositories, actor.company_id(), request.id, error).await);
+        }
         let saved = find_contract(&self.repositories, actor.company_id(), request.id).await?;
         let (data, labels) =
             view_one(&self.repositories, &self.ports, actor.company_id(), saved).await?;
         Ok(ReopenServiceContractResponse { data, labels })
+    }
+}
+
+async fn explain(
+    repositories: &Repositories,
+    company_id: Uuid,
+    id: Uuid,
+    error: RepositoryError,
+) -> UseCaseError {
+    if !named(&error, CONTRACT_VERSION) {
+        return error.into();
+    }
+    match repositories.service_contracts.find(company_id, id).await {
+        Ok(None) => UseCaseError::NotFound("service_contract"),
+        Ok(Some(mut current)) => match current.reopen() {
+            Err(refused) => refused.into(),
+            Ok(()) => error.into(),
+        },
+        Err(found) => found.into(),
     }
 }
 
@@ -60,7 +82,9 @@ mod tests {
     use crate::application::usecases::service_contract::close::{
         CloseServiceContractRequest, CloseServiceContractUseCase,
     };
-    use crate::application::usecases::service_contract::fixtures::{code_of, registered, stored};
+    use crate::application::usecases::service_contract::fixtures::{
+        code, code_of, registered, stored,
+    };
 
     fn usecase(kit: &Kit) -> ReopenServiceContractUseCase {
         ReopenServiceContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -182,6 +206,44 @@ mod tests {
             "not_found:service_contract"
         );
         assert!(stored(&kit, open.id()).is_open());
+    }
+
+    fn lost_race() -> RepositoryError {
+        RepositoryError::Conflict(CONTRACT_VERSION.to_string())
+    }
+
+    #[tokio::test]
+    async fn a_lost_race_answers_from_the_contract_as_it_is_now() {
+        let kit = Kit::new();
+        let contract = closed(&kit).await;
+        let company_id = kit.owner().company_id();
+
+        assert_eq!(
+            code(&explain(&kit.repositories, company_id, contract.id(), lost_race()).await),
+            "conflict"
+        );
+        kit.store.seed(|state| {
+            for stored in &mut state.service_contracts {
+                if stored.id() == contract.id() {
+                    stored.reopen().unwrap();
+                }
+            }
+        });
+        assert_eq!(
+            code(&explain(&kit.repositories, company_id, contract.id(), lost_race()).await),
+            "service_contract_open"
+        );
+        kit.store.seed(|state| {
+            for stored in &mut state.service_contracts {
+                if stored.id() == contract.id() {
+                    stored.remove();
+                }
+            }
+        });
+        assert_eq!(
+            code(&explain(&kit.repositories, company_id, contract.id(), lost_race()).await),
+            "not_found:service_contract"
+        );
     }
 
     #[tokio::test]
