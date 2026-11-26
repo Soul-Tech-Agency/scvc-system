@@ -16,7 +16,7 @@ paths:
   /printable-forms/templates:
     get:
       operationId: printable_forms_template_list
-      description: R sees published templates not archived; M sees all and may filter by status.
+      description: R sees published templates not archived; M sees all and may filter by status. Ordered by name ascending, case and accents ignored, then id (Amendment 1).
       parameters:
         - { name: status, in: query, schema: { enum: [draft, published, archived] } }
         - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "ignoring case and accents (named search: anonymized in RequestHandled)" }
@@ -159,10 +159,15 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: printable_forms_template_reactivate
-      description: M. Keeps its numbering. 409 template_name_in_use when an active template took the name; the screen offers "Renomear modelo" (U-b (a)).
+      description: M. Keeps its numbering. 409 template_name_in_use when an active template took the name, with conflicting_template_id; the screen offers "Renomear modelo" for either (U-b (a), Amendment 1).
       responses:
         "200": { description: Reactivated }
-        "409": { $ref: '#/components/responses/NameInUse' }
+        "409":
+          description: "`template_name_in_use` with the active template holding the name"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: template_name_in_use, message: "Já existe um modelo com este nome.", field: name, conflicting_template_id: 0193a000-0000-7000-8000-000000000011 } }
   /printable-forms/templates/{id}/copy:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -490,7 +495,7 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorBody' }
-          example: { error: { code: render_busy, message: "A prévia está ocupada. Tente de novo em instantes." } }
+          example: { error: { code: render_busy, message: "O sistema está ocupado. Tente de novo em instantes." } }
     InvalidOrArchived:
       description: "`invalid` (with field or details) or `template_archived`"
       content:
@@ -525,6 +530,7 @@ components:
             details: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
             block: { type: string, description: "template_overflow: the first block that doesn't fit" }
             excess_mm: { type: string }
+            conflicting_template_id: { type: string, format: uuid, description: "template_name_in_use: the active template that holds the name (Amendment 1)" }
     PathMessage:
       type: object
       required: [path, message]
@@ -627,7 +633,7 @@ components:
       required: [id, label, type]
       properties:
         id: { type: string, description: "f_ + 8 base32 chars, stable across versions" }
-        label: { type: string }
+        label: { type: string, description: "may be empty in a draft (incompleteness, refused at publish; Amendment 1)" }
         caption: { type: [string, "null"] }
         type: { enum: [text, number, quantity, date, time, time_range, choice, system_list] }
         required: { type: boolean, default: false, description: "Obrigatório para emitir (Q-PO-14 (a)). On a table column (Q-PO-19 (a)): every filled row must have it; the table may be empty." }
@@ -643,7 +649,7 @@ components:
         list: { enum: [fields, current_employees, inputs], description: system_list }
         free_text: { type: boolean, default: true, description: system_list }
         width: { type: integer, minimum: 1, description: "table column, in parts; maximum in TemplateLimits" }
-        computed: { type: [object, "null"], properties: { fn: { const: multiply }, source: { type: string }, factor: { type: string } }, description: table column }
+        computed: { type: [object, "null"], properties: { fn: { const: multiply }, source: { type: string }, factor: { type: string } }, description: "table column; a computed quantity column's units are its source column's (AC-20, Amendment 1)" }
         overridable: { type: boolean, default: true }
     RefValue:
       type: object
@@ -677,7 +683,10 @@ components:
         fits: { type: boolean }
         excess_mm: { type: [string, "null"] }
         first_block_not_fitting: { type: [string, "null"] }
-        blocks: { type: array, items: { type: object, properties: { id: { type: string }, top_mm: { type: string }, bottom_mm: { type: string } } } }
+        blocks:
+          type: array
+          description: every block of the definition, in order; mm from the top edge of the A4 page, one decimal; bottom_mm above 297 = past the page (Amendment 1)
+          items: { type: object, required: [id, top_mm, bottom_mm], properties: { id: { type: string }, top_mm: { type: string, example: "12.7" }, bottom_mm: { type: string, example: "31.0" } } }
         details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "shape warnings and fixed lists whose options don't fit one line (refused at publish)" }
     FillPreview:
       type: object
@@ -688,7 +697,10 @@ components:
         overflow: { type: array, items: { type: [string, "null"] } }
         computed:
           type: object
-          additionalProperties: { type: object, properties: { amount: { type: string }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L" } } }
+          description: "keyed by value path values.<table_id>.<row>.<column_id> (row 0-based among the filled rows sent), as overflow and invalid; overridden cells are not here (Amendment 1)"
+          propertyNames: { pattern: '^values\.b_[a-z2-7]{8}\.[0-9]+\.f_[a-z2-7]{8}$' }
+          additionalProperties: { type: object, required: [amount, unit, text], properties: { amount: { type: [string, "null"] }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L" } } }
+          example: { values.b_t1.0.f_lbomba: { amount: "1", unit: L, text: "1 L" } }
         invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
     IssueBody:
       type: object
