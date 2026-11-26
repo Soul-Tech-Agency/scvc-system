@@ -1,14 +1,15 @@
-# ADR 0035 revision 2 (2026-11-26, proposed): printable forms built by users (block templates), issue and reprint.
+# ADR 0035 revision 3 (2026-11-26, proposed): printable forms built by users (block templates), issue and reprint,
+# and the company's default logo (party, D14). Limits are not repeated here: the screens read GET /printable-forms/limits.
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
 # Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm? } }. Session users only; integration keys 403.
 # Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
 openapi: 3.1.0
-info: { title: ADR 0035 printable forms fragment (rev 2), version: "0035.2" }
+info: { title: ADR 0035 printable forms fragment (rev 3), version: "0035.3" }
 paths:
   /printable-forms/limits:
     get:
       operationId: printable_forms_limits
-      description: The template limits (Q-PO-10), one constant table in the backend. Any of M, I, R.
+      description: The template limits (Q-PO-10, approved initial values), TemplateLimits::CURRENT in the backend; may change without a new ADR. Any of M, I, R.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateLimits' } } } }
   /printable-forms/templates:
@@ -33,7 +34,7 @@ paths:
                   per_page: { type: integer }
     post:
       operationId: printable_forms_template_create
-      description: M. Creates a template with draft 1 holding one header (title = name).
+      description: "M. Creates a template with draft 1 holding one header (title = name, logo = { source: company })."
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 60 } } } } }
@@ -134,7 +135,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: printable_forms_template_copy
-      description: M (Q-PO-13 (a)). New template "{nome} (cópia)", draft 1 copied from the newest published (or the draft if never published), own numbering.
+      description: M ("Copiar modelo", Q-PO-13 (a)). New template "{nome} (cópia)", draft 1 copied from the newest published (or the draft if never published), header logo as it was, own numbering from Nº 0001.
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
         "409": { $ref: '#/components/responses/NameInUse' }
@@ -163,7 +164,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
       operationId: printable_forms_template_blank
-      description: R. Newest published version blank, "Nº ____"; not stored, no number, not audited.
+      description: R. Newest published version blank, "Nº ____", logo resolved now; not stored, no number, not audited.
       responses:
         "200":
           description: PDF
@@ -175,7 +176,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
       - { name: field_id, in: path, required: true, schema: { type: string } }
       - { name: q, in: query, schema: { type: string, maxLength: 60 }, description: ignoring case and accents }
-      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 20, default: 20 } }
+      - { name: limit, in: query, schema: { type: integer, minimum: 1 }, description: "up to the search limit of TemplateLimits (20 initially)" }
     get:
       operationId: printable_forms_template_options
       description: I. Options of a system_list field or column of the newest published version; only id and label.
@@ -207,7 +208,7 @@ paths:
   /printable-forms/logos:
     post:
       operationId: printable_forms_logo_upload
-      description: M (Q-PO-9 (a)). One PNG or JPEG up to 1 MB, at most 4096 x 4096 px; immutable.
+      description: M. A template's own logo (overrides the company's, Q-PO-9). One PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is; immutable.
       requestBody:
         required: true
         content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } } }
@@ -230,8 +231,8 @@ paths:
     post:
       operationId: printable_forms_issued_create
       description: >-
-        I. Validates and resolves the values, computes the computed cells, takes the template's next number in the transaction,
-        renders, stores the PDF, records the form. Gap-free; a repeated request_id answers 200 with the form already issued.
+        I. Validates and resolves the values, computes the computed cells, resolves the logo (company's, template's or none),
+        takes the template's next number in the transaction, renders, stores the PDF, records the form. Gap-free; a repeated request_id answers 200 with the form already issued.
       requestBody:
         required: true
         content:
@@ -331,6 +332,35 @@ paths:
         "422":
           description: "`template_archived`"
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+  /company/logo:
+    get:
+      operationId: party_company_logo_get
+      description: party (D14). Any member of the active company. The company's default logo; 404 when it has none.
+      responses:
+        "200":
+          description: Image, inline, nosniff
+          headers: { ETag: { schema: { type: string }, description: the logo's sha256 } }
+          content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: party_company_logo_set
+      description: >-
+        party (D14). Owner or company:update (Q-A3, recommended answer; changes with the user's answer). Sets or replaces the company's
+        default logo: one PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is. Reaches every page rendered afterwards from a
+        version whose header logo is { source: company }; never an issued form. Integration keys 403.
+      requestBody:
+        required: true
+        content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: '#/components/schemas/CompanyLogo' } } } }
+        "403": { description: "`forbidden`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+        "422": { $ref: '#/components/responses/Invalid' }
+    delete:
+      operationId: party_company_logo_remove
+      description: party (D14). Same permission as put. Templates using the company logo print without one afterwards.
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: '#/components/responses/NotFound' }
 components:
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -380,7 +410,7 @@ components:
       properties: { path: { type: string, example: blocks.b_t1.columns.f_lbomba.computed }, message: { type: string } }
     TemplateLimits:
       type: object
-      description: Q-PO-10 values (recommended); one constant table in the backend.
+      description: Q-PO-10 values approved as initial values (2026-11-26); TemplateLimits::CURRENT, changeable without a new ADR. The example is today's table.
       example:
         fields: 40
         blocks: 30
@@ -423,6 +453,21 @@ components:
       type: object
       required: [number, definition, layout_revision]
       properties: { number: { type: integer }, definition: { $ref: '#/components/schemas/Definition' }, layout_revision: { type: integer } }
+    CompanyLogo:
+      type: object
+      description: "party (D14). Also carried as logo (or null) by GET /company and each item of GET /companies."
+      required: [media_type, width_px, height_px, updated_at]
+      properties:
+        media_type: { enum: [image/png, image/jpeg] }
+        width_px: { type: integer }
+        height_px: { type: integer }
+        updated_at: { type: string, format: date-time }
+    HeaderLogo:
+      description: "D2. company = the company's default logo, resolved at render (none if the company has none); template = the template's own immutable logo; none = Sem logotipo."
+      oneOf:
+        - { type: object, required: [source], properties: { source: { const: company } }, additionalProperties: false }
+        - { type: object, required: [source, logo_id], properties: { source: { const: template }, logo_id: { type: string, format: uuid } }, additionalProperties: false }
+        - { type: object, required: [source], properties: { source: { const: none } }, additionalProperties: false }
     DraftBody:
       type: object
       required: [number, definition, row_version, updated_at]
@@ -437,14 +482,14 @@ components:
       required: [format, blocks]
       properties:
         format: { const: 1 }
-        blocks: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/Block' } }
+        blocks: { type: array, items: { $ref: '#/components/schemas/Block' }, description: count limited by TemplateLimits }
     Block:
       type: object
       required: [id, kind]
       properties:
         id: { type: string, description: "b_ + 8 base32 chars" }
         kind: { enum: [header, field_row, section_title, static_note, table, text_box, signatures] }
-        logo_id: { type: [string, "null"], format: uuid, description: header }
+        logo: { $ref: '#/components/schemas/HeaderLogo', description: header }
         title: { type: string, description: header }
         subtitle: { type: [string, "null"], description: header }
         columns: { description: "field_row: 1|2|3; table: the column fields", oneOf: [{ type: integer, minimum: 1, maximum: 3 }, { type: array, items: { $ref: '#/components/schemas/Field' } }] }
@@ -452,9 +497,9 @@ components:
         text: { type: string, description: section_title, static_note }
         side_note: { type: [string, "null"], description: section_title }
         style: { enum: [normal, small_italic], description: static_note }
-        rows: { type: integer, minimum: 1, maximum: 30, description: table }
+        rows: { type: integer, minimum: 1, description: "table; maximum in TemplateLimits" }
         field: { $ref: '#/components/schemas/Field', description: text_box }
-        lines: { description: "text_box: 2..20; signatures: the lines", oneOf: [{ type: integer }, { type: array, maxItems: 4, items: { type: object, required: [label], properties: { label: { type: string }, caption: { type: [string, "null"] } } } }] }
+        lines: { description: "text_box: line count (range in TemplateLimits); signatures: 1..4 lines", oneOf: [{ type: integer }, { type: array, minItems: 1, maxItems: 4, items: { type: object, required: [label], properties: { label: { type: string }, caption: { type: [string, "null"] } } } }] }
     Field:
       type: object
       required: [id, label, type]
@@ -463,7 +508,7 @@ components:
         label: { type: string }
         caption: { type: [string, "null"] }
         type: { enum: [text, number, quantity, date, time, time_range, choice, system_list] }
-        required: { type: boolean, default: false }
+        required: { type: boolean, default: false, description: "Obrigatório para emitir (Q-PO-14 (a))" }
         clear_on_duplicate: { type: boolean, description: "default true for date/time, false otherwise" }
         max_chars: { type: integer }
         decimals: { type: integer, minimum: 0, maximum: 3 }
@@ -472,10 +517,10 @@ components:
         max: { type: string }
         suffix: { type: [string, "null"], description: number }
         units: { type: array, items: { enum: [ml, L, g, kg, un] }, description: quantity; the first is the default }
-        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: choice }
+        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "choice; all printed with boxes, the chosen one with an X in blue (Q-PO-11 (a))" }
         list: { enum: [fields, current_employees, inputs], description: system_list }
         free_text: { type: boolean, default: true, description: system_list }
-        width: { type: integer, minimum: 1, maximum: 6, description: table column }
+        width: { type: integer, minimum: 1, description: "table column, in parts; maximum in TemplateLimits" }
         computed: { type: [object, "null"], properties: { fn: { const: multiply }, source: { type: string }, factor: { type: string } }, description: table column }
         overridable: { type: boolean, default: true }
     RefValue:
@@ -493,9 +538,10 @@ components:
       additionalProperties: true
     BuilderPreview:
       type: object
-      required: [svg, fits, blocks, details]
+      required: [svg, fits, blocks, details, company_logo]
       properties:
         svg: { type: string, description: "show as an image (no scripts)" }
+        company_logo: { type: boolean, description: "false: the company has no logo, so a header with source company prints without one" }
         fits: { type: boolean }
         excess_mm: { type: [string, "null"] }
         first_block_not_fitting: { type: [string, "null"] }
@@ -534,7 +580,7 @@ components:
         issued_at: { type: string, format: date-time }
         issued_by_name: { type: [string, "null"] }
         duplicated_from_id: { type: [string, "null"], format: uuid }
-        duplicated_from_number_text: { type: [string, "null"], example: "Nº 0003" }
+        duplicated_from_number_text: { type: [string, "null"], example: "Nº 0003", description: "the screens show \"Duplicado da Nº {n}\" (Q-PO-5 (a))" }
     IssuedForm:
       allOf:
         - { $ref: '#/components/schemas/IssuedFormRow' }
