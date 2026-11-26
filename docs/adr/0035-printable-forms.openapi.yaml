@@ -140,18 +140,18 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
-                overflow: { value: { error: { code: template_overflow, message: "O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar.", block: b_t1, excess_mm: "12.4" } } }
+                overflow: { value: { error: { code: template_overflow, message: "O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar.", block: b_tabprodx, excess_mm: "12.4" } } }
                 invalid:
                   value:
                     error:
                       code: invalid
                       message: "O modelo tem blocos incompletos."
                       details:
-                        - { path: blocks.b_t1.columns.f_lbomba.computed, message: "Escolha uma coluna de número e um campo de número do cabeçalho." }
-                        - { path: blocks.b_r3.cells.f_tipo.options, message: "A lista precisa de pelo menos 2 opções." }
-                        - { path: blocks.b_r4.cells.f_clima.options, message: "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." }
-                        - { path: blocks.b_t1.columns.f_bico.options, message: "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." }
-                        - { path: blocks.b_hdr.logo, message: "Logotipo não encontrado. Envie o logotipo de novo." }
+                        - { path: blocks.b_tabprodx.columns.f_lbombaxx.computed, message: "Escolha uma coluna de número e um campo de número do cabeçalho." }
+                        - { path: blocks.b_rowtipo2.cells.f_tipoxxxx.options, message: "A lista precisa de pelo menos 2 opções." }
+                        - { path: blocks.b_rowclima.cells.f_climaxxx.options, message: "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." }
+                        - { path: blocks.b_tabprodx.columns.f_bicoxxxx.options, message: "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." }
+                        - { path: blocks.b_header22.logo, message: "Logotipo não encontrado. Envie o logotipo de novo." }
   /printable-forms/templates/{id}/archive:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post: { operationId: printable_forms_template_archive, description: M, responses: { "200": { description: Archived } } }
@@ -332,15 +332,15 @@ paths:
               template_version: 1
               duplicated_from_id: null
               values:
-                f_talhao: { id: 0193a000-0000-7000-8000-000000000201, label: A }
-                f_trat: { id: null, label: Jeferson }
-                f_qb: "10"
-                f_manha: { from: "06:00", to: "10:00" }
-                f_tarde: { from: "15:00", to: "19:00" }
-                b_t1:
-                  - { f_prod: { id: 0193a000-0000-7000-8000-000000000101, label: Disperse }, f_lalq: { amount: "100", unit: ml }, f_lbomba: null }
-                  - { f_prod: { id: null, label: "Ubifol Zn + Multimicros" }, f_lalq: { amount: "600", unit: g }, f_lbomba: null }
-                  - { f_prod: { id: null, label: "Miravis Pro" }, f_lalq: { amount: "1.7", unit: L }, f_lbomba: { amount: "18", unit: L, overridden: true } }
+                f_talhaoxx: { id: 0193a000-0000-7000-8000-000000000201, label: A }
+                f_tratorix: { id: null, label: Jeferson }
+                f_qbombaxx: "10"
+                f_manhaxxx: { from: "06:00", to: "10:00" }
+                f_tardexxx: { from: "15:00", to: "19:00" }
+                b_tabprodx:
+                  - { f_produtox: { id: 0193a000-0000-7000-8000-000000000101, label: Disperse }, f_lalqxxxx: { amount: "100", unit: ml }, f_lbombaxx: null }
+                  - { f_produtox: { id: null, label: "Ubifol Zn + Multimicros" }, f_lalqxxxx: { amount: "600", unit: g }, f_lbombaxx: null }
+                  - { f_produtox: { id: null, label: "Miravis Pro" }, f_lalqxxxx: { amount: "1.7", unit: L }, f_lbombaxx: { amount: "18", unit: L, overridden: true } }
       responses:
         "201": { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
         "200": { description: Already issued with this request_id, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
@@ -360,10 +360,10 @@ paths:
                     error:
                       code: invalid
                       message: "Corrija os campos marcados."
-                      field: values.b_t1.1.f_lalq
+                      field: values.b_tabprodx.1.f_lalqxxxx
                       details:
-                        - { path: values.b_t1.1.f_lalq, message: "Preencha L. ALQ na linha 2." }
-                overflow: { value: { error: { code: form_overflow, message: "O formulário não cabe em uma página. Encurte os campos marcados.", fields: [values.b_t1.1.f_prod] } } }
+                        - { path: values.b_tabprodx.1.f_lalqxxxx, message: "Preencha L. ALQ na linha 2." }
+                overflow: { value: { error: { code: form_overflow, message: "O formulário não cabe em uma página. Encurte os campos marcados.", fields: [values.b_tabprodx.1.f_produtox] } } }
                 archived: { value: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para preencher ou duplicar." } } }
     get:
       operationId: printable_forms_issued_list
@@ -534,7 +534,7 @@ components:
     PathMessage:
       type: object
       required: [path, message]
-      properties: { path: { type: string, example: blocks.b_t1.columns.f_lbomba.computed }, message: { type: string } }
+      properties: { path: { type: string, example: blocks.b_tabprodx.columns.f_lbombaxx.computed }, message: { type: string } }
     TemplateLimits:
       type: object
       description: Q-PO-10 values approved as initial values (2026-11-26); TemplateLimits::CURRENT, changeable without a new ADR. The example is today's table.
@@ -700,7 +700,7 @@ components:
           description: "keyed by value path values.<table_id>.<row>.<column_id> (row 0-based among the filled rows sent), as overflow and invalid; overridden cells are not here (Amendment 1)"
           propertyNames: { pattern: '^values\.b_[a-z2-7]{8}\.[0-9]+\.f_[a-z2-7]{8}$' }
           additionalProperties: { type: object, required: [amount, unit, text], properties: { amount: { type: [string, "null"] }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L" } } }
-          example: { values.b_t1.0.f_lbomba: { amount: "1", unit: L, text: "1 L" } }
+          example: { values.b_tabprodx.0.f_lbombaxx: { amount: "1", unit: L, text: "1 L" } }
         invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
     IssueBody:
       type: object
