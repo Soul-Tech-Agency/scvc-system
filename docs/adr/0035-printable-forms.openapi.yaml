@@ -1,11 +1,11 @@
-# ADR 0035 revision 5 (2026-11-26, proposed; U-a and U-b pending): printable forms built by users (block templates), issue and reprint,
+# ADR 0035 revision 6 (2026-11-26, proposed; U-a and U-b pending): printable forms built by users (block templates), issue and reprint,
 # and the company's default logo (party, D14). Limits are not repeated here: the screens read GET /printable-forms/limits.
 # Every route: session users only; assistants and integration keys 403 (D12). Body limit 256 KB on JSON writes and previews (413).
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
 # Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm? } } (kernel UseCaseError::Detailed, D12).
 # Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
 openapi: 3.1.0
-info: { title: ADR 0035 printable forms fragment (rev 5), version: "0035.5" }
+info: { title: ADR 0035 printable forms fragment (rev 6), version: "0035.6" }
 paths:
   /printable-forms/limits:
     get:
@@ -47,8 +47,8 @@ paths:
     post:
       operationId: printable_forms_template_preview
       description: >-
-        M. Builder preview of an unsaved definition, blank, "Nº ____". Limits and safety rules (characters, ids, a logo of another
-        company) are a hard 422 before any compile (D4); incompleteness comes back as warnings in details (a list without options,
+        M. Builder preview of an unsaved definition, blank, "Nº ____". Limits and safety rules (characters, ids, an unknown logo_id or
+        one of another company) are a hard 422 before any compile (D4); incompleteness comes back as warnings in details (a list without options,
         a computed column without source, options that don't fit one line, a page over A4). One preview at a time per user; per-user budget (429).
       requestBody:
         required: true
@@ -263,6 +263,7 @@ paths:
         I. Validates and resolves the values, computes the computed cells, resolves the logo (company's, template's or none),
         takes the render slot (up to 10 s, else 503), then in the transaction rechecks the template, takes the next number,
         renders, stores the PDF, records the form (D12). Gap-free; a repeated request_id answers 200 with the form already issued.
+        A wait on the counter past lock_timeout answers 503 busy (nothing stored, no number taken).
       requestBody:
         required: true
         content:
@@ -433,7 +434,7 @@ components:
           schema: { $ref: '#/components/schemas/ErrorBody' }
           example: { error: { code: template_version_changed, message: "O modelo foi atualizado. Confira a prévia e emita de novo." } }
     RenderBusy:
-      description: "`render_busy`: waited more than 2 s (previews) or 10 s (issue) for a render slot, or a preview of this user already running"
+      description: "`render_busy`: waited more than 2 s (previews) or 10 s (issue) for a render slot, or a preview of this user already running; `busy` (issue): the counter lock wait timed out"
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
     InvalidOrArchived:
       description: "`invalid` (with field or details) or `template_archived`"
@@ -595,7 +596,8 @@ components:
     Values:
       type: object
       description: >-
-        Keyed by field id (and by table block id for a table: an array of filled rows keyed by column id). text/text box: string;
+        Keyed by field id (and by table block id for a table: an array of filled rows keyed by column id). text/text box: string
+        (line feeds only in a text box, CRLF normalized to LF; no other control character);
         number: decimal string; quantity: { amount, unit }; date: YYYY-MM-DD; time: HH:MM; time_range: { from, to };
         choice: { id, label }; system_list: RefValue; computed cell: { amount, unit, overridden } or null (send only when overridden).
         Bounded (D4, D11): keys are only field or table ids of the version (others refused), a table holds at most its rows,
