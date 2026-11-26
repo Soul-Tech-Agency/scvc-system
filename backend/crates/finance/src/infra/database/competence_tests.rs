@@ -726,9 +726,9 @@ async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_t
 }
 
 const FILL: &str =
-    include_str!("../../../migrations/20261125100100_fill_purchases_competence.up.sql");
+    include_str!("../../../migrations/20261126100100_fill_purchases_competence.up.sql");
 const COMPETENCE_DOWN: &str =
-    include_str!("../../../migrations/20261125100000_add_purchases_competence.down.sql");
+    include_str!("../../../migrations/20261126100000_add_purchases_competence.down.sql");
 
 #[sqlx::test(migrations = false)]
 async fn the_fill_copies_the_purchase_month_and_changes_no_version_or_amount(pool: PgPool) {

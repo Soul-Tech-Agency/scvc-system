@@ -321,26 +321,31 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         }
         !held
     });
-    let first = deltas(&admitted);
-    let emptied: BTreeSet<MonthKey> = first
-        .iter()
-        .filter(|(key, delta)| {
-            let month = figures.get(key).copied();
-            settled_of(month) > 0 && month.map_or(0, |month| month.withheld) + **delta == 0
-        })
-        .map(|(key, _)| *key)
-        .collect();
-    admitted.retain(|&index| {
-        let purchase = &purchases[index];
-        let empties = purchase
-            .counted
+    loop {
+        let emptied: BTreeSet<MonthKey> = deltas(&admitted)
             .iter()
-            .any(|(tax_id, _)| emptied.contains(&(*tax_id, purchase.stored.month())));
-        if empties {
-            outcomes[index] = Some(Outcome::EmptyingSettledMonth);
+            .filter(|(key, delta)| {
+                let month = figures.get(key).copied();
+                settled_of(month) > 0 && month.map_or(0, |month| month.withheld) + **delta == 0
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        let before = admitted.len();
+        admitted.retain(|&index| {
+            let purchase = &purchases[index];
+            let empties = purchase
+                .counted
+                .iter()
+                .any(|(tax_id, _)| emptied.contains(&(*tax_id, purchase.stored.month())));
+            if empties {
+                outcomes[index] = Some(Outcome::EmptyingSettledMonth);
+            }
+            !empties
+        });
+        if admitted.len() == before {
+            break;
         }
-        !empties
-    });
+    }
     for &index in &admitted {
         let purchase = &purchases[index];
         outcomes[index] = Some(

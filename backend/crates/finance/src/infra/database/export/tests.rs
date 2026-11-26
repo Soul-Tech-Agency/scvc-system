@@ -1988,16 +1988,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         )],
         vec![
             format!(
-                "{};{};{};30000;05/03/2026;{};{};130,00;1,50;;Precificada;{};;05/03/2026 09:00",
+                "{};{};{};30000;05/03/2026;{};{};130,00;1,50;;Precificada;{};;05/03/2026 09:00;03/2026;Data da compra;",
                 s.spot_purchase, s.producer, s.soy, s.harvest, s.lousa, s.purchase_movement
             ),
             format!(
                 "{};{};{};6000;07/03/2026;{};;;;{};Cancelada;;\
-                 O produtor não tinha mais essa quantidade no estoque.;07/03/2026 09:00",
+                 O produtor não tinha mais essa quantidade no estoque.;07/03/2026 09:00;03/2026;Data da compra;",
                 s.canceled_purchase, s.producer, s.soy, s.harvest, s.purchase_contract
             ),
             format!(
-                "{};{};{};1;08/03/2026;;;;;;Sem preço;;;08/03/2026 09:00",
+                "{};{};{};1;08/03/2026;;;;;;Sem preço;;;08/03/2026 09:00;03/2026;Data da compra;",
                 s.pending_purchase, s.producer, s.soy
             ),
         ],
