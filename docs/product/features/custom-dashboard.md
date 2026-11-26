@@ -1,6 +1,6 @@
 # Custom dashboard (painel personalizado na tela inicial)
 
-**Status:** S1 ready (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-D decided 2026-11-26); one open question, Q-E, needed before S1's screens · S2 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (member removed, purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (being rebuilt by the Software Architect)
+**Status:** S1 ready (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26); no open question · S2 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (member removed, purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (being rebuilt by the Software Architect)
 
 Rebuilt on 2026-11-26 from the user's decisions in [decisions.md](../../delivery/decisions.md) (2026-11-18 ~12:45, ~16:50; 2026-11-19 ~00:57; 2026-11-26 "pode colocar na fila"): the first version (Bússola, `build/po-custom-dashboard` @ 3ad6c88c) was never pushed and is lost. The suggestion list of AC-2 was reconstructed and approved again by the user on 2026-11-26, with a change (Q-A).
 
@@ -40,12 +40,14 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 | Q-B | The home is for **whoever has a card in "Meu painel" or an "Avisos" card**; everyone else keeps the redirect to their first menu entry | 2026-11-26 |
 | Q-C | Overlapping harvests are normal (soybean and the corn safrinha overlap every year): **the current harvest is resolved per crop (cultura)**, never a single "most recent" harvest; a crop with none shows "Nenhuma safra em andamento" | 2026-11-26 |
 | Q-D | The dashboard is a preference: **deleted when the member is removed from the company** | 2026-11-26 |
+| Q-E | **One line per harvest in progress, by crop and type** (e.g. "Milho verão 2026/27" and "Milho safrinha 2027" on separate lines); a formula's "safra atual" measure names the product and the type | 2026-11-26 |
+| — | "A entregar nas vendas" stays out of a farm's suggestions, but a farm member **may add it by hand from the catalog** (contracts-totals AC-14 unchanged); #72's "Saldos negativos" alert card on the home is removed (only this dashboard's informational card remains) | 2026-11-26 |
 
 ## Slices
 
 | Slice | Delivers | Status |
 |---|---|---|
-| S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | ready (Q-E before the screens) |
+| S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | ready |
 | S2 | Charts: a measure over time or split by product/harvest | idea; specified with the user after S1 |
 | S3 | The assistant builds and changes the member's cards, with preview and confirmation (Q-7) | idea |
 | S4 | A company model: a dashboard the owner offers to members (Q-1, later) | idea |
@@ -89,7 +91,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 ### The home
 
 - **AC-1** Given Carla opens the home, then she sees on top a section **"Avisos"** with today's home cards, unchanged (their rules, permissions and empty states, [contract-signed-copies](../../../frontend/docs/design/screens/finance/contract-signed-copies.md), [contracts-totals-home-card](../../../frontend/docs/design/screens/finance/contracts-totals-home-card.md)), and below it **"Meu painel"** with her cards (Q-2). "Precisa de atenção" is renamed "Avisos". **Who lands on the home (Q-B):** a member who has at least one card in "Meu painel" or one "Avisos" card they may see; any other member keeps today's redirect to their first menu entry ([navigation](../../../frontend/docs/design/system/navigation.md), the home redirect), so nobody lands on an empty page; the home stays reachable from "Resumo" in the menu for who may see it [the menu entry's visibility: the designer's].
-- **AC-2** Given a member with no card in this company (Q-5), then "Meu painel" is empty with "Monte seu painel com os números que você acompanha." and two actions, **"Começar com sugestões"** and "Adicionar card". "Começar com sugestões" adds, in this order, the suggestions whose source the member may read and whose module the company uses (Q-4, Q-A). A suggestion the company's kind or modules don't have is never added, and none is added as an empty card: a farm never gets cards 6 and 7, and card 5 only for products with a balance:
+- **AC-2** Given a member with no card in this company (Q-5), then "Meu painel" is empty with "Monte seu painel com os números que você acompanha." and two actions, **"Começar com sugestões"** and "Adicionar card". "Começar com sugestões" adds, in this order, the suggestions whose source the member may read and whose module the company uses (Q-4, Q-A). A suggestion the company's kind or modules don't have is never added, and none is added as an empty card: a farm never gets cards 6 and 7 (it may still add "Contratos: a entregar" of its sale contracts by hand from the catalog, as contracts-totals AC-14), and card 5 only for products with a balance:
   1. "Saldo das contas" (R$, every account);
   2. "A receber em aberto" (R$);
   3. "A pagar em aberto" (R$);
@@ -112,7 +114,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 ### Current harvest (Q-6, Q-C)
 
 - **AC-8** Given a card with "safra atual" for soybean, then the harvest used is the company's soybean harvest whose period contains today's date in Brasília time: on 26/11/2026, "Soja 2026/27"; on 01/09/2027 it moves to the next one by itself, and the card says which harvest it used ("Safra atual: Soja 2026/27"). A card may also name a fixed harvest, which never moves.
-- **AC-8a** "Safra atual" is resolved **per crop** (Q-C): harvests of different crops overlap normally (e.g. "Soja 2026/27" and "Milho safrinha 2027"), and each crop uses its own current harvest; a card covering several crops shows one line per crop, each naming its harvest; a crop with no harvest containing today shows "Nenhuma safra em andamento" on its line, with no value, and never falls back to another harvest [two harvests of the same crop containing today: Q-E].
+- **AC-8a** "Safra atual" is resolved **per crop and type** (Q-C, Q-E): harvests overlap normally (e.g. "Soja 2026/27" and "Milho safrinha 2027"; "Milho verão 2026/27" and "Milho safrinha 2027"), and each crop and type uses its own harvest in progress; a card covering several shows **one line per harvest in progress**, each naming it; a crop with no harvest containing today shows "Nenhuma safra em andamento" on its line, with no value, and never falls back to another harvest. In a formula, a "safra atual" measure names the product and the harvest type, so it reads one value.
 
 ### Formulas
 
@@ -149,9 +151,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 ## Open questions
 
-Q-A to Q-D were answered on 2026-11-26 (Decisions).
-
-- **Q-E — Two harvests of the same crop containing today.** Inventory forbids overlap only for the same crop **and type** ([products and harvests](../../../backend/crates/inventory/docs/products-and-harvests.md)), so a corn 1ª safra (verão) and a corn safrinha may both contain today; Q-C (per crop) doesn't say which one a corn card uses. (a) Resolve per crop and type: the card shows one line per harvest in progress ("Milho verão 2026/27" and "Milho safrinha 2027"); (b) per crop, the one that started most recently; (c) the member picks the type on the card. **Recommendation: (a)**: it follows Q-C's "overlap is normal" and hides nothing. With (a), a formula that uses a "safra atual" measure names the product and the type, so it reads one value.
+None. Q-A to Q-E were answered on 2026-11-26 (Decisions).
 
 ## Notes for the team
 
