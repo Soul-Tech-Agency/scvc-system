@@ -19,11 +19,11 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | Funrural withholding competence (ADR 0028, rebuilt) slices K + F1 | backend-dev (subagent, was Backend Dev G) | QA defect: failing cascade-emptying planner test (agent/qa-whf1 fce1bb6e); fix in progress | agent/whf1 99b7fb3b + uncommitted | — | QA re-check, Code Reviewer, QA [Security] |
 | Chunked upload (ADR 0029) and custom dashboard (ADR 0030), rebuilt | Product Owner SCVC (w198), Software Architect SCVC (w190) | specified; ADRs reviewed (Code Reviewer, QA [Security], Database Architect approved at d78fb16f) | agent/w198 8a68a11a, agent/w190 01b84146 | user approval of ADR 0029 and 0030 | ux-ui-designer, then backend |
 | Printable forms #87 (template builder) | PO Fichas (fa-po), Architect Fichas (fa-arch) | specified; spec v5 and ADR 0035 rev 7 approved by Code Reviewer, QA [Security], Database Architect | agent/fa-po (spec v5 final), agent/fa-arch b24fe489 | user approval of spec and ADR | ux-ui-designer, DBA slice 1, backend slice 2 |
-| Switch `main` to `build/first-round` (G3) | user | backup/main-antes-troca pushed (0240a25f); `ed520ad6..0240a25f` lists 626 commits, so the plain push was not run | origin/main 0240a25f → ed520ad6 | user decision on the force-push | user |
+| Switch `main` to `build/first-round` (G3) | Maestro | done 2026-11-26: origin/main = ed520ad6 (force-with-lease; backup/main-antes-troca, archive branch and tag hold 0240a25f) | origin/main ed520ad6 | — | user: default branch and force-push protection on GitHub |
 
 ## Open with the user
 
-- `main` switch: force-push decision (626 commits of the 2026-11-20 rebuild, all kept in backup/archive branches and tag).
+- GitHub: set `main` as default branch with force-push protection.
 - #87: approve spec v5 and ADR 0035 rev 7.
 - #88 (staff termination access): Q-1, Q-2.
 - Approve ADR 0029 and ADR 0030.
