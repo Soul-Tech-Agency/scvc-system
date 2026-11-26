@@ -123,7 +123,7 @@ A text field accepts a pasted break as a space; only the text box keeps it (AC-1
 
 `PagePreview` (rule 1 of `index.md`): the page as it will print, blank-numbered `Nº ____`, filled values in blue ink, the computed cells formatted. It updates **600 ms** after the last change with the values as the API takes them (the empty fields omitted, the empty table rows dropped, the computed cells sent only when overridden): `POST /printable-forms/templates/{id}/fill-preview` `{ template_version, values }`. The answer carries `overflow`, `computed`, and `invalid`.
 
-- **`computed`** fills the computed cells; **`overflow`** marks fields (below); **`invalid`** are warnings: required and resolution problems, shown as a field's message after the field is touched or after "Emitir" was tried, never as a block on the preview.
+- **`computed`** fills the computed cells: its keys are value paths (`values.<table_id>.<row>.<column_id>`, `<row>` among the filled rows sent, mapped back to the screen's row like the other paths) and each value is `{ amount, unit, text }`; the cell shows `text` as it is ("1,125 L") and **"—" when `text` is empty** (AC-35 rule 1). An overridden cell is not in `computed`: it prints and shows as typed; **`overflow`** marks fields (below); **`invalid`** are warnings: required and resolution problems, shown as a field's message after the field is touched or after "Emitir" was tried, never as a block on the preview.
 - **A hard 422** (a value over its limit, a character): the field gets its message at once, and the page keeps its last image (`index.md`, rule 3).
 - The page is `alt` "Prévia da ficha com o que você preencheu"; zoom and states as `index.md`.
 

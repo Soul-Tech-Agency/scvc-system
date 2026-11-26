@@ -159,13 +159,9 @@ Nothing below was edited; `frontend-dev` and the design-system owner decide wher
 - **next.config CSP:** `img-src blob:` (exists), **`frame-src blob:`** (new).
 - **Tokens:** none new. The paper stays white in the dark theme through a `PagePreview` wrapper (`bg-white`, `text-black`, rule 8), not a token.
 
-### Requests to the backend (small, not blocking)
+### Backend requests: answered (ADR 0035 Amendment 1)
 
-1. The 409 `template_name_in_use` on **reactivate** does not say which active template holds the name; the screen finds it with `GET /printable-forms/templates?search={name}`. Preferred: add `conflicting_template_id` to that 409.
-2. The `computed` of `FillPreview` is "keyed by ..." nothing in the fragment: ask for the key to be the value path (`values.<table_id>.<row>.<column_id>`, row among the filled rows sent), the same as `overflow` and `invalid`.
-3. `GET /printable-forms/templates` order: ask for the name ascending (case and accents ignored), so the list does not jump after a rename.
-4. An empty label, an empty option, an empty title, and an empty list of options in a **draft**: confirm they are saved and come back as incompleteness in `details` (the builder depends on it, see `builder-properties.md`, "Drafts that are not finished").
-5. `BuilderPreview.details[].path` and `PathMessage.path` for the header, the cells and the columns use the grammar in `builder-properties.md`, "Paths": confirm it.
+All five requests of the first version of these specs were answered and are folded into the screens: the 409 `template_name_in_use` carries `error.conflicting_template_id` (`templates.md`); `FillPreview.computed` is keyed by value path with `{ amount, unit, text }` (`fill.md`); the templates list is ordered by name; half-built drafts are saved and only "Publicar" refuses them (`builder-properties.md`); the path grammar is the amendment's (`builder-properties.md`, "Paths"). A computed column's units are read-only, copied from the source (`builder-properties.md`). The `render_busy` text is the spec's.
 
 ## Acceptance criteria covered by the whole feature
 

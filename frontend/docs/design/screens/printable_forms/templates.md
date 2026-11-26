@@ -69,7 +69,7 @@ Filter: with only a search and one `Select`, "Situação" is main and there is n
 | Emitidas | `issued_count` (a number; the link "Ver" goes to `/formularios/emitidos?modelo={id}` when the member has `printable_form:read` and the count is above 0) | right, `tabular-nums` | the number is a link to the issued list filtered by the template |
 | (actions) | "Preencher" `outline` `sm` button (when allowed) + the row menu | right | the header is hidden text "Ações" |
 
-Archived rows are `text-muted-foreground` apart from the badge. The API's order is kept (request in `index.md`: name ascending).
+Archived rows are `text-muted-foreground` apart from the badge. The API's order is kept: by name ascending, case and accents ignored (ADR 0035 Amendment 1), so a rename moves the row to its new place after the list reloads.
 
 ## Row menu ("Ações do modelo {nome}")
 
@@ -150,9 +150,9 @@ flowchart TD
   B -->|Cancelar| H[Fecha: nada mudou]
 ```
 
-- **Step 1** — title "Não foi possível reativar", description "Já existe um modelo ativo com o nome “{nome}”. Renomeie um dos dois para reativar." Two `outline` buttons stacked, each a full row: "Renomear este modelo (arquivado)" and "Renomear o modelo ativo" (the second shows only if the screen found the active one, see below, and the member sees it in the list). Footer: "Cancelar".
+- **Step 1** — title "Não foi possível reativar", description "Já existe um modelo ativo com o nome “{nome}”. Renomeie um dos dois para reativar." Two `outline` buttons stacked, each a full row: "Renomear este modelo (arquivado)" and "Renomear o modelo ativo" (the second uses the id the 409 carries, see below). Footer: "Cancelar".
 - **Step 2** — title "Renomear modelo" (the same as the rename dialog), the field "Novo nome" empty (not prefilled: the name is the conflict), helper as the rename dialog, and a polite status "Passo 2 de 2". Footer: "Voltar" (to step 1) and "Renomear e reativar" (pending "Renomeando…"). It calls `PATCH` on the chosen template, then `POST .../reactivate` on this one. Success: toast "Modelo reativado." If the rename worked and the reactivate fails, the dialog shows the `Alert` with the API's message, the title becomes "Renomeado, falta reativar", and the button is "Reativar".
-- **Finding the active template:** the screen asks `GET /printable-forms/templates?search={nome}` and takes the one not archived whose name is equal ignoring case and accents. Not found (a race), the second button is not drawn.
+- **Finding the active template:** the 409 carries `error.conflicting_template_id` (the active template that holds the name, always in this company), so step 1's second button is always drawn and "Renomear e reativar" on it calls `PATCH /printable-forms/templates/{conflicting_template_id}` and then reactivates this one. The same field comes on the 409 of rename, create, and copy when the holder is known; the screens only show the field's message there.
 
 ## Fields of the list
 

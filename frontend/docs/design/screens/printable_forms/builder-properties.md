@@ -186,7 +186,7 @@ Shown on a column of type **Número** or **Número com medida** only.
 ```
 
 - The formula reads back as one line, "L. BOMBA = L. ALQ × Q/BOMBA", in `tabular-nums`, tied to the `Select`s by `aria-describedby`; it is also the column's summary in the list ("calculada").
-- "O resultado sai na medida mais legível: 1.000 ml viram 1 L, 1.000 g viram 1 kg. A medida acompanha a da coluna {origem}." (helper, from AC-35 and AC-20). When the column is Número com medida, "Medidas aceitas" is offered as usual, prefilled with the source's; whether the member may change it is question 8 of the report (the screen keeps it editable and the API decides).
+- "O resultado sai na medida mais legível: 1.000 ml viram 1 L, 1.000 g viram 1 kg. A medida acompanha a da coluna {origem}." (helper, from AC-35 and AC-20). **Units are decided (ADR 0035 Amendment 1, item 6):** on a calculated "Número com medida" column the builder does not choose the units: "Medidas aceitas" is shown **read-only** (the units as plain text with the line "As unidades da coluna calculada são as de {coluna}."), copied from the source column and **copied again whenever the source's units change**. They are what an override may type (AC-36). The API refuses at publish a calculated column whose units differ from its source's, on `blocks.<t>.columns.<f>.units`, with the same sentence. Turning the switch off gives the column editable units again.
 - Under "Obrigatório para emitir" of a calculated column: "Se a coluna de origem ou o campo do cabeçalho estiver vazio, esta coluna fica vazia e a ficha não sai." (new; from the ADR).
 - **No candidates** (no other number column, or no Número field in the field rows): the two `Select`s are disabled and an `Alert` `info` says "Para calcular, a tabela precisa de outra coluna de número e o modelo de um campo de número em uma linha de campos." (new). The Switch stays on and the column is "Incompleto".
 - A field used as the factor cannot be removed or change type: "Este campo é usado no cálculo de {coluna}." (shown where it is removed, see "Field row").
@@ -231,7 +231,10 @@ Two levels, as the API has (ADR D4): **hard** (a limit or a safety rule: refused
 | Field | a "Número com medida" without a unit | incomplete | at publish | "Escolha pelo menos uma medida." | `...<field>.units` |
 | Número | min above max | hard | on typing | "O mínimo não pode ser maior que o máximo." | `...<field>.min` |
 | Lista de opções | fewer than 2 options | incomplete | at publish and in the preview's details | "A lista precisa de pelo menos 2 opções." | `...<field>.options` |
-| Lista de opções | an empty or repeated option | incomplete (empty) / hard (repeated) | on blur | "Informe o texto da opção." · "Já existe uma opção com este texto." | `...<field>.options` |
+| Lista de opções | an empty option | incomplete | on blur, at publish | "Informe o texto da opção." | `...<field>.options` |
+| Lista de opções | a repeated option label | incomplete: the draft saves and **publish refuses**; the screen also prevents it by marking the second one on typing | on blur, at publish | "Já existe uma opção com este texto." | `...<field>.options` |
+| Tabela | a calculated column whose units differ from its source's | incomplete (publish refuses; the screen copies the units, so it only happens when the source changed meanwhile) | at publish | "As unidades da coluna calculada são as de {coluna}." | `blocks.<t>.columns.<f>.units` |
+| Título de seção, Nota fixa | empty text | incomplete | on blur, at publish | "Informe o texto do título." · "Informe o texto da nota." | `blocks.<b>.text` |
 | Lista de opções | options do not fit one line | incomplete (warning, publish refuses) | the preview's details | the two fit messages above | `blocks.<row>.cells.<field>.options`, `blocks.<table>.columns.<field>.options` |
 | Table | a computed column without source or factor | incomplete | the preview's details, at publish | "Escolha uma coluna de número e um campo de número do cabeçalho." | `blocks.<id>.columns.<field>.computed` |
 | Table | removing a column or field a calculation uses | prevented | where the remove is | "Esta coluna é usada no cálculo de {coluna}." (a field: "Este campo é usado no cálculo de {coluna}.") | none (the screen refuses) |
@@ -243,7 +246,7 @@ Two levels, as the API has (ADR D4): **hard** (a limit or a safety rule: refused
 
 ### Drafts that are not finished
 
-The builder depends on the API saving a draft with empty labels, empty options, an empty title, and a list with fewer than two options, and answering them as `details` (the ADR says incompleteness is a warning, D4). A new block starts with empty required texts (the member types them; a default like "Novo campo" would reach the paper). If the API refuses an empty text on save, the draft could not hold a half-built block and the member would lose it on reload: there is no good fallback on the screen (a placeholder would differ from what the member sees), so this is a request to the architect (request 4 in `index.md`), and the design assumes the API accepts them.
+**Confirmed (ADR 0035 Amendment 1, item 5):** the draft saves half-built blocks: an empty label, option label, title, column label, signature label, section-title text or static-note text; a list with fewer than two options or none; repeated option labels; a system list with no list chosen; a "Número com medida" with no unit; a header on "Logotipo próprio do modelo" with no logo chosen. They come back in the preview's `details` on their path and **only "Publicar" refuses them**. Only a text over its length, a count over its limit, characters, ids, and a `logo_id` unknown or of another company are a hard 422 on save. A new block starts with empty required texts (a default like "Novo campo" would reach the paper).
 
 ### Paths: how the screen finds the field of an error
 
@@ -251,10 +254,14 @@ The builder depends on the API saving a draft with empty labels, empty options, 
 
 | Path | Where the screen puts it |
 |---|---|
-| `blocks` | the counters line and the "Adicionar bloco" menu |
+| `name` | the template's name (the rename dialog) |
+| `blocks` | the counters line and the "Adicionar bloco" menu (also a header missing or not first) |
+| `blocks.<b>` | the block as a whole (for example the block of `template_overflow`) |
+| `blocks.<b>.cells.<f>` or `.columns.<f>` with no property | the field as a whole (for example an id reused with another type) |
+| `values.<f>`, `values.<t>.<row>.<f>`, `values.<t>` | the fill screen (`fill.md`); `<t>` alone is the table as a whole |
 | `blocks.<b>.title`, `.subtitle`, `.text`, `.side_note`, `.style`, `.rows`, `.lines` | the block `<b>`, the property of that name |
 | `blocks.<b>.logo` | the header's "Logotipo" group |
-| `blocks.<b>.cells.<f>.<prop>` | the block `<b>`, the cell with field id `<f>`, the property (`label`, `caption`, `max_chars`, `decimals`, `min`, `max`, `suffix`, `units`, `options`, `list`, `computed`) |
+| `blocks.<b>.cells.<f>.<prop>` | the block `<b>`, the cell with field id `<f>`, the property (`label`, `caption`, `max_chars`, `decimals`, `min`, `max`, `suffix`, `units`, `options`, `list`, `free_text`, `width`, `required`, `type`, `min_exclusive`, `computed`; an empty slot has no path) |
 | `blocks.<b>.columns.<f>.<prop>` | the same, in a table's column |
 | `blocks.<b>.field.<prop>` | the text box's field |
 | `blocks.<b>.lines.<i>.label`, `.caption` | the i-th signature line (0-based) |
