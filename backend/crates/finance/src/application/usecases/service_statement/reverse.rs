@@ -108,14 +108,17 @@ mod tests {
 
     #[tokio::test]
     async fn reverses_on_a_closed_contract_removes_the_title_and_frees_the_tickets_to_bill_after_reopen()
-    {
+     {
         let kit = Kit::new();
         let contract = registered(&kit).await;
         let ticket = ticket(&kit);
         linked(&kit, &contract, &ticket);
         let statement = confirmed(&kit, &contract, &[ticket.id]).await;
         CloseServiceContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), CloseServiceContractRequest { id: contract.id() })
+            .handle(
+                &kit.owner(),
+                CloseServiceContractRequest { id: contract.id() },
+            )
             .await
             .unwrap();
 
@@ -161,7 +164,10 @@ mod tests {
         linked(&kit, &contract, &second);
         let reversed = confirmed(&kit, &contract, &[first.id]).await;
         usecase(&kit)
-            .handle(&kit.owner(), ReverseServiceStatementRequest { id: reversed.id() })
+            .handle(
+                &kit.owner(),
+                ReverseServiceStatementRequest { id: reversed.id() },
+            )
             .await
             .unwrap();
         let settled = confirmed(&kit, &stored(&kit, contract.id()), &[second.id]).await;
@@ -176,7 +182,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase(&kit)
-                    .handle(&kit.owner(), ReverseServiceStatementRequest { id: reversed.id() })
+                    .handle(
+                        &kit.owner(),
+                        ReverseServiceStatementRequest { id: reversed.id() }
+                    )
                     .await
             ),
             "statement_reversed"
@@ -184,7 +193,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase(&kit)
-                    .handle(&kit.owner(), ReverseServiceStatementRequest { id: settled.id() })
+                    .handle(
+                        &kit.owner(),
+                        ReverseServiceStatementRequest { id: settled.id() }
+                    )
                     .await
             ),
             "title_has_settlements"

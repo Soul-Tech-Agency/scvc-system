@@ -103,7 +103,8 @@ mod tests {
         let foreign = ticket(&other);
         linked(&other, &foreign_contract, &foreign);
         confirmed(&other, &foreign_contract, &[foreign.id]).await;
-        let usecase = ListServiceStatementsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let usecase =
+            ListServiceStatementsUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
         let all = usecase
             .handle(&kit.member(&["service_statement:read"]), everything())
@@ -151,7 +152,11 @@ mod tests {
             "invalid:status"
         );
         assert_eq!(
-            code_of(usecase.handle(&kit.member(&["title:read"]), everything()).await),
+            code_of(
+                usecase
+                    .handle(&kit.member(&["title:read"]), everything())
+                    .await
+            ),
             "forbidden:service_statement:read"
         );
     }

@@ -750,7 +750,9 @@ mod tests {
         let kit = Kit::new();
         let contract = service_contract(&kit, Some("2026-03-20")).await;
 
-        apply(&kit, exit_on(&kit, "2026-03-20T15:00:00Z")).await.unwrap();
+        apply(&kit, exit_on(&kit, "2026-03-20T15:00:00Z"))
+            .await
+            .unwrap();
 
         let withdrawal = kit.store.state().withdrawals[0].clone();
         assert_eq!(withdrawal.status(), CommercialStatus::Priced);
@@ -770,7 +772,9 @@ mod tests {
         kit.settings(Some(350));
         service_contract(&kit, Some("2026-03-20")).await;
 
-        apply(&kit, exit_on(&kit, "2026-03-21T15:00:00Z")).await.unwrap();
+        apply(&kit, exit_on(&kit, "2026-03-21T15:00:00Z"))
+            .await
+            .unwrap();
 
         let withdrawal = kit.store.state().withdrawals[0].clone();
         assert_eq!(withdrawal.waived_by_service_contract_id(), None);
@@ -789,16 +793,23 @@ mod tests {
             }
         });
 
-        apply(&kit, exit_on(&kit, "2026-03-10T15:00:00Z")).await.unwrap();
+        apply(&kit, exit_on(&kit, "2026-03-10T15:00:00Z"))
+            .await
+            .unwrap();
         kit.store.seed(|state| {
             for contract in &mut state.service_contracts {
                 contract.remove();
             }
         });
-        apply(&kit, exit_on(&kit, "2026-03-11T15:00:00Z")).await.unwrap();
+        apply(&kit, exit_on(&kit, "2026-03-11T15:00:00Z"))
+            .await
+            .unwrap();
 
         let state = kit.store.state();
-        assert_eq!(state.withdrawals[0].waived_by_service_contract_id(), Some(oldest));
+        assert_eq!(
+            state.withdrawals[0].waived_by_service_contract_id(),
+            Some(oldest)
+        );
         assert_eq!(state.withdrawals[1].waived_by_service_contract_id(), None);
         assert_eq!(state.withdrawals[1].charge().unwrap().value(), 105_000);
     }
@@ -808,7 +819,9 @@ mod tests {
         let kit = Kit::new();
         service_contract(&kit, None).await;
 
-        apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z")).await.unwrap();
+        apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z"))
+            .await
+            .unwrap();
 
         let withdrawal = kit.store.state().withdrawals[0].clone();
         assert_eq!(withdrawal.status(), CommercialStatus::Pending);
@@ -819,8 +832,11 @@ mod tests {
     async fn turning_the_waiver_off_leaves_existing_withdrawals_as_they_are() {
         let kit = Kit::new();
         let contract = service_contract(&kit, Some("2026-03-20")).await;
-        apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z")).await.unwrap();
-        let stored = crate::application::usecases::service_contract::fixtures::stored(&kit, contract);
+        apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z"))
+            .await
+            .unwrap();
+        let stored =
+            crate::application::usecases::service_contract::fixtures::stored(&kit, contract);
         crate::application::usecases::service_contract::update::UpdateServiceContractUseCase::new(
             kit.repositories.clone(),
             kit.ports.clone(),

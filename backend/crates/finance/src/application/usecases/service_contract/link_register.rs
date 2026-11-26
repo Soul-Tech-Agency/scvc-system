@@ -134,13 +134,22 @@ mod tests {
 
         assert_eq!(response.data.len(), 2);
         assert_eq!(kit.store.state().service_links.len(), 2);
-        assert_eq!(stored(&kit, contract.id()).version(), contract.version() + 1);
+        assert_eq!(
+            stored(&kit, contract.id()).version(),
+            contract.version() + 1
+        );
         let action = kit.store.actions().pop().unwrap();
         assert_eq!(action.action, "finance.service_ticket_link.register");
         assert_eq!(action.entity, "service_contract");
         assert_eq!(action.entity_id, contract.id());
         assert_eq!(action.subject_ids, [kit.producer]);
-        assert_eq!(action.after.unwrap()["ticket_ids"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            action.after.unwrap()["ticket_ids"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[tokio::test]
@@ -159,7 +168,8 @@ mod tests {
         kit.tickets.set_service(kit.company_id, pending.clone());
         let mut someone_else = ticket(&kit);
         someone_else.owner_id = Some(kit.buyer);
-        kit.tickets.set_service(kit.company_id, someone_else.clone());
+        kit.tickets
+            .set_service(kit.company_id, someone_else.clone());
         let mut corn = ticket(&kit);
         corn.product_id = Some(kit.corn.id);
         kit.tickets.set_service(kit.company_id, corn.clone());
@@ -169,7 +179,10 @@ mod tests {
             assert_eq!(
                 code_of(
                     usecase
-                        .handle(&kit.owner(), request(contract.id(), vec![good.id, refused.id]))
+                        .handle(
+                            &kit.owner(),
+                            request(contract.id(), vec![good.id, refused.id])
+                        )
                         .await
                 ),
                 "ticket_not_linkable@1"
@@ -233,13 +246,20 @@ mod tests {
         let usecase = usecase(&kit);
 
         assert_eq!(
-            code_of(usecase.handle(&kit.owner(), request(contract.id(), Vec::new())).await),
+            code_of(
+                usecase
+                    .handle(&kit.owner(), request(contract.id(), Vec::new()))
+                    .await
+            ),
             "invalid:ticket_ids"
         );
         assert_eq!(
             code_of(
                 usecase
-                    .handle(&kit.owner(), request(contract.id(), vec![Uuid::now_v7(); 501]))
+                    .handle(
+                        &kit.owner(),
+                        request(contract.id(), vec![Uuid::now_v7(); 501])
+                    )
                     .await
             ),
             "invalid:ticket_ids"

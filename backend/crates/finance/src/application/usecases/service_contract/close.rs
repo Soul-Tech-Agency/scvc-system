@@ -82,14 +82,21 @@ mod tests {
             .contract;
         let commits = kit.store.commits();
         usecase(&kit)
-            .handle(&kit.owner(), CloseServiceContractRequest { id: contract.id() })
+            .handle(
+                &kit.owner(),
+                CloseServiceContractRequest { id: contract.id() },
+            )
             .await
             .unwrap();
 
         assert!(!closed.is_open());
         assert_eq!(closed.version(), contract.version() + 1);
         assert_eq!(kit.store.commits(), commits);
-        assert!(kit.store.action_names().contains(&"finance.service_contract.close".to_string()));
+        assert!(
+            kit.store
+                .action_names()
+                .contains(&"finance.service_contract.close".to_string())
+        );
     }
 
     #[tokio::test]

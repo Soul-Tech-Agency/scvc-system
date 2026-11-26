@@ -14,9 +14,7 @@ use uuid::Uuid;
 
 use crate::application::usecases::service_contract::service_tickets;
 use crate::application::usecases::service_contract::tickets::{Refusal, bill};
-use crate::application::usecases::{
-    LabelIds, Labels, Ports, Repositories, conflict, load_labels,
-};
+use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, conflict, load_labels};
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_statement::{ServiceStatement, ServiceStatementItem};
 use crate::enterprise::entities::title::Title;
@@ -71,8 +69,9 @@ pub async fn compute(
                 computed.billable.push(*id);
             }
             Err(refusal) => {
-                let named = ticket
-                    .filter(|_| link.is_some_and(|link| link.service_contract_id() == contract.id()));
+                let named = ticket.filter(|_| {
+                    link.is_some_and(|link| link.service_contract_id() == contract.id())
+                });
                 computed.flags.push(Flag {
                     ticket_id: *id,
                     refusal,

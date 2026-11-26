@@ -13,6 +13,7 @@ const GRAMS_PER_TONNE: i128 = 1_000_000;
 const MILLI: i128 = 1_000;
 const MAX_MOISTURE_SCALE: u32 = 3;
 
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ServicePricingKind {
     PerSack,
@@ -26,6 +27,7 @@ text_enum!(ServicePricingKind, "pricing", "Modelo de cobrança inválido.", {
     PerSackPerMoisturePoint => "per_sack_per_moisture_point",
 });
 
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServicePricing {
     PerSack(i64),
@@ -164,10 +166,20 @@ mod tests {
 
     #[test]
     fn the_price_is_required_above_zero_and_capped() {
-        assert_eq!(field_of(ServicePricing::new(ServicePricingKind::PerSack, 0, None)), "price");
-        assert_eq!(field_of(ServicePricing::new(ServicePricingKind::PerTon, -1, None)), "price");
         assert_eq!(
-            field_of(ServicePricing::new(ServicePricingKind::PerSack, 10_i64.pow(13) + 1, None)),
+            field_of(ServicePricing::new(ServicePricingKind::PerSack, 0, None)),
+            "price"
+        );
+        assert_eq!(
+            field_of(ServicePricing::new(ServicePricingKind::PerTon, -1, None)),
+            "price"
+        );
+        assert_eq!(
+            field_of(ServicePricing::new(
+                ServicePricingKind::PerSack,
+                10_i64.pow(13) + 1,
+                None
+            )),
             "price"
         );
         assert!(ServicePricing::new(ServicePricingKind::PerSack, 150, None).is_ok());
@@ -177,14 +189,34 @@ mod tests {
     fn the_base_moisture_belongs_only_to_the_moisture_point_and_stays_between_0_and_100() {
         let per_point = ServicePricingKind::PerSackPerMoisturePoint;
 
-        assert_eq!(field_of(ServicePricing::new(per_point, 100, None)), "base_moisture");
         assert_eq!(
-            field_of(ServicePricing::new(ServicePricingKind::PerSack, 100, Some(decimal("14")))),
+            field_of(ServicePricing::new(per_point, 100, None)),
             "base_moisture"
         );
-        assert_eq!(field_of(ServicePricing::new(per_point, 100, Some(decimal("100.5")))), "base_moisture");
-        assert_eq!(field_of(ServicePricing::new(per_point, 100, Some(decimal("-1")))), "base_moisture");
-        assert_eq!(field_of(ServicePricing::new(per_point, 100, Some(decimal("14.1234")))), "base_moisture");
+        assert_eq!(
+            field_of(ServicePricing::new(
+                ServicePricingKind::PerSack,
+                100,
+                Some(decimal("14"))
+            )),
+            "base_moisture"
+        );
+        assert_eq!(
+            field_of(ServicePricing::new(per_point, 100, Some(decimal("100.5")))),
+            "base_moisture"
+        );
+        assert_eq!(
+            field_of(ServicePricing::new(per_point, 100, Some(decimal("-1")))),
+            "base_moisture"
+        );
+        assert_eq!(
+            field_of(ServicePricing::new(
+                per_point,
+                100,
+                Some(decimal("14.1234"))
+            )),
+            "base_moisture"
+        );
         assert_eq!(
             ServicePricing::new(per_point, 100, Some(decimal("14.125")))
                 .unwrap()
@@ -195,9 +227,12 @@ mod tests {
 
     #[test]
     fn only_drying_takes_the_moisture_point() {
-        let per_point =
-            ServicePricing::new(ServicePricingKind::PerSackPerMoisturePoint, 100, Some(decimal("14")))
-                .unwrap();
+        let per_point = ServicePricing::new(
+            ServicePricingKind::PerSackPerMoisturePoint,
+            100,
+            Some(decimal("14")),
+        )
+        .unwrap();
         let per_sack = ServicePricing::new(ServicePricingKind::PerSack, 100, None).unwrap();
 
         assert!(per_point.fits(ServiceType::Drying));
@@ -224,9 +259,15 @@ mod tests {
             base_moisture: decimal("14"),
         };
 
-        assert_eq!(drying.value(60_000 * 300, Some(decimal("18"))).unwrap(), 4 * 100 * 300);
+        assert_eq!(
+            drying.value(60_000 * 300, Some(decimal("18"))).unwrap(),
+            4 * 100 * 300
+        );
         assert_eq!(drying.points_milli(decimal("18.5")), 4_500);
-        assert_eq!(points_of(drying.points_milli(decimal("18.5"))), decimal("4.5"));
+        assert_eq!(
+            points_of(drying.points_milli(decimal("18.5"))),
+            decimal("4.5")
+        );
     }
 
     #[test]

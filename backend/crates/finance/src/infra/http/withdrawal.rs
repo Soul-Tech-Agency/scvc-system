@@ -478,3 +478,93 @@ pub async fn unlink_partner_contract(
         data: WithdrawalData::new(&response.data, &response.labels, &actor),
     }))
 }
+
+#[cfg(test)]
+mod waiver_tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::load_labels;
+    use crate::application::usecases::service_contract::fixtures::registered;
+    use crate::application::usecases::withdrawal::label_ids;
+
+    async fn seen_by(kit: &Kit, actor: &Actor) -> Option<String> {
+        let contract = registered(kit).await;
+        let mut withdrawal = kit.withdrawal(300, "2026-11-10T15:00:00Z");
+        withdrawal.waive(contract.id()).unwrap();
+        let labels = load_labels(
+            &kit.repositories,
+            &kit.ports,
+            kit.company_id,
+            label_ids(std::iter::once(&withdrawal)),
+        )
+        .await
+        .unwrap();
+        WithdrawalData::new(&withdrawal, &labels, actor)
+            .waived_by_service_contract
+            .map(|waiver| waiver.number)
+    }
+
+    #[tokio::test]
+    async fn a_caller_with_service_contract_read_sees_the_waiving_contract_others_do_not() {
+        let kit = Kit::new();
+
+        assert!(
+            seen_by(
+                &kit,
+                &kit.member(&["withdrawal:read", "service_contract:read"])
+            )
+            .await
+            .is_some()
+        );
+        assert_eq!(seen_by(&kit, &kit.member(&["withdrawal:read"])).await, None);
+    }
+
+    #[tokio::test]
+    async fn an_assistant_follows_only_the_members_service_contract_read() {
+        let kit = Kit::new();
+        let connection = Uuid::now_v7();
+
+        assert!(
+            seen_by(
+                &kit,
+                &kit.member(&["withdrawal:read", "service_contract:read"])
+                    .with_assistant_connection(connection)
+            )
+            .await
+            .is_some()
+        );
+        assert_eq!(
+            seen_by(
+                &kit,
+                &kit.member(&["withdrawal:read"])
+                    .with_assistant_connection(connection)
+            )
+            .await,
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removed_waiving_contract_is_still_named() {
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let mut withdrawal = kit.withdrawal(300, "2026-11-10T15:00:00Z");
+        withdrawal.waive(contract.id()).unwrap();
+        kit.store.seed(|state| state.service_contracts[0].remove());
+        let labels = load_labels(
+            &kit.repositories,
+            &kit.ports,
+            kit.company_id,
+            label_ids(std::iter::once(&withdrawal)),
+        )
+        .await
+        .unwrap();
+
+        let waiver = WithdrawalData::new(&withdrawal, &labels, &kit.owner())
+            .waived_by_service_contract
+            .unwrap();
+
+        assert_eq!(waiver.id, contract.id());
+        assert_eq!(waiver.number, contract.number().as_str());
+    }
+}

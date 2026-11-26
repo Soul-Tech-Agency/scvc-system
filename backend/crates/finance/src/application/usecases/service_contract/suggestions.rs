@@ -127,7 +127,11 @@ impl ServiceTicketSuggestionsUseCase {
         }
         Ok(ServiceTicketSuggestionsResponse {
             data,
-            next_cursor: if ended { None } else { after.map(encode_cursor) },
+            next_cursor: if ended {
+                None
+            } else {
+                after.map(encode_cursor)
+            },
         })
     }
 }
@@ -146,7 +150,11 @@ mod tests {
         ServiceTicketSuggestionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
     }
 
-    fn request(contract_id: Uuid, after: Option<String>, limit: u32) -> ServiceTicketSuggestionsRequest {
+    fn request(
+        contract_id: Uuid,
+        after: Option<String>,
+        limit: u32,
+    ) -> ServiceTicketSuggestionsRequest {
         ServiceTicketSuggestionsRequest {
             service_contract_id: contract_id,
             after,
@@ -167,15 +175,24 @@ mod tests {
         let usecase = usecase(&kit);
 
         let first = usecase
-            .handle(&kit.member(&["service_contract:read"]), request(contract.id(), None, 2))
+            .handle(
+                &kit.member(&["service_contract:read"]),
+                request(contract.id(), None, 2),
+            )
             .await
             .unwrap();
         let second = usecase
-            .handle(&kit.owner(), request(contract.id(), first.next_cursor.clone(), 2))
+            .handle(
+                &kit.owner(),
+                request(contract.id(), first.next_cursor.clone(), 2),
+            )
             .await
             .unwrap();
         let third = usecase
-            .handle(&kit.owner(), request(contract.id(), second.next_cursor.clone(), 2))
+            .handle(
+                &kit.owner(),
+                request(contract.id(), second.next_cursor.clone(), 2),
+            )
             .await
             .unwrap();
 
@@ -195,11 +212,20 @@ mod tests {
         let contract = registered(&kit).await;
         let usecase = usecase(&kit);
 
-        for cursor in ["", "abc", "12.xyz", "1.0000", "99999999999999999999.0190f2e0c9d27c6ab4a1e8ad4b6a4d5e"] {
+        for cursor in [
+            "",
+            "abc",
+            "12.xyz",
+            "1.0000",
+            "99999999999999999999.0190f2e0c9d27c6ab4a1e8ad4b6a4d5e",
+        ] {
             assert_eq!(
                 code_of(
                     usecase
-                        .handle(&kit.owner(), request(contract.id(), Some(cursor.to_string()), 10))
+                        .handle(
+                            &kit.owner(),
+                            request(contract.id(), Some(cursor.to_string()), 10)
+                        )
                         .await
                 ),
                 "invalid:after",
@@ -207,7 +233,11 @@ mod tests {
             );
         }
         assert_eq!(
-            code_of(usecase.handle(&kit.owner(), request(contract.id(), None, 101)).await),
+            code_of(
+                usecase
+                    .handle(&kit.owner(), request(contract.id(), None, 101))
+                    .await
+            ),
             "invalid:limit"
         );
         let cursor = ServiceTicketCursor {
@@ -225,7 +255,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase(&kit)
-                    .handle(&kit.member(&["ticket:read"]), request(contract.id(), None, 10))
+                    .handle(
+                        &kit.member(&["ticket:read"]),
+                        request(contract.id(), None, 10)
+                    )
                     .await
             ),
             "forbidden:service_contract:read"

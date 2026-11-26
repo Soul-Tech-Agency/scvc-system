@@ -200,7 +200,10 @@ fn check(terms: &ServiceContractTerms<'_>) -> Result<Checked, DomainError> {
             "O fim do período não pode ser antes do início.",
         ));
     }
-    if terms.estimated_quantity.is_some_and(|quantity| quantity <= 0) {
+    if terms
+        .estimated_quantity
+        .is_some_and(|quantity| quantity <= 0)
+    {
         return Err(invalid(
             "estimated_quantity",
             "A quantidade estimada deve ser maior que zero.",
@@ -295,6 +298,7 @@ impl ServiceContract {
         })
     }
 
+    #[cfg(test)]
     pub fn terms(&self) -> ServiceContractTerms<'_> {
         ServiceContractTerms {
             partner_id: self.partner_id,
@@ -356,7 +360,10 @@ impl ServiceContract {
             self.payment.due_on() != other.payment.due_on(),
         );
         differs("delivery_from", self.delivery_from != other.delivery_from);
-        differs("delivery_until", self.delivery_until != other.delivery_until);
+        differs(
+            "delivery_until",
+            self.delivery_until != other.delivery_until,
+        );
         differs(
             "waives_withdrawal_fee",
             self.waiver_until.is_some() != other.waiver_until.is_some(),
@@ -422,6 +429,7 @@ impl ServiceContract {
         self.waiver_until
     }
 
+    #[cfg(test)]
     pub fn waives_on(&self, date: NaiveDate) -> bool {
         self.deleted_at.is_none()
             && self
@@ -593,10 +601,7 @@ mod tests {
         let mut twice = terms();
         twice.lines = vec![cleaning(), cleaning()];
         let mut cleaning_by_point = terms();
-        cleaning_by_point.lines = vec![ServiceLine::new(
-            ServiceType::Cleaning,
-            drying().pricing(),
-        )];
+        cleaning_by_point.lines = vec![ServiceLine::new(ServiceType::Cleaning, drying().pricing())];
 
         assert_eq!(
             field_of(ServiceContract::new(company, number(), reversed)),
@@ -606,7 +611,10 @@ mod tests {
             field_of(ServiceContract::new(company, number(), zero)),
             "estimated_quantity"
         );
-        assert_eq!(field_of(ServiceContract::new(company, number(), empty)), "lines");
+        assert_eq!(
+            field_of(ServiceContract::new(company, number(), empty)),
+            "lines"
+        );
         assert_eq!(
             field_of(ServiceContract::new(company, number(), twice)),
             "lines[1].service_type"

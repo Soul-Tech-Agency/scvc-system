@@ -1916,6 +1916,14 @@ async fn qa_migrations_down_up_down_up_restore_the_catalog_exactly_and_refuse_ov
     pool: PgPool,
 ) {
     migrate(&pool).await;
+    raw(
+        &pool,
+        include_str!(
+            "../../../migrations/20261125100200_add_service_statement_title_origin.down.sql"
+        ),
+    )
+    .await
+    .unwrap();
     let full = fingerprint(&pool).await;
     // down in reverse order, then up again, twice
     raw(&pool, M210_DOWN).await.unwrap();

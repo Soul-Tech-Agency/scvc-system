@@ -170,7 +170,8 @@ async fn registers_with_its_own_sequence_and_seeds_the_categories_once(pool: PgP
 async fn two_registers_at_once_get_consecutive_numbers(pool: PgPool) {
     let pg = Pg::new(&pool).await;
 
-    let (first, second) = tokio::join!(pg.register(request(&pg.kit)), pg.register(request(&pg.kit)));
+    let (first, second) =
+        tokio::join!(pg.register(request(&pg.kit)), pg.register(request(&pg.kit)));
 
     let mut numbers = vec![
         first.number().as_str().to_string(),
@@ -192,9 +193,10 @@ async fn a_typed_number_in_use_is_refused_by_name(pool: PgPool) {
     let mut again = request(&pg.kit);
     again.number = Some("ct-1".to_string());
 
-    let refused = RegisterServiceContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
-        .handle(&pg.kit.owner(), again)
-        .await;
+    let refused =
+        RegisterServiceContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(&pg.kit.owner(), again)
+            .await;
 
     assert!(matches!(
         refused,
@@ -212,7 +214,9 @@ async fn links_bills_reverses_and_bills_again_with_the_receivable(pool: PgPool) 
     let (first, second) = (ticket(&pg.kit), ticket(&pg.kit));
     pg.link(&contract, vec![first.id, second.id]).await;
 
-    let confirm = pg.confirm_request(&pg.find(contract.id()).await, &[first.id, second.id]).await;
+    let confirm = pg
+        .confirm_request(&pg.find(contract.id()).await, &[first.id, second.id])
+        .await;
     let total = confirm.total;
     let statement =
         RegisterServiceStatementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
@@ -229,7 +233,10 @@ async fn links_bills_reverses_and_bills_again_with_the_receivable(pool: PgPool) 
         .unwrap();
     assert_eq!(origin, "service_statement");
     let view = GetServiceContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
-        .handle(&pg.kit.owner(), GetServiceContractRequest { id: contract.id() })
+        .handle(
+            &pg.kit.owner(),
+            GetServiceContractRequest { id: contract.id() },
+        )
         .await
         .unwrap()
         .data;
@@ -255,7 +262,9 @@ async fn links_bills_reverses_and_bills_again_with_the_receivable(pool: PgPool) 
     .await
     .unwrap();
     assert_eq!(unbilled, 2);
-    let again = pg.confirm_request(&pg.find(contract.id()).await, &[first.id]).await;
+    let again = pg
+        .confirm_request(&pg.find(contract.id()).await, &[first.id])
+        .await;
     RegisterServiceStatementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
         .handle(&pg.kit.owner(), again)
         .await
@@ -268,7 +277,9 @@ async fn a_price_change_between_preview_and_confirm_bills_nothing(pool: PgPool) 
     let contract = pg.register(request(&pg.kit)).await;
     let ticket = ticket(&pg.kit);
     pg.link(&contract, vec![ticket.id]).await;
-    let stale = pg.confirm_request(&pg.find(contract.id()).await, &[ticket.id]).await;
+    let stale = pg
+        .confirm_request(&pg.find(contract.id()).await, &[ticket.id])
+        .await;
     let current = pg.find(contract.id()).await;
     let mut cheaper = crate::application::usecases::service_contract::fixtures::cleaning_line();
     cheaper.price = 100;
@@ -285,9 +296,10 @@ async fn a_price_change_between_preview_and_confirm_bills_nothing(pool: PgPool) 
         .await
         .unwrap();
 
-    let refused = RegisterServiceStatementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
-        .handle(&pg.kit.owner(), stale)
-        .await;
+    let refused =
+        RegisterServiceStatementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(&pg.kit.owner(), stale)
+            .await;
 
     assert!(matches!(
         refused,
@@ -318,7 +330,7 @@ async fn the_waiver_checks_hold_under_a_direct_insert_by_name(pool: PgPool) {
             )
             .bind(Uuid::now_v7())
             .bind(company)
-            .bind(Uuid::now_v7().to_string()[..8].to_string())
+            .bind(Uuid::now_v7().simple().to_string()[20..].to_string())
             .bind(Uuid::now_v7())
             .bind(waives)
             .bind(until)
@@ -337,15 +349,24 @@ async fn the_waiver_checks_hold_under_a_direct_insert_by_name(pool: PgPool) {
         Some("service_contracts_waiver_check")
     );
     assert_eq!(
-        insert(false, Some("2026-12-20")).await.unwrap_err().as_deref(),
+        insert(false, Some("2026-12-20"))
+            .await
+            .unwrap_err()
+            .as_deref(),
         Some("service_contracts_waiver_check")
     );
     assert_eq!(
-        insert(true, Some("2026-10-31")).await.unwrap_err().as_deref(),
+        insert(true, Some("2026-10-31"))
+            .await
+            .unwrap_err()
+            .as_deref(),
         Some("service_contracts_waiver_start_check")
     );
     assert_eq!(
-        insert(true, Some("2027-12-01")).await.unwrap_err().as_deref(),
+        insert(true, Some("2027-12-01"))
+            .await
+            .unwrap_err()
+            .as_deref(),
         Some("service_contracts_waiver_end_check")
     );
     assert!(insert(true, Some("2027-11-30")).await.is_ok());
@@ -439,13 +460,13 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
         pg.kit.storage.clone(),
     )
     .handle(
-            &pg.kit.system(),
-            PurgeCompanyFinanceRequest {
-                inbox: inbox("finance.CompanyPurged"),
-            },
-        )
-        .await
-        .unwrap();
+        &pg.kit.system(),
+        PurgeCompanyFinanceRequest {
+            inbox: inbox("finance.CompanyPurged"),
+        },
+    )
+    .await
+    .unwrap();
     for table in [
         "service_contracts",
         "service_lines",

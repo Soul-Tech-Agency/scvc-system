@@ -7,10 +7,10 @@ use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::registered_salaries;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::service_contract_repository::highest_service_sequence;
+use super::{FakeFinance, State};
 use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_KEY, NUMBER_SEQUENCE, ServiceChanges,
 };
-use super::{FakeFinance, State};
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
@@ -377,9 +377,10 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
         }
     }
     for touch in &service.touched {
-        let current = state.service_contracts.iter().find(|stored| {
-            stored.id() == touch.id && stored.company_id() == touch.company_id
-        });
+        let current = state
+            .service_contracts
+            .iter()
+            .find(|stored| stored.id() == touch.id && stored.company_id() == touch.company_id);
         if current.is_none_or(|current| {
             current.version() != touch.version
                 || current.is_removed()
@@ -398,9 +399,11 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
         }
     }
     for link in &service.unlinked {
-        if !state.service_links.iter().any(|stored| {
-            stored.id() == link.id() && stored.statement_id().is_none()
-        }) {
+        if !state
+            .service_links
+            .iter()
+            .any(|stored| stored.id() == link.id() && stored.statement_id().is_none())
+        {
             return Err(service_conflict(LINKS_CHANGED));
         }
     }

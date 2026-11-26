@@ -318,7 +318,8 @@ mod tests {
                 "Imposto retido no mês",
                 "Pagamento a funcionário",
                 "Acerto entre companhias (a receber)",
-                "Acerto entre companhias (a pagar)"
+                "Acerto entre companhias (a pagar)",
+                "Medição de contrato de serviço"
             ]
         );
     }

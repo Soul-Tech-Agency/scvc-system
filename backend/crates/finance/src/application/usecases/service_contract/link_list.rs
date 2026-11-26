@@ -119,7 +119,10 @@ mod tests {
         let usecase = usecase(&kit);
 
         let all = usecase
-            .handle(&kit.member(&["service_contract:read"]), request(contract.id(), None))
+            .handle(
+                &kit.member(&["service_contract:read"]),
+                request(contract.id(), None),
+            )
             .await
             .unwrap();
         let only_billed = usecase
@@ -154,7 +157,11 @@ mod tests {
             "forbidden:service_contract:read"
         );
         assert_eq!(
-            code_of(usecase(&kit).handle(&kit.owner(), request(foreign.id(), None)).await),
+            code_of(
+                usecase(&kit)
+                    .handle(&kit.owner(), request(foreign.id(), None))
+                    .await
+            ),
             "not_found:service_contract"
         );
     }

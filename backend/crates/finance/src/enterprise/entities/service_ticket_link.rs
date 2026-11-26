@@ -71,10 +71,12 @@ impl ServiceTicketLink {
         self.created_at
     }
 
+    #[cfg(test)]
     pub fn bill(&mut self, statement_id: Uuid) {
         self.statement_id = Some(statement_id);
     }
 
+    #[cfg(test)]
     pub fn free(&mut self) {
         self.statement_id = None;
     }

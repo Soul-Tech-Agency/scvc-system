@@ -125,10 +125,7 @@ fn paths(exported: &[ExportedServiceAttachment], kept: &[usize]) -> Vec<String> 
             let name = item
                 .attachment
                 .file_name(number.as_ref(), position_of(siblings, item.attachment.id()));
-            (
-                format!("{FOLDER}/{name}"),
-                item,
-            )
+            (format!("{FOLDER}/{name}"), item)
         })
         .collect();
     let mut owners: HashMap<String, HashSet<Uuid>> = HashMap::new();

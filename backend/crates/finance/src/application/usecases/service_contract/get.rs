@@ -33,8 +33,13 @@ impl GetServiceContractUseCase {
     ) -> Result<GetServiceContractResponse, UseCaseError> {
         actor.require(READ)?;
         let contract = find_contract(&self.repositories, actor.company_id(), request.id).await?;
-        let (data, labels) =
-            view_one(&self.repositories, &self.ports, actor.company_id(), contract).await?;
+        let (data, labels) = view_one(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            contract,
+        )
+        .await?;
         Ok(GetServiceContractResponse { data, labels })
     }
 }
@@ -117,7 +122,10 @@ mod tests {
         kit.tickets.forget_service(removed.id);
 
         let flagged = usecase(&kit)
-            .handle(&kit.owner(), GetServiceContractRequest { id: contract.id() })
+            .handle(
+                &kit.owner(),
+                GetServiceContractRequest { id: contract.id() },
+            )
             .await
             .unwrap()
             .data
@@ -129,7 +137,12 @@ mod tests {
         let mut expected = vec![reverted.id, reweighed.id, removed.id];
         expected.sort();
         assert_eq!(ids, expected);
-        assert!(flagged.tickets.iter().all(|flag| flag.statement_id == statement.id()));
+        assert!(
+            flagged
+                .tickets
+                .iter()
+                .all(|flag| flag.statement_id == statement.id())
+        );
         assert!(
             flagged
                 .tickets
@@ -169,7 +182,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase(&kit)
-                    .handle(&kit.owner(), GetServiceContractRequest { id: contract.id() })
+                    .handle(
+                        &kit.owner(),
+                        GetServiceContractRequest { id: contract.id() }
+                    )
                     .await
             ),
             "not_found:service_contract"

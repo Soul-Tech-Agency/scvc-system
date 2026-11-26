@@ -185,7 +185,7 @@ impl UpdateServiceContractUseCase {
         if !stored.is_open()
             && let Some(field) = changed.iter().find(|field| !WHILE_CLOSED.contains(field))
         {
-            return Err(closed_rule(*field));
+            return Err(closed_rule(field));
         }
         let usage = self
             .repositories
@@ -202,7 +202,7 @@ impl UpdateServiceContractUseCase {
         if usage.confirmed_statements > 0
             && let Some(field) = changed.iter().find(|field| !AFTER_BILLING.contains(field))
         {
-            return Err(billed_on(*field));
+            return Err(billed_on(field));
         }
         self.check_references(actor, &stored, &contract, &changed)
             .await?;
@@ -371,7 +371,10 @@ mod tests {
             ),
             "invalid:waives_withdrawal_fee_until"
         );
-        assert_eq!(stored(&kit, contract.id()).delivery_from(), date("2026-11-01"));
+        assert_eq!(
+            stored(&kit, contract.id()).delivery_from(),
+            date("2026-11-01")
+        );
     }
 
     #[tokio::test]
@@ -412,7 +415,10 @@ mod tests {
             ),
             "invalid:waives_withdrawal_fee_until"
         );
-        assert_eq!(stored(&kit, contract.id()).delivery_until(), date("2026-12-31"));
+        assert_eq!(
+            stored(&kit, contract.id()).delivery_until(),
+            date("2026-12-31")
+        );
     }
 
     #[tokio::test]
@@ -489,7 +495,10 @@ mod tests {
             .contract;
         assert_eq!(off.waiver_until(), None);
         let action = kit.store.actions().pop().unwrap();
-        assert_eq!(action.before.unwrap()["waives_withdrawal_fee_until"], "2026-12-20");
+        assert_eq!(
+            action.before.unwrap()["waives_withdrawal_fee_until"],
+            "2026-12-20"
+        );
         assert!(action.after.unwrap()["waives_withdrawal_fee_until"].is_null());
     }
 

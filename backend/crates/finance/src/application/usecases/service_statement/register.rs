@@ -48,11 +48,7 @@ pub fn receivable(
         company_id: statement.company_id(),
         kind: TitleKind::Receivable,
         partner_id: contract.partner_id(),
-        description: &describe(
-            "Prestação de serviço",
-            product_name,
-            statement.issued_on(),
-        ),
+        description: &describe("Prestação de serviço", product_name, statement.issued_on()),
         category_id: statement.category_id(),
         origin: TitleOrigin::ServiceStatement(statement.id()),
         installments: vec![InstallmentDraft {
@@ -213,10 +209,12 @@ mod tests {
         assert_eq!(view.statement.items().len(), 4);
         assert_eq!(view.statement.items()[0].scale_code, first.scale_code);
         let state = kit.store.state();
-        assert!(state
-            .service_links
-            .iter()
-            .all(|link| link.statement_id() == Some(view.statement.id())));
+        assert!(
+            state
+                .service_links
+                .iter()
+                .all(|link| link.statement_id() == Some(view.statement.id()))
+        );
         let title = state
             .titles
             .iter()
@@ -225,15 +223,18 @@ mod tests {
         assert_eq!(title.kind(), TitleKind::Receivable);
         assert_eq!(title.partner_id(), Some(kit.producer));
         assert_eq!(title.amount(), total);
-        assert_eq!(title.description(), "Prestação de serviço de Soja em 20/11/2026");
+        assert_eq!(
+            title.description(),
+            "Prestação de serviço de Soja em 20/11/2026"
+        );
         assert_eq!(title.installments()[0].due_on(), date("2026-12-20"));
         let action = state.actions.last().unwrap();
         assert_eq!(action.action, "finance.service_statement.register");
-        assert_eq!(action.after.as_ref().unwrap()["title_id"], serde_json::json!(title.id()));
         assert_eq!(
-            state.service_contracts[0].version(),
-            contract.version() + 1
+            action.after.as_ref().unwrap()["title_id"],
+            serde_json::json!(title.id())
         );
+        assert_eq!(state.service_contracts[0].version(), contract.version() + 1);
     }
 
     #[tokio::test]
@@ -242,7 +243,8 @@ mod tests {
         let mut on_delivery = request(&kit);
         on_delivery.payment_modality = "on_delivery".to_string();
         on_delivery.payment_term_days = None;
-        on_delivery.lines = vec![crate::application::usecases::service_contract::fixtures::drying_line()];
+        on_delivery.lines =
+            vec![crate::application::usecases::service_contract::fixtures::drying_line()];
         let contract = registered_with(&kit, on_delivery).await;
         let wet = ticket(&kit);
         let dry = ticket_at(&kit, "2026-11-10T15:00:00Z".parse().unwrap(), &["13"]);
@@ -280,7 +282,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(code_of(usecase(&kit).handle(&kit.owner(), request).await), "statement_changed");
+        assert_eq!(
+            code_of(usecase(&kit).handle(&kit.owner(), request).await),
+            "statement_changed"
+        );
         assert!(kit.store.state().service_statements.is_empty());
         assert!(kit.store.titles().is_empty());
     }
@@ -294,7 +299,10 @@ mod tests {
         let mut request = confirm_request(&kit, &contract, &[ticket.id]).await;
         request.total += 1;
 
-        assert_eq!(code_of(usecase(&kit).handle(&kit.owner(), request).await), "statement_changed");
+        assert_eq!(
+            code_of(usecase(&kit).handle(&kit.owner(), request).await),
+            "statement_changed"
+        );
     }
 
     #[tokio::test]
@@ -354,7 +362,10 @@ mod tests {
             issued_on: today() + chrono::Duration::days(1),
             ..confirm_request(&kit, &contract, &[ticket.id]).await
         };
-        assert_eq!(code_of(usecase.handle(&kit.owner(), future).await), "invalid:issued_on");
+        assert_eq!(
+            code_of(usecase.handle(&kit.owner(), future).await),
+            "invalid:issued_on"
+        );
         let expense = RegisterServiceStatementRequest {
             category_id: kit.expense().id(),
             ..confirm_request(&kit, &contract, &[ticket.id]).await
@@ -374,7 +385,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase
-                    .handle(&kit.member(&["service_statement:read", "service_contract:update"]), base)
+                    .handle(
+                        &kit.member(&["service_statement:read", "service_contract:update"]),
+                        base
+                    )
                     .await
             ),
             "forbidden:service_statement:create"

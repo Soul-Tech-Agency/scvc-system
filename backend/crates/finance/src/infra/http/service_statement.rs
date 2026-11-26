@@ -159,7 +159,11 @@ impl StatementData {
             reversed_at: statement.reversed_at(),
             title: TitleSummaryData::of(view.title.as_ref()),
             received_amount: view.received_amount(),
-            items: statement.items().iter().map(StatementItemData::of).collect(),
+            items: statement
+                .items()
+                .iter()
+                .map(StatementItemData::of)
+                .collect(),
             created_at: statement.created_at(),
         }
     }

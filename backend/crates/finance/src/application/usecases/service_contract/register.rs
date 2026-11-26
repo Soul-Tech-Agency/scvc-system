@@ -96,8 +96,10 @@ pub fn lines_of(inputs: &[ServiceLineInput]) -> Result<Vec<ServiceLine>, DomainE
                 .service_type
                 .parse()
                 .map_err(|error| on_line(index, error))?;
-            let kind: ServicePricingKind =
-                input.pricing.parse().map_err(|error| on_line(index, error))?;
+            let kind: ServicePricingKind = input
+                .pricing
+                .parse()
+                .map_err(|error| on_line(index, error))?;
             let pricing = ServicePricing::new(kind, input.price, input.base_moisture)
                 .map_err(|error| on_line(index, error))?;
             Ok(ServiceLine::new(service_type, pricing))
@@ -106,7 +108,9 @@ pub fn lines_of(inputs: &[ServiceLineInput]) -> Result<Vec<ServiceLine>, DomainE
 }
 
 pub fn billing_basis_of(text: Option<&str>) -> Result<BillingBasis, DomainError> {
-    text.map(str::parse).transpose().map(Option::unwrap_or_default)
+    text.map(str::parse)
+        .transpose()
+        .map(Option::unwrap_or_default)
 }
 
 pub fn seeded_categories(actor: &Actor) -> Result<Vec<SeededCategory>, DomainError> {
@@ -170,11 +174,7 @@ impl RegisterServiceContractUseCase {
             .map(ContractNumber::new)
             .transpose()?;
         let modality: PaymentModality = request.payment_modality.parse()?;
-        let payment = service_payment(
-            modality,
-            request.payment_term_days,
-            request.payment_due_on,
-        )?;
+        let payment = service_payment(modality, request.payment_term_days, request.payment_due_on)?;
         let year = today().year();
         let mut contract = ServiceContract::new(
             actor.company_id(),
@@ -551,7 +551,8 @@ mod tests {
             registered(&Kit::new()).await.terms(),
         )
         .unwrap();
-        kit.store.seed(|state| state.service_contracts.push(foreign));
+        kit.store
+            .seed(|state| state.service_contracts.push(foreign));
 
         let response = usecase(&kit)
             .handle(&kit.owner(), request(&kit))
@@ -657,9 +658,9 @@ mod tests {
     async fn the_first_contract_ever_creates_the_two_suggested_categories_once() {
         let kit = Kit::new();
         kit.store.seed(|state| {
-            state
-                .categories
-                .push(Category::new(kit.company_id, "Receita de limpeza", CategoryKind::Income).unwrap())
+            state.categories.push(
+                Category::new(kit.company_id, "Receita de limpeza", CategoryKind::Income).unwrap(),
+            )
         });
 
         let first = registered(&kit).await;
@@ -698,6 +699,59 @@ mod tests {
                 .all(|category| category.kind() == CategoryKind::Income
                     && category.system_key().is_none())
         );
+    }
+
+    #[tokio::test]
+    async fn a_service_contract_is_never_a_contract_nor_linkable() {
+        use crate::application::usecases::contract::list::{
+            ListContractsRequest, ListContractsUseCase,
+        };
+        use crate::application::usecases::contract_link::register::{
+            RegisterContractLinkRequest, RegisterContractLinkUseCase,
+        };
+        let kit = Kit::new();
+        let service = registered(&kit).await;
+        let sale = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+
+        let contracts = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListContractsRequest {
+                    page: None,
+                    per_page: None,
+                    kind: None,
+                    partner_id: None,
+                    product_id: None,
+                    harvest_id: None,
+                    payment_modality: None,
+                    status: None,
+                    number: None,
+                    broker_id: None,
+                    signed: None,
+                },
+            )
+            .await
+            .unwrap();
+        let link = RegisterContractLinkUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterContractLinkRequest {
+                    sale_contract_id: sale.id(),
+                    purchase_contract_id: service.id(),
+                    quantity: 60_000,
+                },
+            )
+            .await;
+
+        assert_eq!(contracts.meta.total, 1);
+        assert!(matches!(link, Err(UseCaseError::NotFound(_))));
     }
 
     #[tokio::test]

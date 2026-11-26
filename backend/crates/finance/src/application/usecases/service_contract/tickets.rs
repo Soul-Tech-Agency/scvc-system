@@ -199,7 +199,10 @@ mod tests {
             moisture(&ticket(&["18", "17"])),
             Err(Refusal::MoistureAmbiguous)
         );
-        assert_eq!(moisture(&ticket(&["100.001"])), Err(Refusal::MoistureAmbiguous));
+        assert_eq!(
+            moisture(&ticket(&["100.001"])),
+            Err(Refusal::MoistureAmbiguous)
+        );
     }
 
     #[test]

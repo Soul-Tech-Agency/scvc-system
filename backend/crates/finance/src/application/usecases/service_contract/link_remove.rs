@@ -65,8 +65,12 @@ impl RemoveServiceTicketLinkUseCase {
                 "service_contract",
                 contract.id(),
             )
-            .before(json!({ "service_contract_id": contract.id(), "ticket_ids": [link.ticket_id()] }))
-            .after(json!({ "service_contract_id": contract.id(), "ticket_ids": [link.ticket_id()] }))
+            .before(
+                json!({ "service_contract_id": contract.id(), "ticket_ids": [link.ticket_id()] }),
+            )
+            .after(
+                json!({ "service_contract_id": contract.id(), "ticket_ids": [link.ticket_id()] }),
+            )
             .subject_ids([contract.partner_id()]),
         );
         changes.service.touched.push(ServiceContractTouch {
@@ -92,7 +96,9 @@ impl RemoveServiceTicketLinkUseCase {
                     None => Err(UseCaseError::NotFound("service_ticket_link")),
                 }
             }
-            Err(error) => Err(explain(&self.repositories, company_id, contract.id(), false, error).await),
+            Err(error) => {
+                Err(explain(&self.repositories, company_id, contract.id(), false, error).await)
+            }
         }
     }
 }
@@ -130,7 +136,10 @@ mod tests {
             .unwrap();
 
         assert!(kit.store.state().service_links.is_empty());
-        assert_eq!(stored(&kit, contract.id()).version(), contract.version() + 1);
+        assert_eq!(
+            stored(&kit, contract.id()).version(),
+            contract.version() + 1
+        );
         assert_eq!(
             kit.store.actions().pop().unwrap().action,
             "finance.service_ticket_link.remove"

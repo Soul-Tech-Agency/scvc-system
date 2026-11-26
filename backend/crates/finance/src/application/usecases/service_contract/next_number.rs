@@ -44,7 +44,7 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::Kit;
     use crate::application::usecases::service_contract::fixtures::{
-        code_of, registered, request, registered_with, year,
+        code_of, registered, registered_with, request, year,
     };
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;

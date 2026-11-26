@@ -6,9 +6,7 @@ use super::{CREATE, Computed, compute, total_of};
 use crate::application::usecases::service_contract::tickets::{
     MAX_TICKETS, check_count, unique_ids,
 };
-use crate::application::usecases::service_contract::{
-    closed, find_contract, service_tickets,
-};
+use crate::application::usecases::service_contract::{closed, find_contract, service_tickets};
 use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::value_objects::calendar::{end_of, start_of};
 
@@ -101,7 +99,10 @@ impl PreviewServiceStatementUseCase {
             return Err(closed());
         }
         let (ids, truncated) = match period {
-            Some((from, until)) => self.in_period(company_id, contract.id(), from, until).await?,
+            Some((from, until)) => {
+                self.in_period(company_id, contract.id(), from, until)
+                    .await?
+            }
             None => (ids, false),
         };
         let computed = compute(&self.repositories, &self.ports, &contract, &ids).await?;
@@ -163,7 +164,10 @@ mod tests {
         let items = &preview.computed.items;
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].value, 75_000);
-        assert_eq!(items[1].moisture_points, Some("4.5".parse::<Decimal>().unwrap()));
+        assert_eq!(
+            items[1].moisture_points,
+            Some("4.5".parse::<Decimal>().unwrap())
+        );
         assert_eq!(items[1].value, 225_000);
         assert_eq!(preview.total, 300_000);
         assert_eq!(preview.computed.billable, [wet.id]);
@@ -176,12 +180,14 @@ mod tests {
         let kit = Kit::new();
         let mut final_weight = request(&kit);
         final_weight.billing_basis = Some("final_after_discounts".to_string());
-        final_weight.lines = vec![crate::application::usecases::service_contract::register::ServiceLineInput {
-            service_type: "cleaning".to_string(),
-            pricing: "per_ton".to_string(),
-            price: 2_500,
-            base_moisture: None,
-        }];
+        final_weight.lines = vec![
+            crate::application::usecases::service_contract::register::ServiceLineInput {
+                service_type: "cleaning".to_string(),
+                pricing: "per_ton".to_string(),
+                price: 2_500,
+                base_moisture: None,
+            },
+        ];
         let contract = registered_with(&kit, final_weight).await;
         let ticket = ticket(&kit);
         linked(&kit, &contract, &ticket);
@@ -241,7 +247,13 @@ mod tests {
             .computed
             .flags
             .iter()
-            .map(|flag| (flag.refusal, flag.scale_code.is_some(), flag.second_weighing_at.is_some()))
+            .map(|flag| {
+                (
+                    flag.refusal,
+                    flag.scale_code.is_some(),
+                    flag.second_weighing_at.is_some(),
+                )
+            })
             .collect();
         assert_eq!(
             flags,
@@ -315,7 +327,12 @@ mod tests {
 
         assert_eq!(preview.computed.billable.len(), 500);
         assert!(preview.truncated);
-        assert!(kit.tickets.service_calls().iter().all(|batch| *batch <= 500));
+        assert!(
+            kit.tickets
+                .service_calls()
+                .iter()
+                .all(|batch| *batch <= 500)
+        );
     }
 
     #[tokio::test]
@@ -365,7 +382,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase
-                    .handle(&kit.owner(), of_tickets(contract.id(), vec![Uuid::now_v7()]))
+                    .handle(
+                        &kit.owner(),
+                        of_tickets(contract.id(), vec![Uuid::now_v7()])
+                    )
                     .await
             ),
             "service_contract_closed"

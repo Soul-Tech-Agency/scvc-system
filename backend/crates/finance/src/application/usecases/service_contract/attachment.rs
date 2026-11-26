@@ -409,7 +409,11 @@ mod tests {
         )
     }
 
-    async fn send(kit: &Kit, actor: &Actor, contract: &ServiceContract) -> SendServiceAttachmentResponse {
+    async fn send(
+        kit: &Kit,
+        actor: &Actor,
+        contract: &ServiceContract,
+    ) -> SendServiceAttachmentResponse {
         let usecase = sender(kit);
         let permit = usecase.authorize(actor, contract.id()).await.unwrap();
         usecase
@@ -441,17 +445,21 @@ mod tests {
                 contract.number().as_str().replace('/', "-")
             )
         );
-        let state = kit.store.state();
-        assert_eq!(state.service_contract_attachments.len(), 1);
-        assert!(state.contract_attachments.is_empty());
-        let action = state.actions.last().unwrap().clone();
-        drop(state);
+        let action = {
+            let state = kit.store.state();
+            assert_eq!(state.service_contract_attachments.len(), 1);
+            assert!(state.contract_attachments.is_empty());
+            state.actions.last().unwrap().clone()
+        };
         assert_eq!(action.action, "finance.service_contract_attachment.create");
         assert_eq!(action.entity, "service_contract_attachment");
         assert_eq!(action.personal_fields, ["/original_name"]);
         assert_eq!(action.subject_ids, [kit.producer]);
         let view = GetServiceContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), GetServiceContractRequest { id: contract.id() })
+            .handle(
+                &kit.owner(),
+                GetServiceContractRequest { id: contract.id() },
+            )
             .await
             .unwrap()
             .data;
@@ -465,19 +473,21 @@ mod tests {
         let sent = send(&kit, &kit.owner(), &contract).await;
         let attachment_id = sent.data.attachment.id();
 
-        let file = GetServiceAttachmentFileUseCase::new(kit.repositories.clone(), kit.storage.clone())
-            .handle(
-                &kit.member(&["service_contract:read"]),
-                GetServiceAttachmentFileRequest {
-                    contract_id: contract.id(),
-                    attachment_id,
-                    preview: false,
-                },
-            )
-            .await
-            .unwrap();
+        let file =
+            GetServiceAttachmentFileUseCase::new(kit.repositories.clone(), kit.storage.clone())
+                .handle(
+                    &kit.member(&["service_contract:read"]),
+                    GetServiceAttachmentFileRequest {
+                        contract_id: contract.id(),
+                        attachment_id,
+                        preview: false,
+                    },
+                )
+                .await
+                .unwrap();
         assert_eq!(file.data.id(), attachment_id);
-        let remover = RemoveServiceAttachmentUseCase::new(kit.repositories.clone(), kit.storage.clone());
+        let remover =
+            RemoveServiceAttachmentUseCase::new(kit.repositories.clone(), kit.storage.clone());
         assert_eq!(
             code_of(
                 remover
@@ -517,7 +527,10 @@ mod tests {
         assert_eq!(
             code_of(
                 sender(&kit)
-                    .authorize(&kit.member(&["contract:update", "service_contract:read"]), contract.id())
+                    .authorize(
+                        &kit.member(&["contract:update", "service_contract:read"]),
+                        contract.id()
+                    )
                     .await
             ),
             "forbidden:service_contract:update"

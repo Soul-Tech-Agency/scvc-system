@@ -281,12 +281,12 @@ fn figures_of(
     statements: &[&ServiceStatement],
     labels: &Labels,
 ) -> ServiceFigures {
-    let billed_grams = statements
-        .iter()
-        .fold(0_i64, |sum, statement| sum.saturating_add(statement.billed_grams()));
-    let billed_amount = statements
-        .iter()
-        .fold(0_i64, |sum, statement| sum.saturating_add(statement.total()));
+    let billed_grams = statements.iter().fold(0_i64, |sum, statement| {
+        sum.saturating_add(statement.billed_grams())
+    });
+    let billed_amount = statements.iter().fold(0_i64, |sum, statement| {
+        sum.saturating_add(statement.total())
+    });
     let received = statements.iter().fold(0_i64, |sum, statement| {
         sum.saturating_add(
             labels
@@ -315,7 +315,12 @@ async fn flagged_of(
 ) -> Result<Flagged, UseCaseError> {
     let mut links = repositories
         .service_contracts
-        .first_links(contract.company_id(), contract.id(), true, FLAGGED_LIMIT + 1)
+        .first_links(
+            contract.company_id(),
+            contract.id(),
+            true,
+            FLAGGED_LIMIT + 1,
+        )
         .await?;
     let truncated = links.len() > FLAGGED_LIMIT;
     links.truncate(FLAGGED_LIMIT);

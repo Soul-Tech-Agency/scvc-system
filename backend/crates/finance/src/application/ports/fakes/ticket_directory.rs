@@ -136,7 +136,8 @@ impl TicketDirectory for FakeTicketDirectory {
                     && ticket.second_weighing_at >= from
                     && ticket.second_weighing_at <= until
                     && search.after.is_none_or(|after| {
-                        (ticket.second_weighing_at, ticket.id) > (after.second_weighing_at, after.id)
+                        (ticket.second_weighing_at, ticket.id)
+                            > (after.second_weighing_at, after.id)
                     })
             })
             .map(|(_, ticket)| ticket.clone())

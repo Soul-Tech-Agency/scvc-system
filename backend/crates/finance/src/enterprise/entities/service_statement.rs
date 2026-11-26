@@ -75,7 +75,10 @@ pub fn total_of(items: &[ServiceStatementItem]) -> Result<i64, DomainError> {
 impl ServiceStatement {
     pub fn new(draft: ServiceStatementDraft) -> Result<Self, DomainError> {
         if draft.items.is_empty() {
-            return Err(invalid("ticket_ids", "Escolha ao menos um ticket cobrável."));
+            return Err(invalid(
+                "ticket_ids",
+                "Escolha ao menos um ticket cobrável.",
+            ));
         }
         let total = total_of(&draft.items)?;
         Ok(Self {
@@ -190,7 +193,12 @@ impl ServiceStatement {
 mod tests {
     use super::*;
 
-    fn item(ticket_id: Uuid, service_type: ServiceType, grams: i64, value: i64) -> ServiceStatementItem {
+    fn item(
+        ticket_id: Uuid,
+        service_type: ServiceType,
+        grams: i64,
+        value: i64,
+    ) -> ServiceStatementItem {
         ServiceStatementItem {
             ticket_id,
             scale_code: "T-1".to_string(),
@@ -243,9 +251,13 @@ mod tests {
 
     #[test]
     fn a_statement_is_reversed_once() {
-        let mut statement =
-            ServiceStatement::new(draft(vec![item(Uuid::now_v7(), ServiceType::Cleaning, 1, 0)]))
-                .unwrap();
+        let mut statement = ServiceStatement::new(draft(vec![item(
+            Uuid::now_v7(),
+            ServiceType::Cleaning,
+            1,
+            0,
+        )]))
+        .unwrap();
 
         statement.reverse().unwrap();
         assert!(statement.reversed_at().is_some());

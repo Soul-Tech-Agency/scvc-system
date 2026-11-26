@@ -69,7 +69,10 @@ mod tests {
     async fn closed(kit: &Kit) -> crate::enterprise::entities::service_contract::ServiceContract {
         let contract = registered(kit).await;
         CloseServiceContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), CloseServiceContractRequest { id: contract.id() })
+            .handle(
+                &kit.owner(),
+                CloseServiceContractRequest { id: contract.id() },
+            )
             .await
             .unwrap()
             .data

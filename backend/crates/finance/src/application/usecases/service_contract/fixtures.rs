@@ -56,7 +56,10 @@ pub fn request(kit: &Kit) -> RegisterServiceContractRequest {
     }
 }
 
-pub async fn registered_with(kit: &Kit, request: RegisterServiceContractRequest) -> ServiceContract {
+pub async fn registered_with(
+    kit: &Kit,
+    request: RegisterServiceContractRequest,
+) -> ServiceContract {
     RegisterServiceContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&kit.owner(), request)
         .await
@@ -91,7 +94,10 @@ pub fn ticket_at(kit: &Kit, at: DateTime<Utc>, moisture: &[&str]) -> ServiceTick
         owner_id: Some(kit.producer),
         product_id: Some(kit.soybean.id),
         stock_status: TicketStockStatus::Posted,
-        moisture_values: moisture.iter().map(|value| value.parse().unwrap()).collect(),
+        moisture_values: moisture
+            .iter()
+            .map(|value| value.parse().unwrap())
+            .collect(),
         second_weighing_at: at,
     };
     kit.tickets.set_service(kit.company_id, ticket.clone());
@@ -102,7 +108,11 @@ pub fn ticket(kit: &Kit) -> ServiceTicketInfo {
     ticket_at(kit, "2026-11-10T15:00:00Z".parse().unwrap(), &["18"])
 }
 
-pub fn linked(kit: &Kit, contract: &ServiceContract, ticket: &ServiceTicketInfo) -> ServiceTicketLink {
+pub fn linked(
+    kit: &Kit,
+    contract: &ServiceContract,
+    ticket: &ServiceTicketInfo,
+) -> ServiceTicketLink {
     let link = ServiceTicketLink::new(kit.company_id, contract.id(), ticket.id);
     kit.store
         .seed(|state| state.service_links.push(link.clone()));

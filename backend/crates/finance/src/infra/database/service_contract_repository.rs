@@ -562,6 +562,9 @@ pub async fn write_service(
     conn: &mut PgConnection,
     changes: &ServiceChanges,
 ) -> Result<Vec<ActionPerformed>, RepositoryError> {
+    if changes.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut seeded = Vec::new();
     for change in &changes.contracts {
         match change {

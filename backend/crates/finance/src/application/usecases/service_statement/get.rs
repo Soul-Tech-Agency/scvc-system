@@ -84,7 +84,10 @@ mod tests {
             .data;
 
         assert_eq!(view.partner_id, kit.producer);
-        assert_eq!(view.title.as_ref().map(|title| title.id()), Some(title.id()));
+        assert_eq!(
+            view.title.as_ref().map(|title| title.id()),
+            Some(title.id())
+        );
         assert_eq!(view.received_amount(), 5_000);
     }
 
@@ -111,7 +114,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase(&kit)
-                    .handle(&kit.owner(), GetServiceStatementRequest { id: foreign.id() })
+                    .handle(
+                        &kit.owner(),
+                        GetServiceStatementRequest { id: foreign.id() }
+                    )
                     .await
             ),
             "not_found:service_statement"

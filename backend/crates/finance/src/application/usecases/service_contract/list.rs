@@ -126,15 +126,25 @@ mod tests {
             .await
             .unwrap();
 
-        let ids: Vec<_> = response.data.iter().map(|view| view.contract.id()).collect();
+        let ids: Vec<_> = response
+            .data
+            .iter()
+            .map(|view| view.contract.id())
+            .collect();
         assert_eq!(ids, [second.id(), first.id()]);
         assert_eq!(response.meta.total, 2);
         assert_eq!(response.labels.partner(kit.producer), Some("João da Silva"));
         assert_eq!(
-            response.labels.product(kit.soybean.id).map(|product| product.name.as_str()),
+            response
+                .labels
+                .product(kit.soybean.id)
+                .map(|product| product.name.as_str()),
             Some("Soja")
         );
-        assert_eq!(response.labels.harvest(kit.harvest.id), Some("Soja 2025/26"));
+        assert_eq!(
+            response.labels.harvest(kit.harvest.id),
+            Some("Soja 2025/26")
+        );
         assert!(response.data.iter().all(|view| view.flagged.is_none()));
     }
 

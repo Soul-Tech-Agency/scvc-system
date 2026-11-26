@@ -14,8 +14,8 @@ use super::intercompany_repository::{
 use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
-use super::service_contract_repository::write_service;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
+use super::service_contract_repository::write_service;
 use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
@@ -2072,12 +2072,7 @@ impl PgUnitOfWork {
             delete_board_price(&mut tx, entry).await?;
         }
         let settled = settled_salaries(&mut tx, &changes).await?;
-        let actions: Vec<ActionPerformed> = changes
-            .actions
-            .iter()
-            .cloned()
-            .chain(seeded)
-            .collect();
+        let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
         if settled.is_empty() {
             enqueue(&mut tx, &actions, &changes.events).await?;
         } else {

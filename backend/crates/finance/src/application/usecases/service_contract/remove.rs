@@ -7,8 +7,8 @@ use uuid::Uuid;
 use super::attachment::removal_action;
 use super::{DELETE, ServiceContractView, ServiceFigures, audited, find_contract, in_use};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::contract_attachment::{delete_objects, remover};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::contract_attachment::{delete_objects, remover};
 
 pub struct RemoveServiceContractRequest {
     pub id: Uuid,
@@ -143,7 +143,10 @@ mod tests {
         assert_eq!(
             code_of(
                 usecase(&kit)
-                    .handle(&kit.owner(), RemoveServiceContractRequest { id: contract.id() })
+                    .handle(
+                        &kit.owner(),
+                        RemoveServiceContractRequest { id: contract.id() }
+                    )
                     .await
             ),
             "service_contract_in_use"

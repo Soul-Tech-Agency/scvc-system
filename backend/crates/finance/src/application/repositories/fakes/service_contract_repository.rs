@@ -55,9 +55,7 @@ fn passes(state: &State, contract: &ServiceContract, filter: &ServiceContractFil
             .as_deref()
             .map(str::trim)
             .filter(|number| !number.is_empty())
-            .is_none_or(|number| {
-                contract.number().as_str().to_lowercase() == number.to_lowercase()
-            })
+            .is_none_or(|number| contract.number().as_str().to_lowercase() == number.to_lowercase())
         && filter
             .signed
             .is_none_or(|wanted| signed(state, contract.id()) == wanted)
@@ -225,7 +223,9 @@ impl ServiceContractRepository for FakeFinance {
             .state()
             .service_links
             .iter()
-            .filter(|link| link.company_id() == company_id && ticket_ids.contains(&link.ticket_id()))
+            .filter(|link| {
+                link.company_id() == company_id && ticket_ids.contains(&link.ticket_id())
+            })
             .cloned()
             .collect())
     }
@@ -424,11 +424,15 @@ impl ContractAttachmentRepository for FakeServiceAttachments {
         action: ActionPerformed,
     ) -> Result<bool, RepositoryError> {
         let mut state = self.0.state();
-        let Some(stored) = state.service_contract_attachments.iter_mut().find(|stored| {
-            stored.company_id() == attachment.company_id()
-                && stored.id() == attachment.id()
-                && !stored.is_removed()
-        }) else {
+        let Some(stored) = state
+            .service_contract_attachments
+            .iter_mut()
+            .find(|stored| {
+                stored.company_id() == attachment.company_id()
+                    && stored.id() == attachment.id()
+                    && !stored.is_removed()
+            })
+        else {
             return Ok(false);
         };
         *stored = attachment.clone();

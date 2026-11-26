@@ -388,7 +388,9 @@ impl ServiceContractData {
                 billed_amount: figures.billed_amount,
                 received: figures.received,
                 open: figures.open,
-                progress: figures.progress.map(|progress| progress.normalize().to_string()),
+                progress: figures
+                    .progress
+                    .map(|progress| progress.normalize().to_string()),
             },
             flagged_tickets: view.flagged.as_ref().map(|flagged| {
                 flagged
@@ -919,10 +921,12 @@ pub async fn remove(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<ServiceContractBody>, UseCaseError> {
-    let response =
-        RemoveServiceContractUseCase::new(finance.repositories.clone(), finance.file_storage.clone())
-            .handle(&actor, RemoveServiceContractRequest { id })
-            .await?;
+    let response = RemoveServiceContractUseCase::new(
+        finance.repositories.clone(),
+        finance.file_storage.clone(),
+    )
+    .handle(&actor, RemoveServiceContractRequest { id })
+    .await?;
     Ok(body(&response.data, &Labels::default()))
 }
 
@@ -962,7 +966,11 @@ pub async fn link_list(
             )
             .await?;
     Ok(Json(ServiceTicketLinkListBody {
-        data: response.data.iter().map(ServiceTicketLinkData::of).collect(),
+        data: response
+            .data
+            .iter()
+            .map(ServiceTicketLinkData::of)
+            .collect(),
         meta: response.meta,
     }))
 }
@@ -1006,7 +1014,11 @@ pub async fn link_register(
         Ok(response) => (
             StatusCode::CREATED,
             Json(ServiceTicketLinksBody {
-                data: response.data.iter().map(ServiceTicketLinkData::of).collect(),
+                data: response
+                    .data
+                    .iter()
+                    .map(ServiceTicketLinkData::of)
+                    .collect(),
             }),
         )
             .into_response(),
