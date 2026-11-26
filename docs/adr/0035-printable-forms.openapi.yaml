@@ -591,10 +591,10 @@ components:
         height_px: { type: integer }
         updated_at: { type: string, format: date-time }
     HeaderLogo:
-      description: "D2. company = the company's default logo, resolved at render (none if the company has none); template = the template's own immutable logo; none = Sem logotipo."
+      description: "D2. company = the company's default logo, resolved at render (none if the company has none); template = the template's own immutable logo (logo_id absent or null only in a draft: incompleteness, refused at publish; an unknown or another company's id is a hard 422, Amendment 1); none = Sem logotipo."
       oneOf:
         - { type: object, required: [source], properties: { source: { const: company } }, additionalProperties: false }
-        - { type: object, required: [source, logo_id], properties: { source: { const: template }, logo_id: { type: string, format: uuid } }, additionalProperties: false }
+        - { type: object, required: [source], properties: { source: { const: template }, logo_id: { type: [string, "null"], format: uuid } }, additionalProperties: false }
         - { type: object, required: [source], properties: { source: { const: none } }, additionalProperties: false }
     DraftBody:
       type: object
@@ -622,7 +622,7 @@ components:
         subtitle: { type: [string, "null"], description: header }
         columns: { description: "field_row: 1|2|3; table: the column fields", oneOf: [{ type: integer, minimum: 1, maximum: 3 }, { type: array, items: { $ref: '#/components/schemas/Field' } }] }
         cells: { type: array, items: { oneOf: [{ $ref: '#/components/schemas/Field' }, { type: "null" }] }, description: field_row }
-        text: { type: string, description: section_title, static_note }
+        text: { type: string, description: "section_title, static_note; may be empty in a draft (Amendment 1)" }
         side_note: { type: [string, "null"], description: section_title }
         style: { enum: [normal, small_italic], description: static_note }
         rows: { type: integer, minimum: 1, description: "table; maximum in TemplateLimits" }
@@ -644,9 +644,9 @@ components:
         min_exclusive: { type: string }
         max: { type: string }
         suffix: { type: [string, "null"], description: number }
-        units: { type: array, items: { enum: [ml, L, g, kg, un] }, description: quantity; the first is the default }
-        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "choice; all printed with boxes on one line, the chosen one with an X in blue (Q-PO-11 (a)); options that don't fit one line of the cell or column are refused at publish (Q-PO-18 (a), Q-A4 (a))" }
-        list: { enum: [fields, current_employees, inputs], description: system_list }
+        units: { type: array, items: { enum: [ml, L, g, kg, un] }, description: "quantity; the first is the default; may be empty in a draft (incompleteness, refused at publish; Amendment 1)" }
+        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "in a draft: fewer than 2, empty or repeated labels are incompleteness, refused at publish (Amendment 1); choice; all printed with boxes on one line, the chosen one with an X in blue (Q-PO-11 (a)); options that don't fit one line of the cell or column are refused at publish (Q-PO-18 (a), Q-A4 (a))" }
+        list: { enum: [fields, current_employees, inputs, null], description: "system_list; may be absent or null in a draft (incompleteness, refused at publish; Amendment 1)" }
         free_text: { type: boolean, default: true, description: system_list }
         width: { type: integer, minimum: 1, description: "table column, in parts; maximum in TemplateLimits" }
         computed: { type: [object, "null"], properties: { fn: { const: multiply }, source: { type: string }, factor: { type: string } }, description: "table column; a computed quantity column's units are its source column's (AC-20, Amendment 1)" }
@@ -699,7 +699,7 @@ components:
           type: object
           description: "keyed by value path values.<table_id>.<row>.<column_id> (row 0-based among the filled rows sent), as overflow and invalid; overridden cells are not here (Amendment 1)"
           propertyNames: { pattern: '^values\.b_[a-z2-7]{8}\.[0-9]+\.f_[a-z2-7]{8}$' }
-          additionalProperties: { type: object, required: [amount, unit, text], properties: { amount: { type: [string, "null"] }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L" } } }
+          additionalProperties: { type: object, required: [amount, unit, text], properties: { amount: { type: [string, "null"] }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L", description: "\"\" when the cell is empty (the screen shows —)" } } }
           example: { values.b_tabprodx.0.f_lbombaxx: { amount: "1", unit: L, text: "1 L" } }
         invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
     IssueBody:
