@@ -1,0 +1,31 @@
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$MEDIA_DOMAIN} {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri regexp \?.*$ ""
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+		}
+	}
+
+	@whep path_regexp ^/cam/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/whep(/[^/]+)?$
+	handle @whep {
+		reverse_proxy mediamtx:8889
+	}
+
+	@hls path_regexp ^/cam/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[A-Za-z0-9_.-]+\.(m3u8|mp4)$
+	handle @hls {
+		reverse_proxy mediamtx:8888
+	}
+
+	handle {
+		respond 404
+	}
+}

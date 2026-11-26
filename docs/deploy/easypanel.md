@@ -16,6 +16,7 @@ Guia para quem publica o SCVC Sistemas pela primeira vez. O que roda e como o MC
 | `backup` + `backup-role` | backup diário do Postgres, criptografado, para um bucket privado do Cloudflare R2 (imagem `itbm/postgres-backup-s3`, com o papel só de leitura `backup`); o `backup-role` só cria ou atualiza esse papel e sai (veja "Backups") | não, nenhuma porta; só fala com o `postgres` pela rede interna e com o R2 pela internet |
 | `backup-gate` | roda **a cada Deploy**: faz o backup do Postgres para o R2 (mesma imagem e script do `backup`, modo `gate`) e só então deixa a `api` iniciar; `Exited (0)` é normal. Se falhar, a `api` não inicia e nenhuma migração roda (veja "Backup automático no Deploy") | não, nenhuma porta; fala com o `postgres` e com o R2 |
 | `backup-files` | cópia diária, criptografada, do bucket de arquivos (fotos, vídeos, PDFs, exportações) para o mesmo bucket do R2, guardando por 30 dias o que foi apagado ou trocado (imagem `rclone/rclone`; veja "Backups") | não, nenhuma porta; lê o `rustfs` pela rede interna |
+| `tailscale` | câmeras ao vivo: liga a `api` ao servidor de vídeo pela rede privada Tailscale (imagem `tailscale/tailscale`). Ativo só com `media` em `COMPOSE_PROFILES` (veja "Câmeras") | não, nenhuma porta nem domínio; fica só na rede `media-link`, com a `api` |
 
 Nenhuma porta é publicada no host: o proxy do EasyPanel (Traefik) encontra os serviços pelo nome e cuida do HTTPS.
 
@@ -537,6 +538,61 @@ Faça uma vez, na ordem, e marque cada item:
 - [ ] **`/health` com as 5 raízes ICP-Brasil:** `curl https://api.<domínio>/health` responde `ok` (a API não inicia sem as raízes; confira também que o log da `api` não tem aviso sobre elas).
 - [ ] **Chave restrita do RustFS (L-1):** a API começa com a chave de administrador. Ligue o console do RustFS por pouco tempo (`RUSTFS_CONSOLE_ENABLE=true` e um acesso só seu, por exemplo túnel SSH, nunca um domínio público), crie uma chave só para o bucket, troque `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` no `api`, desligue o console de novo e redeploy. Teste enviando uma foto.
 - [ ] **Datas de renovação das raízes ICP-Brasil:** v5 vence em **2029-03-02**; v10 e v11 em **2032-07-01** (v12 em 2037-10-22, v13 em 2045-02-14). Anote no calendário a revisão da pasta `backend/crates/fiscal/certs/icp-brasil/` seis meses antes de cada data.
+
+## Câmeras
+
+As câmeras ao vivo (ADR 0033) chegam **desligadas**: sem as variáveis `MEDIA_*` a API não monta as rotas das câmeras (404), não abre a porta interna e não consulta o servidor de vídeo; sem `media` em `COMPOSE_PROFILES` o `tailscale` não sobe. O vídeo nunca passa por este servidor: ele roda num servidor de vídeo separado ([media.md](media.md)), e os dois só conversam pela rede privada Tailscale.
+
+**Como o EasyPanel fica:**
+
+- A `api` está em duas redes: `default` (a de sempre, onde o Traefik a encontra pelo domínio `api.<domínio>`) e `media-link`, com o endereço fixo `172.31.255.2`. A porta interna das câmeras (8082) escuta **só** nesse endereço (`MEDIA_INTERNAL_BIND_ADDRESS=172.31.255.2:8082`) e não tem domínio.
+- A rede `media-link` (no Docker, `<projeto>_media-link`, por exemplo `scvc_media-link`) tem a faixa `172.31.255.0/29`; os endereços automáticos saem de `172.31.255.4/30`, então o `.2` é sempre da `api`. Nela ficam só a `api` e o `tailscale`: `web`, `mcp`, `rustfs` e os backups não alcançam nem a porta 8082 nem o proxy do `tailscale`.
+- O `tailscale` (perfil `media`) fica só na `media-link`, sem porta e sem domínio. Ele entrega a porta 8082 da `api` à rede privada (só TCP 8082, Funnel desligado) e oferece à `api` um proxy de saída para essa rede (`http://tailscale:1055`). O estado dele fica no volume `tsstate`.
+- Num Deploy, enquanto a `api` está parada (backup e migrações), o servidor de vídeo não consegue autorizar: quem abrir uma câmera nesse tempo e câmeras que reconectarem são recusados; o que já está passando continua. Quando a `api` volta, tudo se ajusta sozinho.
+
+**Ordem para ligar (obrigatória):**
+
+1. **Primeiro, um Deploy sem nenhuma `MEDIA_*`.** Esta versão do compose já cria a rede `media-link` e põe a `api` em `172.31.255.2`. Confira:
+   - `docker network inspect scvc_media-link --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'` mostra a `api` em `172.31.255.2/29`;
+   - a faixa `172.31.255.0/29` não se sobrepõe a nenhuma outra rede do servidor: `docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'` não mostra outra rede dentro de `172.31.255.0/29` (se mostrar, pare e avise: a faixa é decisão do ADR 0033);
+   - de fora do servidor, `curl https://api.<domínio>/health` continua respondendo 200 (o Traefik ainda chega à `api` pela rede `default`).
+
+   Se as `MEDIA_*` forem preenchidas antes disso e a `api` não estiver em `172.31.255.2`, a porta interna não abre e **a API inteira não inicia**, inclusive as rotas públicas.
+2. **Tailscale:** a política da rede privada como em [media.md](media.md) ("Tailscale"), e uma chave de autenticação de uso único, pré-aprovada, com a tag `tag:scvc-api`.
+3. **Servidor de vídeo** de pé, como em [media.md](media.md).
+4. **Variáveis** na aba Environment (tabela abaixo) e `COMPOSE_PROFILES=rustfs,media`. **Deploy.**
+5. As verificações abaixo e a lista de [media.md](media.md) ("Antes de liberar").
+
+**Variáveis das câmeras** (todas só no Environment; as sete primeiras vão todas juntas ou nenhuma, senão a API não inicia):
+
+| Variável | Como obter |
+|---|---|
+| `MEDIA_INTERNAL_BIND_ADDRESS` | `172.31.255.2:8082` (sempre esse valor) |
+| `MEDIA_AUTH_SECRET` | `openssl rand -hex 32`; o mesmo valor no `.env` do servidor de vídeo |
+| `MEDIA_REMUX_SECRET` | `openssl rand -hex 32`, diferente da anterior; o mesmo valor no `.env` do servidor de vídeo |
+| `MEDIA_VIEWER_TOKEN_SECRET` | `openssl rand -hex 32`, diferente das outras (fica só aqui) |
+| `MEDIA_PUBLIC_URL` | `https://media.<domínio>`; também vai para o build do `web` |
+| `MEDIA_RTMP_URL` | `rtmp://media.<domínio>:1935` |
+| `MEDIA_API_URL` | `http://<IP Tailscale do servidor de vídeo, 100.x.y.z>:9997` |
+| `MEDIA_PROXY_URL` | `http://tailscale:1055` (obrigatória em produção) |
+| `TS_AUTHKEY` | a chave do passo 2; só é usada na primeira subida do `tailscale` (depois vale o estado do volume `tsstate`). Pode ser apagada do Environment depois que o `tailscale` aparecer conectado |
+| `MEDIA_ALERT_URL` | opcional: URL `https://` de um monitor externo, chamada com `/fail` quando a porta interna recebe chamadas demais por minuto |
+| `MEDIA_AUTH_ALERT_PER_MINUTE` | opcional, `600` por padrão |
+| `MEDIA_H265_ENABLED` | opcional, `false` por padrão; `true` só depois do teste de campo ([media.md](media.md)) |
+| `MEDIA_INTERNAL_READER_ENABLED`, `MEDIA_INTERNAL_READER_TOKEN`, `MEDIA_INTERNAL_NETWORKS` | deixe vazias: o leitor interno (detecção futura) fica desligado |
+
+Os três segredos (`MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`) vão para o cofre de senhas; dois iguais impedem a API de iniciar.
+
+**Verificações no EasyPanel** (depois do Deploy com o perfil `media`):
+
+- [ ] `docker network inspect scvc_media-link` mostra **só** a `api` (em `172.31.255.2`) e o `tailscale` (dentro de `172.31.255.4/30`), mesmo quando o `tailscale` subiu antes da `api`.
+- [ ] `docker inspect scvc-tailscale --format '{{json .NetworkSettings.Networks}}'` mostra só a `media-link`.
+- [ ] De dentro de `web`, `mcp`, `rustfs` e `backup` (`docker exec <contêiner> ...`, com o que a imagem tiver: `curl`, `wget` ou `node`), nenhum destes responde: `http://tailscale:1055`, `http://172.31.255.2:8082`, `http://api:8082`.
+- [ ] Dentro da `api`, a porta 8082 escuta só em `172.31.255.2` (`docker exec <api> cat /proc/net/tcp`: o endereço local da porta `1F92` é `02FF1FAC`, nunca `00000000`).
+- [ ] `docker exec scvc-tailscale tailscale serve status` mostra só TCP 8082, e o Funnel está desligado (`tailscale funnel status`).
+- [ ] O servidor de vídeo alcança `/internal/media/auth` pela rede privada; uma chamada sem a senha recebe 401.
+- [ ] Nenhum domínio do EasyPanel aponta para a porta 8082 nem para o `tailscale`.
+- [ ] Depois de um Deploy com o perfil `media`: `backup-gate` ok, `api` saudável, `tailscale` de pé, e as câmeras voltam a ficar Online depois que a `api` reinicia.
 
 ## Atualizar para uma nova versão
 

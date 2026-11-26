@@ -1,0 +1,84 @@
+# SCVC media stack for the media VPS (ADR 0033 D1, D2, D15). Run with the values of deploy/media/.env (copy of env.example,
+# filled on the VPS, never committed): docker compose up -d. Guide: docs/deploy/media.md.
+# Published: 80 and 443 (Caddy), 1935/tcp on IPv4 only, 8189/udp (WebRTC), and 9997 (Control API) bound to the host's
+# Tailscale address only. 8554, 8888 and 8889 stay on the media network: Caddy is the only way in from the browser.
+# Only mediamtx and caddy are on the media network. Before any other service joins it, ADR 0033 D4 ("What the exclusion
+# risks") is done first.
+name: scvc-media
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-logging: &logging
+  logging:
+    driver: local
+    options:
+      max-size: ${MEDIA_LOG_MAX_SIZE:-20m}
+      max-file: ${MEDIA_LOG_MAX_FILE:-5}
+
+services:
+  mediamtx:
+    <<: [*restart, *hardening, *logging]
+    container_name: scvc-mediamtx
+    image: bluenviron/mediamtx:1.21.4-ffmpeg@sha256:1fa0abbefb6f181bf0da075c65a75505ee43bb9996e4a4b5fd30a4ab7dea01e6
+    environment:
+      MTX_AUTHHTTPADDRESS: http://mediamtx:${MEDIA_AUTH_SECRET:?set MEDIA_AUTH_SECRET (the same value as in EasyPanel)}@${MEDIA_API_AUTH_HOST:?set MEDIA_API_AUTH_HOST (scvc-api.<tailnet>.ts.net. with the trailing dot, or the sidecar's Tailscale IP)}:8082/internal/media/auth
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIA_PUBLIC_IP:?set MEDIA_PUBLIC_IP (the media VPS's public IPv4)}
+      MTX_HLSALLOWORIGINS: ${WEB_PUBLIC_URL:?set WEB_PUBLIC_URL (https://app.<domain>)}
+      MTX_WEBRTCALLOWORIGINS: ${WEB_PUBLIC_URL}
+      MEDIA_REMUX_SECRET: ${MEDIA_REMUX_SECRET:?set MEDIA_REMUX_SECRET (the same value as in EasyPanel)}
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      - "0.0.0.0:1935:1935"
+      - "8189:8189/udp"
+      - "${MEDIA_TAILSCALE_IP:?set MEDIA_TAILSCALE_IP (the media VPS's Tailscale address, 100.x.y.z)}:9997:9997"
+    networks:
+      - media
+    stop_grace_period: 15s
+
+  caddy:
+    <<: [*restart, *hardening, *logging]
+    container_name: scvc-media-caddy
+    image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+    cap_add:
+      - NET_BIND_SERVICE
+    depends_on:
+      - mediamtx
+    environment:
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?set MEDIA_DOMAIN (media.<domain>, DNS A record to this VPS)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - media
+    stop_grace_period: 15s
+
+  # Slot for the future detector (ADR 0033 D13). It stays commented until that ADR's preconditions are met: the Control API
+  # closed to it first (D4), never network_mode: service:mediamtx, and the user's approval of its model and licenses.
+  # detector:
+  #   <<: [*restart, *hardening, *logging]
+  #   image: <pinned by digest>
+  #   networks:
+  #     - media
+
+networks:
+  media:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+volumes:
+  caddydata:
+  caddyconfig:

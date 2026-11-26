@@ -4,6 +4,8 @@
 # backup and backup-files send an encrypted daily copy of postgres and of the files bucket to Cloudflare R2;
 # backup-role keeps the read-only role backup that the dump uses (docs/deploy/easypanel.md, "Backups").
 # backup-gate is a one-shot that takes a dump on every Deploy: the api starts (and migrates) only after it exits 0.
+# Cameras (ADR 0033): api is also on media-link at 172.31.255.2, deployed before any MEDIA_* is set; tailscale (profile media)
+# joins only media-link and serves the api's internal listener (8082) to the tailnet (docs/deploy/easypanel.md, "Câmeras").
 name: scvc
 
 x-restart: &restart
@@ -121,6 +123,24 @@ services:
       BACKUP_FILES_S3_PREFIX: ${BACKUP_FILES_S3_PREFIX:-files}
       BACKUP_STATUS_ACCESS_KEY_ID: ${BACKUP_STATUS_ACCESS_KEY_ID:-}
       BACKUP_STATUS_SECRET_ACCESS_KEY: ${BACKUP_STATUS_SECRET_ACCESS_KEY:-}
+      MEDIA_INTERNAL_BIND_ADDRESS: ${MEDIA_INTERNAL_BIND_ADDRESS:-}
+      MEDIA_AUTH_SECRET: ${MEDIA_AUTH_SECRET:-}
+      MEDIA_REMUX_SECRET: ${MEDIA_REMUX_SECRET:-}
+      MEDIA_VIEWER_TOKEN_SECRET: ${MEDIA_VIEWER_TOKEN_SECRET:-}
+      MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
+      MEDIA_RTMP_URL: ${MEDIA_RTMP_URL:-}
+      MEDIA_API_URL: ${MEDIA_API_URL:-}
+      MEDIA_PROXY_URL: ${MEDIA_PROXY_URL:-}
+      MEDIA_ALERT_URL: ${MEDIA_ALERT_URL:-}
+      MEDIA_AUTH_ALERT_PER_MINUTE: ${MEDIA_AUTH_ALERT_PER_MINUTE:-}
+      MEDIA_H265_ENABLED: ${MEDIA_H265_ENABLED:-}
+      MEDIA_INTERNAL_READER_ENABLED: ${MEDIA_INTERNAL_READER_ENABLED:-}
+      MEDIA_INTERNAL_READER_TOKEN: ${MEDIA_INTERNAL_READER_TOKEN:-}
+      MEDIA_INTERNAL_NETWORKS: ${MEDIA_INTERNAL_NETWORKS:-}
+    networks:
+      default:
+      media-link:
+        ipv4_address: 172.31.255.2
     expose:
       - "8080"
     healthcheck:
@@ -164,6 +184,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${API_PUBLIC_URL}
+        NEXT_PUBLIC_MEDIA_URL: ${MEDIA_PUBLIC_URL:-}
     depends_on:
       api:
         condition: service_healthy
@@ -204,6 +225,30 @@ services:
       retries: 3
       start_period: 40s
     stop_grace_period: 30s
+
+  tailscale:
+    <<: [*restart, *hardening]
+    profiles: ["media"]
+    container_name: scvc-tailscale
+    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    hostname: scvc-api
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+      TS_HOSTNAME: scvc-api
+      TS_EXTRA_ARGS: --advertise-tags=tag:scvc-api
+      TS_USERSPACE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_OUTBOUND_HTTP_PROXY_LISTEN: 0.0.0.0:1055
+    configs:
+      - source: tailscale-serve
+        target: /config/serve.json
+    volumes:
+      - tsstate:/var/lib/tailscale
+    networks:
+      - media-link
+    stop_grace_period: 15s
 
   rustfs-setup:
     profiles: ["rustfs"]
@@ -326,6 +371,10 @@ services:
     stop_grace_period: 30s
 
 configs:
+  tailscale-serve:
+    content: |
+      {"TCP": {"8082": {"TCPForward": "172.31.255.2:8082"}}}
+
   backup-role-sql:
     content: |
       SET client_min_messages = warning;
@@ -905,3 +954,12 @@ configs:
 volumes:
   pgdata:
   rustfsdata:
+  tsstate:
+
+networks:
+  media-link:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.255.0/29
+          ip_range: 172.31.255.4/30
