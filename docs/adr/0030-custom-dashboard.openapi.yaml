@@ -28,7 +28,7 @@ paths:
                       title: "Caixa menos contas a pagar"
                       width: 1
                       format: auto
-                      formula: { op: sub, args: [ { metric: finance.cash_balance }, { metric: finance.payable_open } ] }
+                      formula: { op: sub, args: [ { metric: finance.account_balance }, { metric: finance.payable_open } ] }
         '403': { $ref: '#/components/responses/Error' }
     put:
       operationId: dashboard_put
@@ -72,7 +72,7 @@ paths:
     post:
       operationId: dashboard_suggest
       tags: [dashboard]
-      description: Fills an empty dashboard with the AC-2 suggestions the member can read. A dashboard with cards is 409 dashboard_not_empty.
+      description: Fills an empty dashboard with the AC-2 suggestions, in order, whose metric the member can read and the company's kind and modules have (a farm gets no contracts to deliver or receive and no receiving capacity). A dashboard with cards is 409 dashboard_not_empty.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
         required: true
@@ -99,18 +99,19 @@ paths:
               example:
                 data:
                   metrics:
-                    - { id: finance.cash_balance, name: "Saldo em contas", unit: brl, params: [] }
-                    - { id: inventory.company_stock, name: "Estoque próprio", unit: quantity, params: [product_id, harvest, unit] }
+                    - { id: finance.account_balance, name: "Saldo das contas", unit: brl, params: [account_id] }
+                    - { id: inventory.stock, name: "Estoque", unit: quantity, params: [product_id, harvest, owner, unit] }
                     - { id: inventory.negative_count, name: "Saldos negativos (quantidade)", unit: count, params: [] }
-                  products: [ { id: "0d000000-0000-4000-8000-000000000010", name: "Soja" } ]
-                  harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/2027", current: true } ]
+                  products: [ { id: "0d000000-0000-4000-8000-000000000010", name: "Soja", grain: true, crop: soja, unit_label: sc } ]
+                  harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja, starts_on: "2026-09-01", ends_on: "2027-08-31", current: true } ]
   /dashboard/values:
     get:
       operationId: dashboard_values
       tags: [dashboard]
       description: >-
         Evaluates every stored card, live. At most 2 evaluations at once per member and per company; waits up to 3 s for a
-        slot, then 503 busy. A card whose leaf the member cannot read is no_permission and carries no value.
+        slot, then 503 busy. A card whose leaf the member cannot read is no_permission and carries no value. A failing
+        source makes only its cards failed; the answer is still 200. The current harvest is per crop of the leaf's product.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       responses:
         '200':
@@ -121,6 +122,7 @@ paths:
               example:
                 data:
                   version: 3
+                  evaluated_at: "2026-11-26T17:32:00Z"
                   cards:
                     - { id: "0d000000-0000-4000-8000-000000000001", state: ok, value: "182340.55", unit: brl, warnings: [], harvest: null }
                     - { id: "0d000000-0000-4000-8000-000000000002", state: no_permission, value: null, unit: null, warnings: [], harvest: null }
@@ -147,7 +149,7 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/CardValue' } } }
-              example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvest: { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/2027" } } }
+              example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvest: { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27" } } }
         '422': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 components:
@@ -160,7 +162,8 @@ components:
   schemas:
     Unit:
       type: string
-      enum: [brl, kg, sc, t, count, brl_per_sc, brl_per_kg, brl_per_t, none]
+      enum: [brl, kg, sc, t, product_unit, count, brl_per_sc, brl_per_kg, brl_per_t, none]
+      description: product_unit is a non-grain product's own unit; its label comes with the catalog's product.
     Formula:
       description: A leaf (metric or const) or a node (op with args). Depth at most 5, at most 12 leaves; add and mul take 2..8 args, sub and div exactly 2.
       oneOf:
@@ -168,12 +171,14 @@ components:
           additionalProperties: false
           required: [metric]
           properties:
-            metric: { type: string, examples: [finance.cash_balance] }
+            metric: { type: string, examples: [finance.account_balance, inventory.stock] }
             params:
               type: object
               additionalProperties: false
               properties:
-                side: { type: string, enum: [purchase, sale] }
+                account_id: { type: string, format: uuid }
+                due_until: { type: string, format: date }
+                owner: { type: string, enum: [company, third_parties] }
                 product_id: { type: string, format: uuid }
                 harvest: { type: string, description: "current, or a harvest id" }
                 unit: { type: string, enum: [kg, sc, t] }
@@ -194,7 +199,7 @@ components:
       required: [id, kind, title, width, format]
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [number], description: "bars is added in S2 (series: up to 8 of { label, formula })." }
+        kind: { type: string, enum: [number], description: "Charts come with S2 (spec S2)." }
         title: { type: string, minLength: 1, maxLength: 60 }
         width: { type: integer, enum: [1, 2, 3] }
         format: { type: string, enum: [auto, number, percent, integer] }
@@ -222,7 +227,7 @@ components:
       properties:
         data:
           type: object
-          required: [metrics, products, harvests]
+          required: [metrics, accounts, products, harvests]
           properties:
             metrics:
               type: array
@@ -232,19 +237,27 @@ components:
                 properties:
                   id: { type: string }
                   name: { type: string }
-                  unit: { type: string, enum: [brl, quantity, count, brl_per_sc] }
-                  params: { type: array, items: { type: string, enum: [side, product_id, harvest, unit] } }
-            products: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
-            harvests: { type: array, items: { type: object, required: [id, name, current], properties: { id: { type: string, format: uuid }, name: { type: string }, current: { type: boolean } } } }
+                  unit: { type: string, enum: [brl, quantity, count, brl_per_sc, brl_or_quantity] }
+                  params: { type: array, items: { type: string, enum: [account_id, due_until, product_id, harvest, owner, unit] } }
+            accounts: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
+            products: { type: array, items: { type: object, required: [id, name, grain, crop, unit_label], properties: { id: { type: string, format: uuid }, name: { type: string }, grain: { type: boolean }, crop: { type: [string, 'null'] }, unit_label: { type: string } } } }
+            harvests: { type: array, items: { type: object, required: [id, name, crop, starts_on, ends_on, current], properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string }, starts_on: { type: string, format: date }, ends_on: { type: string, format: date }, current: { type: boolean, description: "its period contains today (Brasília); per crop, several may be current" } } } }
     CardValue:
       type: object
       required: [id, state, value, unit, warnings, harvest]
       properties:
         id: { type: string, format: uuid }
-        state: { type: string, enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest] }
+        state: { type: string, enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, failed] }
         value: { type: [string, 'null'], description: Decimal string rounded per unit; present only with ok. }
         unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
-        warnings: { type: array, items: { type: string, enum: [mixed_units, unknown_unit] } }
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code, units]
+            properties:
+              code: { type: string, enum: [mixed_units] }
+              units: { type: array, items: { $ref: '#/components/schemas/Unit' } }
         harvest: { oneOf: [ { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }, { type: 'null' } ] }
     ValuesData:
       type: object
@@ -252,9 +265,10 @@ components:
       properties:
         data:
           type: object
-          required: [version, cards]
+          required: [version, evaluated_at, cards]
           properties:
             version: { type: integer }
+            evaluated_at: { type: string, format: date-time }
             cards: { type: array, items: { $ref: '#/components/schemas/CardValue' } }
     ErrorBody:
       type: object

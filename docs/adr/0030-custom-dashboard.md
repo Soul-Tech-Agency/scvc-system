@@ -1,15 +1,16 @@
 # ADR 0030: Custom home dashboard (each member's own cards and charts)
 
 **Status:** proposed (2026-11-26). **Rebuilt.** The first ADR 0030 (Prancheta, 2026-11-18/19, accepted at 04a5cbaf, deltas at 083d7273 and cbc5a5e3) was never pushed and is lost. This text rebuilds it from `docs/delivery/decisions.md` (2026-11-18 ~12:45, ~16:50; 2026-11-19 ~00:57), the board rows of 2026-11-18 16:40 to 2026-11-19 01:50, and the code on `port/cameras-service-contracts` @ c418fad7. Where the board names a finding of the lost reviews (Ferrolho N-1, N-2, L-3, I-5..I-7; Alicerce N1..N3; Bússola negative_count, PO-4), the decision that answers it is marked. Everything else is decided again here and needs a new review round (Code Review, QA [Security], Database Architect).
-**Spec:** `docs/product/features/custom-dashboard.md` (backlog #80), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned on: see "Alignment with the spec".
+**Spec:** `docs/product/features/custom-dashboard.md` (backlog #80), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ 3512b900 and the user's answers of 2026-11-26: see "Alignment with the spec".
 **Contract fragment:** [0030-custom-dashboard.openapi.yaml](0030-custom-dashboard.openapi.yaml).
 **Base:** `port/cameras-service-contracts` (production lineage `build/first-round`). **Related:** ADR 0011 (contracts totals), ADR 0013 (negative balances), ADR 0004 (assistant classes), `backend/docs/events-and-queries.md` (ports), `backend/docs/gateways-and-audit.md`, `backend/docs/production-data.md` (stored JSON).
 
 ## Context
 
 - **User request (2026-11-18 ~12:45):** a home-screen dashboard each user builds: cards and charts from the data they choose, combined with sum, subtraction, multiplication, division and fixed numbers.
-- **User decisions (2026-11-18 ~16:50, "Concordo com tudo"):** Q-1 **each member builds their own** (a company-wide model later); Q-2 **today's home cards stay on top as "Avisos"**; Q-3 **adding different units is allowed, with a warning**; Q-5 a **new member starts empty, with "Começar com sugestões"**; Q-6 the **current harvest is the one whose period contains today**; Q-7 the **assistant builds cards in a later slice**; Q-8 **one dashboard per company** (per member). Addition: later, **ready-made dashboards created by the assistant** that a member uses as a base (spec S8).
+- **User decisions (2026-11-18 ~16:50, "Concordo com tudo"):** Q-1 **each member builds their own** (a company-wide model later); Q-2 **today's home cards stay on top as "Avisos"**; Q-3 **adding different units is allowed, with a warning**; Q-5 a **new member starts empty, with "Começar com sugestões"**; Q-6 the **current harvest is the one whose period contains today**; Q-7 the **assistant builds cards in a later slice**; Q-8 **one dashboard per company** (per member). Addition: later, **ready-made dashboards created by the assistant** that a member uses as a base (spec S5; the lost version numbered it S8).
 - **User decisions (2026-11-19 ~00:57, "faça o que foi recomendado por você"):** **num-rational accepted** on the conditions of D5, with a `cargo deny`/`cargo audit` gate (D9); **card titles are personal data in the audit trail**, erased on the user's or the company's purge; the **company export includes the dashboards of current members (layout and titles, never values)**; Q-4 the first cards are the **PO's AC-2 suggestion list**. Rejected: the `rust_decimal` fallback; titles out of the audit or kept unprotected; dashboards out of the export.
+- **User answers (2026-11-26, relayed by the Maestro; spec Q-A to Q-D):** the suggested cards **depend on the company's modules** (a farm gets no "Contratos: a entregar / a receber" and no receiving capacity); "Saldos negativos" is **informational, not an alert**; the current harvest is **per crop**, overlapping harvests are normal, and a crop with none shows "nenhuma safra em andamento"; the home is for **whoever has a card or a notice**; a member's **dashboard is deleted when the member is removed**.
 
 Facts on the code (c418fad7):
 - The home (`frontend/src/app/(app)/page.tsx`) shows `ContractsSummaryHome` (`features/finance/components/unsigned-contracts-card.tsx`): "Resumo" and "Precisa de atenção" with "Contratos sem via assinada" (`finance_contract_list`, `meta.total`), `IncompletePartnersCard` (`party_partner_list?incomplete=true`) and `ContractsTotalsCard` (`finance_contracts_totals`, default harvest). These are the "Avisos" of Q-2. `/inicio` is the employee's time clock and is not touched.
@@ -17,7 +18,7 @@ Facts on the code (c418fad7):
 - Money is `i64` cents (`MONEY_CAP_CENTS` = 10^13); grain quantities are `i64` grams; weighing's weights are decimal strings in kg. `rust_decimal` is in the workspace; `num-rational` is not.
 - Aggregates that exist: `GET /accounts` (balances), `GET /titles` (`meta.totals.open_amount`, `overdue_amount`), `GET /finance/reports/receiving-capacity`, `GET /finance/reports/contracts-totals` (by harvest and product, grams and cents), `GET /finance/reports/harvest-position`, `GET /stock-balances` (rows; `negative=true` + `meta.total` counts negatives), `GET /drying/reports/cost`, `GET /farming/reports/harvest`. Weighing and fiscal have no sums.
 - Harvests live in `inventory` (`starts_on`, `ends_on`); `app` already has `InventoryHarvestCatalog`.
-- Events: `UserPurged`, `CompanyPurged` (and the purge requests). There is **no** `MemberRemoved` event.
+- Events: `UserPurged`, `CompanyPurged` (and the purge requests). There is **no** `MemberRemoved` event: `party`'s member remove and purge usecases write only `ActionPerformed`.
 - Export: `data_export::CompanyDataSource`, one adapter per module in `app/src/adapters/*_company_data.rs`.
 - The pool (`app/src/main.rs` `connect`) has no `after_connect` and no global `statement_timeout`; a few repositories set it per transaction.
 - `backend/deny.toml` and `backend/.cargo/audit.toml` exist.
@@ -45,7 +46,7 @@ One row per member and company (Q-1, Q-8): `dashboard.dashboards (company_id, us
       "width": 1,
       "format": "auto",
       "formula": { "op": "sub", "args": [
-        { "metric": "finance.cash_balance" },
+        { "metric": "finance.account_balance" },
         { "metric": "finance.payable_open" }
       ] }
     }
@@ -53,7 +54,7 @@ One row per member and company (Q-1, Q-8): `dashboard.dashboards (company_id, us
 }
 ```
 
-- `kind`: `number` (S1); `bars` (S2: up to 8 `series`, each `{ label, formula }`, one bar each, no time axis).
+- `kind`: `number` (S1). Charts are S2 (spec S2, "specified with the user after S1"). This layout leaves room for a `chart` kind with `series` (each `{ label, formula }`), whose labels are personal like titles (D8).
 - `title`: 1 to 60 characters, trimmed, no control or bidi characters (the kernel's text rules). **Personal data** (D8).
 - `width`: 1, 2 or 3 columns of a 3-column grid on a wide screen; one column on a phone. The order of `cards` is the order on screen.
 - `format`: `auto` (from the unit), `number`, `percent` (the value × 100 with "%"), `integer`.
@@ -70,32 +71,34 @@ One row per member and company (Q-1, Q-8): `dashboard.dashboards (company_id, us
 
 A **metric** is a named number the member may put in a formula. Its definition lives in `dashboard` (`application/catalog.rs`): id, pt-BR name, unit, the parameters it takes, the source permission, and the port call. The **catalog route** returns only the metrics the caller may read and whose module the company's kind serves (`GET /dashboard/catalog`).
 
-S1 catalog (the PO's AC-2 list decides which of them are the suggestions; the names are the Designer's):
+S1 catalog: the spec's table "The catalog (S1)", one metric per row. The names are the spec's; the Designer finalizes them.
 
-| Metric id | Name (provisional) | Unit | Params | Permission | Source |
-|---|---|---|---|---|---|
-| `finance.cash_balance` | Saldo em contas | R$ | — | `account:read` | sum of the accounts' balances |
-| `finance.receivable_open` / `finance.payable_open` | A receber / A pagar (em aberto) | R$ | — | `title:read` | `open_amount` of receivable / payable titles |
-| `finance.receivable_overdue` / `finance.payable_overdue` | A receber / A pagar (vencido) | R$ | — | `title:read` | `overdue_amount` |
-| `finance.receiving_capacity` | Capacidade de recebimento | R$ | — | `receiving_capacity:read` | `capacity` |
-| `finance.contracts_open_quantity` | Contratos em aberto (quantidade) | kg / sc / t | `side` (purchase, sale), `product_id`, `harvest` | `contract:read` | contracts totals, open quantity |
-| `finance.contracts_open_value` | Contratos em aberto (valor) | R$ | `side`, `product_id`, `harvest` | `contract:read` | contracts totals, open priced value |
-| `finance.contracts_average_price` | Preço médio dos contratos (PO-4) | R$/sc | `side`, `product_id`, `harvest` | `contract:read` | priced value ÷ priced quantity in sacks |
-| `inventory.company_stock` | Estoque próprio | kg / sc / t | `product_id`, `harvest` | `stock_balance:read` | company-stock balances |
-| `inventory.partner_stock` | Grãos de terceiros | kg / sc / t | `product_id`, `harvest` | `stock_balance:read` | partners' balances |
-| `inventory.negative_count` | Saldos negativos (quantidade) (Bússola) | count | — (company-wide) | `stock_balance:read` | count of negative partner balances |
+| Metric id | Name | Unit | Params | Permission | Kinds | Source |
+|---|---|---|---|---|---|---|
+| `finance.account_balance` | Saldo das contas | R$ | `account_id` (optional; all by default) | `account:read` | with `finance` | the accounts' balances, summed |
+| `finance.receivable_open` / `finance.payable_open` | A receber / A pagar em aberto | R$ | `due_until` (optional date) | `title:read` | with `finance` | the titles' `open_amount` |
+| `finance.receivable_overdue` / `finance.payable_overdue` | Vencidos a receber / a pagar | R$ | — | `title:read` | with `finance` | `overdue_amount` |
+| `inventory.stock` | Estoque | sc for grain, else the product's unit | `product_id`, `harvest`, `owner` (`company` or `third_parties`), `unit` (grain: `sc`, `kg`, `t`) | `stock_balance:read` | with `inventory` | the balances' sum |
+| `inventory.negative_count` | Saldos negativos (quantidade) | count | — (company-wide, Bússola) | `stock_balance:read` | with `inventory` | count of negative partner balances. **Informational, not an alert** (decided 2026-11-26): shown as any number card, with no alert style |
+| `finance.contracts_to_deliver` / `finance.contracts_to_receive` | Contratos: a entregar / a receber | sc | `product_id`, `harvest` | `contract:read` | as contracts-totals AC-14 (a farm: `to_deliver` only) | contracts totals, open quantity of sale / purchase |
+| `finance.unsigned_contracts` | Contratos sem via assinada | count | — | `contract:read` | with contracts | the count "Avisos" already shows |
+| `finance.position_bought` / `finance.position_sold` / `finance.position_uncovered` | Posição da safra: comprado, vendido, descoberto | sc | `product_id`, `harvest` | owner or `finance_report:read` | `GrainMerchant` | harvest position |
+| `finance.average_purchase_price` / `finance.average_sale_price` | Preço médio de compra / de venda (PO-4) | R$/sc | `product_id`, `harvest` | owner or `finance_report:read` | `GrainMerchant` | harvest position |
+| `finance.receiving_capacity` | Capacidade de recebimento | R$, or sc with `product_id` | `product_id` (optional; gives the product's `per_product` quantity) | `receiving_capacity:read` | `GrainMerchant` | `capacity`, or `per_product[].quantity`. A missing lousa makes the card `unavailable` ("Falta a lousa de {produto}.") |
+| `finance.board_price` | Preço da lousa em vigor | R$/sc | `product_id` | the lousa's read permission (`docs/board-price-and-settings.md`) | `GrainMerchant` | the lousa in effect now |
 
-- **Units of quantity:** the member picks `kg`, `sc` (60 kg) or `t` on the leaf (`params.unit`); the value is converted from grams exactly (rational).
-- **`harvest`:** `current` (Q-6: the harvest whose period contains today in Brasília; none: the card shows "Sem safra atual"), or a harvest id. With several harvests containing today, the one that started last, then the smallest id.
-- **Products are never added inside a metric** (ADR 0011): a quantity metric requires `product_id`. The member may add two products in a formula; the units warning (D5) applies only to different units, not to different products.
-- **Ports** (in `dashboard/application/ports/`), one per source module, each taking the `company_id`, the member's needs and returning plain numbers: `FinanceFigures` (accounts, titles totals, receiving capacity, contracts totals), `StockFigures` (company and partner stock by product and harvest, negative count), `HarvestCalendar` (the current harvest). `app` implements them with adapters calling `finance::…`, `inventory::…` queries. Where a query that returns only the total does not exist (the title totals and the stock sums are inside list usecases today), the source module adds a **read-only query** returning the total, built from the same SQL its list route uses, with a test that both agree. These additions are listed per slice (D10).
+- **Units of quantity:** for a grain product the member picks `sc` (60 kg, the default), `kg` or `t`, and the value is converted from grams exactly. Any other product uses its own unit (`unit_label`, e.g. "L"). Two different products' own units count as different units (D5).
+- **`harvest`** is `current` or a harvest id. **`current` is per crop** (decided 2026-11-26, Q-6): it is the harvest of the **leaf's product's crop** whose period contains today in Brasília. Overlapping harvests of a crop are normal (a 1ª safra and a safrinha). When several contain today, the one that started last is used, then the smallest id, and the card names it ("Safra atual: Soja 2026/27"); a member who wants the other picks it as a fixed harvest. When **none** contains today, the leaf is `no_current_harvest` and the card shows "Nenhuma safra de {cultura} em andamento hoje." with no value.
+- **Products are never added inside a metric** (ADR 0011). A quantity metric requires `product_id`. The member may add two products in a formula. The units warning (D5) applies only to different units, not to different products.
+- **The catalog follows the company kind** (spec AC-17): a farm never gets the `GrainMerchant` rows or the purchase side.
+- **Ports** (in `dashboard/application/ports/`), one per source module, each taking the `company_id`, the member's needs and returning plain numbers: `FinanceFigures` (accounts, titles totals, receiving capacity, contracts totals), `StockFigures` (stock by product, harvest and owner; the negative count), `HarvestCalendar` (the harvests by crop with their periods), `ProductCatalog` (grain or not, crop, unit). The finance port also covers the harvest position totals and prices, the unsigned contracts count, the receiving capacity, and the lousa in effect. `app` implements them with adapters calling `finance::…`, `inventory::…` queries. Where a query that returns only the total does not exist (the title totals and the stock sums are inside list usecases today), the source module adds a **read-only query** returning the total, built from the same SQL its list route uses, with a test that both agree. These additions are listed per slice (D12, S1-Q).
 - The **permission check is in `dashboard`**, on the member's `Actor`, before any port call (D4). The source queries are pool queries without an actor, as every port.
-- S3 adds drying (received, dried, cost by period), farming (harvest comparison totals), the harvest position totals, and a weighing sum if the PO asks for it (weighing has no sum query today). A `period` parameter (`this_month`, `last_month`, `current_harvest`, `last_30_days`, or `from`/`to`) arrives with them.
+- **Later metrics** (drying, farming, weighing, a `period` parameter) are a change to the spec's catalog table and to this one, not a slice of their own.
 
 ## D4. Permissions and isolation
 
 - **Editing one's own dashboard needs no permission**: every member of the company has one (Q-1). Nobody reads or writes another member's dashboard, the owner included; the routes have no user id.
-- **Every leaf is checked** at evaluation with the metric's permission on the member's `Actor` in that company (an owner has every permission). A leaf without it makes the card `no_permission` ("Você não tem acesso a {fonte}.") and **no value or partial value is computed or sent** for that card. A lost permission shows on the next read; the stored card stays.
+- **Every leaf is checked** at evaluation with the metric's permission on the member's `Actor` in that company (an owner has every permission). A leaf without it makes the card `no_permission` ("Sem permissão para ver este dado." for a one-leaf card, "Sem permissão para ver um dos dados deste card." for a formula, spec AC-14, AC-16) and **no value or partial value is computed or sent** for that card. A lost permission shows on the next read; the stored card stays.
 - **Saving** accepts a metric the member cannot read (the card shows `no_permission`), so a permission given later fills it. The catalog only offers readable ones.
 - **Payroll and Folha** data are not in the catalog. Salaries never enter a metric until the user decides otherwise.
 - **Company kind:** a metric of a module the company's kind does not serve is absent from the catalog and answers `unavailable` at evaluation.
@@ -110,14 +113,15 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 1. `num-rational` with `default-features = false` (no `num-bigint`, no `serde`, no `rand`), only `std`; it brings `num-integer` and `num-traits` (MIT/Apache-2.0). Declared once in `[workspace.dependencies]`, used only by `dashboard`.
 2. **Checked operations only** (`checked_add`, `checked_sub`, `checked_mul`, `checked_div`); any overflow makes the card `too_large` ("Valor grande demais para mostrar."). Inputs are bounded (money under 10^13 cents, constants under 10^13, 12 leaves), so overflow needs an absurd formula, never a real one.
 3. **Division by zero** makes the card `division_by_zero` ("Divisão por zero."), never a panic.
-4. **The answer** is a decimal string rounded half away from zero: 2 decimals for R$ and R$/sc, 3 for kg/sc/t, 0 for counts, 4 for unitless (so `percent` shows 2), with the full-precision string kept out of the answer.
+4. **The answer** is a decimal string rounded half away from zero (half up for the positive values of the spec's AC-10), once. It has 2 decimals for R$, R$/sc, sc, t and a product's own unit, 0 for kg and counts, and 4 for unitless values (so `percent` shows 2). The full precision never leaves the evaluator (spec AC-7).
 5. The dependency passes the `cargo deny` and `cargo audit` gate (D9) before S1 merges, and on every later update.
 
 **Units** (Q-3, PO-4). Each leaf has a unit; the result's unit follows:
-- `add`/`sub` of the same unit keeps it; of **different units is allowed**, gives a unitless result and the warning `mixed_units` ("Esta conta soma unidades diferentes.");
+- `add`/`sub` of the same unit keeps it;
 - `mul` or `div` by a unitless value (a constant, a count) keeps the unit;
-- R$ ÷ sc gives **R$/sc**, R$ ÷ kg gives R$/kg, R$ ÷ t gives R$/t; the same unit ÷ the same unit gives unitless (a ratio, shown well as `percent`);
-- anything else gives unitless with the warning `unknown_unit` ("Não sei a unidade deste resultado.").
+- R$ ÷ sc gives **R$/sc** (likewise R$/kg and R$/t). **sc × R$/sc gives R$** (spec AC-11), likewise kg × R$/kg and t × R$/t. The same unit ÷ the same unit gives a unitless ratio, shown well as `percent`.
+- **Any other mix is allowed** (Q-3) and gives a unitless result with the warning `mixed_units`, which carries the units involved, e.g. `["brl", "sc"]`. The text is "Atenção: este card combina unidades diferentes (R$ e sc)." (spec AC-11), shown both in the editor and on the card.
+- `add`/`sub` of different units gives the same warning (it is one of those mixes).
 
 ## D6. Routes (contract: the OpenAPI fragment)
 
@@ -131,7 +135,9 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 | `GET /dashboard/values` | `dashboard_values` | evaluates every stored card: `{ version, cards: [ { id, state, value, unit, warnings, harvest } ] }` |
 | `POST /dashboard/preview` | `dashboard_preview` | evaluates one unsaved card from the editor (the same answer for one card); stores nothing |
 
-- `state`: `ok`, `no_permission`, `unavailable`, `division_by_zero`, `too_large`, `no_current_harvest`. `value` is present only with `ok`.
+- `state`: `ok`, `no_permission`, `unavailable`, `division_by_zero` ("—" and "Divisão por zero"), `too_large`, `no_current_harvest`, `failed`. `value` is present only with `ok`.
+- **`failed`** (spec AC-6): a source that errs or times out fails only the cards that use it, shown with "Não foi possível calcular." and "Tentar de novo". The other cards still answer, and the answer is 200. The answer carries `evaluated_at` for "Atualizado às 14:32"; "Atualizar" calls `GET /dashboard/values` again.
+- `POST /dashboard/suggestions` adds only the suggestions whose metric the member may read and the **company's kind and modules have** (decided 2026-11-26). A farm gets neither the contracts to deliver or receive nor the receiving capacity.
 - `harvest` (when a leaf used `current`): `{ id, name }` of the harvest used, so the card can say which.
 - Body limit 32 KB on `PUT` and `POST /dashboard/preview`; unknown fields 400, as elsewhere.
 - No route returns another member's data.
@@ -140,7 +146,7 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 
 - **One evaluation** dedupes identical leaves (same metric and params) and calls each port at most once; the calls of one evaluation run one after the other on one connection, never in parallel.
 - **Caps** (N-2): at most **2 evaluations at once per member and 2 per company** (`values` and `preview` both count). A request waits up to 3 s for a slot, then 503 `busy` ("O painel está ocupado. Tente de novo em instantes."); the frontend retries once after 2 s. Each `busy` writes a `WARN` "dashboard busy" with the company id and the cap that was hit (the alert to watch), never titles or values.
-- **Statement timeout** (N-1): `app` sets `statement_timeout = '30s'` for every connection in the pool's `after_connect`. Jobs, migrations and repositories that already need longer set it per transaction (`set_config('statement_timeout', …, true)`, as some already do). **Check item for S1-A, with DevOps:** list every job and migration that can run longer than 30 s in production (the export, the audit partitions, the retention jobs, the fiscal snapshot replay) and confirm each sets its own value before the global one ships. A canceled statement maps to the kernel's contention error, so the card answers `busy`.
+- **Statement timeout** (N-1): `app` sets `statement_timeout = '30s'` for every connection in the pool's `after_connect`. Jobs, migrations and repositories that already need longer set it per transaction (`set_config('statement_timeout', …, true)`, as some already do). **Check item for S1-A, with DevOps:** list every job and migration that can run longer than 30 s in production (the export, the audit partitions, the retention jobs, the fiscal snapshot replay) and confirm each sets its own value before the global one ships. A canceled statement maps to the kernel's contention error, and the cards that use that source answer `failed` (D6).
 - **Timing log** (N-1): one `INFO` line per evaluation, `dashboard evaluated`, with the number of cards, of distinct leaves and the duration; every 15 minutes a line with p50, p95 and p99 of the window. No titles, ids of cards or values (I-5).
 - **No cache** in S1: every read is live. A cache is decided only if the p95 shows a need.
 
@@ -149,8 +155,8 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 - **Audit** (L-3, decided 2026-11-19): `PUT`, `DELETE` and `POST /dashboard/suggestions` write `ActionPerformed` `dashboard.dashboard.update` / `.reset` / `.suggest`, subject the dashboard (with the member's user id as a second subject), `before`/`after` with the cards' ids, kinds, metric ids, params and **titles**; every title is listed in `personal_fields` (`/cards/{i}/title`, and `/cards/{i}/series/{j}/label` for a bar label). The constants and metric ids are not personal. The audit's existing erasure on the user's and the company's purge removes the titles; **S1 adds a test** that a `UserPurged` leaves no title of that user in the audit, and so for `CompanyPurged`.
 - **Reads** (`GET`, `values`, `preview`, `catalog`) are not audited.
 - **Purge:** `dashboard` subscribes to `UserPurged` (delete every row of that user, all companies) and `CompanyPurged` (delete every row of the company). Idempotent, inbox as every subscriber.
-- **A member who leaves:** there is no `MemberRemoved` event today. The row is kept (a member who comes back finds it), is never exported (only current members, below), and goes at the user's or the company's purge. See Q-1.
-- **Export** (decided 2026-11-19): a `DashboardCompanyData` adapter (`app/src/adapters/dashboard_company_data.rs`, folder `paineis`) writes one JSON per **current member** with a dashboard: the member's name, the layout (cards, titles, formulas, params) and `updated_at`; **never a value**. Current members come from `party::find_member_contacts`.
+- **A member who is removed** (decided 2026-11-26, spec Q-D (a)): the dashboard of that member in that company is **deleted**. A new kernel event **`MemberRemoved { company_id, user_id, removed_at }`** (`shared_kernel/src/events/party.rs`) is published by `party` through its outbox in the same transaction as the member's removal (the member remove and purge usecases; the purge publishes it only when the remove did not). `dashboard` subscribes, idempotently through its inbox, and deletes the row, writing `dashboard.dashboard.delete` by `System` with the titles as `personal_fields`. A member who comes back starts empty (spec AC-3). The event is additive: no consumer exists today, and ADR 0029 D9 may also use it to cancel that member's upload sessions.
+- **Export** (decided 2026-11-19): a `DashboardCompanyData` adapter (`app/src/adapters/dashboard_company_data.rs`, folder `paineis`) writes one JSON per **current member** with a dashboard: the member's name, the layout (cards, titles, formulas, params) and `updated_at`; **never a value**. Current members come from `party::find_member_contacts`. With `MemberRemoved`, a former member's row no longer exists; the filter stays for the window before the event is handled.
 - **Logs:** never a title, a label or a value.
 
 ## D9. Dependency gate
@@ -190,7 +196,8 @@ CREATE INDEX dashboards_user_idx ON dashboard.dashboards (user_id);
 
 ## D11. The frontend
 
-- The home becomes: **"Avisos"** on top (today's `ContractsSummaryHome` cards as they are, Q-2), then **"Meu painel"** with the member's cards (`GET /dashboard` + `GET /dashboard/values`).
+- The home becomes: **"Avisos"** on top (today's `ContractsSummaryHome` cards as they are, Q-2; "Precisa de atenção" renamed "Avisos"), then **"Meu painel"** with the member's cards (`GET /dashboard` + `GET /dashboard/values`).
+- **Who lands on the home** (decided 2026-11-26, spec Q-B (b)): a member with at least one card or one "Avisos" card the member may see. Everyone else keeps today's redirect to their first menu entry and reaches the home from the menu ("Resumo"). The redirect (`components/shared/home-redirect.tsx`) reads `GET /dashboard` (a `cards` length above 0) together with the "Avisos" permissions it already checks.
 - Empty dashboard: the empty state with **"Começar com sugestões"** (`POST /dashboard/suggestions`) and "Adicionar card" (Q-5).
 - The editor (a dialog): title, kind, width, format, and the formula built with chips (metric, number, operator), with the live result from `POST /dashboard/preview` and the warnings of D5.
 - Card states (D6) each have a text and no value. The units warning is an icon with its text on the card.
@@ -202,27 +209,30 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 
 | Slice | Owner | Depends on | Files |
 |---|---|---|---|
-| S0 | product-owner | this ADR | the spec's ACs aligned with D2–D8 (AC-2's suggestion list with metric ids); `crates/dashboard/CLAUDE.md` and its `docs/` written by the dev with the rules here |
+| S0 | product-owner | this ADR | the spec's notes in "Alignment with the spec" (AC-2's suggestion list with metric ids); `crates/dashboard/CLAUDE.md` and its `docs/` are written by the dev with the rules here |
 | DBA | Database Architect | this ADR | review of D10 and of the source total queries (D3) |
 | UX | ux-ui-designer | S0 | `frontend/docs/design/**`: "Meu painel", the editor and its chips, the card states and warnings, the metric names |
 | S1-D | backend-dev (`Owns: dashboard`, new crate) | DBA | `backend/crates/dashboard/**`: D2 validation, D3 catalog and ports with fakes, D4, D5 evaluator, D6 routes, D7 dedupe, D8 audit and subscribers, D10 migration; tests first (the arithmetic and units table, every state, the version round trip of the reset) |
-| S1-Q | backend-dev (`Owns: finance`), backend-dev (`Owns: inventory`), in parallel | — | each adds its read-only total queries for D3 (finance: accounts sum, titles open/overdue totals by kind, receiving capacity, contracts totals by side/product/harvest; inventory: company and partner stock sums by product and harvest, negative partner balances count, current harvest), with a test that each agrees with its list route |
-| S1-A | backend-dev (Integration) | S1-D, S1-Q | `backend/Cargo.toml` and `Cargo.lock` (`num-rational`, the new crate), `backend/app/**` (the port adapters, `DashboardCompanyData`, the mount, the caps of D7, `after_connect` with the check item, the subscriber registration, `NEVER_GRANTED`/catalog tests as needed), `assistant-operations.txt` (all seven `closed`), `backend/openapi.json`, `crates/data_export/docs/contents-and-format.md`; the D9 gate output |
-| S1-FE | frontend-dev (`Owns: dashboard`) + Integration for the home page | UX; MSW from the fragment at once; S1-A for the real API | `frontend/src/features/dashboard/**`; the integration task: `frontend/src/app/(app)/page.tsx`, `src/lib/api/schema.ts` |
-| S2 | backend-dev + frontend-dev | S1 released | `bars` cards (D2) |
-| S3 | backend-dev (sources) + Integration | S1 released | drying, farming, harvest position metrics and the `period` parameter (D3) |
-| S7 | after the user's go | S1 | the assistant builds cards (Q-7): the routes' classes and the MCP tools, a new ADR delta |
-| S8 | after the user's go | S7 | ready-made dashboards by the assistant that a member copies as a base; with the company model of Q-1, a new ADR |
+| S1-Q | backend-dev (`Owns: finance`), backend-dev (`Owns: inventory`), in parallel | — | each adds its read-only total queries for D3 (finance: accounts sum, titles open/overdue totals by kind and `due_until`, contracts open quantity by side, product and harvest, unsigned contracts count, harvest position totals and average prices per product, receiving capacity total and per product, the lousa in effect; inventory: stock sums by product, harvest and owner, the negative partner balances count, harvests by crop with periods), with a test that each agrees with its list or report route |
+| S1-K | backend-dev (Integration, kernel) | — | `backend/crates/shared_kernel/src/events/party.rs`: `MemberRemoved` (D8), with its payload test |
+| S1-P | backend-dev (`Owns: party`) | S1-K | `backend/crates/party/**`: publish `MemberRemoved` from the member remove and purge usecases, in their transactions (D8); tests |
+| S1-A | backend-dev (Integration) | S1-D, S1-Q, S1-K, S1-P | `backend/Cargo.toml` and `Cargo.lock` (`num-rational`, the new crate), `backend/app/**` (the port adapters, `DashboardCompanyData`, the mount, the caps of D7, `after_connect` with the check item, the subscriber registration (`UserPurged`, `CompanyPurged`, `MemberRemoved`), `NEVER_GRANTED`/catalog tests as needed), `assistant-operations.txt` (all seven `closed`), `backend/openapi.json`, `crates/data_export/docs/contents-and-format.md`; the D9 gate output |
+| S1-FE | frontend-dev (`Owns: dashboard`) + Integration for the home page | UX; MSW from the fragment at once; S1-A for the real API | `frontend/src/features/dashboard/**`; the integration task: `frontend/src/app/(app)/page.tsx`, `frontend/src/components/shared/home-redirect.tsx` (D11, who lands on the home), `src/lib/api/schema.ts` |
+| S2 | backend-dev + frontend-dev | S1 released; the spec's S2 specified with the user | charts (a measure over time, or split by product or harvest). A chart over time needs values stored by day, which S1 never does: it comes back to the user as its own decision |
+| S3 | after the user's go | S1 | the assistant builds and changes the member's cards with preview and confirmation (Q-7): the routes' classes and the MCP tools, an ADR delta |
+| S4 | after the user's go | S1 | the company model: a dashboard the owner offers to members (Q-1, later); a new ADR |
+| S5 | after the user's go | S3, S4 | ready-made dashboards by the assistant that a member uses as a base (the Addition); a new ADR |
 
 **Order:** proposed ADR → reviews (Code Review, QA [Security], DBA) → S0, UX → S1-D and S1-Q in parallel → S1-A → backend-qa + Code Review → integrate → S1-FE → frontend-qa → QA [Security] on the whole → release.
 
 ## Validation expectations
 
-- **dashboard:** the formula limits (depth, leaves, card count, size); the units table of D5 row by row; exact division (`(a ÷ 3) × 3 = a`), overflow → `too_large`, zero → `division_by_zero`, rounding per unit; each state; a leaf without permission never computes the card; the version rules (0 then 1, stale 409, reset keeps the row and `GET` returns its version, a tab before the reset gets 409); suggestions only on an empty dashboard and only readable metrics; the audit's `personal_fields` for titles and labels; the purges; another member's row unreachable.
-- **finance, inventory:** each new total query agrees with its list route on the same seed.
+- **dashboard:** the formula limits (depth, leaves, card count, size); the units table of D5 row by row; exact division (`(a ÷ 3) × 3 = a`), overflow → `too_large`, zero → `division_by_zero`, rounding per unit; each state; a leaf without permission never computes the card; the version rules (0 then 1, stale 409, reset keeps the row and `GET` returns its version, a tab before the reset gets 409); suggestions only on an empty dashboard, only readable metrics and only the company's kind and modules (a farm gets no contracts to deliver or receive and no capacity); the current harvest per crop (one, several overlapping, none); a failing source makes only its cards `failed`; `MemberRemoved` deletes the row once (a replayed event changes nothing); the audit's `personal_fields` for titles and labels; the purges; another member's row unreachable.
+- **finance, inventory:** each new total query agrees with its list or report route on the same seed.
+- **party:** member remove and purge publish `MemberRemoved` once, in the same transaction.
 - **app:** the adapters; the caps (third concurrent evaluation waits, then 503; the `WARN` line); the `after_connect` timeout and the check item list; the export JSON has no value and only current members; the operations coverage; integration keys get 403.
-- **frontend:** Avisos unchanged on top; empty state and suggestions; the editor's preview; every card state; the warning.
-- **E2E:** a member builds "Saldo em contas − A pagar (em aberto)" and sees it after a reload; a member without `account:read` sees `no_permission` on that card.
+- **frontend:** Avisos unchanged on top; who lands on the home (a card or a notice, else the redirect); empty state and suggestions; the editor's preview; every card state; the warning.
+- **E2E:** a member builds "Saldo das contas − A pagar em aberto" and sees it after a reload; a member without `account:read` sees `no_permission` on that card.
 
 ## Consequences
 
@@ -233,9 +243,18 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 
 ## Alignment with the spec
 
-The PO's rebuilt spec was not on `origin/agent/w198` when this ADR was written. Points the spec must carry, or tell me where it differs: the S1 metric list of D3 against AC-2's suggestions; the card limits (24 cards, 60-character titles, depth 5, 12 leaves); `bars` in S2 and no time-series chart; the slice numbers S7 and S8; the kept row of a member who left (Q-1).
+Aligned with the PO's rebuilt spec (`origin/agent/w198` @ 3512b900, `docs/product/features/custom-dashboard.md`) and the user's answers of 2026-11-26, which the PO folds into the spec:
+- **Catalog:** D3 maps the spec's S1 catalog row by row to metric ids, sources, permissions and kinds.
+- **Suggestions** (AC-2, Q-A): the order is the spec's. Each one is added only when its metric is readable and **the company's modules and kind have it** (decided 2026-11-26): D6.
+- **"Saldos negativos" is informational** (decided 2026-11-26): D3.
+- **Current harvest per crop**, with none giving "Nenhuma safra de {cultura} em andamento hoje." (Q-6, Q-C, decided 2026-11-26): D3. **For the PO:** the user said overlapping harvests of a crop are normal. This ADR uses the one that started last, names it on the card, and lets the member fix another (the spec's Q-C (a)). If the user meant something else (both summed, or a choice on the card), it changes only D3's rule.
+- **Who lands on the home** (Q-B (b), decided): D11.
+- **A removed member's dashboard is deleted** (Q-D (a), decided): D8, with the new `MemberRemoved` event (S1-K, S1-P).
+- **Slices** follow the spec: S2 charts, S3 the assistant, S4 the company model, S5 ready-made dashboards. The lost ADR's S7 and S8 are not used.
+- **Formats** (AC-7) and the **unit rules** (AC-11, including sc × R$/sc = R$): D5. **Per-card failure** (AC-6): D6 `failed`. **Texts** of AC-12, AC-14 and AC-16: D4, D6.
+- **Limits the spec leaves to the Architect** (AC-4, AC-13, AC-18): 24 cards, titles of 1 to 60 characters, depth 5, 12 leaves, constants of up to 13 integer digits and 6 decimals, 2 evaluations at once per member and per company.
+- **For the PO:** the spec's module line names `party` for "member removed". This is the new event of D8, the only change in `party`.
 
 ## Questions for the user
 
-- **Q-1.** When a member leaves the company, their dashboard is kept (they find it if they come back), never exported, and deleted when the user or the company is purged. Recommendation: keep, as described. The alternative is deleting it when the member leaves, which needs a new "member removed" event in `party`.
-- **Q-2.** Charts over time (a line by month) need the values stored day by day, which the system does not do today. Recommendation: S2 brings bar charts comparing several values now; charts over time wait for a separate decision.
+None open. The 2026-11-26 answers closed the spec's Q-A to Q-D. This ADR's earlier questions are settled: a removed member's dashboard is deleted, and charts over time belong to the spec's S2.
