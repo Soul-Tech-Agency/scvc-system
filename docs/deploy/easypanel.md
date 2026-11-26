@@ -559,9 +559,10 @@ As câmeras ao vivo (ADR 0033) chegam **desligadas**: sem as variáveis `MEDIA_*
 
    Se as `MEDIA_*` forem preenchidas antes disso e a `api` não estiver em `172.31.255.2`, a porta interna não abre e **a API inteira não inicia**, inclusive as rotas públicas.
 2. **Tailscale:** a política da rede privada como em [media.md](media.md) ("Tailscale"), e uma chave de autenticação de uso único, pré-aprovada, com a tag `tag:scvc-api`.
-3. **Servidor de vídeo** de pé, como em [media.md](media.md).
-4. **Variáveis** na aba Environment (tabela abaixo) e `COMPOSE_PROFILES=rustfs,media`. **Deploy.**
-5. As verificações abaixo e a lista de [media.md](media.md) ("Antes de liberar").
+3. **Segredos e `tailscale`, ainda sem nenhuma `MEDIA_*`:** gere os três segredos (`openssl rand -hex 32` cada, todos diferentes) e guarde-os no cofre: `MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`. No Environment, só `TS_AUTHKEY` (a chave do passo 2) e `COMPOSE_PROFILES=rustfs,media`. **Deploy.** Quando o `tailscale` aparecer conectado no painel do Tailscale, leia o endereço dele: `docker exec scvc-tailscale tailscale ip -4` (`100.x.y.z`). Esse endereço é o `MEDIA_API_AUTH_HOST` do servidor de vídeo. Ele não muda enquanto o volume `tsstate` existir; se o `tailscale` virar um nó novo (volume perdido ou apagado), leia de novo e troque no `.env` do servidor de vídeo ([media.md](media.md), "Tailscale").
+4. **Servidor de vídeo** de pé, como em [media.md](media.md), com esse endereço e os mesmos `MEDIA_AUTH_SECRET` e `MEDIA_REMUX_SECRET`.
+5. **Variáveis** na aba Environment (tabela abaixo). **Deploy.**
+6. As verificações abaixo e a lista de [media.md](media.md) ("Antes de liberar").
 
 **Variáveis das câmeras** (todas só no Environment; as sete primeiras vão todas juntas ou nenhuma, senão a API não inicia):
 
@@ -575,7 +576,7 @@ As câmeras ao vivo (ADR 0033) chegam **desligadas**: sem as variáveis `MEDIA_*
 | `MEDIA_RTMP_URL` | `rtmp://media.<domínio>:1935` |
 | `MEDIA_API_URL` | `http://<IP Tailscale do servidor de vídeo, 100.x.y.z>:9997` |
 | `MEDIA_PROXY_URL` | `http://tailscale:1055` (obrigatória em produção) |
-| `TS_AUTHKEY` | a chave do passo 2; só é usada na primeira subida do `tailscale` (depois vale o estado do volume `tsstate`). Pode ser apagada do Environment depois que o `tailscale` aparecer conectado |
+| `TS_AUTHKEY` | a chave do passo 2 (preenchida já no passo 3); só é usada na primeira subida do `tailscale` (depois vale o estado do volume `tsstate`). Pode ser apagada do Environment depois que o `tailscale` aparecer conectado |
 | `MEDIA_ALERT_URL` | opcional: URL `https://` de um monitor externo, chamada com `/fail` quando a porta interna recebe chamadas demais por minuto |
 | `MEDIA_AUTH_ALERT_PER_MINUTE` | opcional, `600` por padrão |
 | `MEDIA_H265_ENABLED` | opcional, `false` por padrão; `true` só depois do teste de campo ([media.md](media.md)) |

@@ -15,6 +15,7 @@ authHTTPExclude:
 
 api: true
 apiAddress: :9997
+apiAllowOrigins: []
 metrics: false
 pprof: false
 playback: false
@@ -22,7 +23,7 @@ playback: false
 rtsp: true
 rtspTransports: [tcp]
 rtspEncryption: "no"
-rtspAddress: :8554
+rtspAddress: 127.0.0.1:8554
 
 rtmp: true
 rtmpEncryption: "no"
