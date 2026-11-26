@@ -76,7 +76,7 @@ A session is opened for one **purpose**, which binds it to one kind of target ro
 | `finance_document` | `POST /documents`, `POST /documents/{id}/replace` | photo 10 MB, PDF 20 MB (XML is at most 1 MB: always one request, D8) | owner, `settlement:create`, `title:update` | S1 |
 | `finance_contract_attachment` | `POST /contracts/{id}/attachments` | photo 10 MB, PDF 20 MB | owner, `contract:update` | S1 |
 | `finance_partner_contract_attachment` | `POST /partner-contracts/{id}/attachments` | as the route (ADR 0019) | as the route's permission | S1 |
-| `finance_service_contract_attachment` | `POST /service-contracts/{id}/attachments` | as the route (ADR 0034 D4) | owner, `service_contract:update` | S1, once ADR 0034 S1-F is integrated |
+| `finance_service_contract_attachment` | `POST /service-contracts/{id}/attachments` | as the route (ADR 0034 D4) | as the route's permission (ADR 0034 D7) | S1, once ADR 0034 S1-F is integrated |
 | `tasks_observation_attachment` | `POST /observations/{id}/attachments` | photo 10 MB, video 60 MB | as the route's permission | S2 |
 | `fiscal_invoice_import_file` | `POST /invoice-imports/{id}/files` | as the route (archive 50 MB) | as the route's permission | S3 |
 | `fiscal_invoice` | `POST /invoices` | as the route (7 MB) | as the route's permission | S3 |

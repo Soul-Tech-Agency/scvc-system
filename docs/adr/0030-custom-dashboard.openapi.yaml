@@ -1,0 +1,269 @@
+# OpenAPI 3.1 fragment for ADR 0030 (custom home dashboard, #80), for the backend, MSW and the frontend.
+# Every route is the calling member's own dashboard in the X-Company-Id company; no route takes a user id. Integration keys
+# get 403; every route is closed to the assistant until the assistant slice. Values are decimal strings already rounded by
+# unit (ADR 0030 D5). Synthetic ids. Names and error texts are provisional (ux-ui-designer).
+openapi: 3.1.0
+info: { title: ADR 0030 custom dashboard (fragment), version: 0.1.0 }
+tags:
+  - { name: dashboard, description: Meu painel }
+paths:
+  /dashboard:
+    get:
+      operationId: dashboard_get
+      tags: [dashboard]
+      description: The member's layout and version. Without a row, version 0 and no cards. After a reset, the stored (new) version.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        '200':
+          description: The layout.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardData' }
+              example:
+                data:
+                  version: 3
+                  cards:
+                    - id: "0d000000-0000-4000-8000-000000000001"
+                      kind: number
+                      title: "Caixa menos contas a pagar"
+                      width: 1
+                      format: auto
+                      formula: { op: sub, args: [ { metric: finance.cash_balance }, { metric: finance.payable_open } ] }
+        '403': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: dashboard_put
+      tags: [dashboard]
+      description: >-
+        Replaces the layout. version is the one read (0 for the first save); stale is 409 conflict. Validates ADR 0030 D2:
+        at most 24 cards, titles 1..60 characters, formula depth 5 and 12 leaves, body 32 KB. A metric the member cannot
+        read is accepted (the card shows no_permission). Audited with titles as personal fields.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DashboardInput' }
+      responses:
+        '200':
+          description: Saved; the new version.
+          content: { application/json: { schema: { $ref: '#/components/schemas/DashboardData' } } }
+        '409':
+          description: Stale version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: conflict, message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual." } }
+        '422':
+          description: Invalid layout; field is the JSON path.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "A conta tem números demais.", field: cards/3/formula } }
+    delete:
+      operationId: dashboard_reset
+      tags: [dashboard]
+      description: Empties the layout, keeping the row with a new version (200 with it). Without a row, 200 with version 0.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        '200':
+          description: Reset.
+          content: { application/json: { schema: { $ref: '#/components/schemas/DashboardData' } } }
+  /dashboard/suggestions:
+    post:
+      operationId: dashboard_suggest
+      tags: [dashboard]
+      description: Fills an empty dashboard with the AC-2 suggestions the member can read. A dashboard with cards is 409 dashboard_not_empty.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [version], properties: { version: { type: integer, minimum: 0 } } }
+      responses:
+        '200':
+          description: The new layout.
+          content: { application/json: { schema: { $ref: '#/components/schemas/DashboardData' } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /dashboard/catalog:
+    get:
+      operationId: dashboard_catalog
+      tags: [dashboard]
+      description: The metrics the member may read in this company, with the products and harvests to choose from (ids and names only).
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        '200':
+          description: The catalog.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogData' }
+              example:
+                data:
+                  metrics:
+                    - { id: finance.cash_balance, name: "Saldo em contas", unit: brl, params: [] }
+                    - { id: inventory.company_stock, name: "Estoque próprio", unit: quantity, params: [product_id, harvest, unit] }
+                    - { id: inventory.negative_count, name: "Saldos negativos (quantidade)", unit: count, params: [] }
+                  products: [ { id: "0d000000-0000-4000-8000-000000000010", name: "Soja" } ]
+                  harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/2027", current: true } ]
+  /dashboard/values:
+    get:
+      operationId: dashboard_values
+      tags: [dashboard]
+      description: >-
+        Evaluates every stored card, live. At most 2 evaluations at once per member and per company; waits up to 3 s for a
+        slot, then 503 busy. A card whose leaf the member cannot read is no_permission and carries no value.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        '200':
+          description: The values.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValuesData' }
+              example:
+                data:
+                  version: 3
+                  cards:
+                    - { id: "0d000000-0000-4000-8000-000000000001", state: ok, value: "182340.55", unit: brl, warnings: [], harvest: null }
+                    - { id: "0d000000-0000-4000-8000-000000000002", state: no_permission, value: null, unit: null, warnings: [], harvest: null }
+        '503':
+          description: Busy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: busy, message: "O painel está ocupado. Tente de novo em instantes." } }
+  /dashboard/preview:
+    post:
+      operationId: dashboard_preview
+      tags: [dashboard]
+      description: Evaluates one unsaved card from the editor; stores nothing; same caps as values.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [card], properties: { card: { $ref: '#/components/schemas/Card' } } }
+      responses:
+        '200':
+          description: The card's value.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/CardValue' } } }
+              example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvest: { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/2027" } } }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    XCompanyId: { name: X-Company-Id, in: header, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error body.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+  schemas:
+    Unit:
+      type: string
+      enum: [brl, kg, sc, t, count, brl_per_sc, brl_per_kg, brl_per_t, none]
+    Formula:
+      description: A leaf (metric or const) or a node (op with args). Depth at most 5, at most 12 leaves; add and mul take 2..8 args, sub and div exactly 2.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [metric]
+          properties:
+            metric: { type: string, examples: [finance.cash_balance] }
+            params:
+              type: object
+              additionalProperties: false
+              properties:
+                side: { type: string, enum: [purchase, sale] }
+                product_id: { type: string, format: uuid }
+                harvest: { type: string, description: "current, or a harvest id" }
+                unit: { type: string, enum: [kg, sc, t] }
+        - type: object
+          additionalProperties: false
+          required: [const]
+          properties:
+            const: { type: string, pattern: '^-?[0-9]{1,13}(\.[0-9]{1,6})?$' }
+        - type: object
+          additionalProperties: false
+          required: [op, args]
+          properties:
+            op: { type: string, enum: [add, sub, mul, div] }
+            args: { type: array, minItems: 2, maxItems: 8, items: { $ref: '#/components/schemas/Formula' } }
+    Card:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, width, format]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [number], description: "bars is added in S2 (series: up to 8 of { label, formula })." }
+        title: { type: string, minLength: 1, maxLength: 60 }
+        width: { type: integer, enum: [1, 2, 3] }
+        format: { type: string, enum: [auto, number, percent, integer] }
+        formula: { $ref: '#/components/schemas/Formula' }
+    DashboardInput:
+      type: object
+      additionalProperties: false
+      required: [version, cards]
+      properties:
+        version: { type: integer, minimum: 0 }
+        cards: { type: array, maxItems: 24, items: { $ref: '#/components/schemas/Card' } }
+    DashboardData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [version, cards]
+          properties:
+            version: { type: integer, minimum: 0 }
+            cards: { type: array, items: { $ref: '#/components/schemas/Card' } }
+    CatalogData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [metrics, products, harvests]
+          properties:
+            metrics:
+              type: array
+              items:
+                type: object
+                required: [id, name, unit, params]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  unit: { type: string, enum: [brl, quantity, count, brl_per_sc] }
+                  params: { type: array, items: { type: string, enum: [side, product_id, harvest, unit] } }
+            products: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
+            harvests: { type: array, items: { type: object, required: [id, name, current], properties: { id: { type: string, format: uuid }, name: { type: string }, current: { type: boolean } } } }
+    CardValue:
+      type: object
+      required: [id, state, value, unit, warnings, harvest]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest] }
+        value: { type: [string, 'null'], description: Decimal string rounded per unit; present only with ok. }
+        unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
+        warnings: { type: array, items: { type: string, enum: [mixed_units, unknown_unit] } }
+        harvest: { oneOf: [ { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }, { type: 'null' } ] }
+    ValuesData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [version, cards]
+          properties:
+            version: { type: integer }
+            cards: { type: array, items: { $ref: '#/components/schemas/CardValue' } }
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            field: { type: string }
