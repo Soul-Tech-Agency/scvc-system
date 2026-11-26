@@ -58,7 +58,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `ContactChangeConfirmed` | `auth` | applies the pending contact change (see Contact change in `docs/users.md`) |
 | `CompanyPurgeConfirmed` | `auth` | schedules the purge (see `docs/company-purge.md`) |
 | `CompanyExportReady` | `data_export` | purges the company (see `docs/company-purge.md`) |
-| `EmployeeTerminated` | `staff` | removes the former employee's membership (see `remove_employee_access` in `docs/companies-and-members.md`); built with the second slice of the employees' feature |
+| `EmployeeTerminated` | `staff` | removes the former employee's membership and publishes `MemberRemoved` (ADR 0030 D8) (see `remove_employee_access` in `docs/companies-and-members.md`); not built yet, backlog #88 |
 
 ## Tables
 
