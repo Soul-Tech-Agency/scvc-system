@@ -581,6 +581,52 @@ async fn a_forced_leave_of_a_paid_month_keeps_the_payable_at_what_was_paid(pool:
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_forced_apply_never_empties_a_paid_month_and_applies_the_rest(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let lone = case.purchase("2026-09-10").await;
+    let other = case.purchase("2026-08-20").await;
+    case.settle_month("2026-09-01", FUNRURAL).await;
+    case.note(&lone, Some("2026-10-02"), 1, true).await;
+    case.note(&other, Some("2026-10-03"), 1, true).await;
+
+    let Recomputed::Planned(dry) = case
+        .mover()
+        .dry_run(&case.plan_request(true))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    let Recomputed::Planned(applied) = case.apply(true, &dry.digest).await else {
+        panic!("expected the apply");
+    };
+
+    let outcome_of = |purchase: &Purchase| {
+        applied
+            .plan
+            .items
+            .iter()
+            .find(|item| item.purchase_id == purchase.id())
+            .and_then(|item| item.outcome)
+            .map(|outcome| outcome.as_str())
+    };
+    assert_eq!(outcome_of(&lone), Some("emptying_settled_month"));
+    assert_eq!(outcome_of(&other), Some("move"));
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-08-01").await, 0);
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+    let stored = case.stored(&lone).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    let pending = stored.competence().pending().unwrap();
+    assert_eq!(pending.reason().as_str(), "emptying_settled_month");
+    assert_eq!(pending.month(), month("2026-10-01"));
+    assert_eq!(
+        case.stored(&other).await.competence().month(),
+        month("2026-10-01")
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_growth_below_the_overpaid_amount_leaves_the_payable_at_what_was_paid(pool: PgPool) {
     let case = Case::new(&pool).await;
     case.purchase("2026-09-10").await;

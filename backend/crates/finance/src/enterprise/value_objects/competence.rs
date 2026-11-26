@@ -775,6 +775,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_document_whose_key_is_ignored_never_uses_its_typed_issue_date() {
+        let good = nfe_key("2610", "55");
+        let mut wrong_digit = good.clone();
+        wrong_digit.replace_range(43..44, if good.ends_with('0') { "1" } else { "0" });
+        let document = dated("2026-10-05", Some(wrong_digit));
+        let id = document.document_id;
+        let resolution = known(resolve(date("2026-09-28"), today(), &[], &[document]));
+
+        assert_eq!(
+            (resolution.month, resolution.source),
+            (date("2026-09-01"), CompetenceSource::PurchasedOn)
+        );
+        assert_eq!(
+            resolution.ignored,
+            vec![IgnoredNote {
+                note: NoteRef::Document(id),
+                reason: IgnoredReason::CheckDigit
+            }]
+        );
+    }
+
+    #[test]
     fn a_typed_issue_date_out_of_range_is_ignored() {
         let document = dated("2026-12-01", None);
         let id = document.document_id;
