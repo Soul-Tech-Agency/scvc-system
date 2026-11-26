@@ -1,7 +1,8 @@
 # OpenAPI 3.1 fragment for ADR 0029 (chunked and resumable upload, #81), for the backend, MSW and the frontend helper.
 # The four /uploads routes are mounted by app (operationIds app_upload_*). Only a user session with a company opens a session:
 # integration keys and assistant tokens get 403. Sizes in bytes, digests lowercase hex SHA-256, date-times UTC with Z.
-# Synthetic ids. Error texts are provisional (ux-ui-designer).
+# Synthetic ids. Error texts are provisional (ux-ui-designer). The examples follow session ...0001, opened 2026-11-26T14:00:00Z:
+# expires_at is 15:00 at opening (1 h with no part) and 2026-11-27T14:00:00Z from its first part on (24 h after the opening).
 # The target routes (POST /documents, POST /documents/{id}/replace, POST /contracts/{id}/attachments,
 # POST /partner-contracts/{id}/attachments, POST /payroll/runs/{id}/documents, later the others of ADR 0029 D3) gain the multipart text fields upload_id and
 # file_name in place of the file part; see components/schemas/StagedFileFields. Their other fields and answers are unchanged.
@@ -42,7 +43,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/UploadSessionData' }
               example:
-                data: { id: "0c000000-0000-4000-8000-000000000001", purpose: finance_contract_attachment, size_bytes: 7340032, part_size: 1048576, parts_total: 7, received: [1, 2, 3], state: open, expires_at: "2026-11-27T13:00:00Z" }
+                data: { id: "0c000000-0000-4000-8000-000000000001", purpose: finance_contract_attachment, size_bytes: 7340032, part_size: 1048576, parts_total: 7, received: [1, 2, 3], state: open, expires_at: "2026-11-27T14:00:00Z" }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422':
@@ -67,6 +68,8 @@ paths:
         '200':
           description: The session.
           content: { application/json: { schema: { $ref: '#/components/schemas/UploadSessionData' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
     delete:
       operationId: app_upload_cancel
@@ -75,6 +78,8 @@ paths:
       parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
       responses:
         '204': { description: Canceled. }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /uploads/{id}/parts/{n}:
@@ -83,9 +88,11 @@ paths:
       tags: [app]
       description: >-
         Stores part n (1..parts_total), exactly part_size bytes except the last. Part-Sha256 is the part's digest.
-        Part 1 also checks the media type from the bytes against the purpose and the type's limit (422; the session
-        becomes failed). The same part again with the same digest is 200 with nothing written; with another digest 409.
-        The last missing part makes the session complete. Timeout 50 s. Part pool: 32 server, 4 per user, 8 per company,
+        Part 1 goes first: it checks the media type from the bytes against the purpose and the type's limit (422; the
+        session becomes failed), and until it has passed any other part is 409 part_order with its body unread and
+        nothing stored. The same part again with the same digest is 200 with nothing written; with another digest 409
+        conflict. On a complete or claimed session every part is a repeat (200 with that state, or 409 conflict); a part
+        never changes a claimed session or its lease. The last missing part makes the session complete. Timeout 50 s. Part pool: 32 server, 4 per user, 8 per company,
         else 503 busy before the body is read.
       parameters:
         - { $ref: '#/components/parameters/XCompanyId' }
@@ -103,10 +110,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UploadPartData' }
-              example: { data: { received: [1, 2, 3, 4], state: open, expires_at: "2026-11-27T13:00:00Z" } }
+              example: { data: { received: [1, 2, 3, 4], state: open, expires_at: "2026-11-27T14:00:00Z" } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409':
-          description: The part was already received with another content.
+          description: conflict (the part was already received with another content) or part_order (part 1 has not passed yet; "Envie a primeira parte antes das outras.").
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
@@ -155,6 +164,7 @@ components:
       description: The record the file is for, by purpose (ADR 0029 D3). The module validates it and binds the session to it.
       oneOf:
         - title: finance_document
+          description: Photo 10 MB, PDF 20 MB or NF-e XML 1 MB (the XML in one part); the same media for finance_document_replace.
           type: object
           additionalProperties: false
           required: [links, type]
@@ -194,7 +204,7 @@ components:
           required: [received, state, expires_at]
           properties:
             received: { type: array, items: { type: integer } }
-            state: { type: string, enum: [open, complete] }
+            state: { type: string, enum: [open, complete, claimed] }
             expires_at: { type: string, format: date-time }
     StagedFileFields:
       description: >-

@@ -87,8 +87,8 @@ A session is opened for one **purpose** and one **target**. The purpose binds it
 
 | `purpose` | Target route | `target` object | Media (limit, unchanged, Q-2) | Precheck by | Slice |
 |---|---|---|---|---|---|
-| `finance_document` | `POST /documents` | `{ links: [{ target: title\|settlement, id }] (1–50), type }` | photo 10 MB, PDF 20 MB (an XML is at most 1 MB and always goes in one request, D8) | `finance` (`checked_targets`) | S1 |
-| `finance_document_replace` | `POST /documents/{id}/replace` | `{ document_id }` | as above | `finance` | S1 |
+| `finance_document` | `POST /documents` | `{ links: [{ target: title\|settlement, id }] (1–50), type }` | photo 10 MB, PDF 20 MB, NF-e XML 1 MB (the route's own types and limits) | `finance` (`checked_targets`) | S1 |
+| `finance_document_replace` | `POST /documents/{id}/replace` | `{ document_id }` | as above (photo, PDF, XML) | `finance` | S1 |
 | `finance_contract_attachment` | `POST /contracts/{id}/attachments` | `{ contract_id }` | photo 10 MB, PDF 20 MB | `finance` | S1 |
 | `finance_partner_contract_attachment` | `POST /partner-contracts/{id}/attachments` | `{ partner_contract_id }` | as the route (ADR 0019) | `finance` | S1 |
 | `finance_service_contract_attachment` | `POST /service-contracts/{id}/attachments` | `{ service_contract_id }` | as the route (ADR 0034 D4) | `finance` | S1, once ADR 0034 S1-F is integrated |
@@ -97,6 +97,7 @@ A session is opened for one **purpose** and one **target**. The purpose binds it
 | `fiscal_invoice_import_file` | `POST /invoice-imports/{id}/files` | `{ import_id }` | as the route (archive 50 MB) | `fiscal` | S3 |
 | `fiscal_invoice` | `POST /invoices` | `{}` (the company) | as the route (7 MB) | `fiscal` | S3 |
 
+- **The NF-e XML is staged too** on `POST /documents` and `/replace` (one part, since it is at most 1 MB), so that S4 can remove the `file` part of these routes without leaving the XML without a path. Only `POST /documents/xml-preview` stays a single request (D8); it is not a target route and S4 never touches it.
 - `UploadPurpose` is a kernel enum. Each value names its media types and largest size from `media.rs`, so the limits stay in one place. A purpose is added only with its slice.
 - **Payroll's route holds its body in memory** today. On the staged path it collects `StagedFile.body` into memory up to its limit, as it does with the request body, and its precheck includes Folha.
 - **Out, decided 2026-11-26** (spec Q-2 (a)): the A1 certificate (`POST /fiscal-profile/certificate`) and payroll's spreadsheet import (`POST /payroll/imports`) keep the single request.
@@ -118,11 +119,12 @@ Steps 5 and 6 run in one transaction with the insert, under a per-user advisory 
 - 404 `not_found` for an unknown session or one of another user or company (the same body: nothing is revealed).
 - 410 `upload_expired` ("O envio expirou. Selecione o arquivo de novo.") for a session that is `expired`, `canceled`, `failed` or `settled`.
 - 422 `invalid` (field `part`) on a wrong size, a wrong `n`, or a body whose SHA-256 differs from `Part-Sha256`; nothing is stored.
-- **Part 1 also checks the media type** from its first bytes (the kernel's reader): a type the purpose does not take answers the kernel's refusal text, and a declared size over that type's limit answers its text ("A foto passa de 10 MB."); either one marks the session `failed`. The type is stored on the session.
+- **Part 1 first, and its media check before any other part is stored.** Part 1 checks the media type from its first bytes (the kernel's reader): a type the purpose does not take answers the kernel's refusal text, and a declared size over that type's limit answers its text ("A foto passa de 10 MB."); either one marks the session `failed`. The type is stored on the session when part 1 passes. Until then (`media_type` empty), **any part other than 1 answers 409 `part_order`** ("Envie a primeira parte antes das outras.") without reading its body, and nothing is stored. The browser sends part 1 alone, waits for its 200, and only then sends the others 2 at a time (D8). So no byte of a file of a refused type is ever stored beyond part 1.
 - A part already received with the same digest: **200**, nothing written (a retry after a lost answer). With another digest: 409 `conflict` ("Esta parte já foi recebida com outro conteúdo. Selecione o arquivo de novo.").
+- **A session that is `complete` or `claimed`** has every part, so a part sent to it is always a repeat: the same digest answers 200 with the session's state (`complete` or `claimed`) and writes nothing; another digest answers 409 `conflict`. A part never changes the state of a `claimed` session, nor its lease.
 - The part is written to the storage at `upload/{company_id}/{session_id}.{n}` (one object per part, `check_key`-safe), then its row is inserted. The row is the truth: an object without a row is an orphan the sweep deletes (D7).
 - The last missing part moves the session to `complete`.
-- **200** `{ received: [n…], state, expires_at }`.
+- **200** `{ received: [n…], state, expires_at }`, `state` one of `open`, `complete`, `claimed`.
 
 **Read: `GET /uploads/{id}`** (`app_upload_get`): the same body as the open's answer, for a page that kept the id (optional; the resume of Q-4 does not need it).
 
@@ -143,12 +145,14 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 4. after its transaction **commits**, calls `settle(claim)`; on any failure before that, calls `release(claim)` (and its `Unsaved` guard deletes its own objects as today).
 
 **`claim`** (Ferrolho I-6, Alicerce N4): one compare-and-set
-`UPDATE upload.sessions SET state = 'claimed', lease_id = $new, leased_until = now() + interval '10 minutes' WHERE id = $1 AND company_id = $2 AND user_id = $3 AND purpose = $4 AND target_key = $5 AND (state = 'complete' OR (state = 'claimed' AND leased_until < now()))`. When no row changes, a read gives the answer:
+`UPDATE upload.sessions SET state = 'claimed', lease_id = $new, leased_until = now() + interval '15 minutes' WHERE id = $1 AND company_id = $2 AND user_id = $3 AND purpose = $4 AND target_key = $5 AND (state = 'complete' OR (state = 'claimed' AND leased_until < now()))`. When no row changes, a read gives the answer:
 - unknown, another user's or company's: 404 `not_found` (field `upload_id`, "Envio não encontrado. Selecione o arquivo de novo.");
 - another purpose or another record: 422 `invalid` (field `upload_id`, "Este envio é de outro arquivo ou registro. Selecione o arquivo de novo.");
 - `open`: 409 `upload_incomplete` ("O arquivo ainda não terminou de ser enviado.");
 - `claimed` with a live lease: 409 `upload_in_use` ("Este arquivo já está sendo anexado. Aguarde um instante.");
 - ended (`settled`, `expired`, `canceled`, `failed`): 410 `upload_expired`.
+
+**The lease is 15 minutes**, longer than the target route's longest timeout (10 minutes, D5 Timeouts), so a lease never runs out while the route that holds it is still running: a second claim cannot win while the first copy is in progress.
 
 **The stream** reads the parts in order from the storage and checks, while reading, that the total size and the SHA-256 match the session. A mismatch ends the stream with 422 `upload_corrupt` ("Não foi possível conferir o arquivo. Envie de novo.", spec AC-5) and marks the session `failed`; the module's guard deletes what it stored.
 
@@ -163,9 +167,9 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 ## D6. Concurrency and the part pool
 
 - Each part is held in memory (at most 1 MiB) while its digest is checked and it is written. **Part pool** (Ferrolho N-2): at most **32 parts in flight across the server, 4 per user, 8 per company**; beyond any of them, 503 `busy` ("Muitos arquivos sendo enviados agora. Tente novamente em instantes.") without reading the body, before the rate limit, as item 11 of the middleware does. It is a third set of counts in `upload_limit.rs`, not the media slots.
-- The browser sends **at most 2 parts at a time** per file and at most 2 files at a time (the page's existing rule for `POST /documents`).
+- The browser sends **part 1 alone first** (D4), then **at most 2 parts at a time** per file and at most 2 files at a time (the page's existing rule for `POST /documents`).
 - **Part timeout:** `PUT /uploads/{id}/parts/{n}` gets its own **50 s** (under the proxy's 60 s) in `timeout.rs`; the other three routes keep the default 30 s. The target route keeps its upload timeout.
-- **Pool log line** (Ferrolho N-2, I-7): every 5 minutes, one `INFO` line "upload part pool" with the peak in flight, the number of `busy` answers, parts received, sessions opened, settled, expired and failed in the window. No path, id, name or digest. The pool sizes are re-rated at S4 from these lines. The same line counts the target routes called with a `file` part per route; it is the evidence for S4's 30 days without use.
+- **Pool log line** (Ferrolho N-2, I-7): every 5 minutes, one `INFO` line "upload part pool" with the peak in flight, the number of `busy` answers, parts received, sessions opened, settled, expired and failed in the window. No path, id, name or digest. The pool sizes are re-rated at S4 from these lines. The same line counts the target routes called with a `file` part per route; it is the evidence for S4's 30 days without use. Because the current frontend sends every file of an enabled route in parts (D8), this count measures only old clients (a page loaded before the release, or a tool outside the frontend).
 
 ## D7. The sweep job and cleanup
 
@@ -178,7 +182,7 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 ## D8. The frontend
 
 - **`frontend/src/lib/api/chunked-upload.ts`** (shared file, the integration task): `uploadInParts(file, purpose, { companyId, onProgress, signal })` hashes the file (`crypto.subtle.digest`), opens (or resumes) the session, sends the missing parts (2 at a time, each retried 3 times with 1 s, 3 s and 9 s waits on a network error, a 5xx or `busy`), and returns the `upload_id`. Progress counts the parts already received, so a resume starts where it stopped.
-- **`uploadWithProgress`** gains the choice. For a purpose that is enabled, a file larger than one part (1 MiB) goes through `uploadInParts`, then the target route with `upload_id` and `file_name`. A file of 1 MiB or less goes in one request, as today, **until S4**. From S4 on, every file of these routes goes through `uploadInParts` (a small file is one part). The screens do not change their calls.
+- **`uploadWithProgress`** gains the choice. Once a route's purpose is enabled, **every file of that route goes through `uploadInParts`**, whatever its size (a file of 1 MiB or less is one part, an NF-e XML included), then the target route with `upload_id` and `file_name`. There is no size threshold: the single request remains on the server only for old clients until S4, so S4's count of single-request use (D6) measures only them and can reach zero. The screens do not change their calls.
 - `POST /documents/xml-preview` stays one request in every slice: it stores nothing, and an NF-e XML is at most 1 MB.
 - **Progress, cancel, resume** (spec AC-8 to AC-13): the row shows percent and MB sent, and "Cancelar envio" calls `DELETE /uploads/{id}`. When the retries run out it shows the interrupted text with "Tentar de novo" and **the deadline from `expires_at`** (decided 2026-11-26: 24 h from the opening, shown on the screen). Selecting the same file on the same record resumes: the open answers 200, and the row says it continues from its percent. Leaving the page is fine, because the server remembers.
 - **The precheck's refusals** (spec AC-2) are shown as the route's refusals are today, before any part is sent.
@@ -192,7 +196,7 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 - **Logs:** route template, status, sizes and durations; never the digest, the id in a path (the route template only), or any body.
 - **Audit:** no `ActionPerformed` for opening, parts or cancel (file transport, like the bucket writes). The module's existing records (`finance.document.create`, `finance.contract_attachment.create`, …) cover the business action, unchanged. Each request is still recorded as `RequestHandled` by the audit layer.
 - **Abuse bounds:** 60 opens per hour, 100 MB in flight per person, 1 h for a session with no part, 24 h from the opening, the part pool, and the module's precheck at opening.
-- **A member removed from the company** (spec AC-19): the session can no longer be used, because every route and `claim` need that member's `Actor` in the company. If ADR 0030 adds the `MemberRemoved` event (its D8, decided 2026-11-26 for dashboards), `app` subscribes and cancels that member's live sessions in the company. Until then they expire in at most 24 h.
+- **A member removed from the company** (spec AC-19): the session can no longer be used, because every route and `claim` need that member's `Actor` in the company. **`app` subscribes to `MemberRemoved`** (`{ company_id, user_id, removed_at }`, created by ADR 0030 S1-K and published by `party` in ADR 0030 S1-P) and marks that member's live sessions in that company `canceled`, idempotently through its inbox; the sweep deletes the parts (D7). This step is **gated on ADR 0030's S1-K** (the event type) and needs S1-P to receive anything. **If 0029 S1 ships before 0030 S1-K/S1-P**, the interim gap is explicit: a removed member's live sessions are unusable at once (no `Actor`) but their parts stay in the storage until the session expires, **at most 24 h after its opening** (1 h with no part), and they count against nobody's budget but that member's. The subscriber is then added in the first change after 0030 S1-K is integrated (slice S1-M, D12).
 - **Purge:** a company's purge deletes `upload/{company_id}/` with `delete_prefix` and its sessions; a user's purge marks that user's live sessions `canceled` (the sweep deletes the parts). Both are steps in `app`'s purge, before the module steps. The export does not include sessions.
 - **Dependencies:** none new.
 
@@ -267,22 +271,23 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 | S1-A | backend-dev (Integration, app) | S1-K | `backend/app/**`: migrations (D10), `gateways/staged_uploads.rs`, `router/uploads.rs`, `jobs/upload_sessions.rs`, `upload_limit.rs` and `timeout.rs` with tests (D6), the purge steps (D9), `app/docs/middleware.md`, `app/docs/jobs.md`; `backend/openapi.json` |
 | S1-F | backend-dev (`Owns: finance`) | S1-K (works against the fake); integrates with S1-A | `backend/crates/finance/**`: the `upload_id` + `file_name` fields on `POST /documents`, `POST /documents/{id}/replace`, `POST /contracts/{id}/attachments`, `POST /partner-contracts/{id}/attachments` (and the service contract route once ADR 0034 S1-F is integrated); the `UploadPrecheck` of each finance purpose (D2), and claim, settle and release (D5); tests for each route on the staged path, the precheck agreeing with the route's own checks, the replay order and the 422 of D11 |
 | S1-P | backend-dev (`Owns: payroll`) | S1-K; integrates with S1-A | `backend/crates/payroll/**`: `payroll_run_document` (its precheck with Folha, the `upload_id` + `file_name` fields on `POST /payroll/runs/{id}/documents`, claim, settle and release, and the body collected up to its limit); tests as S1-F |
+| S1-M | backend-dev (Integration, app) | S1-A, and ADR 0030 S1-K integrated (S1-P for real events) | `backend/app/**`: the `MemberRemoved` subscriber that cancels the member's live sessions in the company (D9), with its test (a replayed event changes nothing). Part of S1-A when ADR 0030 S1-K is already integrated |
 | S1-FE | frontend-dev (Integration) | UX; MSW from the fragment at once; S1-A for the real API | `frontend/src/lib/api/chunked-upload.ts`, `frontend/src/lib/api/upload.ts`, the finance upload dialogs and `/anexar` (D8) |
 | DevOps | DevOps | S1-A deployed | confirm the proxy's 60 s read timeout is back to normal for every route but the held uploads; report the pool log lines after a week |
 | S2 | backend-dev (`Owns: tasks`) + frontend-dev | S1 released | `tasks_observation_attachment` (purpose, its `CHECK` migration in `app`, the route's fields); review of the 100 MB in flight with the videos |
 | S3 | backend-dev (`Owns: fiscal`) + frontend-dev | S1 released | `fiscal_invoice_import_file`, `fiscal_invoice` (decided Q-3: the third stage) |
-| S4 | backend-dev per module + frontend-dev | S1–S3 in production, and **30 days with no single-request use** of a route in the pool log lines (decided 2026-11-26) | per route: remove the `file` part (only `upload_id` remains; the old shape answers 422), and the frontend's threshold; re-rate the part pool and the opens budget from the log lines (D6) |
+| S4 | backend-dev per module + frontend-dev | S1–S3 in production, and **30 days with no single-request use** of a route in the pool log lines (decided 2026-11-26; from S1 on the frontend sends every file of an enabled route in parts, D8, so the count is only old clients) | per route: remove the `file` part (only `upload_id` remains; the old shape answers 422), and the frontend's single-request branch for that route; `POST /documents/xml-preview` is not touched; re-rate the part pool and the opens budget from the log lines (D6) |
 
 **S1-K first, then S1-A, S1-F and S1-P in parallel** (S1-F and S1-P against `InMemoryStagedUploads`), integrated as one merge, because `app`'s `openapi.json` snapshot and the router tests need both. S1-FE runs in parallel on MSW.
 
-**Release:** the API with S1-A and S1-F first; the frontend after it (the frontend only uses the staged path when `POST /uploads` exists). The single-request path stays for files of 1 MiB or less until S4 removes it, route by route.
+**Release:** the API with S1-A and S1-F first; the frontend after it (the frontend only uses the staged path when `POST /uploads` exists). From that release the frontend sends every file of an enabled route in parts; the server keeps the single-request path for old clients until S4 removes it, route by route.
 
 ## Validation expectations
 
 - **shared_kernel:** the purpose table (types, limits), the fake's claim/settle/release rules.
-- **app:** each check of D4 in order (403 for keys and assistant tokens, the module's precheck refusals passed through, resume returns 200 with the parts only for the same target, the expiry moving once at the first part, the opens budget, the in-flight budget across companies, the advisory lock with two concurrent opens); parts (wrong size, wrong digest, repeated part same and other digest, part 1 type and size, the last part completes); claim's CAS (two concurrent claims: one wins, the other 409; another target key is 422), lease expiry, settle and release with a stale `lease_id` change nothing; the stream's size and digest check; the sweep's four steps and orphan objects; the pool's 503 before the body; the 50 s timeout; isolation (D9); the purge steps; a Postgres test for `sessions_live_file_key` under two concurrent opens.
-- **finance:** each route with `upload_id` (created, the replay with the same key after settle, both or neither of `file`/`upload_id`, 409/410 passed through, `upload_corrupt` leaves nothing stored), the release on a failed check after claim, the 422 of D11.
-- **frontend:** the hash, the resume from the received parts, the retries and `busy`, the threshold of 1 MiB, the explicit company header, the interrupted message.
+- **app:** each check of D4 in order (403 for keys and assistant tokens, the module's precheck refusals passed through, resume returns 200 with the parts only for the same target, the expiry moving once at the first part, the opens budget, the in-flight budget across companies, the advisory lock with two concurrent opens); parts (wrong size, wrong digest, repeated part same and other digest, part 1 type and size, a part other than 1 before part 1 passed is 409 `part_order` with nothing stored, a part on a `complete` or `claimed` session, the last part completes); claim's CAS (two concurrent claims: one wins, the other 409; another target key is 422), the 15-minute lease, lease expiry, settle and release with a stale `lease_id` change nothing; the stream's size and digest check; the sweep's four steps and orphan objects; the pool's 503 before the body; the 50 s timeout; isolation (D9); the purge steps; the `MemberRemoved` subscriber (S1-M); a Postgres test for `sessions_live_file_key` under two concurrent opens.
+- **finance:** each route with `upload_id` (created, an NF-e XML staged in one part on `POST /documents` and `/replace`, the replay with the same key after settle, both or neither of `file`/`upload_id`, 409/410 passed through, `upload_corrupt` leaves nothing stored), the release on a failed check after claim, the 422 of D11.
+- **frontend:** the hash, part 1 sent alone before the others, the resume from the received parts, the retries and `busy`, every file of an enabled route in parts (a small file and an XML as one part; xml-preview stays one request), the explicit company header, the interrupted message.
 - **E2E:** a 7 MB PDF on a contract with the network throttled so that one request would pass 60 s; an interrupted upload resumed by selecting the same file.
 
 ## Consequences
@@ -302,10 +307,11 @@ Aligned with the PO's rebuilt spec (`origin/agent/w198` @ 155916ac (#81 unchange
 - **The certificate and payroll's spreadsheet import stay out** (spec Q-2 (a), decided 2026-11-26): D3.
 - **S4 retires the single request after 30 days without use** (spec Q-3 (a), decided 2026-11-26): D8 and D12.
 - **The texts of AC-5 and AC-16** are used as written: D4 and D5.
-- **A removed member's sessions** (AC-19): D9.
+- **A removed member's sessions** (AC-19): D9, through ADR 0030's `MemberRemoved` (S1-M); until it ships, the 24 h expiry is the stated interim gap.
 - **Defaults this ADR sets where the spec defers to the Architect:** parts of 1 MiB; 3 retries per part after 1 s, 3 s and 9 s; the part pool of 32/4/8; 60 opens per hour. The spec's AC-17 says the existing upload slots keep protecting the server. Parts count in a pool of their own (D6), and the target route with `upload_id` still takes its media slot.
-- **For the PO:** AC-5 says the file becomes the attachment "when its last part arrives". Here the browser makes one more call after the last part: the target route with `upload_id` (D1, D5). The member sees no difference, and the AC holds as written. Please mention that call in the spec's notes.
-- **For the PO:** AC-18 mentions the bucket's lifecycle rule for incomplete S3 multipart uploads. This ADR uses no S3 multipart upload (D1), so that rule is unrelated and harmless.
+- **For the PO, to add to the spec:** AC-5 says the file becomes the attachment "when its last part arrives". Here the browser makes **one more call after the last part**: the target route with `upload_id` and `file_name` (D1, D5). The member sees no difference, but the spec's notes (or AC-5) should name that extra call to the target route.
+- **For the PO:** AC-18's mention of the bucket's lifecycle rule for incomplete S3 multipart uploads is **not relevant**: this ADR uses no S3 multipart upload (D1). The PO may drop it.
+- **For the PO:** every file of an enabled route now goes in parts, small ones included (D8), and the NF-e XML on `POST /documents` is staged as one part (D3); only the XML preview stays one request.
 
 ## Questions for the user
 
