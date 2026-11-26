@@ -1,340 +1,229 @@
-# ADR 0035: Printable forms: rendering engine, declarative templates, issued-form record
+# ADR 0035: Printable forms: Typst engine, user-built block templates, issued-form record
 
-**Status:** **proposed** (2026-11-26). Not built. Waits for the user's approval together with the PO spec; no DBA, no code before it.
-- **User decisions this ADR is built on (2026-11-26, request + adjustments, "Approved to proceed with PO → Architect"):** (1) the issued PDF is **stored** and a reprint serves the stored file; pinning the template version alone is not enough; (2) the form number is printed top-right, below the title "FICHA DE APLICAÇÃO", as `Nº 0001`, sequential per company + template; (3) Tratorista and Produto accept free text when there is no matching record, so missing master data never blocks the slice. Issued forms are immutable (a correction is a new form); duplicate as a starting point; blank version printable; filled values in dark blue ink; always one A4 page (overflow flagged in the UI); templates declarative (no new tables per template). Out of scope: drag-and-drop editor, posting into stock/cost (but keep a link point), digital signatures.
-- **License constraint (decisions 2026-11-23):** no AGPL/GPL/SSPL code without the user's approval; MPL/LGPL need approval. The recommended engine adds **no license outside `backend/deny.toml`'s current allow-list** (measured, D1).
+**Status:** **proposed, revision 2** (2026-11-26). Not built. Waits for the user's approval together with spec #87 v2; no DBA, no code before it.
+- **Revision 2 (2026-11-26), scope change by the user:** users build their own forms with a block-based builder; templates belong to a company and are stored in the database, not in repo folders; no pre-built template in this delivery. This replaces revision 1's D2 (one template = one package in the repo, one `.typ` per template) with a **template definition (blocks as JSON, per version)** read by **one generic renderer**. Kept from revision 1: D1 engine (Typst, the user's Q-4 (a)), the issued-form record with the stored PDF, gap-free numbering, one page with per-field overflow, determinism. The decisions are the spec's D-1..D-14 and are not repeated here.
+- **Revision 1 (2026-11-26):** folded spec v1's dose/L. BOMBA rules; superseded by v2's generic computed column (D11 below).
+- **License constraint (decisions 2026-11-23):** no AGPL/GPL/SSPL code without the user's approval; MPL/LGPL need approval. The engine adds no license outside `backend/deny.toml`'s allow-list (measured, D1).
 
-**Spec:** `docs/product/features/printable-forms.md` (backlog #87, PO, `agent/fa-po` @ f8618677, 42 AC, Q-PO-1..8), cited as AC-n.
-- **Revision 1 (2026-11-26):** folded AC-14 (dose range and units by product), AC-15/AC-16 (the calculation and its vectors, replacing this ADR's first table), AC-18 (override: same family, printed as typed, never normalized), Q-PO-1 (precision: both options written, the answer picks one column) and Q-PO-2 (`un`: both options written). Pending the user: Q-PO-1, Q-PO-2.
-**Source:** `inbox/specs/ficha-aplicacao/request.md` (the user's request verbatim and the three adjustments).
-**Reference files:** `docs/product/features/printable-forms/` — `ficha-aplicacao-talhao-a.pdf` (filled), `ficha-aplicacao-tratorista.pdf` (blank), `logo-scvc.png`; the measured layout of the reference is `docs/adr/0035-printable-forms-reference-layout.txt`.
-**Related:** kernel File storage (`backend/crates/shared_kernel/docs/file-storage.md`, #33); `farming` applications (`backend/crates/farming/docs/applications.md`: Q/bomba, dose per alqueire, dose per bomba); `fiscal`'s DANFE (the only PDF the backend makes today, `krilla` 0.8 with hand-drawn stroke glyphs); backlog #67 (contract print, D5 "fixed templates, PDF": the next consumer of this engine); ADR 0033 A14 (license gate).
+**Spec:** `docs/product/features/printable-forms.md` v2 (backlog #87, `agent/fa-po` @ 92587658, 45 AC), cited as AC-n; its questions (Q-PO-1, 4, 5, 7, 9..15) are not repeated here; where this ADR depends on one, it says which answer it is written on (the PO's recommendation) and what changes with the other.
+**Source:** `inbox/specs/ficha-aplicacao/request.md` and the user's scope change of 2026-11-26 (relayed by the Maestro).
+**Reference files:** `docs/product/features/printable-forms/` (`ficha-aplicacao-talhao-a.pdf` filled, `ficha-aplicacao-tratorista.pdf` blank, `logo-scvc.png`); measured layout `docs/adr/0035-printable-forms-reference-layout.txt`.
+**Related:** kernel File storage (`backend/crates/shared_kernel/docs/file-storage.md`, #33); `fiscal`'s DANFE (`krilla` 0.8); backlog #67 (contract print, the next consumer of the engine); ADR 0033 A14 (license gate).
 **Contract fragment:** `docs/adr/0035-printable-forms.openapi.yaml`.
 
 ## Context
 
-- **The reference PDF** (ReportLab, A4 595.28 × 841.89 pt, one page, PDF 1.4) uses **DejaVu Sans** Regular, Bold and Oblique, embedded as subsets, one PNG (the logo, 306 × 374 px) and these colors (RGB 0–255): green `31,107,58` (title, rules), light green fill `241,247,242` (header bands), body `17,17,17`, captions `85,85,85`, grid `122,122,122`, light rule `176,176,176`, and the **filled values `26,58,138` (dark blue ink)**. Labels are bold 10.5 pt, captions 6.5 pt, filled values 11 pt (header) and 10.5 pt (products). The blank reference (`Tratorista`) prints the ":" guides of the time slots in bold 10 pt; the filled one (`Talhão A`) prints the times instead. The full text map with coordinates is in the reference-layout file.
-- **No PDF engine exists for templates.** `fiscal`'s DANFE draws text as hand-coded strokes (`danfe/font.rs`, 386 lines) and lays out each box by coordinates (`danfe/layout.rs`, 556 lines) with `krilla`. That is the cost of a low-level crate per document.
-- **The file storage** (`FileStorage`: `put`, `get`, `delete`, `delete_prefix`) keeps company files at `<module>/<company_id>/<file_id>`, serves them only through the API, behind the session, with `Content-Disposition: attachment` for a PDF, and deletes a company's folder on `CompanyPurged`.
-- **The Q/bomba arithmetic exists** in `farming` (`dose_per_pump = round(dose_per_area × area_per_pump_m2 / unit_m2)`), in the product's smallest unit. The form is a paper instruction, not an application: it does not move stock, and a dose may be for a product not registered at all (adjustment 3).
-- **The server is shared** (12 vCPU, EasyPanel; the API is one container built from `backend/Dockerfile`, `debian:bookworm-slim` runtime with no fonts and no fontconfig).
+- **The reference PDF** (ReportLab, A4 595.28 × 841.89 pt, one page) uses **DejaVu Sans** Regular, Bold and Oblique, embedded, one PNG logo (306 × 374 px), and the colors (RGB): green `31,107,58`, band fill `241,247,242`, body `17,17,17`, caption `85,85,85`, grid `122,122,122`, light rule `176,176,176`, **filled values `26,58,138`**. Labels bold 10.5 pt, captions 6.5 pt, values 11 pt (fields) and 10.5 pt (table).
+- **Its geometry is a grid** (measured, reference-layout file): left margin 36 pt and content width 523.28 pt; field rows every **26 pt**; 2 columns start at x = 36 and 307.6, 3 columns at 36, 217.1, 398.2, i.e. equal columns with a **20 pt gutter**; table rows every **23 pt**; title right-aligned at the right margin. A generic block layout with these metrics reproduces it (D3, AC-45).
+- **No template engine exists.** `fiscal`'s DANFE is ~1,000 lines of hand-placed `krilla` code.
+- **File storage** keeps company files at `<module>/<company_id>/<file_id>`, served only through the API (PDF as `attachment`), deleted by `delete_prefix` on `CompanyPurged`.
+- **The server is shared** (12 vCPU, EasyPanel; one API container, `debian:bookworm-slim`, no fonts).
 
 ## Decision drivers
 
-1. Fidelity to the reference PDF (positions, fonts, colors, the blue ink).
-2. Determinism (same inputs → same bytes) and fonts embedded.
-3. One-page guarantee with **overflow detection per field**, not only "page 2 appeared".
-4. Cost of a new template (POPs, cadastro de produtor, checklists, #67 contracts): a file in the repo, no Rust layout code, no new table.
-5. Live preview that shows what will be printed (same renderer).
-6. Deployment: image size and CPU on the shared server; no new container if avoidable.
-7. Licenses inside `deny.toml` (decisions 2026-11-23).
+1. The recreated Ficha matches the reference (AC-45, Q-PO-15).
+2. Preview = paper, in the builder and when filling (AC-21, AC-23).
+3. One page always, with the offending block or field named (AC-22, AC-27).
+4. A template is **user data**: it can never become code (D10).
+5. Issued forms never change; a template edit never touches them (D-3, D-7).
+6. Determinism, embedded fonts, no new container, licenses inside `deny.toml`.
 
-## D1. Rendering engine: Typst embedded in the backend
+## D1. Engine: Typst embedded in the backend (decided by the user, Q-4 (a))
 
-**Decision: Typst 0.15 as a library** (`typst`, `typst-pdf`, `typst-svg`, `typst-layout`, all Apache-2.0), compiled in-process by the API through a small `World` of our own. Templates are `.typ` files kept in the repo and embedded in the binary.
+Typst 0.15 as a library (`typst`, `typst-pdf`, `typst-svg`, `typst-layout`; Apache-2.0), versions pinned exactly in `[workspace.dependencies]`, compiled in-process through a `World` of our own. The evaluation of revision 1 stands:
 
-| Criterion | Typst embedded (chosen) | HTML/CSS + Chromium (Gotenberg) | Low-level crate (`krilla` / `printpdf` / `pdf-writer`) |
+| Criterion | Typst embedded (chosen) | HTML/CSS + Chromium (Gotenberg) | Low-level crate (`krilla`/`printpdf`/`pdf-writer`) |
 |---|---|---|---|
-| Fidelity | Absolute placement in pt (`place(dx, dy)`), the same DejaVu fonts, exact RGB: the reference can be reproduced to the point | Good, but CSS print pixels/pt rounding, Chromium's font hinting and its own PDF writer (Skia); fonts come from the container's fontconfig | Exact, but every box hand-coded |
-| Determinism | Same source + inputs + fonts + `PdfOptions { ident, timestamp }` give the same bytes (test D7) | Chromium writes its own creation date, producer and object order; version-bound; not guaranteed across image updates | Deterministic |
-| Fonts embedded | Always, subset; we load only the fonts we ship (no system fonts) | Depends on fontconfig in the container | Yes (`krilla` subsets) |
-| One page and overflow | Page count read from the compiled document; **each field can be measured inside the template** (`measure`) and reported back as metadata the backend queries (D5) | Page count after rendering; per-field overflow needs JS in the page | Manual measuring per box |
-| Cost of a new template | One `.typ` file + one `form.json` (D2); reviewable text, hot to iterate | One HTML + CSS file; familiar | Hundreds of lines of Rust per template (DANFE: ~1,000) |
-| Live preview | **Same compiler** answers SVG for the screen and PDF for the file (D6) | The browser renders the HTML, but Firefox/Safari ≠ Chromium print: preview and PDF can differ, or every keystroke round-trips to Chromium | No rasterizer: a second renderer for the preview |
-| Deployment | No new container; fonts in the binary; **~150 new crates** in `Cargo.lock` (424 today; `krilla` 0.8 and `image` 0.25 are already in the tree); binary and cold build grow (estimate +20–30 MB, a few minutes; measured in slice 1) | **Extra container** (Gotenberg 8 bundles Chromium and LibreOffice, image ~1.5 GB+), hundreds of MB of RAM per conversion burst, a network hop, SSRF surface if a template ever loads a URL | Nothing new |
-| CPU | A one-page form compiles in tens of ms warm; bounded by a semaphore (D6) | Chromium start/print is heavier per document | Lowest |
-| Licenses (`deny.toml`) | **`cargo deny check licenses` passes** with the current allow-list for `typst`, `typst-pdf`, `typst-svg`, `typst-layout`, `typst-render` 0.15.1 (run on 2026-11-26) | Gotenberg MIT, Chromium BSD, but the image carries **LibreOffice (MPL-2.0)**: needs the user's approval under the 2026-11-23 rule | MIT/Apache |
+| Fidelity | absolute pt placement, the reference's fonts and RGB | good, but Chromium's writer and fontconfig | exact, every box hand-coded |
+| Determinism | same inputs + fonts + `PdfOptions { ident, timestamp }` = same bytes | Chromium writes its own dates/object order | yes |
+| One page, overflow | page count + per-field `measure` reported as queryable metadata | page count; per-field needs JS | manual |
+| Generic block layout | a Typst program iterating the blocks (D3) | an HTML generator | a layout engine to write |
+| Preview | the same compile answers SVG (screen) and PDF | browser ≠ Chromium print | needs a second renderer |
+| Deployment | no container; ~150 new crates (424 today; `krilla` 0.8 and `image` 0.25 shared); binary +20–30 MB (estimate, measured in slice 2) | extra ~1.5 GB container | nothing |
+| Licenses | `cargo deny check licenses` passes (2026-11-26) for `typst*` 0.15.1 incl. `typst-render` | image carries LibreOffice (MPL-2.0) | MIT/Apache |
 
-- **Rejected: Gotenberg.** It fails drivers 2, 5 and 6 (a 1.5 GB container next to the API on a shared host, preview ≠ print) and brings an MPL component into the image.
-- **Rejected: a low-level crate as the template engine.** It fails driver 4: a declarative template would mean inventing our own layout language, i.e. rebuilding Typst. `krilla` stays where it is (DANFE); Typst itself writes PDF through `krilla` 0.8, the same version, so the tree does not duplicate it.
-- **Rejected for now: Typst compiled to WASM in the browser** (typst.ts) for the preview. Two copies of the compiler (crate and npm) drift by version, the bundle is several MB plus fonts, and the frontend dependency allow-list (G2) would need a new entry. The server preview (D6) gives the same output with no frontend dependency.
-- **`typst-as-lib` is not used:** our `World` is ~150 lines, has no package manager, no network and no file system access (D8); `typst-as-lib` would only wrap the same calls.
-- **Where the engine lives:** `shared_kernel`, behind a new opt-in feature `typeset` (`shared_kernel::typeset`), because a module never depends on another module and #67 (contract print in `finance`) will need the same engine. Only the crates that enable `typeset` compile Typst. It holds: the `World`, the font book (D3), `compile(source_files, inputs) -> Compiled`, `Compiled::pdf(ident, timestamp)`, `Compiled::svg_page()`, `Compiled::page_count()`, `Compiled::overflows()` (D5), and the render semaphore (D6). Templates and their forms stay in the module that owns them.
-- **Versions pinned exactly** (`typst = "=0.15.1"` and siblings) in `[workspace.dependencies]`; an upgrade is its own change with the golden test (D7) re-approved. Issued forms are unaffected by an upgrade: their reprint is the stored file (D4).
+- **Where it lives:** `shared_kernel::typeset`, behind a new opt-in feature `typeset` (a module can't depend on another module, and #67 will reuse it): the `World`, the font book (DejaVu Sans Regular/Bold/Oblique, Bitstream Vera license, embedded with `include_bytes!`), `compile`, `pdf`, `svg`, `page_count`, metadata query, and the render semaphore. The generic form renderer (D3) lives in `printable_forms`.
+- An engine upgrade is a deliberate change with the golden test re-approved (D9); issued forms are unaffected (their reprint is the stored file).
 
-## D2. The declarative template model
+## D2. The template definition (block model)
 
-A **template** is a package in the repo, one folder per version, embedded in the binary:
-
-```
-backend/crates/printable_forms/templates/ficha_aplicacao/v1/
-├── form.json      # the field schema (below)
-├── layout.typ     # the page: fixed layout, reads the values from inputs
-└── logo-scvc.png  # assets the layout uses
-```
-
-- **Key and version.** `template_key` is `snake_case` (`ficha_aplicacao`); `version` is an integer from 1. A published version never changes: a change of layout or fields is a new folder `v2`. The newest version is the one offered for new forms.
-- **No table per template.** Values are stored as JSON on the issued form (D4), validated against the version's `form.json`.
-- **`form.json`** (the schema the backend validates and the frontend builds the form from):
+A template version is one JSON document, `definition`, validated by the backend (D4) and stored per version (D5). It is **data**: the renderer reads it; nothing in it is ever evaluated (D10). Shape, `format: 1`:
 
 ```json
 {
-  "key": "ficha_aplicacao",
-  "version": 1,
-  "title": "Ficha de Aplicação",
-  "company_kinds": ["farm"],
-  "number_format": "Nº {:04}",
-  "fields": [
-    { "key": "field",       "label": "Talhão",       "type": "ref",  "ref": "field",    "free_text": false, "max_chars": 40 },
-    { "key": "operator",    "label": "Tratorista",   "type": "ref",  "ref": "employee", "free_text": true,  "max_chars": 40 },
-    { "key": "pump_area",   "label": "Q/Bomba",      "type": "decimal", "unit": "alq", "scale": 2, "min_exclusive": "0", "max": "999.99" },
-    { "key": "start_date",  "label": "D.i",          "type": "date" },
-    { "key": "start_time",  "label": "Hora início",  "type": "time" },
-    { "key": "end_date",    "label": "D.f",          "type": "date" },
-    { "key": "end_time",    "label": "Hora término", "type": "time" },
-    { "key": "morning",     "label": "Manhã",        "type": "time_range" },
-    { "key": "afternoon",   "label": "Tarde",        "type": "time_range" },
-    { "key": "night",       "label": "Noite",        "type": "time_range" },
-    { "key": "items", "label": "Produtos", "type": "table", "max_rows": 13, "columns": [
-      { "key": "product",     "label": "Produto",  "type": "ref", "ref": "product", "free_text": true, "max_chars": 45 },
-      { "key": "dose",        "label": "L. ALQ",   "type": "quantity", "units": ["ml", "L", "g", "kg"], "scale": 3, "min_exclusive": "0", "max": "9999" },
-      { "key": "pump_amount", "label": "L. BOMBA", "type": "quantity", "units": ["ml", "L", "g", "kg"],
-        "computed": { "fn": "per_pump", "args": ["dose", "pump_area"] }, "overridable": true }
-    ]},
-    { "key": "notes", "label": "OBS", "type": "text", "multiline": true, "max_chars": 600 }
+  "format": 1,
+  "blocks": [
+    { "id": "b_hdr", "kind": "header", "logo_id": "0193…", "title": "FICHA DE APLICAÇÃO",
+      "subtitle": "Preencher no campo · entregar no escritório ao terminar o talhão" },
+    { "id": "b_r1", "kind": "field_row", "columns": 1, "cells": [
+      { "id": "f_talhao", "label": "TALHÃO:", "caption": "nome do talhão",
+        "type": "system_list", "list": "fields", "free_text": false, "required": false, "clear_on_duplicate": true } ] },
+    { "id": "b_r2", "kind": "field_row", "columns": 2, "cells": [
+      { "id": "f_trat", "label": "TRATORISTA:", "caption": "nome de quem aplicou", "type": "system_list", "list": "current_employees", "free_text": true },
+      { "id": "f_qb", "label": "Q/BOMBA:", "caption": "alqueires por bomba", "type": "number", "decimals": 2, "min_exclusive": "0", "max": "999.99", "suffix": "alq" } ] },
+    { "id": "b_s1", "kind": "section_title", "text": "HORÁRIOS BONS PARA APLICAR",
+      "side_note": "Ideal: temp. abaixo de 30 °C · umidade acima de 55% · vento de 3 a 10 km/h" },
+    { "id": "b_r5", "kind": "field_row", "columns": 3, "cells": [
+      { "id": "f_manha", "label": "MANHÃ:", "type": "time_range" }, { "id": "f_tarde", "label": "TARDE:", "type": "time_range" },
+      { "id": "f_noite", "label": "NOITE:", "type": "time_range" } ] },
+    { "id": "b_t1", "kind": "table", "rows": 13, "columns": [
+      { "id": "f_prod", "label": "PRODUTO", "type": "system_list", "list": "inputs", "free_text": true, "width": 4 },
+      { "id": "f_lalq", "label": "L. ALQ", "caption": "dose por alqueire", "type": "quantity", "units": ["ml", "L", "g", "kg", "un"], "decimals": 3, "width": 1 },
+      { "id": "f_lbomba", "label": "L. BOMBA", "caption": "quanto vai na bomba", "type": "quantity", "units": ["ml", "L", "g", "kg", "un"], "decimals": 3, "width": 1,
+        "computed": { "fn": "multiply", "source": "f_lalq", "factor": "f_qb" }, "overridable": true } ] },
+    { "id": "b_n1", "kind": "static_note", "text": "Exemplo: Off Road 6 L/alq × 10 alq por bomba = 60 L na bomba.", "style": "small_italic" },
+    { "id": "b_obs", "kind": "text_box", "field": { "id": "f_obs", "label": "OBS:", "max_chars": 1000 }, "lines": 6 },
+    { "id": "b_sig", "kind": "signatures", "lines": [
+      { "label": "ASSINATURA DO TRATORISTA", "caption": "quem aplicou" },
+      { "label": "ASSINATURA DE QUEM FEZ A FOLHA", "caption": "quem preencheu produtos e doses" },
+      { "label": "RECEBIDO NA ENTREGA", "caption": "assinatura e data" } ] }
   ]
 }
 ```
 
-- **Field types (closed set, grown only with a new template that needs one):** `text` (`multiline`, `max_chars`), `decimal` (`scale`, bounds, `unit` label), `quantity` (`{ amount, unit }`, `units` allowed), `date`, `time` (`HH:MM`), `time_range` (`{ from, to }`, each optional), `ref` (`ref` kind, `free_text`), `table` (`max_rows`, `columns`). Every field is optional unless `"required": true`; the Ficha has no required field (the blank form is a valid form, and the request lists every field as optional or "normally left blank"). **[align with AC]**
-- **Computed fields are named functions, not expressions.** `computed.fn` names a Rust function in the module (`per_pump`, D9); the schema only wires its arguments. No expression language, no user code.
-- **The `max_chars` above are the architect's starting values**, sized from the reference cells at the printed font size; the golden test (D7) proves them, and the PO may change them. **[align with AC]**
-- **Fixed texts** (title, captions, "Ideal: temp. abaixo de 30 °C · umidade acima de 55% · vento de 3 a 10 km/h", "Exemplo: Off Road 6 L/alq × 10 alq por bomba = 60 L na bomba.", signature captions) live in `layout.typ`, not in `form.json`: they are layout, they change with a new version.
-- **The layout reads only one input**, a JSON document passed as `sys.inputs.values` (strings already formatted pt-BR by the backend, D9), plus `number` and `blank`. Values are inserted as **text content**, never evaluated as markup (D8).
-- **Ink:** every filled value uses `#let ink = rgb(26, 58, 138)`; printed labels never do. The layout defines the reference palette once.
-- **Fonts:** DejaVu Sans Regular, Bold, Oblique (the reference's fonts, Bitstream Vera / public-domain license, permissive) shipped in `shared_kernel/typeset/fonts/` and embedded with `include_bytes!`; the `World` exposes only these. A template cannot reach a system font, so the Docker image needs no font package.
-- **Company kinds:** the module serves `Farm` and `GrainMerchant`; each template says which kinds see it (`company_kinds`). The Ficha is `farm` only: a grain merchant does not see it in the list and gets 404 on its routes (the template "doesn't exist" for that kind, the same answer `app` gives for a module).
-- **Registration at startup.** `printable_forms::register_templates(db)` (called by `app` after `migrate`) upserts each embedded version into `printable_forms.template_versions` with the SHA-256 of its package (`form.json` + `layout.typ` + assets, in path order). The same `(key, version)` with a **different hash stops the startup** with an error naming it: a published version is never edited in place. A version missing from the binary but present in the table stays in the table (its forms keep their schema and stored PDF).
+(The D.i/D.f rows and the section "PRODUTOS" are left out of the example for length; the full AC-45 definition is the golden fixture of slice 2.)
 
-## D3. Module boundary: a new module `printable_forms`
+- **Block kinds** (`header`, `field_row`, `section_title`, `static_note`, `table`, `text_box`, `signatures`) and **field types** (`text`, `number`, `quantity` = number with unit, `date`, `time`, `time_range`, `choice` = fixed list, `system_list`) are closed enums: a new kind or type is a code change (a new `format` only when an existing shape changes).
+- **Settings per type** are exactly the spec's (AC-8 to AC-20): `text.max_chars`; `number.decimals/min_exclusive|min/max/suffix`; `quantity.units/decimals/bounds`; `choice.options[{ id, label }]`; `system_list.list ∈ { fields, current_employees, inputs }` + `free_text`; every field `label`, `caption?`, `required` (Q-PO-14 (a)), `clear_on_duplicate` (default true for `date`/`time`, false otherwise, AC-29). A table column is a field with `width` (1–6 parts) and, for `number`/`quantity`, an optional `computed` + `overridable`.
+- **Ids.** Every block and field has an `id` (`b_`/`f_` + 8 lowercase base32 chars), created by the builder, unique within the template **across all its versions**: a field keeps its id when edited in a new version, and an id is never reused for a field of another type (D4). Values are keyed by field id, so duplicate (AC-29) and a stale-version reload (AC-28) carry values by id and type.
+- **Limits** are the spec's Q-PO-10 values, kept in one Rust constant table in `printable_forms` (`TemplateLimits`) and answered to the builder in `GET /printable-forms/limits`, so screen and API can't drift; raising one later breaks no stored definition.
+- **Choice printing** follows Q-PO-11 (a) (every option with a box, the chosen one with an X in blue ink); with (b) only `field_row` cell rendering changes, not the definition.
+- **The computed column** names a function (`multiply`), a `source` column of the same table and a `factor` field of type `number` in a `field_row`: column × header field only (D-13); the rules are AC-20, enforced at publish (D4).
+- **Stored JSON rule** (`backend/docs/production-data.md`): a published definition never changes; the renderer and the validator read every `format` ever published. `format` 1 is the only one now.
 
-- **New module `printable_forms`** (crate `backend/crates/printable_forms`, schema `printable_forms`), `COMPANY_KINDS = [Farm, GrainMerchant]`. Rejected: inside `farming` — the request asks for a generic capability for future templates (POPs, cadastro de produtor, checklists), several of which are not farm-only; putting it in `farming` would make every future template a `farming` feature or force a move later.
-- **Reads from other modules, through ports implemented in `app`** (never their tables):
+## D3. One generic renderer: how a definition becomes a page
 
-| Port | Used for | Implemented by `app` over |
-|---|---|---|
-| `FieldDirectory` | `search(company, text, limit)` and `find(company, ids)`: talhões not removed, `{ id, label }` where label is the talhão name (with the propriedade when names repeat) | `farming`'s public query on fields |
-| `EmployeeDirectory` | `search` / `find`: current employees, `{ id, label }` = the person's name | `staff::find_employee_people` + `party` partner names |
-| `ProductCatalog` | `search` / `find`: products not removed, outside `Grain`, `{ id, label }` = product name | `inventory`'s product catalog |
+- **One Typst program**, `printable_forms/src/infra/render/form.typ` (embedded), with one function per block kind and one per field type. It reads three inputs as JSON data (`sys.inputs`): `definition`, `values` (already validated and **formatted pt-BR by Rust**: numbers, units, dates; the program never does arithmetic), and `meta` (`number_text` = `Nº 0001` or `Nº ____`, `blank: bool`). The logo is served by the `World` as a virtual file `/logo` (bytes loaded from storage by id). No per-template `.typ` exists.
+- **Flow:** blocks are laid out top to bottom in one column inside the A4 margins; each block has a **fixed height computed from its definition**, never from its values (field row = 1 pitch, or 2 for a row holding a `time_range`; table = header + `rows` × row pitch; text box = `lines` × line pitch + padding; signatures = fixed). Values are drawn in fixed boxes (clipped), so **the page height of a template is known from the definition alone**: the blank and every filled form of a version have the same block positions.
+- **Metrics, layout revision 1** (from the reference; tuned in slice 2 until the AC-45 fixture is within Q-PO-15's tolerance):
 
-- **Why the module answers the options itself** (`GET .../options/{field}`, D10) instead of the frontend calling `/fields`, `/employees`, `/products`: the person filling a Ficha needs `printable_form:issue`, not `employee:read` (staff personal data) or `field:read`. The option list answers only `{ id, label }`, the least data the form needs (LGPD minimization). On a grain merchant, a `ref: field` option list is empty (`farming` doesn't exist for it); no template of a grain merchant uses it today.
-- **A `ref` value is validated at issue:** an `id` that the port doesn't find in the company answers 422 `invalid` on that field (never trusted from the request); the label printed is **the port's label at issue time**, kept on the form (snapshot). With `free_text: true` the value may be `{ id: null, label: "Jeferson" }`; with `free_text: false` (Talhão) an `id` is required when the field is filled. **[Q-2]**
+| Item | Value |
+|---|---|
+| page, margins | A4 portrait; left/right 36 pt; content width 523.28 pt; top/bottom set so the reference's first baseline (title 779.9) and signature captions (55.9) land in place |
+| header | logo box at left (the reference logo's box, proportions kept, AC-39); title 18 pt bold green, right-aligned; subtitle 8 pt caption color, right-aligned; `Nº` 11 pt right-aligned below them (value in ink when issued) |
+| field row | pitch 26 pt; label bold 10.5 pt; caption 6.5 pt 9 pt below the label baseline; value 11 pt ink, starting after the label, on a write-on rule to the cell's end; columns equal, gutter 20 pt |
+| time range | label line + a "das __:__ às __:__" line 20 pt below; empty side prints the bold ":" guide |
+| section title | bold 10.5 pt green; side note 7 pt oblique at x = center; 30 pt from the previous row baseline |
+| table | header band fill, labels bold 9.5 pt, captions 6.5 pt; row pitch 23 pt; values 10.5 pt ink; widths by parts |
+| static note | 7 pt oblique (small) or 9.5 pt regular |
+| text box | grid-color border; label bold 9.5 pt inside top-left; line pitch 13 pt |
+| signatures | 1–4 equal slots; rule; label bold 8.5 pt and caption 7 pt centered under it |
 
-## D4. The issued-form record
+- **Layout revision is pinned per version.** The renderer keeps every revision's metric table; a published version records the `layout_revision` it was validated with (D5) and is always rendered with it. A later fix to the metrics is a new revision, used by versions published after it, so a renderer change can never push an already published template past one page. Bugs that don't move anything (a wrong color) are fixed in place, with the golden test re-approved.
+- **The one-page measure:** the backend compiles once with an unbounded page height (`height: auto`) and reads each block's top and bottom from metadata the program places (`metadata((block: id, top, bottom))<block>`); the content height against the A4 usable height gives `fits`, the excess in mm and **the first block that doesn't fit** (AC-22). Then the A4 compile produces the SVG/PDF; a page count above 1 is an error by construction (both compiles use the same metrics).
+- **Per-field overflow (AC-27):** each value is measured in its box (`measure`); a value wider (one line) or taller (text box) than its box places `metadata((field: path))<overflow>`; the backend queries them. Paths: `values.<field_id>` and `values.<table_id>.<row>.<column_id>`. No shrinking (D-6).
 
-Tables (the DBA writes the migration from this; names are the proposal):
+## D4. Validating a template
 
-**`printable_forms.template_versions`** — immutable, written only by startup registration.
+Two levels, both in the `printable_forms` domain (one code path for the API and the previews):
 
-| Column | Type | Rules |
-|---|---|---|
-| template_key | TEXT | PK part; `snake_case` |
-| version | INT | PK part; ≥ 1 |
-| schema | JSONB | the version's `form.json` |
-| package_sha256 | BYTEA | 32 bytes |
-| registered_at | TIMESTAMPTZ | |
+1. **On every draft save (shape):** the JSON is a `format` the server knows; kinds and types known; every limit of Q-PO-10 (counts, lengths, rows, columns, options, line counts) respected; ids well-formed and unique; texts with no control characters; a `header` first and only once; at most one `signatures`. A failure is 422 `invalid` with `error.details: [{ path, message }]` (paths like `blocks.b_t1.columns.f_lbomba.width`). An incomplete draft (a list without options yet, a computed column without source) **is saved**: drafts are work in progress.
+2. **On publish (complete):** level 1, plus: every `choice` has 2–20 unique options; every `computed` names an existing `number`/`quantity` column of the same table (not computed itself) and a `number` field in a `field_row`, and the result's type matches the source (AC-20); `system_list: fields` only on a `Farm` company; the `logo_id` is the company's; **ids stable across versions**: a field id of an earlier version used with another type is refused; the blank page fits one A4 page (D3) else 422 `template_overflow` with `error.block` (the first block that doesn't fit) and `error.excess_mm`. All errors are answered together (`details`), each on its block (AC-2).
+- **Removal guard (AC-20):** removing a column or field that a computed column uses is refused at save (level 1 checks references that exist), with "Esta coluna é usada no cálculo de {coluna}."
 
-**`printable_forms.form_counters`** — the number sequence.
+## D5. Storage, versions and numbering
 
-| Column | Type | Rules |
-|---|---|---|
-| company_id | UUID | PK part |
-| template_key | TEXT | PK part |
-| last_number | BIGINT | ≥ 1 |
+New module **`printable_forms`**, schema `printable_forms` (D6). Tables (the DBA writes the migration from this):
 
-**`printable_forms.issued_forms`** — append-only.
+**`templates`**
 
 | Column | Type | Rules |
 |---|---|---|
 | id | UUID v7 | PK |
 | company_id | UUID | |
-| template_key, template_version | TEXT, INT | FK to `template_versions` (same module) |
-| number | BIGINT | ≥ 1; `UNIQUE (company_id, template_key, number)` |
-| values | JSONB | the validated values, in the version's shape (D9), with ref labels as printed |
-| file_key | TEXT | `printable_forms/<company_id>/<id>` |
-| file_sha256 | BYTEA | of the stored PDF |
-| file_size | INT | bytes |
-| request_id | UUID | `UNIQUE (company_id, request_id)` (idempotent issue, D10) |
-| duplicated_from_id | UUID NULL | the form it was duplicated from, same company (FK, same module); `NULL` = started blank |
-| issued_by | UUID | the user |
-| issued_at | TIMESTAMPTZ | |
+| name | TEXT | ≤ 60; unique per company among rows with `archived_at IS NULL` (partial unique index on a normalized key: lowercase, accents removed) |
+| archived_at | TIMESTAMPTZ NULL | |
+| copied_from_id | UUID NULL | the template it was copied from (Q-PO-13 (a)); same module FK |
+| created_by, created_at | UUID, TIMESTAMPTZ | |
 
-- Index `(company_id, template_key, issued_at DESC)` for the list; `(company_id, template_key, number)` comes from the unique.
-- **Immutable in the database, too:** a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` on `issued_forms` and `template_versions`, with the company-purge bypass of `payroll`'s guard (`production-data.md`, Payroll history guard: a transaction-local `printable_forms.purging_company` bound to the txid). The repository has no update or delete method.
-- **The number:** per `(company_id, template_key)`, across versions (a `v2` continues the numbering). Gap-free: allocated in the issue transaction (D10), so a failed issue never consumes one. Printed with the template's `number_format` (`Nº 0001`; from 10,000 on it simply has more digits, `Nº 10000`).
-- **The stored PDF is the reprint.** `GET .../issued/{id}/pdf` streams the stored file; it never re-renders. The pinned `template_version` and `values` serve the screen (show the values), duplicate (D10) and a future link, not the reprint (adjustment 1).
-- **Link point for the future application posting:** no column now. When "lançar a aplicação a partir da ficha" is built, `farming` keeps the link on its side (`origin = printable_form`, `origin_id = issued_form_id` on the application; `database.md`: a link is stored on one side only, and across modules it is a bare UUID), and reads the form through a new public query `printable_forms::find_issued_form(company, id)` that answers the template key/version and the typed values. What makes that possible is already in this ADR: values are typed (the talhão's `field_id`, each product's `product_id`, the dose as `{ amount, unit }` that converts to the product's smallest unit), and the record never changes.
-- **Personal data:** `issued_by` (a user id) and the Tratorista's name inside `values` (an employee's name, or a typed name). Kept as long as the form; in the company's data export (D11) and deleted with the company purge. Not written into the audit's `after` (only the number, template and id).
+**`template_versions`**: one row per version, the draft included.
 
-## D5. One page, always: how overflow is detected
-
-Three layers, the last one absolute:
-
-1. **Schema limits** (`max_chars`, `max_rows`, bounds) reject what can never fit: 422 `invalid` on the field, before rendering.
-2. **Measured in the layout.** Each filled cell is a fixed box. The layout measures the value at its font size (`measure`) and, when it is wider (single-line) or taller (multiline, OBS) than its box, places `metadata((field: "items.3.product"))<overflow>` and clips the box (`clip: true`) so the page stays a page. `Compiled::overflows()` queries the `<overflow>` labels from the compiled document and answers the list of field paths. No auto-shrink: the font size stays the reference's. **[Q-3]**
-3. **The page count.** `Compiled::page_count() == 1`, otherwise the whole form is an overflow (`field: null`).
-
-- **Issue refuses** when (2) or (3) found anything: 422 `form_overflow` with `error.fields` (the paths), nothing stored, no number taken.
-- **Preview reports** the same list (`overflow`), so the screen flags the field while typing (the UI shows which cell is too long). The PDF never spills to page 2 and never silently truncates.
-
-## D6. Live preview and CPU
-
-- **`POST /printable-forms/templates/{key}/preview`** takes the draft values and answers JSON: `{ template_version, svg, overflow: [...], computed: { "items.0.pump_amount": { amount, unit, text } }, page_count }`. The SVG is the same compiled document the PDF would be (`typst-svg`), glyphs as outlines, so screen and paper match. The number prints as `Nº ____` in a preview (no number is taken).
-- **The computed values come from the server:** the screen shows each L. BOMBA from the last preview's `computed` (as the field's placeholder; a typed value overrides it, D9). No duplicate of the arithmetic in TypeScript, so screen and PDF can't disagree. The screen debounces (~400 ms after the last keystroke) and cancels a preview in flight when a newer one starts. **[UX may refine]**
-- **The screen shows the SVG as an image** (`<img src="blob:...">` or an `<object>` without scripts), never injected into the DOM: an SVG in an `<img>` runs no script.
-- **CPU bound:** compiling runs in `spawn_blocking` behind a process-wide semaphore (`TYPESET_CONCURRENCY`, default 2), so at most 2 of the 12 vCPUs render at once; a preview that waits more than 2 s answers 503 `render_busy` (the screen retries on the next keystroke); an issue waits for its slot (it is rare and must not fail on load). The font book and the parsed templates are loaded once at startup.
-- **The blank PDF** (`GET .../blank`) is rendered once per template version and kept in memory.
-
-## D7. Determinism and the golden test
-
-- PDF options: `ident = Custom(issued_form_id)`, `timestamp = issued_at` (Brasília offset), no PDF/A in this slice. Document title `"<template title> Nº 0001"`, author the company name. Same template package + same values + same number + same id/time → **byte-identical PDF**.
-- **Golden test** (backend, slice 2): the two reference cases (the filled "Talhão A" values and the blank form) render to PDFs whose SHA-256 is pinned in the test, plus a PNG of each page (`typst-render`, test-only dependency) committed under `tests/golden/`, approved once by the user against the reference. A Typst or font upgrade that changes a byte fails the test until the new golden is reviewed.
-- **Fidelity check:** a test extracts the text runs and positions of our PDF (Typst's own document tree, no external tool) and compares them with `0035-printable-forms-reference-layout.txt` within ±1 pt per run.
-
-## D8. Template and value security
-
-- Templates are repo code (reviewed like Rust). The `World` serves only the template's own embedded files and the kernel fonts: **no file system, no network, no `@preview` packages** (`import "@..."` fails to compile); a test asserts both.
-- Values are passed as data (`sys.inputs`) and placed as text. A value like `#eval("...")`, `]`, `$x$` or `<label>` prints literally (test).
-- Inputs are capped before rendering (D5.1), so compile time is bounded.
-- The stored PDF is ours; it is still served as the storage rule says (`Content-Disposition: attachment`, `application/pdf`, `nosniff`). The screen fetches it as a blob and opens it in a new tab or a hidden iframe on the web origin to print (`blob:` URL), never navigating to the API's origin.
-
-## D9. Values, formatting and the L. BOMBA calculation
-
-**Stored shape** (`values` of `ficha_aplicacao` v1):
-
-```json
-{
-  "field":     { "id": "019...", "label": "A" },
-  "operator":  { "id": null, "label": "Jeferson" },
-  "pump_area": "10",
-  "start_date": null, "start_time": null, "end_date": null, "end_time": null,
-  "morning":   { "from": "06:00", "to": "10:00" },
-  "afternoon": { "from": "15:00", "to": "19:00" },
-  "night":     { "from": null, "to": null },
-  "items": [
-    { "product": { "id": "019...", "label": "Disperse" }, "dose": { "amount": "100", "unit": "ml" },
-      "pump_amount": { "amount": "1", "unit": "L", "overridden": false } }
-  ],
-  "notes": null
-}
-```
-
-- Decimals are canonical strings (`"1.7"`, dot, no exponent, no trailing zeros), parsed with `rust_decimal` (already in the workspace). The API takes them as strings in that form; the screen converts pt-BR input ("1,7") before sending. Dates `YYYY-MM-DD`, times `HH:MM` (00:00–23:59).
-- **Stored JSON rule** (`production-data.md`): a version's shape never changes; a new shape is a new template version, and every version's reader stays in the code.
-- **The dose (L. ALQ, AC-14):** amount greater than 0, at most 3 decimals, at most 9.999 ("Informe a dose entre 0,001 e 9.999."); unit among `ml`, `L`, `g`, `kg`. For a registered product the units follow its `MeasurementUnit` (`Liter` → `ml`/`L`, `Kilogram` → `g`/`kg`), checked at issue against the `ProductCatalog` port's unit ("Este produto é medido em {litros|quilos}: use {ml ou L|g ou kg}."); a free-text product takes the four. A `Unit` product takes the four until Q-PO-2 is decided (below).
-- **`per_pump(dose, pump_area)`** (the only computed function now; AC-15). Steps 1–3 and 5–6 are fixed; **step 4 is the user's Q-PO-1 answer**, and the code has exactly one of the two:
-  1. If `dose` or `pump_area` is empty, the result is empty (the cell prints blank; AC-17).
-  2. Convert the dose to its base unit, staying in the dose's family: `ml` ×1, `L` ×1.000 (volume, ml); `g` ×1, `kg` ×1.000 (mass, g).
-  3. `base = dose_base × pump_area`, exact (`rust_decimal`).
-  4. **Round half up** — **Q-PO-1 (a), PO's recommendation:** to **0,1 ml or g** (`base`, 1 decimal); **Q-PO-1 (b):** to **2 decimals in the unit shown** (decide the unit by step 5 on the exact `base`, round there; a result that reaches 1.000 ml/g after rounding moves to L/kg).
-  5. **Normalize by magnitude, whatever the input unit:** a rounded result of 1.000 ml/g or more is shown in `L`/`kg` (÷ 1.000); below, in `ml`/`g`. With (a), a result at or above 1.000 that still has a tenth (1.234,5 ml) is rounded half up once more to the whole ml/g, so L/kg show **at most 3 decimals** ("1,235 L"), as AC-15 step 4 says ("up to 3 decimals, exact to the ml or g"); the tenth of ml/g is kept only below 1.000. **[to confirm with the PO: AC-15 steps 3 and 4 leave this case open]**
-  6. Drop trailing zeros, decimal comma, thousands with a dot.
-  - **A result that rounds to 0 is refused** at preview (flag on the row) and at issue, 422 `invalid` on `items.<i>.dose`: "A quantidade na bomba fica menor que 0,1. Confira a dose e o Q/Bomba." (with (b), "menor que 0,01").
-  - `amount` in `computed` and in the stored `pump_amount` is the shown value as a canonical decimal string in the shown unit (`{ "amount": "1.125", "unit": "L" }`).
-- **Vectors (AC-16; normative, both suites encode the column of the chosen option):**
-
-| L. ALQ | Q/Bomba | Q-PO-1 (a): exact to 0,1 ml/g | Q-PO-1 (b): 2 decimals in the unit shown | Case |
-|---|---|---|---|---|
-| 100 ml | 10 | 1 L | 1 L | the reference |
-| 600 g | 10 | 6 kg | 6 kg | the reference |
-| 1,7 L | 10 | 17 L | 17 L | the reference |
-| 1 L | 10 | 10 L | 10 L | the reference (Galil) |
-| 500 ml | 10 | 5 L | 5 L | the reference |
-| 200 ml | 10 | 2 L | 2 L | the reference |
-| 400 ml | 10 | 4 L | 4 L | the reference |
-| 6 L | 10 | 60 L | 60 L | the sheet's own example (Off Road) |
-| 50 ml | 10 | 500 ml | 500 ml | stays in ml |
-| 1 L | 0,5 | 500 ml | 500 ml | normalized down |
-| 0,25 kg | 3 | 750 g | 750 g | normalized down |
-| 150 ml | 7,5 | **1,125 L** | **1,13 L** | the option's difference |
-| 33,3 ml | 3 | 99,9 ml | 99,9 ml | one decimal of ml |
-| 12,345 ml | 2 | **24,7 ml** | **24,69 ml** | rounding step |
-| 99,996 ml | 10 | **1 L** (999,96 → 1.000,0 ml) | **999,96 ml** | the edge after rounding |
-| 999 ml | 1 | 999 ml | 999 ml | the edge below L |
-| 1.000 ml | 1 | 1 L | 1 L | the edge |
-| 2,5 kg | 999,99 | **2.499,975 kg** | **2.499,98 kg** | thousands with a dot |
-| 0,001 ml | 0,01 | (refused) | (refused) | rounds to 0 |
-| 100 ml | (empty) | (empty) | (empty) | no Q/Bomba |
-| (empty) | 10 | (empty) | (empty) | no dose |
-
-- **Unit `un` (Q-PO-2, pending the user):** with **(a)** (PO's recommendation) `un` is a fifth unit, offered **only** for a registered product whose `MeasurementUnit` is `Unit`; it is its own family, never converted nor normalized ("2 un × 10 alq = 20 un"), rounded by step 4's option as if `un` were the base unit (0,1 un, or 0,01 un); `units` in `form.json` gains `"un"` and the `ProductCatalog` check above refuses it for any other product ("Use un só para produtos medidos em unidades."). With **(b)** the four units stay, a `Unit` product takes any of them (as AC-14 says today) and the user writes the real dose in OBS. Adding `un` later is additive (the stored shape of `quantity` already carries the unit as text), so it does not need a new template version if decided before slice 2; after v1 ships, it is a `v2`.
-- **Override (AC-18):** the user may type L. BOMBA: amount as the dose (> 0, ≤ 9.999, ≤ 3 decimals), **unit in the same family as the row's dose** (any of the four when the dose is empty; with Q-PO-2 (a), `un` only with an `un` dose); another family is 422 `invalid` on `items.<i>.pump_amount`, "Use a mesma medida da dose ({ml ou L|g ou kg})." It is stored with `"overridden": true` and **printed as typed**: formatted by step 6 but **never normalized** ("1.500 ml" typed stays "1.500 ml"). A typed value equal to the computed one stays typed (`overridden: true`). Clearing it ("Voltar ao cálculo") sends `pump_amount: null`, and the row goes back to the computed value. The paper shows no mark (same blue ink). An override still prints when Q/Bomba is empty (AC-17). At issue the backend **recomputes** every non-overridden L. BOMBA and ignores a computed value sent by the client.
-- **Formatting for the page** (backend, pt-BR): decimal comma, no trailing zeros, `"10 alq"` for Q/bomba, units as typed (`ml`, `L`, `g`, `kg`, and `un` with Q-PO-2 (a)), dates `dd/mm/aaaa`, times `HH:MM`. An empty time slot prints the blank line with the bold ":" guide, exactly as the blank reference.
-
-## D10. Routes and permissions
-
-Permissions (`printable_forms::PERMISSIONS`): `printable_form:read` (templates, blank, issued list, get, PDF) and `printable_form:issue` (options, preview, issue, duplicate draft). Owners have both, as everywhere. Integration keys: refused on every route (403) in this slice; the assistant (MCP) is not given these operations now. **[Q-5]**
-
-| Route | Permission | Answer |
+| Column | Type | Rules |
 |---|---|---|
-| `GET /printable-forms/templates` | read | the templates the company's kind sees: `key`, `title`, newest `version` |
-| `GET /printable-forms/templates/{key}` | read | the newest version's `form.json` |
-| `GET /printable-forms/templates/{key}/blank` | read | `application/pdf`, the blank form (not stored, no number, `Nº ____`) |
-| `GET /printable-forms/templates/{key}/options/{field}?q=&limit=` | issue | `[{ id, label }]` for a `ref` field (table columns as `items.product`); `q` matches the label ignoring case and accents; limit 20 (max 50) |
-| `POST /printable-forms/templates/{key}/preview` | issue | D6; never stores, never takes a number |
-| `POST /printable-forms/issued` | issue | 201, the issued form (D4); body `{ request_id, template_key, template_version, values, duplicated_from_id? }` |
-| `GET /printable-forms/issued?template_key=&number=&from=&to=&q=&page=` | read | paginated, newest first; `q` matches the talhão / tratorista labels; each row: `id`, `number`, `number_text` (`Nº 0001`), template, `issued_at`, `issued_by_name`, a short summary (`field_label`, `operator_label`, item count) |
-| `GET /printable-forms/issued/{id}` | read | the form with its `values` |
-| `GET /printable-forms/issued/{id}/pdf` | read | the stored PDF, `attachment; filename="ficha-aplicacao-0001.pdf"`, `Cache-Control: private, max-age=86400` |
-| `GET /printable-forms/issued/{id}/duplicate` | issue | a draft for the **newest** version: the source's values that still exist in it, with `field` (Talhão), dates, start/end times **cleared** **[align with AC: the request says "same products, different talhão"]**, and `dropped` (paths that didn't carry over); stores nothing |
+| template_id | UUID | PK part, FK |
+| number | INT | PK part; ≥ 1 |
+| status | TEXT | `draft` / `published` (`CHECK`) |
+| definition | JSONB | D2 |
+| layout_revision | INT NULL | set at publish (D3); `CHECK` set iff `published` |
+| published_at, published_by | TIMESTAMPTZ NULL, UUID NULL | set iff `published` |
+| row_version | BIGINT | optimistic concurrency of draft saves (AC-1, 409 `conflict`) |
+| updated_at, updated_by | TIMESTAMPTZ, UUID | |
 
-**The issue transaction** (`IssueFormUseCase`):
-1. Same `(company, request_id)` already issued → 200 with that form (a double click never makes two forms or burns a number).
-2. `template_version` must be the newest → otherwise 409 `template_version_changed` (the screen reloads the schema and previews again).
-3. Validate values against the schema (422 `invalid` with `field`), resolve every `ref` id through its port (snapshot labels), recompute `per_pump`.
-4. Begin; lock and increment the counter (`INSERT ... ON CONFLICT (company_id, template_key) DO UPDATE SET last_number = form_counters.last_number + 1 RETURNING last_number`).
-5. Render with that number (semaphore), check D5 → `form_overflow` rolls back (no number taken).
-6. `FileStorage::put(file_key, pdf)`; a failure rolls back (no number taken).
-7. Insert `issued_forms` with the `ActionPerformed` (`printable_forms.form.issue`, entity `issued_form`, `after`: template, version, number); commit.
-- A commit that fails after step 6 leaves an orphan object under the company's folder, never referenced and deleted by the company purge; accepted (no sweeper in this slice).
-- The counter row stays locked from step 4 to commit (render tens of ms + upload); issues of the same company and template serialize, which is the point of a gap-free number.
+- At most one draft per template (partial unique index on `template_id WHERE status = 'draft'`); a new template starts with draft 1 holding one header (title = name, AC-1); "Editar" creates draft `n + 1` copied from the newest published; "Publicar" flips the draft to `published` in place (same number); "Descartar" deletes the draft row (AC-3). The version offered to fill is the highest `published` number.
+- **A published row never changes:** a trigger refuses `UPDATE` and `DELETE` of a `published` row (and any change of `template_id`/`number`), with the company-purge bypass of `payroll`'s guard (`production-data.md`: a transaction-local `printable_forms.purging_company` bound to the txid). Drafts are updated and deleted freely.
+- A template with a published version is never deleted (AC-4): `DELETE` of a template is allowed only when it has no published version and no issued form (checked in the usecase, FK from `issued_forms` as the backstop).
 
-**Errors (pt-BR messages are the PO's to confirm):**
+**`logos`** (Q-PO-9 (a)): `id`, `company_id`, `file_key` (`printable_forms/<company_id>/<id>`), `media_type` (png/jpeg), `width_px`, `height_px`, `size_bytes`, `sha256`, `uploaded_by`, `uploaded_at`; immutable (same trigger). A logo is referenced by id from definitions; since it never changes, the version pins it. With Q-PO-9 (b) this table is not created and the header reads the company logo from `party` through a port (and AC-39's "part of the version" would need a copy at publish).
 
-| Code | Status | Message | When |
-|---|---|---|---|
-| `invalid` | 422 | the field's message (e.g. "O texto passa do espaço da ficha.", "Escolha um talhão cadastrado.") | schema or ref validation, with `field` |
-| `form_overflow` | 422 | "A ficha não cabe em uma página. Encurte os campos marcados." | D5, with `error.fields` |
-| `template_version_changed` | 409 | "O modelo da ficha foi atualizado. Confira a prévia e emita de novo." | stale version at issue |
-| `render_busy` | 503 | "A prévia está ocupada. Tente de novo em instantes." | preview waited > 2 s |
-| `not_found` | 404 | | unknown template, a template the company's kind doesn't see, another company's form |
+**`form_counters`**: `(company_id, template_id)` PK, `last_number BIGINT`. Per template, across versions (AC-26); a copied template starts its own (AC-5).
 
-## D11. Integration
+**`issued_forms`** (append-only, same trigger):
 
-- **Audit:** `printable_forms.form.issue` per issued form. Reads (PDF downloads, reprints) are not audited, as for other files. **[align with AC if the PO asks to log reprints]**
-- **Data export:** `formularios/fichas_emitidas.csv` (id, template, version, number, issued at, issued by id, duplicated from, values as JSON) through the `CompanyDataSource` port. The PDFs are not in the export in this slice (they are reproducible from nothing else, so the PO may ask to add them; the export's own format decides how).
-- **Company purge:** on `CompanyPurged`, `delete_prefix("printable_forms/<company>/")`, then the rows (counters, issued forms) under the trigger bypass; one `ActionPerformed` with counts.
-- **No events published** in this slice. The future application posting reads by the public query (D4), not by an event.
+| Column | Type | Rules |
+|---|---|---|
+| id | UUID v7 | PK |
+| company_id | UUID | |
+| template_id, template_version | UUID, INT | FK to `template_versions` (published) |
+| number | BIGINT | `UNIQUE (company_id, template_id, number)` |
+| values | JSONB | D11 shape, keyed by field id, system-list labels as printed |
+| search_text | TEXT | lowercase, accent-free concatenation of every filled text and label, for the list's text filter (AC-34); trigram index |
+| file_key, file_sha256, file_size | TEXT, BYTEA, INT | the stored PDF |
+| request_id | UUID | `UNIQUE (company_id, request_id)` (double click, AC-26) |
+| duplicated_from_id | UUID NULL | same module FK |
+| issued_by, issued_at | UUID, TIMESTAMPTZ | |
 
-## Slices
+- Index `(company_id, issued_at DESC)` and `(company_id, template_id, issued_at DESC)` for the list.
+- **Gap-free number:** taken inside the issue transaction (D12); a refused issue (invalid, overflow, storage failure, stale version) rolls back and takes none.
+- **Reprint = stored PDF**, never re-rendered (AC-31).
+- **Link point (AC-44):** no column; a future consumer (e.g. `farming`) keeps the issued form's id on its side and reads the form through a public query `printable_forms::find_issued_form(company, id)` (definition + typed values).
 
-| # | Slice | Who | Content | Tests first |
-|---|---|---|---|---|
-| 1 | Schema | DBA (after approval) | migration of `printable_forms`: the three tables, constraints, the immutability triggers with the purge bypass, indexes | migration test: apply, constraints refuse a duplicate number / request id, triggers refuse `UPDATE`/`DELETE` outside the purge |
-| 2 | Engine + template | backend-dev (`shared_kernel` typeset as an Integration task; then `printable_forms`) | `shared_kernel::typeset` (World, fonts, compile, pdf/svg, overflow query, semaphore); `ficha_aplicacao` v1 package; startup registration; measure binary/build growth and report | **`per_pump` vectors (D9)**; formatting; **one-page guarantee**: 13 rows of the longest allowed values fit, one char more on a cell is reported for that path, a forced 2-page source is `form_overflow`; determinism (same bytes twice); golden PDFs/PNGs for the two references; text positions ±1 pt; value-as-text injection; no package/file access; registration refuses a changed hash |
-| 3 | Issue and read | backend-dev, backend-qa | ports and `app` adapters; options, preview, issue, list, get, PDF, duplicate draft, blank; audit, export, purge | **numbering**: sequential per company + template, independent across companies and templates, continues across versions, gap-free on overflow/storage failure/rollback, concurrent issues get distinct consecutive numbers; idempotent `request_id`; stale version 409; ref ids from another company refused; free text accepted only where `free_text`; stored PDF served byte-identical on reprint; tenant isolation (404) |
-| 4 | Screens | ux-ui-designer, frontend-dev, frontend-qa | form with live preview (SVG), L. BOMBA from `computed` with override, overflow flags per cell, issue → print/download; blank print; issued list with reprint and duplicate | pt-BR decimal input → canonical string; debounce/cancel; overflow flag; print opens a `blob:` URL; e2e: fill → issue → reprint → duplicate |
-| 5 | Security | security-qa | the whole change | — |
+## D6. Module boundary
 
-Slices 1 and 2 can run in parallel (2 has no table); 3 needs both; 4 needs 3's contract (MSW from the fragment can start after approval).
+- **New module `printable_forms`** (crate `backend/crates/printable_forms`), `COMPANY_KINDS = [Farm, GrainMerchant]` (Q-PO-12 (a); with (b), `[Farm]` only, nothing else changes). Rejected: inside `farming` (templates serve both kinds and are not about land).
+- **Reads through ports implemented in `app`:**
 
-## Consequences
+| Port | For | `app` adapter over |
+|---|---|---|
+| `FieldDirectory` | system list `fields`: `search(company, q, limit)`, `find(company, ids)` → `{ id, label }` (label with the propriedade when two talhões share a name) | `farming` public query (a `GrainMerchant` gets none: the list is refused at publish) |
+| `EmployeeDirectory` | `current_employees`: current (not terminated) employees, label = the person's name | `staff::find_employee_people` + `party` names |
+| `InputCatalog` | `inputs`: products not removed outside `Grain` | `inventory` product catalog |
+| `CompanyDirectory` | the company's kind (publish check of `fields`) and name (PDF author) | `party::find_companies` |
 
-- One engine for every future printable document (POPs, checklists, #67 contracts), with templates as reviewable text and no Docker change.
-- ~150 new crates and a larger binary/build; pinned versions; an upgrade is a deliberate change with the golden test.
-- Templates are developer work (a `.typ` file), not an end-user editor (out of scope by decision).
-- Gap-free numbering serializes concurrent issues of one company and template (acceptable for paper forms).
+- The option list answers only `{ id, label }` (AC-19): a filler sees employees' names without `employee:read`.
+- `shared_kernel` gains the `typeset` feature (D1) and nothing else; the file storage is used as is (`FileStorage` + a `MediaPolicy` for the logo: `kinds: [Photo]`, PNG/JPEG only, `max_bytes: 1 MB`, Q-PO-9 (a)).
+- **No events published.** `CompanyPurged` is consumed (D13).
 
-## Alignment with the spec
+## D7. One page, always
 
-Revision 1 is aligned with spec #87 (`agent/fa-po` @ f8618677) on the doses and L. BOMBA (AC-14 to AC-18, Q-PO-1, Q-PO-2). Where the spec and an earlier line of this ADR differ, the spec wins; the other items still marked **[align with AC]** (text limits AC-13 match D2's starting values; duplicate AC-35 matches D10; export AC-41 / Q-PO-4) are folded in the next revision. The spec's Q-PO-3..Q-PO-8 are the PO's questions; Q-PO-4 (a) would add the stored PDFs to the export (D11), and Q-PO-8 (b) a one-time starting number (a `form_counters` row written before the first issue).
+- **Template:** a draft that passes one page is saved and previewed with the warning and the first block that doesn't fit (AC-22); publish answers 422 `template_overflow` (D4).
+- **Form:** since block heights don't depend on values (D3), a published version always fits; what can overflow is a value in its box: 422 `form_overflow` with `error.fields` (paths), nothing stored, no number taken (AC-27). The page-count check stays as a last guard (`fields: [null]`).
 
-## Questions for the user
+## D8. Previews and CPU
 
-- **Q-1. Blank version number.** The blank PDF is not recorded, so it prints `Nº ____` (a line to write on). Recommended: (a) as said; (b) blank without the number line at all.
-- **Q-2. Talhão as free text.** The request has Tratorista and Produto accept free text; Talhão is "select from the company's registered talhões". Recommended: (a) Talhão stays select-only (a talhão is quick to register, and its id is what the future application posting needs); (b) free text for Talhão too.
-- **Q-3. A value too long for its cell.** Recommended: (a) the form is not issued until the marked field is shortened (nothing printed cut off); (b) print it cut with "…" and a warning; (c) shrink the font to fit, down to a minimum.
-- **Q-4. Engine.** Recommended: (a) Typst embedded in the backend (no new container, preview = PDF, licenses already allowed); (b) Gotenberg (extra ~1.5 GB container, LibreOffice under MPL needs your approval).
-- **Q-PO-1 (spec). L. BOMBA precision.** Recommended (PO): (a) exact to 0,1 ml/g, L/kg up to 3 decimals ("1,125 L"); (b) 2 decimals in the unit shown ("1,13 L"). D9 has both columns; the answer picks one.
-- **Q-PO-2 (spec). Products measured in units.** Recommended (PO): (a) a fifth unit `un`, only for `Unit` products, never converted; (b) the four units only, real dose in OBS. D9 has both.
-- **Q-5. Assistant (MCP).** Recommended: (a) not now; a later item can let the assistant list and reprint issued forms; (b) include reading issued forms in this slice.
+- **Builder preview** `POST /printable-forms/templates/preview` takes a definition (the unsaved state of the builder, not an id) and answers `{ svg, fits, excess_mm, first_block_not_fitting, blocks: [{ id, top_mm, bottom_mm }], details }` (shape errors as warnings, so an incomplete draft still previews). Blank, `Nº ____` (AC-21).
+- **Fill preview** `POST /printable-forms/templates/{id}/fill-preview` takes `template_version` and the values and answers `{ svg, overflow, computed, invalid }` (computed cells formatted, AC-35; field errors as warnings).
+- **Same compile, two outputs:** SVG for the screen (glyphs as outlines), PDF for the file. The screen shows the SVG as an `<img>` from a `blob:` URL (no script runs).
+- **CPU:** compiles run in `spawn_blocking` behind a process-wide semaphore (`TYPESET_CONCURRENCY`, default 2 of 12 vCPUs); a preview waiting more than 2 s answers 503 `render_busy` (the screen keeps the last preview); an issue waits for its slot. The screen debounces ~400 ms and cancels a preview in flight. Fonts, the renderer program and decoded logos (by `sha256`, small LRU) are cached.
+- **The blank print** of a published version is cached in memory by `(template_id, version)`.
+
+## D9. Determinism and the golden test
+
+- PDF options `ident = issued_form_id`, `timestamp = issued_at` (Brasília offset); same definition + layout revision + values + number + id/time + logo bytes → same bytes.
+- **Golden test (slice 2):** the AC-45 definition as a fixture, rendered blank and with the reference values: PDF SHA-256 pinned, page PNGs (`typst-render`, test-only) under `tests/golden/`, approved once by the user side by side with the references; each text run compared with `0035-printable-forms-reference-layout.txt` within **±2 pt** (Q-PO-15 (a); (b) ±1 pt would need per-block spacing settings or a metric table bent to this one form; (c) drops the measured check).
+- The **acceptance test proper** (D-12) is a frontend e2e: a user builds the same definition in the builder, publishes, fills, issues; the API's stored definition equals the fixture (ids aside) and the PDF passes the same check.
+
+## D10. Security: a template is untrusted data
+
+- **No Typst source is ever generated** from a definition or a value: the program `form.typ` is fixed code; definitions and values reach it only as JSON through `sys.inputs` and are placed as **text content** (`[#value]` of a string), never through `eval`, `read`, `include`, `image(path-from-input)` or `link`. A test feeds labels and values like `#eval("…")`, `]`, `$x$`, `<label>`, `@ref`, `#import "@preview/x:1.0.0"` and asserts they print literally.
+- The `World` serves only the embedded program, the kernel fonts and `/logo`: **no file system, no network, no packages**.
+- **Bounded work:** every limit is checked before compiling (D4 level 1), so a definition can't make a huge document; the semaphore bounds concurrency; a compile over 3 s is abandoned (the blocking task finishes but its result is dropped and the slot logged).
+- **Logo:** sniffed by bytes (PNG/JPEG only), ≤ 1 MB, dimensions read from the header and refused above 4096 × 4096 before Typst decodes it.
+- Stored PDFs are served as the storage rule says (`attachment`, `application/pdf`, `nosniff`); the screen prints from a `blob:` URL on the web origin.
+
+## D11. Values, formatting and the computed column
+
+- **Values shape** (stored, keyed by field id): `text` → string; `number` → canonical decimal string (`"10"`, dot); `quantity` → `{ amount, unit }`; `date` → `YYYY-MM-DD`; `time` → `HH:MM`; `time_range` → `{ from, to }`; `choice` → `{ id, label }` (label snapshotted); `system_list` → `{ id | null, label }` (`null` = free text, only where `free_text`); `text_box` → string; a table → `{ "<table_id>": [ { "<column_id>": value, … }, … ] }` with only filled rows, in order (AC-24); a computed cell → `{ amount, unit, overridden }`.
+- **Validation at issue:** types, decimals, bounds, lengths, required (Q-PO-14 (a)), control characters, system-list ids resolved through the ports in the company (refused with AC-25's messages; labels snapshotted), the same registered item twice in a column (AC-24).
+- **`multiply(source, factor)`** implements AC-35 exactly, in `rust_decimal`, written on Q-PO-1 (a): base units ml/g/un, round half up to 0,1 ml/g and 3 decimals for un and plain numbers, ≥ 1.000 ml/g shown in L/kg rounded to 3 decimals, un never converted, a result rounding to 0 refused. With Q-PO-1 (b) only step 4/5's rounding constants change (2 decimals in the unit shown). **The normative vectors are AC-37**; both suites encode that table, not a copy here.
+- **Override (AC-36):** allowed when `overridable`; same family as the source (any unit of the column when the source is empty); printed as typed (formatted, never normalized); stored with `overridden: true`; the server recomputes every non-overridden cell at issue and ignores computed values sent by the client.
+- **Formatting for the page:** pt-BR decimal comma, thousands dot, no trailing zeros; `number.suffix` appended ("10 alq"); dates `dd/mm/aaaa`.
