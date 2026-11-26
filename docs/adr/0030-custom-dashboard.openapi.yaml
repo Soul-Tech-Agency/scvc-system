@@ -259,7 +259,7 @@ components:
         kind: { type: string, enum: [number], description: "Charts come with S2 (spec S2)." }
         title: { type: string, minLength: 1, maxLength: 60 }
         width: { type: integer, enum: [1, 2, 3] }
-        format: { type: string, enum: [auto, number, percent, integer] }
+        format: { type: string, enum: [auto, number, percent, integer], description: "auto - per unit, with the unit; number - as auto, without the unit; integer - 0 decimals, with the unit; percent - x 100, 2 decimals, '%', only on a unitless result (else 422 invalid, field cards/n/format)." }
         formula: { $ref: '#/components/schemas/Formula' }
     DashboardInput:
       type: object
