@@ -10,10 +10,12 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 |---|---|---|---|---|---|
 | #84 S1-W weighing, S1-K finance refactor | — | integrated in port branch (73046e4f) | — | — | — |
 | #84 S1-F finance (service contracts) | — | QA verified, reviewed, QA [Security] approved at 018ce40a (finance 2187 green) | agent/s84f 018ce40a | integrates only with #84 S1-A (app adapter, openapi); doc sync of the 5 000-link bound running (ADR 0034, module doc) | #84 S1-A |
-| #84 S1-A app, S1-C receiving capacity | — | specified (ADR 0034); S1-A owns openapi.json + app TicketDirectory adapter; S1-C owns AC-6a | — | code slot | backend-dev |
+| #84 S1-A app | backend-dev (subagent) | in progress (base: port + S1-F 80d4b2f2) | agent/c84a | not editing app middleware/config/jobs (#85 S1-A delta) | QA Backend, Code Reviewer, QA [Security]; then integrate S1-F + S1-A |
+| #84 S1-C receiving capacity (AC-6a) | — | specified (ADR 0034 D14) | — | code slot | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
 | #85 S1-A app | backend-dev (subagent) | implemented dd842a2e (includes final S1-M 720e64fb; check + clippy clean); QA [Security] approved (1 low, 4 info); Code Reviewer approved (3 low: no client-IP layer vs ADR D4, no catch_panic on internal stack, stream-watch log volume; nits); QA Backend running | agent/c85a dd842a2e | `the_deploy_compose_passes_every_variable_the_api_reads` red until S1-I (14 MEDIA_* vars in deploy/docker-compose.yml); integrate S1-A + S1-I together | QA Backend, Code Reviewer, QA [Security] |
-| #85 S1-I deploy, S1-F web, UX | — | specified (ADR 0033); S1-I starts on top of agent/c85a | — | load > 18 (19.0 at 18:51); UX status to confirm | backend-dev when load < 18 |
+| #85 S1-I deploy | backend-dev (subagent) | in progress (base agent/c85a dd842a2e) | agent/c85i | — | QA, Code Reviewer, QA [Security]; integrate with #85 S1-A |
+| #85 S1-F web, UX | — | specified (ADR 0033) | — | UX status to confirm | after S1-A/S1-I |
 | #85 S1-G license gate | DevOps | approved by the user on condition it blocks GPL/AGPL; QA [Security] checking | — | — | build or adjust the gate |
 | Funrural withholding competence (ADR 0028, rebuilt) slices K + F1 | backend-dev (subagent, was Backend Dev G) | QA defect: failing cascade-emptying planner test (agent/qa-whf1 fce1bb6e); fix in progress | agent/whf1 99b7fb3b + uncommitted | — | QA re-check, Code Reviewer, QA [Security] |
 | Chunked upload (ADR 0029) and custom dashboard (ADR 0030), rebuilt | Product Owner SCVC (w198), Software Architect SCVC (w190) | specified; ADRs reviewed (Code Reviewer, QA [Security], Database Architect approved at d78fb16f) | agent/w198 8a68a11a, agent/w190 01b84146 | user approval of ADR 0029 and 0030 | ux-ui-designer, then backend |
