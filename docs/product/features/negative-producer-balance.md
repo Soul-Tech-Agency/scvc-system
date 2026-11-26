@@ -26,7 +26,7 @@ A producer drives out more grain than his balance holds (the scale measured it; 
 ## User decisions (2026-11-04 00:35, relayed by the Maestro; logged in `docs/delivery/decisions.md`) [confirmed]
 
 1. **Both**: weighing tickets **and** purchases/withdrawals registered by hand may take the producer's balance below zero.
-2. **Warning** on the ticket, a **"Saldo negativo" badge** on the producer's stock screen, and a **home card until resolved**.
+2. **Warning** on the ticket and a **"Saldo negativo" badge** on the producer's stock screen. ~~A home card until resolved~~: removed by the user on 2026-11-26 (AC-7).
 3. The way out: a transfer **from another producer or from the company's own stock** (a sale to the producer), either.
 4. **No limit**, only the warning.
 5. Tickets **already refused** by the stock are **re-sent automatically**.
@@ -58,7 +58,7 @@ Where: **Estoque › Saldos** (`/estoque`, the balances screen). Who: whoever ca
   - The same when the member turns the filter on directly.
   - Given the negative filter on, when the member then picks a harvest, then the list narrows to that harvest; the negative filter stays on.
 - **AC-21. When it disappears.** The badge, the notice and the count clear **by themselves** as soon as the balance is back to 0 or above (an entry, a sale from the company, or a `Correction` from another partner). The notice disappears when no balance is negative. There is no "dismiss" button: the notice is the control that grain or a product left without cover.
-- The ticket warning (AC-5) and the home card (AC-7) were decided on 2026-11-04 for grain but are **not built** at `a3b35297` (the frontend reads no `stock_negative_balance` and no `negative` field). They apply to every product and ship after the hotfix (slice H2; q5). For a non-grain product, AC-5's text reads "O saldo de {produtor} em {produto} ficou negativo em {x} {unidade}. Registre a entrada do produto ou a venda para ele para cobrir a diferença." It never says "sem safra" for a non-grain product.
+- The home card (AC-7) was removed on 2026-11-26 (producers' negative balances are normal; the count is an informational card of the custom dashboard, #80). The ticket warning (AC-5) and the home card (AC-7) were decided on 2026-11-04 for grain but are **not built** at `a3b35297` (the frontend reads no `stock_negative_balance` and no `negative` field). They apply to every product and ship after the hotfix (slice H2; q5). For a non-grain product, AC-5's text reads "O saldo de {produtor} em {produto} ficou negativo em {x} {unidade}. Registre a entrada do produto ou a venda para ele para cobrir a diferença." It never says "sem safra" for a non-grain product.
 - **Confirmation texts (H2, proposal of the PO, 2026-11-15; the hotfix keeps the texts as built).** The confirmation (AC-4a dialog and the API's `negative_balance_unconfirmed` message, `inventory` and `finance`) says "parceiro", not "produtor", as the notice and the empty state do: a sócio is also a partner. Its last sentence names the same ways to cover as the AC-19 notice ("Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro."), not only "faça uma transferência para ele". The dialog title and the backend message change together, in H2.
 
 ### Tickets already refused
@@ -99,7 +99,7 @@ Where: **Estoque › Saldos** (`/estoque`, the balances screen). Who: whoever ca
 | # | Slice | Contents | State |
 |---|---|---|---|
 | **H1** | **Hotfix: the rule + the Estoque warning + texts** | backend: AC-4, AC-4a, AC-4b, AC-4c (and the DB constraint the Architect names: it only widens, no data changes); frontend: AC-18 to AC-21 on Estoque › Saldos, AC-24 and the texts table on the ticket | **ready** on the defaults |
-| H2 | Ticket warning (AC-5) and home card (AC-7), every product | after H1 | ready (decided 2026-11-04), after H1 |
+| H2 | Ticket warning (AC-5), every product (the home card AC-7 was removed on 2026-11-26) | after H1 | ready (decided 2026-11-04), after H1 |
 | H3 | Automatic re-send of the tickets already refused (AC-23) | after H1; q4 | ready on the default; may ship with H1 if it fits |
 | H4 | Confirmation on the **grain purchase form** (AC-3, AC-3a): the form answers `negative_balance_unconfirmed` with the same confirm dialog as AC-4a and resends with `confirm_negative_balance: true` | pre-existing gap since 2026-11-04 (not widened by the hotfix: a purchase is grain-only); design already in `negative-balance.md` §4; needs the S4 dialog reusable outside `inventory` (ownership: Architect/Maestro) | **proposed**, recommended right after H1, not in the hotfix; **the user decides** if it joins the hotfix |
 
@@ -127,7 +127,7 @@ Answered and no longer asked: tickets only or also by hand (answered: both), whe
 | # | Slice | Depends on | State |
 |---|---|---|---|
 | 1 | **A producer's balance may go below zero** on an outbound ticket and on a purchase or withdrawal registered by hand (AC-1, AC-3, AC-3a, AC-4, AC-13, AC-14) | a schema delta of the balance rule (Database Architect, via the Maestro); the Software Architect for the hand flows | **ready** (decided by the user) |
-| 2 | **The warning and the way out**: ticket, producer's stock screen badge, home card until resolved (AC-5 to AC-9) | slice 1 | **ready** (decided by the user); starts with slice 1 |
+| 2 | **The warning and the way out**: ticket, producer's stock screen badge (AC-5, AC-6, AC-8, AC-9; AC-7 removed 2026-11-26) | slice 1 | **ready** (decided by the user); starts with slice 1 |
 | 3 | **Tickets already refused sent again automatically** (AC-12) | slice 1; Q-C | specified; blocked by Q-C |
 | 4 | **Reports and reads** (harvest position, the farm's view, export, assistant) (AC-10, AC-11, AC-15, AC-16) | slice 1; Q-D | specified; blocked by Q-D (proposed meanwhile) |
 
@@ -143,7 +143,7 @@ Answered and no longer asked: tickets only or also by hand (answered: both), whe
 ## 2. The warning and the way out
 
 - **AC-6.** Given the producer's stock screen, then a negative balance is **shown** (with the minus sign and the badge "Saldo negativo"), is **never hidden** by the "hide zero" filter, and the screen has a filter "Saldo negativo". *(decided)*
-- **AC-7.** Given a member who can read stock balances, then the home page shows the card "Saldos negativos" with the number of producers below zero (and the total in sacas), **until resolved** (it shows only while at least one balance is negative), opening the stock screen filtered; a member who cannot read stock sees no card. *(decided)*
+- **AC-7.** ~~Given a member who can read stock balances, then the home page shows the card "Saldos negativos" … until resolved.~~ **Removed (user, 2026-11-26):** producers' negative balances are normal, so the home has **no** "Saldos negativos" alert card, in "Avisos" or anywhere else; the producer's negative balance is shown by the ticket warning (AC-5) and the stock screen's badge and filter. A member who wants the count adds the informational card "Saldos negativos (quantidade)" of the custom dashboard ([custom-dashboard](custom-dashboard.md), #80, Q-A). *(decided)*
 - **AC-8.** Given a negative balance, then the clerk covers it with a transfer that already exists: a **sale** from the company's own stock to the producer (which `finance` bills at the lousa plus the markup) or a **correction** from another producer's balance; either (decided); the screen offers both from the warning. No new kind of movement is created, and the source of a correction must hold the quantity (AC-3).
 - **AC-9.** Given the balance back to 0 or more, then the warning, the mark and the card count clear **by themselves**; the ticket stays "No estoque". Given a balance still negative, the warning stays, however many tickets contributed.
 
