@@ -43,7 +43,7 @@ paths:
         "400": { description: "bad_request (malformed body, unknown field other than the trading ones)" }
         "403": { description: "Missing service_contract:create (forbidden)" }
         "404": { description: "not_found (a Farm company)" }
-        "409": { description: "service_contract_number_in_use; conflict (the suggested number kept being taken, after 5 retries)" }
+        "409": { description: "service_contract_number_in_use (typed number only); conflict (without number: the suggested number hit a unique conflict 5 times)" }
         "422":
           description: invalid with field (waives_withdrawal_fee_until missing while the waiver is on, or set while it is off); product_not_grain; harvest_crop_mismatch
           content:
@@ -259,6 +259,31 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/TicketSummary' } }
                   next_cursor: { type: [string, "null"] }
+  /finance/reports/receiving-capacity:
+    get:
+      operationId: finance_receiving_capacity
+      tags: [finance]
+      description: >-
+        Existing route (finance's main router, docs/receiving-capacity.md); only the additive field service_clients is
+        described here (#84 Q-3.1, ADR 0034 D14). Every other field is unchanged. Requires receiving_capacity:read.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        "200":
+          description: The figures, with service_clients beside shareholders.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [service_clients]
+                    properties:
+                      service_clients:
+                        type: array
+                        description: "clients of an open service contract whose balances of its product (above 0, every harvest and sem safra) are left out of third_party; ordered by product_name, partner_name"
+                        items: { $ref: '#/components/schemas/ServiceClientGrain' }
   /service-statements/preview:
     post:
       operationId: finance_service_statement_preview
@@ -426,7 +451,7 @@ components:
         payment_term_days: { type: [integer, "null"], minimum: 0 }
         payment_due_on: { type: [string, "null"], format: date }
         waives_withdrawal_fee: { type: boolean, default: false }
-        waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "Isenta até (#84 Q-6 (b), D13.8): required while waives_withdrawal_fee is on, null while off (else 422 invalid); not before delivery_from; the screen proposes delivery_until" }
+        waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "Isenta até (#84 Q-6 (b), D13.8): required while waives_withdrawal_fee is on, null while off (else 422 invalid); not before delivery_from; at most delivery_until + 1 year (#84 Q-9); the screen proposes delivery_until" }
         notes: { type: [string, "null"] }
         lines: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/ServiceLine' } }
         pricing: { description: "trading field: present (even null) is 422 invalid" }
@@ -458,7 +483,7 @@ components:
         payment_term_days: { type: [integer, "null"] }
         payment_due_on: { type: [string, "null"], format: date }
         waives_withdrawal_fee: { type: boolean }
-        waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "as in ServiceContractInput; changeable also on a closed contract" }
+        waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "as in ServiceContractInput; changeable also on a closed contract. The waiver rules are checked on the stored contract merged with the body: moving delivery_from past the stored date is 422 invalid on waives_withdrawal_fee_until. Turning the waiver off sends null here. At most delivery_until + 1 year, checked on the merged contract (#84 Q-9)" }
         notes: { type: [string, "null"] }
         lines: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/ServiceLine' } }
         pricing: { description: "trading field: present (even null) is 422 invalid" }
@@ -495,7 +520,7 @@ components:
             payment_term_days: { type: [integer, "null"] }
             payment_due_on: { type: [string, "null"], format: date }
             waives_withdrawal_fee: { type: boolean }
-            waives_withdrawal_fee_until: { type: [string, "null"], format: date }
+            waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "always returned, closed contracts included; the screens show Isenta até {data} (#84 Q-9)" }
             notes: { type: [string, "null"] }
             lines: { type: array, items: { $ref: '#/components/schemas/ServiceLine' } }
         - type: object
@@ -602,6 +627,15 @@ components:
       properties:
         id: { type: string, format: uuid }
         number: { type: string }
+    ServiceClientGrain:
+      type: object
+      required: [partner_id, partner_name, product_id, product_name, quantity]
+      properties:
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, "null"] }
+        product_id: { type: string, format: uuid }
+        product_name: { type: [string, "null"] }
+        quantity: { type: integer, description: "grams left out of third_party" }
     StatementBody:
       type: object
       required: [data]

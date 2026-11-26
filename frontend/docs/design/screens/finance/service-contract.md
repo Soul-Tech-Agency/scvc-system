@@ -134,7 +134,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`, 
 | Peso cobrado | "Peso líquido, antes dos descontos" or "Peso final, depois dos descontos" | `billing_basis` |
 | Pagamento | the payment sentence of `service-contract-form.md`, "How the payment is told" | `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Estimativa | `Quantity` in sc with the kilos in parentheses; "—" when none | `estimated_quantity` |
-| Taxa de retirada | "Isenta: retiradas de {produto} de {início do período} a {Isenta até}" or "Não isenta"; with the outline button "Mudar a isenção" (below). When "Isenta até" is before today, the muted line "A isenção terminou em {Isenta até}." (the rule is the date, never the contract being open) | `waives_withdrawal_fee`, `waives_withdrawal_fee_until` |
+| Taxa de retirada | "Isenta: retiradas de {produto} de {início do período} a {Isenta até}" or "Não isenta"; the line "Isenta até {dd/mm/aaaa}" is **always visible while the waiver is on, open or closed contract alike** (#84 Q-9), and the header also carries the `outline` `Badge` "Isenta até {dd/mm/aaaa}" beside the situation; with the outline button "Mudar a isenção" (below). When "Isenta até" is before today, the muted line "A isenção terminou em {Isenta até}." (the rule is the date, never the contract being open) | `waives_withdrawal_fee`, `waives_withdrawal_fee_until` |
 | Observações | the text, or "—" | `notes` |
 
 ### Mudar a isenção (dialog)
@@ -143,7 +143,7 @@ Owner or `service_contract:update`, **open or closed** (AC-20: the waiver is the
 
 - **Call:** `PATCH /service-contracts/{id}` with `{ version, waives_withdrawal_fee, waives_withdrawal_fee_until }` (`finance_service_contract_update`; on a closed contract the API accepts these two and the number, ADR 0034 D13.8 and D13.9). Success: toast "Isenção da taxa alterada." and the page reads the contract again.
 - **Line in the dialog, always:** "Vale só para as retiradas registradas daqui em diante. As retiradas que já existem não mudam."
-- **Errors:** 422 `invalid` on `waives_withdrawal_fee_until` under the date; 409 `conflict`, the `Alert` of the number dialog with "Atualizar".
+- **Errors:** 422 `invalid` on `waives_withdrawal_fee_until` under the date, with the limit of Q-9 (at most `delivery_until` + 1 year): "A isenção pode valer até 1 ano depois do fim do período." (provisional); 409 `conflict`, the `Alert` of the number dialog with "Atualizar".
 
 ### Mudar o número (dialog)
 

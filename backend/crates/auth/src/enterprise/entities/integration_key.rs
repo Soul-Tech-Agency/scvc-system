@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
+use shared_kernel::value_objects::{
+    KEY_FORBIDDEN_PERMISSION_PREFIXES, OWNER_GRANTED_PERMISSIONS, Permission,
+};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::secret::{Secret, SecretHash};
@@ -207,6 +209,16 @@ fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError
             message: "Chaves de integração não usam conta de outra companhia.".to_string(),
         });
     }
+    if permissions.iter().any(|permission| {
+        KEY_FORBIDDEN_PERMISSION_PREFIXES
+            .iter()
+            .any(|prefix| permission.as_str().starts_with(prefix))
+    }) {
+        return Err(DomainError::Invalid {
+            field: "permissions",
+            message: "Chaves de integração não acessam câmeras nem gravações.".to_string(),
+        });
+    }
     Ok(())
 }
 
@@ -226,6 +238,14 @@ mod tests {
         "partner_payment_account:update",
         "partner_payment_account:delete",
         "shared_account:use",
+        "camera:read",
+        "camera:create",
+        "camera:update",
+        "camera:delete",
+        "camera:watch",
+        "camera_recording:read",
+        "camera_recording:delete",
+        "cameraman:read",
     ];
 
     fn permissions(values: &[&str]) -> BTreeSet<Permission> {
@@ -363,6 +383,54 @@ mod tests {
     }
 
     #[test]
+    fn can_never_carry_a_camera_or_camera_recording_permission() {
+        for permission in [
+            "camera:read",
+            "camera:create",
+            "camera:update",
+            "camera:delete",
+            "camera:watch",
+            "camera_recording:read",
+            "camera_recording:delete",
+        ] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", permission])),
+                (
+                    "permissions",
+                    "Chaves de integração não acessam câmeras nem gravações.".to_string()
+                ),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn change_permissions_refuses_a_camera_permission_and_keeps_the_old_ones() {
+        let mut key = new_key("ERP", &["partner:read"]).unwrap();
+
+        for permission in ["camera:read", "camera_recording:read"] {
+            match key.change_permissions(permissions(&["partner:read", permission])) {
+                Err(DomainError::Invalid { field, message }) => {
+                    assert_eq!(field, "permissions", "{permission}");
+                    assert_eq!(
+                        message, "Chaves de integração não acessam câmeras nem gravações.",
+                        "{permission}"
+                    );
+                }
+                other => panic!("{permission} should be invalid, got {other:?}"),
+            }
+        }
+        assert_eq!(key.permissions(), &permissions(&["partner:read"]));
+    }
+
+    #[test]
+    fn may_carry_a_permission_whose_resource_only_starts_like_camera() {
+        let key = new_key("ERP", &["cameraman:read"]).unwrap();
+
+        assert_eq!(key.permissions(), &permissions(&["cameraman:read"]));
+    }
+
+    #[test]
     fn may_read_partner_payment_accounts() {
         let key = new_key("ERP", &["partner_payment_account:read"]).unwrap();
 
@@ -384,6 +452,27 @@ mod tests {
             .is_err()
         );
         assert_eq!(key.permissions(), &permissions(&["partner:read"]));
+    }
+
+    #[test]
+    fn a_stored_key_with_a_camera_permission_is_still_restored() {
+        let key = new_key("ERP", &["partner:read"]).unwrap();
+        let held = permissions(&["partner:read", "camera:read", "camera_recording:read"]);
+
+        let restored = IntegrationKey::restore(IntegrationKeyRecord {
+            id: key.id(),
+            company_id: key.company_id(),
+            name: key.name().to_string(),
+            secret_hash: key.secret_hash().clone(),
+            last_four: key.last_four().to_string(),
+            permissions: held.clone(),
+            created_by: key.created_by(),
+            created_at: key.created_at(),
+            revoked_at: None,
+        })
+        .unwrap();
+
+        assert_eq!(restored.permissions(), &held);
     }
 
     #[test]
