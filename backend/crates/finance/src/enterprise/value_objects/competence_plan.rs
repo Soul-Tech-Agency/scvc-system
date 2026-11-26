@@ -789,4 +789,28 @@ mod tests {
         assert_eq!(outcomes(&plan), [Some(Outcome::HeldEnteringSettled)]);
         assert_eq!(plan.items[0].after, None);
     }
+
+    #[test]
+    fn a_paid_month_emptied_only_after_another_emptying_purchase_is_held_stays_non_empty() {
+        let tax = Uuid::now_v7();
+        let november = date("2026-11-01");
+        let plan = plan(
+            &[
+                purchase(tax, "2026-09-10", 100, to(november)),
+                purchase(tax, "2026-10-05", 50, to(sep())),
+            ],
+            &[month(tax, sep(), 100, 100), month(tax, oct(), 50, 50)],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(plan.items[1].outcome, Some(Outcome::EmptyingSettledMonth));
+        for figures in &plan.months {
+            assert!(
+                figures.settled == 0 || figures.withheld_after > 0,
+                "paid month {} emptied: {figures:?}",
+                figures.month
+            );
+        }
+        assert_eq!(plan.items[0].outcome, Some(Outcome::EmptyingSettledMonth));
+    }
 }
