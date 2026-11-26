@@ -497,3 +497,10 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - **User decision (2026-11-26 night), #88:** (a) the exception "a user added back as a member after `terminated_on` keeps the membership" is a general `party` rule, not limited to the first run at release (rejected: first run only). Canonical: `party/docs/companies-and-members.md` (`remove_employee_access`), `staff/docs/employees.md` (already written that way, w198 c94d24b6).
 
 - **User order (2026-11-26 night): "pode fazer o force-push do main".** Done: `git push --force-with-lease=main:0240a25f origin ed520ad6:main`; origin/main 0240a25f → ed520ad6 (production lineage `build/first-round`). The 626 commits of the 2026-11-20 rebuild stay in `backup/main-antes-troca`, `archive/main-2026-11-20` and tag `archive-main-2026-11-20`. Left to the user on GitHub: set `main` as default branch with force-push protection (G3).
+
+- **User decisions (2026-11-27 early), #85 S1-G licence gate**, asked after the gate ran red on the current tree (agent/c85g ac7036d7; no GPL/AGPL/SSPL found):
+  1. Approved explicitly: the agent widens `backend/deny.toml` `[licenses] allow` with `MPL-2.0`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later` (ADR 0033 D14 / Q-P6). The permission classifier had refused this edit; the user approved it in this conversation. Rejected: user edits it; keep MPL/LGPL blocked.
+  2. Approved: permissive `MIT-0`, `Python-2.0`, `CC-BY-4.0`, `BlueOak-1.0.0`, `CC0-1.0`, `OFL-1.1` join the single allow-list (Rust and Node). Rejected: Node-only list; not approving.
+  3. MPL/LGPL produce warnings only. Rejected: a versioned approved-copyleft list.
+  4. Node devDependencies are checked too. Rejected: production dependencies only.
+  Canonical: ADR 0033 D14 (to be updated by the Architect, with the push/PR triggers of 2026-11-26).
