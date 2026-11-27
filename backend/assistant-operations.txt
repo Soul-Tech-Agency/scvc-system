@@ -224,7 +224,7 @@ finance_service_contract_ticket_suggestions read       -        Sugerir tickets 
 finance_service_contract_update             write      -        Atualizar contrato de serviço
 finance_service_statement_get               read       -        Consultar medição
 finance_service_statement_list              read       -        Listar medições
-finance_service_statement_preview           read       -        Simular medição
+finance_service_statement_preview           full_read  -        Simular medição
 finance_service_statement_register          write      -        Gerar medição
 finance_service_statement_reverse           write      soft     Estornar medição
 finance_service_ticket_link_list            read       -        Listar tickets do contrato de serviço

@@ -24,6 +24,7 @@ mod qa_inline_depth;
 mod qa_partner_incomplete;
 mod salary_settlements;
 mod salary_settlements_qa;
+mod service_contracts;
 mod writes;
 
 const SECRET: &str = "introspection-secret";

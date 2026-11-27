@@ -551,3 +551,107 @@ async fn the_statement_flow_over_http_previews_confirms_reverses_and_bills_again
         .await;
     assert_eq!(preview["data"]["billable_ticket_ids"], json!([first.id]));
 }
+
+#[test]
+fn the_ticket_error_documents_ticket_id_field_and_index_as_optional() {
+    use utoipa::OpenApi;
+    let spec = serde_json::to_value(super::ApiDoc::openapi()).unwrap();
+    let detail = &spec["components"]["schemas"]["TicketErrorDetail"];
+
+    assert_eq!(detail["required"], json!(["code", "message"]));
+    for field in ["code", "message", "ticket_id", "field", "index"] {
+        assert!(detail["properties"].get(field).is_some(), "{field}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_link_422_carries_ticket_id_only_for_a_ticket_and_field_only_for_invalid(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let contract = http.register().await;
+    let id = contract["id"].as_str().unwrap().to_string();
+    let missing = Uuid::now_v7();
+
+    let (status, refused) = http
+        .owner(
+            Method::POST,
+            &format!("/service-contracts/{id}/tickets"),
+            Some(json!({ "ticket_ids": [missing] })),
+        )
+        .await;
+    let (invalid_status, invalid) = http
+        .owner(
+            Method::POST,
+            &format!("/service-contracts/{id}/tickets"),
+            Some(json!({ "ticket_ids": [] })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(code(&refused), "ticket_not_linkable");
+    assert_eq!(refused["error"]["ticket_id"], json!(missing));
+    assert!(refused["error"].get("field").is_none(), "{refused}");
+    assert!(refused["error"].get("index").is_none(), "{refused}");
+    assert_eq!(
+        invalid_status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{invalid}"
+    );
+    assert_eq!(code(&invalid), "invalid");
+    assert_eq!(invalid["error"]["field"], "ticket_ids");
+    assert!(invalid["error"].get("ticket_id").is_none(), "{invalid}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_statement_422_carries_ticket_id_only_for_a_ticket_and_field_only_for_invalid(
+    pool: PgPool,
+) {
+    let http = Http::new(&pool).await;
+    let contract = http.register().await;
+    let id = contract["id"].as_str().unwrap().to_string();
+    let missing = Uuid::now_v7();
+    let category = crate::infra::database::repositories(&pool)
+        .categories
+        .by_name(http.kit.company_id, "Receita de limpeza")
+        .await
+        .unwrap()
+        .unwrap()
+        .id();
+    let confirm = |ticket_ids: Value| {
+        json!({
+            "service_contract_id": id,
+            "contract_version": contract["version"],
+            "ticket_ids": ticket_ids,
+            "issued_on": "2026-11-20",
+            "category_id": category,
+            "total": 0,
+        })
+    };
+
+    let (status, refused) = http
+        .owner(
+            Method::POST,
+            "/service-statements",
+            Some(confirm(json!([missing]))),
+        )
+        .await;
+    let (invalid_status, invalid) = http
+        .owner(
+            Method::POST,
+            "/service-statements",
+            Some(confirm(json!([]))),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert!(code(&refused).starts_with("ticket_"), "{refused}");
+    assert_eq!(refused["error"]["ticket_id"], json!(missing));
+    assert!(refused["error"].get("field").is_none(), "{refused}");
+    assert_eq!(
+        invalid_status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{invalid}"
+    );
+    assert_eq!(code(&invalid), "invalid");
+    assert_eq!(invalid["error"]["field"], "ticket_ids");
+    assert!(invalid["error"].get("ticket_id").is_none(), "{invalid}");
+}

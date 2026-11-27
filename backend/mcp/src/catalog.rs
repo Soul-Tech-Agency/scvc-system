@@ -9,6 +9,26 @@ pub const OPENAPI: &str = include_str!("../../openapi.json");
 
 const WHOAMI_ONLY: &str = "party_user_get";
 
+/// Body fields an enricher fills from the API's own preview (ADR 0034 D9.1): never shown to the
+/// model, and refused as unknown when it sends them.
+pub const FILLED_FIELDS: [(&str, &[&str]); 1] = [(
+    "finance_service_statement_register",
+    &["contract_version", "total"],
+)];
+
+fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
+    let Some((_, filled)) = FILLED_FIELDS.iter().find(|(id, _)| *id == operation_id) else {
+        return body;
+    };
+    if let Some(properties) = body["properties"].as_object_mut() {
+        properties.retain(|name, _| !filled.contains(&name.as_str()));
+    }
+    if let Some(required) = body["required"].as_array_mut() {
+        required.retain(|name| !name.as_str().is_some_and(|name| filled.contains(&name)));
+    }
+    body
+}
+
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
 const GRAIN_MERCHANT_ONLY: &[&str] = &["drying", "weighing"];
 
@@ -241,7 +261,7 @@ impl Catalog {
                     .collect();
                 let body = operation["requestBody"]["content"]["application/json"]
                     .get("schema")
-                    .map(|schema| inline(doc, schema, 0));
+                    .map(|schema| without_filled_fields(id, inline(doc, schema, 0)));
                 operations.insert(
                     id.to_owned(),
                     Operation {

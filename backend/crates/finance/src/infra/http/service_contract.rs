@@ -577,7 +577,15 @@ pub struct TicketErrorDetail {
     #[schema(example = "ticket_not_linkable")]
     code: &'static str,
     message: String,
-    ticket_id: Uuid,
+    /// Only on a per-ticket code
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ticket_id: Option<Uuid>,
+    /// An `invalid` names its field
+    #[serde(skip_serializing_if = "Option::is_none")]
+    field: Option<String>,
+    /// A non-ticket error at a list position names its index
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index: Option<usize>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -597,7 +605,9 @@ pub(super) fn ticket_error(error: UseCaseError, ticket_ids: &[Uuid]) -> Response
                 error: TicketErrorDetail {
                     code,
                     message,
-                    ticket_id: *ticket_id,
+                    ticket_id: Some(*ticket_id),
+                    field: None,
+                    index: None,
                 },
             }),
         )

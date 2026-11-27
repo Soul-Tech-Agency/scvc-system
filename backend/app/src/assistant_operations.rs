@@ -346,7 +346,8 @@ mod tests {
         "register may cancel an automatic salary (ADR 0015 C1-S1b): its enricher must state AC-35's consequence (ADR 0015 Delta A.6 preview contract, assistant-texts.md 15.4) before it leaves WAITING_FOR_AN_ENRICHER",
     )];
 
-    const READ_BY_POST: [&str; 3] = [
+    const READ_BY_POST: [&str; 4] = [
+        "finance_service_statement_preview",
         "fiscal_invoice_issue_preview",
         "fiscal_invoice_retry_preview",
         "inventory_movement_batch_preview",

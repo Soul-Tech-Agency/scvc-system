@@ -46416,14 +46416,7 @@
             }
           },
           "503": {
-            "description": "The body arrived too slowly (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TimeoutOrBusy"
           }
         },
         "security": [
@@ -81717,20 +81710,38 @@
         "type": "object",
         "required": [
           "code",
-          "message",
-          "ticket_id"
+          "message"
         ],
         "properties": {
           "code": {
             "type": "string",
             "example": "ticket_not_linkable"
           },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `invalid` names its field"
+          },
+          "index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "A non-ticket error at a list position names its index",
+            "minimum": 0
+          },
           "message": {
             "type": "string"
           },
           "ticket_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only on a per-ticket code"
           }
         }
       },
