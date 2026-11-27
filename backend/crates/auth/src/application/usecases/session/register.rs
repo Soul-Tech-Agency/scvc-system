@@ -1041,34 +1041,37 @@ mod tests {
         );
     }
 
-    fn timed_setup() -> (Setup, DirectoryUser, DirectoryUser) {
+    const ONE_SECOND: Duration = Duration::from_secs(1);
+
+    fn timed_setup() -> Setup {
         let capped = ana();
         let other = directory_user("bia@example.com", "+5514988888888", true);
+        let unproven = DirectoryUser {
+            email_proven: false,
+            ..directory_user("jose@exemplo.com", "+5514999999999", true)
+        };
         let codes = Arc::new(FakeLoginCodeRepository::with(vec![
             code_for(&capped, LoginCodePurpose::Login, "123456"),
             code_for(&other, LoginCodePurpose::Login, "123456"),
+            code_for(&unproven, LoginCodePurpose::Login, "123456"),
         ]));
         codes.add_failed_tries(capped.id, 20, Utc::now() - TimeDelta::minutes(5));
         let sessions = Arc::new(FakeSessionRepository::new(codes.clone()));
         let usecase = RegisterSessionUseCase::new(
             codes.clone(),
             sessions.clone(),
-            Arc::new(FakeUserDirectory::with(vec![capped.clone(), other.clone()])),
+            Arc::new(FakeUserDirectory::with(vec![capped, other, unproven])),
             code_secret(),
         );
-        (
-            Setup {
-                codes,
-                sessions,
-                usecase,
-            },
-            capped,
-            other,
-        )
+        Setup {
+            codes,
+            sessions,
+            usecase,
+        }
     }
 
     async fn refusal_of(contact: &str, code: &str) -> (Refusal, Duration) {
-        let (setup, _, _) = timed_setup();
+        let setup = timed_setup();
         let contact = Contact::parse(contact).unwrap();
         let refusal = setup
             .usecase
@@ -1090,8 +1093,7 @@ mod tests {
     async fn answer_of(contact: &str, code: &str) -> (axum::http::StatusCode, axum::body::Bytes) {
         use axum::response::IntoResponse;
 
-        let (setup, _, _) = timed_setup();
-        let response = setup
+        let response = timed_setup()
             .usecase
             .handle(&anonymous(), request(contact, code))
             .await
@@ -1106,42 +1108,65 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_unknown_a_capped_and_a_wrong_code_login_get_the_same_status_and_body() {
+    async fn a_refused_login_gives_the_same_status_and_body_whether_the_account_exists_or_not() {
         let unknown = answer_of("ninguem@example.com", "123456").await;
+        let unproven = answer_of("jose@exemplo.com", "123456").await;
         let capped = answer_of("ana@example.com", "123456").await;
         let wrong = answer_of("bia@example.com", "000000").await;
 
         assert_eq!(unknown.0, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unknown, unproven);
         assert_eq!(unknown, capped);
         assert_eq!(unknown, wrong);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_unknown_contact_is_answered_after_the_refusal_floor_with_a_dummy_compare() {
+    async fn a_refused_login_takes_exactly_one_second_whether_the_account_exists_or_not() {
+        let (_, unknown) = refusal_of("ninguem@example.com", "123456").await;
+        let (_, unproven) = refusal_of("jose@exemplo.com", "123456").await;
+        let (_, capped) = refusal_of("ana@example.com", "123456").await;
+        let (_, wrong) = refusal_of("bia@example.com", "000000").await;
+
+        assert_eq!(unknown, ONE_SECOND);
+        assert_eq!(unproven, ONE_SECOND);
+        assert_eq!(capped, ONE_SECOND);
+        assert_eq!(wrong, ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_for_a_contact_without_an_account_waits_one_second_and_hashes_a_dummy_code() {
         let (refusal, elapsed) = refusal_of("ninguem@example.com", "123456").await;
 
         assert_eq!(refusal, Refusal::NotCompared);
-        assert!(elapsed >= REFUSAL_FLOOR);
+        assert_eq!(elapsed, ONE_SECOND);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_capped_user_is_answered_after_the_refusal_floor_with_a_dummy_compare() {
+    async fn a_login_for_an_unproven_email_waits_one_second_and_hashes_a_dummy_code() {
+        let (refusal, elapsed) = refusal_of("jose@exemplo.com", "123456").await;
+
+        assert_eq!(refusal, Refusal::NotCompared);
+        assert_eq!(elapsed, ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_for_a_capped_user_waits_one_second_and_hashes_a_dummy_code() {
         let (refusal, elapsed) = refusal_of("ana@example.com", "123456").await;
 
         assert_eq!(refusal, Refusal::NotCompared);
-        assert!(elapsed >= REFUSAL_FLOOR);
+        assert_eq!(elapsed, ONE_SECOND);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_wrong_code_is_answered_after_the_refusal_floor_with_the_real_compare() {
+    async fn a_login_with_a_wrong_code_waits_one_second_and_compares_the_real_code() {
         let (refusal, elapsed) = refusal_of("bia@example.com", "000000").await;
 
         assert_eq!(refusal, Refusal::Compared);
-        assert!(elapsed >= REFUSAL_FLOOR);
+        assert_eq!(elapsed, ONE_SECOND);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_user_without_a_usable_code_is_answered_after_the_refusal_floor() {
+    async fn a_login_for_a_user_without_a_usable_code_waits_one_second() {
         let user = ana();
         let codes = Arc::new(FakeLoginCodeRepository::with(vec![created_minutes_ago(
             &code_for(&user, LoginCodePurpose::Login, "123456"),
@@ -1160,20 +1185,38 @@ mod tests {
             .await;
 
         assert_invalid_code(result);
-        assert!(started.elapsed() >= REFUSAL_FLOOR);
+        assert_eq!(started.elapsed(), ONE_SECOND);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_right_code_is_not_held_by_the_refusal_floor() {
-        let (setup, _, _) = timed_setup();
-
+    async fn a_login_with_the_right_code_does_not_wait() {
         let started = Instant::now();
-        let result = setup
+        let result = timed_setup()
             .usecase
             .handle(&anonymous(), request("bia@example.com", "123456"))
             .await;
 
         assert!(result.is_ok());
-        assert!(started.elapsed() < REFUSAL_FLOOR);
+        assert!(started.elapsed() < ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_one_second_wait_is_async_and_never_blocks_the_worker_thread() {
+        let setup = timed_setup();
+        let wall_clock = std::time::Instant::now();
+
+        let refusal = tokio::spawn(async move {
+            setup
+                .usecase
+                .handle(&anonymous(), request("ninguem@example.com", "123456"))
+                .await
+        });
+        tokio::time::sleep(ONE_SECOND / 2).await;
+        let finished_halfway = refusal.is_finished();
+        let result = refusal.await.unwrap();
+
+        assert!(!finished_halfway);
+        assert_invalid_code(result);
+        assert!(wall_clock.elapsed() < ONE_SECOND / 2);
     }
 }
