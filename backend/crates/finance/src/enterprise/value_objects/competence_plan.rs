@@ -326,7 +326,7 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
             .iter()
             .filter(|(key, delta)| {
                 let month = figures.get(key).copied();
-                settled_of(month) > 0 && month.map_or(0, |month| month.withheld) + **delta == 0
+                settled_of(month) > 0 && month.map_or(0, |month| month.withheld) + **delta <= 0
             })
             .map(|(key, _)| *key)
             .collect();
@@ -667,6 +667,19 @@ mod tests {
         );
         assert_eq!(figures(&plan, tax, sep()).withheld_after, 300);
         assert_eq!(figures(&plan, tax, oct()).withheld_after, 200);
+    }
+
+    #[test]
+    fn a_paid_month_that_would_go_below_zero_counts_as_emptied() {
+        let tax = Uuid::now_v7();
+        let plan = plan(
+            &[purchase(tax, "2026-09-10", 300, to(oct()))],
+            &[month(tax, sep(), 250, 250)],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(outcomes(&plan), [Some(Outcome::EmptyingSettledMonth)]);
+        assert_eq!(figures(&plan, tax, sep()).withheld_after, 250);
     }
 
     #[test]
