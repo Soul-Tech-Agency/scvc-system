@@ -57,7 +57,11 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - Should /auth/contact-changes and /auth/company-purge-confirmations get the same treatment? (They need a login.)
 
 **Funrural (ADR 0028)**
-- L-1: run the read-only query (SQL to be supplied) before release and paste the result.
+- L-1: the read-only query is written (agent/whf1 bfccfe82, `backend/crates/finance/docs/queries/l1-payable-vs-withheld.sql`: one `BEGIN READ ONLY … ROLLBACK`, no writes); under review by Code Reviewer and QA [Security] before it is handed to you to run.
+- L-2 is built (agent/whf1 c3a68408). It raises three questions:
+  1. Spec AC-20 (your reference flow with real data) expects a forced apply to give "total retido de 09/2026 = R$ 25.679,94, pago a mais R$ 197,21" with nothing held. Under L-2 those purchases stay held and 10/2026 does not reach R$ 18.766,60. Restate AC-20, the user story with "pago a mais" and D-11? Does slice 4c still need a "pago a mais" display?
+  2. Which purchases are held: today every leaver of a protected month is held. Example: paid 600 of 1000, leavers of 300, 200 and 100: all three are held, although moving 300 + 100 (net 600) would be allowed. Keep "hold all leavers", or hold a minimal subset (needs an order you choose, e.g. oldest first or largest first)?
+  3. Label: a purchase held because its month fell below what was paid shows `held_leaving_settled` even if a later hold would have left that month at 0. Acceptable?
 
 **Product Owner questions (agent/po-rules)**
 - Price rule: is the prefilled fixação price lousa + contract premium? Do sale-contract fixações follow the rule?
