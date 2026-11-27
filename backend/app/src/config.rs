@@ -118,6 +118,7 @@ pub struct Config {
     pub scale_app_download_base_url: Option<String>,
     pub fiscal_retention_purge_enabled: bool,
     pub inventory_batch: inventory::BatchLimits,
+    pub service_contracts_enabled: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -167,6 +168,7 @@ impl Config {
             scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
             fiscal_retention_purge_enabled: fiscal_retention_purge_enabled(&lookup)?,
             inventory_batch: inventory_batch(&lookup)?,
+            service_contracts_enabled: service_contracts_enabled(&lookup)?,
         })
     }
 
@@ -561,6 +563,22 @@ fn scale_app_download_base_url(
         ));
     }
     Ok(Some(value))
+}
+
+fn service_contracts_enabled(
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<bool, ConfigError> {
+    match optional(lookup, "FEATURE_SERVICE_CONTRACTS")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid(
+            "FEATURE_SERVICE_CONTRACTS",
+            "expected true or false",
+        )),
+    }
 }
 
 fn fiscal_retention_purge_enabled(
@@ -1232,6 +1250,24 @@ mod tests {
             FileStorageSettings::S3(settings) => Some(settings.server_side_encryption),
             FileStorageSettings::Local => None,
         }
+    }
+
+    #[test]
+    fn the_service_contracts_flag_is_off_unless_set_to_true() {
+        let enabled = |value: &str| {
+            load(variables(&[("FEATURE_SERVICE_CONTRACTS", value)]))
+                .map(|config| config.service_contracts_enabled)
+        };
+
+        assert!(!load(variables(&[])).unwrap().service_contracts_enabled);
+        assert_eq!(enabled("true").ok(), Some(true));
+        assert_eq!(enabled(" TRUE ").ok(), Some(true));
+        assert_eq!(enabled("false").ok(), Some(false));
+        assert_eq!(enabled("").ok(), Some(false));
+        assert_eq!(
+            invalid_variable(&[("FEATURE_SERVICE_CONTRACTS", "yes")]),
+            Some("FEATURE_SERVICE_CONTRACTS")
+        );
     }
 
     #[test]

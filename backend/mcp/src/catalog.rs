@@ -32,6 +32,16 @@ fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
 const GRAIN_MERCHANT_ONLY: &[&str] = &["drying", "weighing"];
 
+// shortcut: copied from finance's SERVICE_COMPANY_KINDS (the service contracts serve only grain merchants); update when it changes.
+const SERVICE_CONTRACT_PATHS: &[&str] = &["/service-contracts", "/service-statements"];
+
+pub fn is_service_contract_path(path: &str) -> bool {
+    SERVICE_CONTRACT_PATHS.iter().any(|prefix| {
+        path.strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct Param {
     pub name: String,
@@ -60,7 +70,9 @@ pub struct Operation {
 
 impl Operation {
     pub fn serves(&self, company_kind: &str) -> bool {
-        company_kind == "grain_merchant" || !GRAIN_MERCHANT_ONLY.contains(&self.module.as_str())
+        company_kind == "grain_merchant"
+            || !(GRAIN_MERCHANT_ONLY.contains(&self.module.as_str())
+                || is_service_contract_path(&self.path))
     }
 
     pub fn describe(&self) -> Value {
@@ -288,6 +300,12 @@ impl Catalog {
             operations,
             classes,
         }
+    }
+
+    pub fn without_service_contracts(mut self) -> Self {
+        self.operations
+            .retain(|_, operation| !is_service_contract_path(&operation.path));
+        self
     }
 
     pub fn class_of(&self, operation_id: &str) -> Option<Class> {
@@ -576,6 +594,23 @@ mod tests {
         assert!(!tickets.serves("farm"));
         assert!(tickets.serves("grain_merchant"));
         assert!(catalog.get("party_partner_list").unwrap().serves("farm"));
+    }
+
+    #[test]
+    fn the_service_contract_operations_are_hidden_from_farms() {
+        let catalog = catalog();
+        let service: Vec<&Operation> = catalog
+            .operations()
+            .filter(|operation| operation.id.starts_with("finance_service_"))
+            .collect();
+
+        assert_eq!(service.len(), 21);
+        for operation in service {
+            assert!(!operation.serves("farm"), "{}", operation.id);
+            assert!(operation.serves("grain_merchant"), "{}", operation.id);
+        }
+        assert!(catalog.get("finance_title_list").unwrap().serves("farm"));
+        assert!(!is_service_contract_path("/service-contractsx"));
     }
 
     #[test]

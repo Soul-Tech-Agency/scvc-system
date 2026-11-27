@@ -235,12 +235,30 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .collect()
 }
 
+const SERVICE_CONTRACT_PERMISSIONS: [&str; 2] = ["service_contract:", "service_statement:"];
+
+pub(crate) fn served_permission_catalog(service_contracts_enabled: bool) -> Arc<[&'static str]> {
+    let catalog = permission_catalog();
+    if service_contracts_enabled {
+        return catalog;
+    }
+    catalog
+        .iter()
+        .filter(|permission| {
+            !SERVICE_CONTRACT_PERMISSIONS
+                .iter()
+                .any(|prefix| permission.starts_with(prefix))
+        })
+        .copied()
+        .collect()
+}
+
 fn api_routes(
     pool: PgPool,
     config: &Config,
     gateways: &Gateways,
 ) -> Result<Router, crate::BoxError> {
-    let catalog = permission_catalog();
+    let catalog = served_permission_catalog(config.service_contracts_enabled);
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
     let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
@@ -317,20 +335,6 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            finance::service_contracts_router(
-                pool.clone(),
-                partners.clone(),
-                products.clone(),
-                harvests.clone(),
-                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                gateways.file_storage.clone(),
-            ),
-            finance::SERVICE_COMPANY_KINDS,
-        ))
-        .merge(company_kind::serving(
             finance::sharing_router(
                 pool.clone(),
                 Arc::new(PartyOwnerDirectory::new(pool.clone())),
@@ -382,7 +386,7 @@ fn api_routes(
                 pool.clone(),
                 Arc::new(FinanceCostDirectory::new(pool.clone())),
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                products,
+                products.clone(),
                 memberships.clone(),
             ),
             drying::COMPANY_KINDS,
@@ -391,7 +395,7 @@ fn api_routes(
             farming::router(
                 pool.clone(),
                 farming::Ports {
-                    harvests,
+                    harvests: harvests.clone(),
                     finance: Arc::new(FinancePlantingExpenses::new(pool.clone())),
                     products: Arc::new(InventoryProductCatalog::new(pool.clone())),
                     stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
@@ -418,6 +422,25 @@ fn api_routes(
             pool.clone(),
             gateways.file_storage.clone(),
         ));
+
+    let routes = if config.service_contracts_enabled {
+        routes.merge(company_kind::serving(
+            finance::service_contracts_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+            ),
+            finance::SERVICE_COMPANY_KINDS,
+        ))
+    } else {
+        routes
+    };
 
     let routes = match &config.assistant {
         Some(settings) => routes
@@ -512,6 +535,7 @@ mod tests {
     mod qa_fix_invoice_detail;
     mod qa_partner_incomplete;
     mod qa_s2_small_upload;
+    mod service_contracts_flag;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -551,6 +575,7 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
+            service_contracts_enabled: true,
         }
     }
 

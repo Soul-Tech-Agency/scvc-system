@@ -40,7 +40,7 @@ fn apply_with(
     pool: &PgPool,
     timeouts: timeout::Timeouts,
 ) -> Router {
-    let operations = Arc::new(assistant_operations());
+    let operations = Arc::new(assistant_operations(config.service_contracts_enabled));
     router
         .layer(from_fn_with_state(
             assistant_confirmation::ConfirmationGate::new(
@@ -105,8 +105,15 @@ fn apply_with(
         .layer(from_fn(request_id::assign))
 }
 
-fn assistant_operations() -> Operations {
+fn assistant_operations(service_contracts_enabled: bool) -> Operations {
     let built = serde_json::to_value(crate::openapi::spec())
+        .map(|spec| {
+            if service_contracts_enabled {
+                spec
+            } else {
+                crate::assistant_operations::without_service_contracts(spec)
+            }
+        })
         .map_err(|error| error.to_string())
         .and_then(|spec| Operations::new(&spec));
     built.unwrap_or_else(|error| {
@@ -136,6 +143,37 @@ mod tests {
     use super::*;
     use crate::config::{ClientIpHeader, Environment};
 
+    #[test]
+    fn the_assistant_offers_no_service_contract_operation_while_the_flag_is_off() {
+        let off = assistant_operations(false);
+        let on = assistant_operations(true);
+        let contract = "/service-contracts/0196f0a0-0000-7000-8000-000000000000";
+        let statement = "/service-statements/0196f0a0-0000-7000-8000-000000000000";
+
+        for (method, path) in [
+            ("GET", "/service-contracts".to_string()),
+            ("POST", "/service-contracts".to_string()),
+            ("GET", "/service-contracts/next-number".to_string()),
+            ("GET", contract.to_string()),
+            ("PATCH", contract.to_string()),
+            ("DELETE", contract.to_string()),
+            ("POST", format!("{contract}/close")),
+            ("POST", format!("{contract}/reopen")),
+            ("POST", format!("{contract}/tickets")),
+            ("POST", format!("{contract}/attachments")),
+            ("GET", "/service-statements".to_string()),
+            ("POST", "/service-statements".to_string()),
+            ("POST", "/service-statements/preview".to_string()),
+            ("GET", statement.to_string()),
+            ("POST", format!("{statement}/reverse")),
+        ] {
+            assert!(off.of_path(method, &path).is_none(), "{method} {path}");
+            assert!(on.of_path(method, &path).is_some(), "{method} {path}");
+        }
+        assert!(off.of_path("GET", "/partners").is_some());
+        assert!(off.of_path("GET", "/contracts").is_some());
+    }
+
     fn config() -> Config {
         Config {
             assistant: None,
@@ -162,6 +200,7 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
+            service_contracts_enabled: true,
         }
     }
 

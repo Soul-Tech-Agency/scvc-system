@@ -53,7 +53,11 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
             &config.api_internal_url,
             config.introspection_secret.clone(),
         )?,
-        catalog: Catalog::embedded()?,
+        catalog: if config.service_contracts_enabled {
+            Catalog::embedded()?
+        } else {
+            Catalog::embedded()?.without_service_contracts()
+        },
         limiter: Limiter::new(CALLS_PER_MINUTE, Duration::from_secs(60)),
         writes: Limiter::new(writes::WRITES_PER_HOUR, Duration::from_secs(3600)),
         rejected: Rejected::default(),
