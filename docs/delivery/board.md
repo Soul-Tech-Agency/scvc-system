@@ -43,6 +43,8 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - Dashboard #27 slice A1/A2 exists only on the archived lineage: port it later, or leave it?
 
 **CI (Phase 1)**
+- DEV-8: the full suite is not green on build/first-round itself (tracker Merge log). May agent/ci (only .github/ and docs) be merged so CI starts running, red until the pre-existing failures are fixed? Proposed fixes, as Phase 1 work: make the 2 load-dependent backend tests robust; frontend-qa to triage the 3 frontend failures (the PIX-key draft test looks like a real defect); run vitest with fewer workers on the shared server.
+- A leftover test process (PID 518493, `cargo +1.99.1 test --workspace --locked --no-fail-fast` in the ci worktree) is waiting in the build queue with no database behind it. The agent that started it was refused permission to kill it, so the Maestro did not kill it either: kill it yourself (`kill 518493`), or say so.
 - Which commit runs in production today? It becomes the repository variable PRODUCTION_REF (migration-gate base), updated after each deploy.
 - Optional: a schema-only pg_dump of production would let the migration gate catch drift between production and its migrations.
 - Rust toolchain: CI and the production image use 1.99.1, agents build with 1.100. Keep 1.99.1 (agents run fmt/clippy with +1.99.1), or move Dockerfile and CI to 1.100 together?

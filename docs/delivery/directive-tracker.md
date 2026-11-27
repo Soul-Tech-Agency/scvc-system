@@ -112,7 +112,7 @@ No CI exists yet (Phase 1 is in progress), so no item is DONE.
 
 | Merge | Date | Backend command | Backend pass/fail | Frontend command | Frontend pass/fail | Log path | Result |
 |---|---|---|---|---|---|---|---|
-| (none yet) | | | | | | | |
+| Pre-merge run for agent/ci @ 6b6fba83 (code identical to build/first-round) — NOT a merge, merge not made | 2026-11-27 00:56–05:39 | `cargo +1.99.1 fmt --all --check`; `SQLX_OFFLINE=true cargo +1.99.1 clippy --workspace --all-targets --locked -- -D warnings`; `cargo +1.99.1 test --workspace --locked` (Postgres 16.16) | fmt PASS; clippy PASS; test FAIL: app bin 981 passed, 2 failed, 1 ignored; other crates not run (cargo stops at the first failing crate). The 2 failures (rate_limit background prune; manual reversal concurrent 409) passed twice when run alone: load-dependent | `pnpm install --frozen-lockfile`; `pnpm lint`; `pnpm typecheck`; `pnpm test` | lint PASS (5 warnings); typecheck PASS; vitest FAIL: 127 failed / 7760 passed (68 of 675 files), mostly timeouts under load; reruns left 3 failing every time, one a real assertion (payment-account-form-errors.test.tsx "never writes the PIX key of any type in the draft") | Maestro scratchpad suite-ci-merge/*.log (server) | NOT GREEN — pre-existing on build/first-round; no merge |
 
 ## Deviations
 
