@@ -661,6 +661,32 @@ mod tests {
     }
 
     #[test]
+    fn a_forced_apply_holds_all_purchases_leaving_a_paid_month_not_a_minimal_subset_because_their_tax_was_paid_on_that_months_guide()
+     {
+        let tax = Uuid::now_v7();
+        let plan = plan(
+            &[
+                purchase(tax, "2026-09-10", 50, to(oct())),
+                purchase(tax, "2026-09-11", 100, to(oct())),
+            ],
+            &[month(tax, sep(), 1_000, 900)],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(
+            outcomes(&plan),
+            [
+                Some(Outcome::HeldLeavingSettled),
+                Some(Outcome::HeldLeavingSettled)
+            ]
+        );
+        let september = figures(&plan, tax, sep());
+        assert_eq!(september.withheld_after, 1_000);
+        assert_eq!(september.overpaid_after, 0);
+        assert_eq!(figures(&plan, tax, oct()).withheld_after, 0);
+    }
+
+    #[test]
     fn a_paid_month_kept_above_what_was_paid_by_an_inflow_lets_the_move_through() {
         let tax = Uuid::now_v7();
         let august = date("2026-08-01");
@@ -1101,5 +1127,118 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_paid_month_left_exactly_at_what_was_paid_lets_the_move_through_in_every_mode() {
+        let tax = Uuid::now_v7();
+        for mode in [
+            PlanMode::Live,
+            PlanMode::Recompute { force: false },
+            PlanMode::Recompute { force: true },
+        ] {
+            let plan = plan(
+                &[purchase(tax, "2026-09-10", 300, to(oct()))],
+                &[month(tax, sep(), 1_000, 700)],
+                mode,
+            );
+
+            assert_eq!(outcomes(&plan), [Some(Outcome::Move)]);
+            let september = figures(&plan, tax, sep());
+            assert_eq!(september.withheld_after, 700);
+            assert_eq!(september.payable_after, 700);
+            assert_eq!(september.overpaid_after, 0);
+        }
+    }
+
+    #[test]
+    fn a_paid_month_left_one_cent_below_what_was_paid_holds_the_move_in_every_mode() {
+        let tax = Uuid::now_v7();
+        for mode in [
+            PlanMode::Live,
+            PlanMode::Recompute { force: false },
+            PlanMode::Recompute { force: true },
+        ] {
+            let plan = plan(
+                &[purchase(tax, "2026-09-10", 301, to(oct()))],
+                &[month(tax, sep(), 1_000, 700)],
+                mode,
+            );
+
+            assert_eq!(outcomes(&plan), [Some(Outcome::HeldLeavingSettled)]);
+            assert_eq!(figures(&plan, tax, sep()).withheld_after, 1_000);
+        }
+    }
+
+    #[test]
+    fn a_purchase_with_two_taxes_is_held_whole_when_one_of_them_would_leave_its_paid_month_below_what_was_paid()
+     {
+        let first = Uuid::now_v7();
+        let second = Uuid::now_v7();
+        let mut both = purchase(first, "2026-09-10", 100, to(oct()));
+        both.counted = vec![(first, 100), (second, 100)];
+        for mode in [
+            PlanMode::Live,
+            PlanMode::Recompute { force: false },
+            PlanMode::Recompute { force: true },
+        ] {
+            let plan = plan(
+                std::slice::from_ref(&both),
+                &[
+                    month(first, sep(), 1_000, 0),
+                    month(second, sep(), 150, 100),
+                ],
+                mode,
+            );
+
+            assert_eq!(outcomes(&plan), [Some(Outcome::HeldLeavingSettled)]);
+            assert_eq!(figures(&plan, first, sep()).withheld_after, 1_000);
+            assert_eq!(figures(&plan, second, sep()).withheld_after, 150);
+        }
+    }
+
+    #[test]
+    fn a_forced_purchase_with_two_taxes_that_would_empty_one_paid_month_is_held_as_emptying() {
+        let first = Uuid::now_v7();
+        let second = Uuid::now_v7();
+        let mut both = purchase(first, "2026-09-10", 100, to(oct()));
+        both.counted = vec![(first, 100), (second, 100)];
+
+        let plan = plan(
+            std::slice::from_ref(&both),
+            &[
+                month(first, sep(), 1_000, 0),
+                month(second, sep(), 100, 100),
+            ],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(outcomes(&plan), [Some(Outcome::EmptyingSettledMonth)]);
+        assert_eq!(figures(&plan, first, sep()).withheld_after, 1_000);
+        assert_eq!(figures(&plan, second, sep()).withheld_after, 100);
+    }
+
+    #[test]
+    fn a_forced_cascade_through_two_paid_months_holds_each_leaver_in_turn() {
+        let tax = Uuid::now_v7();
+        let plan = plan(
+            &[
+                purchase(tax, "2026-09-10", 300, to(oct())),
+                purchase(tax, "2026-10-10", 300, to(date("2026-11-01"))),
+            ],
+            &[month(tax, sep(), 1_000, 800), month(tax, oct(), 500, 400)],
+            PlanMode::Recompute { force: true },
+        );
+
+        assert_eq!(
+            outcomes(&plan),
+            [
+                Some(Outcome::HeldLeavingSettled),
+                Some(Outcome::HeldLeavingSettled)
+            ]
+        );
+        assert_eq!(figures(&plan, tax, sep()).withheld_after, 1_000);
+        assert_eq!(figures(&plan, tax, oct()).withheld_after, 500);
+        assert!(plan.months.iter().all(|figures| figures.delta == 0));
     }
 }

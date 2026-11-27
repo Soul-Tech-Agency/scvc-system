@@ -99,6 +99,21 @@ impl Case {
     }
 
     async fn purchase(&self, purchased_on: &str) -> Purchase {
+        self.purchase_of(purchased_on, sacks(500)).await
+    }
+
+    async fn purchase_withholding(&self, purchased_on: &str, withheld: i64) -> Purchase {
+        let rate = WithholdingRate::new(163).unwrap();
+        let start = withheld * 10_000 / 163;
+        let value = (start - 2..=start + 2)
+            .find(|value| rate.amount_of(*value).unwrap() == withheld)
+            .unwrap();
+        let purchase = self.purchase_of(purchased_on, value * 10).await;
+        assert_eq!(purchase.withheld_value(), Some(withheld));
+        purchase
+    }
+
+    async fn purchase_of(&self, purchased_on: &str, quantity: i64) -> Purchase {
         RegisterPurchaseUseCase::new(self.docs.repositories.clone(), self.docs.kit.ports.clone())
             .handle(
                 &self.docs.owner(),
@@ -107,7 +122,7 @@ impl Case {
                     producer_id: self.docs.kit.producer,
                     product_id: self.docs.kit.soybean.id,
                     harvest_id: Some(self.docs.kit.harvest.id),
-                    quantity: sacks(500),
+                    quantity,
                     purchased_on: date(purchased_on),
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
@@ -635,6 +650,113 @@ async fn a_forced_apply_never_empties_a_paid_month_and_applies_the_rest(pool: Pg
         case.stored(&other).await.competence().month(),
         month("2026-10-01")
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reference_flow_forced_apply_keeps_september_at_what_was_paid_and_holds_both_purchases_leaving_it(
+    pool: PgPool,
+) {
+    const SEPTEMBER_PAID: i64 = 2_587_715;
+    const SEPTEMBER_KEPT: i64 = 2_567_994;
+    const OCTOBER_BEFORE: i64 = 1_856_939;
+    const FIRST_LEAVER: i64 = 11_410;
+    const SECOND_LEAVER: i64 = 8_311;
+    assert_eq!(
+        SEPTEMBER_KEPT + FIRST_LEAVER + SECOND_LEAVER,
+        SEPTEMBER_PAID
+    );
+    assert_eq!(OCTOBER_BEFORE + FIRST_LEAVER + SECOND_LEAVER, 1_876_660);
+    assert_eq!(SEPTEMBER_PAID - SEPTEMBER_KEPT, 19_721);
+
+    let case = Case::new(&pool).await;
+    let kept = case
+        .purchase_withholding("2026-09-05", SEPTEMBER_KEPT)
+        .await;
+    let first = case.purchase_withholding("2026-09-25", FIRST_LEAVER).await;
+    let second = case.purchase_withholding("2026-09-29", SECOND_LEAVER).await;
+    let october = case
+        .purchase_withholding("2026-10-10", OCTOBER_BEFORE)
+        .await;
+    assert_eq!(case.amount("2026-09-01").await, SEPTEMBER_PAID);
+    assert_eq!(case.amount("2026-10-01").await, OCTOBER_BEFORE);
+    case.settle_month("2026-09-01", SEPTEMBER_PAID).await;
+    case.note(&first, Some("2026-10-01"), 1, false).await;
+    case.note(&second, Some("2026-10-02"), 1, false).await;
+
+    let Recomputed::Planned(dry) = case
+        .mover()
+        .dry_run(&case.plan_request(true))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    let Recomputed::Planned(applied) = case.apply(true, &dry.digest).await else {
+        panic!("expected the apply");
+    };
+
+    assert_eq!(applied.digest, dry.digest);
+    let outcome_of = |purchase: &Purchase| {
+        applied
+            .plan
+            .items
+            .iter()
+            .find(|item| item.purchase_id == purchase.id())
+            .and_then(|item| item.outcome)
+            .map(|outcome| outcome.as_str())
+    };
+    assert_eq!(outcome_of(&first), Some("held_leaving_settled"));
+    assert_eq!(outcome_of(&second), Some("held_leaving_settled"));
+    assert_eq!(outcome_of(&kept), None);
+    assert_eq!(outcome_of(&october), None);
+    let figures_of = |text: &str| {
+        applied
+            .plan
+            .months
+            .iter()
+            .find(|figures| figures.month == month(text))
+            .unwrap()
+    };
+    let september = figures_of("2026-09-01");
+    assert_eq!(
+        (
+            september.withheld_before,
+            september.withheld_after,
+            september.settled,
+            september.payable_after,
+            september.overpaid_after,
+            september.delta,
+        ),
+        (
+            SEPTEMBER_PAID,
+            SEPTEMBER_PAID,
+            SEPTEMBER_PAID,
+            SEPTEMBER_PAID,
+            0,
+            0
+        )
+    );
+    let october_figures = figures_of("2026-10-01");
+    assert_eq!(
+        (
+            october_figures.withheld_after,
+            october_figures.settled,
+            october_figures.payable_after,
+            october_figures.overpaid_after,
+        ),
+        (OCTOBER_BEFORE, 0, OCTOBER_BEFORE, 0)
+    );
+    assert_eq!(case.amount("2026-09-01").await, SEPTEMBER_PAID);
+    assert_eq!(case.amount("2026-10-01").await, OCTOBER_BEFORE);
+    for leaver in [&first, &second] {
+        let stored = case.stored(leaver).await;
+        assert_eq!(stored.competence().month(), month("2026-09-01"));
+        let pending = stored.competence().pending().unwrap();
+        assert_eq!(
+            (pending.month(), pending.reason().as_str()),
+            (month("2026-10-01"), "held_leaving_settled")
+        );
+    }
 }
 
 #[sqlx::test(migrations = false)]
