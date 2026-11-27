@@ -13,7 +13,7 @@ The detailed rules are in `docs/`. Read only the files the task touches.
 
 | File | What it covers | Read it when |
 |---|---|---|
-| `docs/pending.md` | what is not decided yet (tax data, more notes, sale a fixar, plates) | before implementing anything in this module |
+| `docs/pending.md` | what is not decided yet (tax data, more notes and the accountant's questions A2 and A3, sale a fixar, plates, NFS-e) | before implementing anything in this module |
 | `docs/profile-and-certificate.md` | `FiscalProfile`, homologation and production, the A1 certificate (upload, encryption, opening limits, memory), the expiry warning job, their usecases, routes, errors, and tables | the profile, the environment, the certificate, or its warning |
 | `docs/tax-rules.md` | `ProductTax`, `CustomerTaxProfile`, `PartnerTaxProfile`, `TaxRule`, choosing a note's rule, their usecases, routes, errors, and tables | tax rules, tax profiles, a product's fiscal data, or how a note's rule is chosen |
 | `docs/issuing.md` | the `NfeGateway` engine and the SEFAZ client, issuing, retrying, checking, and canceling a note (a lost cancellation answer included), the concurrency of those saves, and their errors | issuing, retry, cancel, the processing check, or the gateway |

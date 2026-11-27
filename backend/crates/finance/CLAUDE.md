@@ -120,4 +120,5 @@ Decided by the user on 2026-11-27:
 
 ## Pending (do not implement until defined)
 
-Nothing for now.
+1. **When the Funrural is not withheld (accountant item A1, 2026-11-27, open):** today the withholding is turned on or off by hand per producer (a producer "na folha" has nothing of the 1.63% withheld; see `docs/withholdings.md`). The accountant confirms: whether a producer who opted for payroll still has the SENAR withheld by the buyer; whether a legal-entity producer (CNPJ) never has withholding; and other cases (court order, export). PO recommendation if the SENAR stays due: register "SENAR" as a second tax in the existing registry, with no new work. Nothing changes until the answer.
+2. **PIS/COFINS on service revenue (accountant item A4, 2026-11-27, open):** under Lucro Real, the PIS/COFINS on the cleaning and drying revenue of service contracts (#84) and of the drying fee charged at withdrawal; asked with the NFS-e (fiscal Pending 5). Service contracts record the revenue only, with no tax (S18), until the answer.
