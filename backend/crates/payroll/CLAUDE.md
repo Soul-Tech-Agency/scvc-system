@@ -70,5 +70,7 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 
 ## Pending (do not implement until defined)
 
+Both items wait on the accountant (user, 2026-11-27): the user asks; no code is guessed.
+
 1. The DCTFWeb/DARF and FGTS Digital revenue codes: seeded empty until the PO brings the October/2026 guide composition (A3-S).
 2. The farm's code for the 13th advance (A5-1).

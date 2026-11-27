@@ -201,6 +201,10 @@ All tables live in the `audit` schema (see Migrations in `backend/docs/database.
 
 Records are kept forever, for now: nothing archives or deletes them (a purged company's change records keep only who did what and when; see Anonymization). The monthly partitions keep archiving possible later (detaching an old month and moving it out), without changing the tables or the records.
 
+## Records without a company
+
+Only the platform admin sees them (sign-up, login, a user's own profile). The platform admin was approved by the user on 2026-11-27 (a minimal role held only by the platform owner, every action audited, no general data access); the reads (`GET /admin/request-records`, `GET /admin/change-records`, only records with no company) are slice 3 of `docs/product/features/platform-admin.md` (at the repository root). Until that slice is built, these records aren't exposed.
+
 ## Pending (do not implement until defined)
 
-1. **Records without a company:** decided: only the platform's admins see them (sign-up, login, a user's own profile). There is no platform admin yet: its proposal is in `docs/product/features/platform-admin.md` (at the repository root), not approved yet. Until then, these records aren't exposed.
+Nothing for now.

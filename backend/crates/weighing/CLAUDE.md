@@ -100,7 +100,10 @@ All tables live in the `weighing` schema (see Migrations in `backend/docs/databa
 
 Each topic file lists the tables of its subject.
 
+## Subjects of a `register` record linked later
+
+A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Decided by the user on 2026-11-27: `subject_ids` stay the links at the time of the record, and linking an alias later never changes past audit records. On a partner's purge, the records whose names match the partner's name exactly are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data), never anonymized automatically. The list and what a reviewer may do are open in `docs/product/features/partner-purge-name-review.md` (at the repository root); nothing of it is built until answered.
+
 ## Pending (do not implement until defined)
 
-
-- **Subjects of a `register` record linked later.** A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Should there be a rule for it? Until decided, `subject_ids` are taken from the links at the time of the record, and linking an alias later never changes past audit records.
+Nothing for now.

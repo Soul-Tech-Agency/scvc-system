@@ -33,14 +33,29 @@
 - What a capped user sees:
   - `POST /auth/sessions` (no login yet): exactly the answer of a wrong code (`invalid_code`), so the cap never tells whether a contact has an account. `POST /auth/codes` keeps the uniform `202` and sends nothing.
   - `POST /auth/contact-changes` and `POST /auth/company-purge-confirmations` (logged in, so not an oracle): `too_many_attempts` when the user reached the cap of wrong tries, and also when the user reached the cap of codes and has no code to check: the code of the last request was never sent, or, for a contact change, the user typed a contact other than the one their valid code went to. A code sent before the cap of codes was reached can still be confirmed with its own contact.
-- Reaching a cap sends no notification to the user for now: it would need a new notification template. Known risk, open in Pending: an anonymous outsider who knows a user's e-mail or phone can lock that user out of every code confirmation for 24 hours with about 25 requests (asking for codes for that contact and sending wrong ones until the user has 20 wrong tries), and repeat it every day. The limits per destination never did this: they only hold back new codes for up to an hour.
-- A wrong code, an expired code, and a contact that doesn't exist all get the same answer: `DomainError::Rule` with code `invalid_code`. An unproven e-mail counts as a contact that doesn't exist, on `POST /auth/codes` and `POST /auth/sessions` alike, so neither tells that it belongs to an account (see Proven e-mail in `crates/party/docs/users.md`); the same holds for an unconfirmed user's contact of the channel not chosen at registration on `POST /auth/codes`.
+- Reaching a cap sends no notification to the user for now: it would need a new notification template. Known risk: an anonymous outsider who knows a user's e-mail or phone can lock that user out of every code confirmation for 24 hours with about 25 requests (asking for codes for that contact and sending wrong ones until the user has 20 wrong tries), and repeat it every day. The limits per destination never did this: they only hold back new codes for up to an hour. The user decided to replace the per-user caps (see Lock-out protection below); until its values are decided (Pending 1 in `CLAUDE.md`), the caps above stay as built.
+- A wrong code, an expired code, and a contact that doesn't exist all get the same answer: `DomainError::Rule` with code `invalid_code`.
+- **Constant time (SEC-04, user, 2026-11-27):** `POST /auth/sessions` answers in the same time, not only with the same body, for a contact without an account (an unproven contact included), a capped user (or, once Lock-out protection is built, a locked IP or device), and a wrong, expired, used, or replaced code. The unknown and capped cases do the same work as a wrong code (a code hash is computed and compared in constant time against a dummy) and wait for the same delays, so neither the time nor the answer tells whether a contact has an account. An unproven e-mail counts as a contact that doesn't exist, on `POST /auth/codes` and `POST /auth/sessions` alike, so neither tells that it belongs to an account (see Proven e-mail in `crates/party/docs/users.md`); the same holds for an unconfirmed user's contact of the channel not chosen at registration on `POST /auth/codes`.
 - Session tokens are 32 random bytes from `OsRng`. Codes, tokens, and key secrets are compared in constant time.
 - Codes, tokens, and key secrets never appear in logs, in audit records, or in any event other than `LoginCodeRequested`. The `Debug` of every request or response body that carries one (`POST /auth/sessions`, `/auth/contact-changes`, `/auth/company-purge-confirmations`, and the new key of `POST /integration-keys`) shows it as `[redacted]`, and leaves out the contact. The only exception: when `APP_ENV=development`, the code is also printed in the log, so `auth` can be used before `notification` exists.
 - The session cookie is named `session`, with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, and a `Max-Age` of 30 days.
 - An answer that carries a key secret or sets the session cookie (`POST /integration-keys`, `POST /auth/sessions`) has `Cache-Control: no-store` and `Pragma: no-cache`, so no cache keeps it.
 - When a user is purged (`UserPurged`), their codes are expired, not deleted: they can't be confirmed, but the limits per destination still count them. The destination of a purged user's code is kept at most 24 hours after the purge, only for those limits, and the daily job deletes it. Otherwise the purge of the pending sign-ups of a document when one of them is confirmed (see Taking a CPF back from a pending sign-up in `crates/party/docs/users.md`) would erase the count, and repeated sign-ups could flood one phone with codes. This holds for every `UserPurged` (the other pending sign-ups of a confirmed document, the daily purge of unconfirmed users, and `POST /me/purge`), since the event doesn't say which one it is.
 - A daily job (`CleanUpUseCase`, actor `System`) deletes codes and tries older than 24 hours and sessions that ended or expired more than 30 days ago.
+
+## Lock-out protection (R-01)
+
+Decided by the user on 2026-11-27, not built: its values are open (Pending 1 in `CLAUDE.md`), and until they are decided the per-user caps of Security rules stay as built.
+
+| Rule | Decided |
+|---|---|
+| No lock per account | Wrong tries on an account never block that account's confirmations for 24 hours. The cap of 20 wrong tries per user, and its 24-hour refusal, go away. |
+| Progressive delay | Repeated wrong tries make each further confirmation wait longer, counted per account and, separately, per IP. |
+| Lock per IP or device | When a block applies, it applies to the IP or device that sent the wrong tries, not to the account: the account's owner, from another network or device, still logs in. |
+| Notice to the owner | The account's owner gets an e-mail when there are repeated failed tries on his account. |
+| With SEC-04 | The delay per account, and the lock, give a contact without an account the same delays, answer, and time as one with an account (see Constant time in Security rules). |
+
+The limits per destination (1 code per minute, 5 per hour) and the 5 tries per code are unchanged.
 
 ## Errors
 

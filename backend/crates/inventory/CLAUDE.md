@@ -89,4 +89,3 @@ Each topic file lists the tables of its subject.
    - Its base (how much grain each producer kept, and for how long) comes from the movements' lines and `occurred_at`, which never change.
    - What keeps the way open: movements stay immutable, with their real dates; `TransferPurpose` values are only ever added; and `finance` changes nothing for a transfer purpose it doesn't handle (step 6 of Applying a movement in `crates/finance/docs/stock-and-pricing.md`).
    - In the backlog: `docs/product/backlog.md` (at the repository root).
-2. **The other company's ids in movement responses:** `GET /movements` and `GET /movements/{id}` still return the line of a transfer between companies that is in the other company with its `product_id`, `owner_id`, and `harvest_id`, while the data export leaves them out. Whether the API hides them too is a question for the user; until then, the API stays as it is.

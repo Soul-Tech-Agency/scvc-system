@@ -109,7 +109,13 @@ All tables live in the `finance` schema (see Migrations in `backend/docs/databas
 
 Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md`.
 
+## Personal data on a partner's purge
+
+Decided by the user on 2026-11-27:
+
+- Financial records are kept on a partner's purge: they are under legal retention (LGPD art. 16, I, a legal obligation), with the partner's id as history (see `docs/integration.md`).
+- Manual transactions, accounts, and categories get no partner reference: their typed texts are not linked by id, so a partner's purge never anonymizes them automatically. Instead, the texts that match the purged partner's name exactly are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data). The list, and what a reviewer may do with a match, are specified in `docs/product/features/partner-purge-name-review.md` (at the repository root), still open there; nothing of it is built until those questions are answered.
+
 ## Pending (do not implement until defined)
 
-
-1. Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.
+Nothing for now.

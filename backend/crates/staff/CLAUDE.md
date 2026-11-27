@@ -84,4 +84,4 @@ face_check:read  face_check:update
 
 ## Pending (do not implement until defined)
 
-1. **Face check (second slice):** its rules are decided (`docs/face-check.md`), but it isn't built until file storage is shared (backlog #33) and the user chooses the face-verification provider (cost, liveness, data kept in Brazil, a processor's contract).
+1. **Face check (second slice):** its rules are decided (`docs/face-check.md`), but it isn't built until file storage is shared (backlog #33) and the user chooses the face-verification provider (cost, liveness, data kept in Brazil, a processor's contract). Deferred by the user on 2026-11-27: no provider is chosen now.

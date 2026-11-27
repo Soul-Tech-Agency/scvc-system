@@ -106,6 +106,10 @@ Each topic file lists its own codes. A request, quote, or product that doesn't e
 
 All tables live in the `procurement` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`. Each topic file lists its own tables; `procurement.inbox` is in `docs/integration.md`.
 
+## Typed names
+
+Who asked, who bought, and the stores are typed text, not linked by id; only the company's purge deletes them. Decided by the user on 2026-11-27: they stay typed text (no link to employees or partners), and on a partner's purge the texts that match the partner's name exactly are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data), never anonymized automatically. The list and what a reviewer may do are open in `docs/product/features/partner-purge-name-review.md` (at the repository root); nothing of it is built until answered.
+
 ## Pending (do not implement until defined)
 
-1. **Typed names have no subject.** Who asked, who bought, and the stores are typed text, so a partner's or user's purge never anonymizes them; only the company's purge deletes them. Whether they should point to the employees (backlog #34) or to partners is open, as in `finance`'s Pending on manual records.
+1. **A user's purge and the typed names:** the partner case is decided (see Typed names below); whether the exact-name review also runs when a user is purged is open in `docs/product/features/partner-purge-name-review.md` (at the repository root).
