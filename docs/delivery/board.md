@@ -34,14 +34,13 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 
 **Phase 0**
 - Answered 2026-11-27 (decisions.md, "Phase 0 review answers"): PO questions, branch proposals, the 121 provisional rows (11 NO rows are now tracker items 4.9..4.19).
-- DONE-DOC approvals still need your explicit "aprovado" (with the Brasília date) for: 0.1 canonical decisions.md (empty conflict list), 0.4 provisional table (all rows answered), A-3 directive precedence record, U-5 worktree scan, U-6 last-updated column; later 0.3.
-- Approvals recorded: none yet.
-- 4.11 (assistant may not cancel a company purge) and 4.19 (signed copy removal, owner only) are authorization rules: move them into Phase 2 (2.7 security)?
+- Approvals recorded: 0.1, 0.4, A-3, U-5, U-6 "aprovado" 2026-11-27 (Brasília), answer "Ok para tudo". Later: 0.3.
+- 4.11 and 4.19 moved into Phase 2 as 2.9 and 2.10 (user, 2026-11-27).
 
 **CI (Phase 1)**
 - PRODUCTION_REF set to ed520ad6 (2026-11-27). Production's `deploy/docker-compose.override.yml` is not in the repository: the user sends its content (secrets redacted).
 - Optional: a schema-only pg_dump of production would let the migration gate catch drift between production and its migrations.
-- Every push runs the full suites, including docs-only pushes, and build/first-round and main pushed with the same commit run twice. Add `paths-ignore: docs/**` and/or group runs by commit?
+- CI once per commit, docs-only pushes ignored: decided 2026-11-27 (tracker 1.6), DevOps building it.
 - The user handles: Actions "Workflow permissions" read-only, allowed actions, Dependabot. EasyPanel auto-deploy stays OFF.
 
 **Funrural (ADR 0028)**
