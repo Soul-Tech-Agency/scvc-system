@@ -1,6 +1,6 @@
 # ADR 0028: Withholding competence by NF (Funrural)
 
-**Status:** **accepted** (2026-11-25; the user's answers F-1..F-10 are in Delta 5), with **Deltas 1 to 5** (2026-11-25, end of this file), which answer the reviews of dad5944d, 36f78afb, 07791b59 and 48c28259; Delta 5 records the user's answers. The later text wins: each delta over the ones before it, and all of them over D1–D11. The "pago a mais" model is option (a) of Delta 1 §3 (user F-7); option (b) is rejected. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
+**Status:** **accepted** (2026-11-25; the user's answers F-1..F-10 are in Delta 5), with **Deltas 1 to 5** (2026-11-25, end of this file), **Delta 6** (user decision L-2, 2026-11-26) and **Delta 7** (QA [Security] H-1, 2026-11-27), which answer the reviews of dad5944d, 36f78afb, 07791b59 and 48c28259; Delta 5 records the user's answers. The later text wins: each delta over the ones before it, and all of them over D1–D11. The "pago a mais" model is option (a) of Delta 1 §3 (user F-7); option (b) is rejected. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
 
 **Sources:** only what survived.
 - `docs/delivery/decisions.md`: the user's spec (2026-11-18 ~14:10), his decision (~15:20), and two team decisions that still wait for his confirmation (2026-11-19 ~04:35 and ~07:20).
@@ -19,7 +19,7 @@
 - Today a purchase's withheld amounts go to the `MonthlyWithholding` of the month of `purchased_on`. Nothing stores the month: it is computed again from `purchased_on` wherever it is needed:
   - `application/usecases/withholding.rs`: `changed`, `cancel` and `month_changes` take `purchased_on`.
   - `infra/database/purchase_withholding_repository.rs`: the list joins `m.month = date_trunc('month', p.purchased_on)`.
-  - The `withholding_month_settled` message and the export `retencoes_das_compras.csv` also use it.
+  - The `withholding_month_settled` message and the export `retencoes_das_compras.csv` also use it. *(This line describes the state before this ADR. D3 and Delta 1 win: they say what these use now.)*
 - The accountant declares the Funrural by the month the producer's NF was issued. The months don't match the DARF.
 - How an NF reaches a purchase today:
   - **fiscal:** a received invoice is linked to the purchase through `fiscal.invoice_operations` (`operation = 'purchase'`). Finance sees it in its projection `finance.fiscal_notes` (`operation`, `operation_id`, `title_id`, `status`), fed by `FiscalNoteChanged`. **Neither the projection nor the event carries `issued_on`.** It is `NOT NULL` in `fiscal.invoices`.
@@ -428,7 +428,7 @@ Rules both options share:
   4. **Inflows into `M` from other moves are not counted for `M`'s leaving guard.** This is conservative, and it makes one pass enough.
   5. A held purchase gives up its entry too. That only lowers a target's total, which the guards never use.
   6. **With `force`:** every leaving and entering move is admitted.
-  7. **Emptying:** after the pass, a month with `S > 0` and final `W` = 0 (inflows included) marks its leaving items `emptying_settled_month`. With `force`, the apply answers 422 `withholding_month_emptied` (spec AC-18).
+  7. **Emptying:** after the pass, a month with `S > 0` and final `W` = 0 (inflows included) marks its leaving items `emptying_settled_month`. *(Superseded by Delta 6: the guard is now "net ≤ 0 or below `S`", in every mode.)* With `force`, the apply answers 422 `withholding_month_emptied` (spec AC-18).
 - **The outcome enum** in the fragment: `move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `pending_cleared`, `competence_only`, `issue_date_unknown`.
 
 ### 5. Sources, plausibility, the replay [M-1, L-1, L-2, CR-13, CR-15, DB-5, I-2]
@@ -844,3 +844,30 @@ The user's answers (`docs/delivery/decisions.md`, 2026-11-25, "Funrural withhold
 | **F-10** | The text for `held_installments` is approved: "As parcelas da conta de {mm/aaaa} não permitem mover sem ajuste. Acerte as parcelas e simule de novo." |
 
 No question remains open.
+
+## Delta 6 (2026-11-26 America/Sao_Paulo): user decision L-2
+
+The user's decision L-2 (`docs/delivery/decisions.md`). It wins over every earlier text where they differ. Implemented on `agent/whf1` @ c3a68408.
+
+1. A month is judged by its **net withholding**, `W` = withheld + reverted, after every admitted move into and out of it.
+2. In every mode (live, replay, recompute, forced), a move never leaves a paid month (`S > 0`) with a net at 0 or below `S`. The leavers of such a month are held, forced or not, and the rest of the plan applies (F-8). The reason is `emptying_settled_month` when the net would be ≤ 0, else `held_leaving_settled`. Holding repeats until no paid month breaks the rule. No new outcome or pending reason.
+3. Forced mode still makes:
+   - moves into paid months (`forced_move`);
+   - moves out of a paid month that its last installment can't take (`force_shrink`, or `held_installments`);
+   - moves out of a paid month whose net stays at or above `S` thanks to inflows in the same plan.
+4. This replaces the part of Delta 5 F-7 (option (a)) that let a forced move leave a month below what was paid. "Pago a mais" can no longer come from a competence move. `P = max(W, S)` and `overpaid_after` stay; `overpaid_after` is 0 after any move.
+5. **L-1:** a read-only check, `backend/crates/finance/docs/queries/l1-payable-vs-withheld.sql`, lists the months whose live payable differs from `max(W, S)`, for the user to run before release. `apply_months` still resets a touched month to `max(W, S)`.
+
+Superseded by this delta: D4 "Forced (owner route only)" where it lets the withheld total drop below the payable, and the reference flow's "R$ 197,21 overpaid" as a result of a move; Delta 1 §4 step 6 ("every leaving and entering move is admitted") for leaving moves; Delta 1 §4 step 7 (see the note there).
+
+## Delta 7 (2026-11-27): purchases with a Reverted withholding keep their month (QA [Security] H-1)
+
+From QA [Security]'s finding H-1 (2026-11-27). Implemented on `agent/whf1` @ 0e533193.
+
+- A purchase with **any** `Reverted` withholding keeps its competence month in every mode (live, replay, recompute, forced). Reverted amounts stay in the month's withheld total, so moving the purchase would move tax already paid between months.
+- The planner neither writes nor reports anything for such a purchase: its plan item outcome is null, even when the resolved month differs from the stored one. No competence, source or pending is written.
+- The `competence_only` rule for canceled purchases (Delta 1 §4, CR-4) now covers only canceled purchases with **no** `Reverted` row.
+
+## Open questions (2026-11-27)
+
+- **AC-20 vs Delta 6 (not decided; the user is asked).** Spec AC-20 (the reference flow: 09/2026 left with R$ 197,21 "pago a mais" after the forced apply) conflicts with Delta 6, under which a competence move can no longer leave a paid month below what was paid. Until the user answers, neither the spec nor this ADR changes AC-20's figures.
