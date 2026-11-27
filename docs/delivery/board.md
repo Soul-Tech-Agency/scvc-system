@@ -4,7 +4,7 @@ Current state only. Finished slices leave this board once they appear in a [deli
 
 Status: specified · in progress · implemented · QA verified · reviewed · integrated · deployed · business accepted.
 
-Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-11-26). Wave integration branch: `port/cameras-service-contracts` (on `build/first-round`; nothing deployed). Sessions restarted empty at 2026-11-26 00:10 and again ~11:52; work stopped at 05:24. From 12:50 the Maestri bridge is down, so the streams run as the Maestro's subagents (account 1) in the same worktrees.
+Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-11-26). Wave integration branch: `port/cameras-service-contracts` (on `build/first-round`; nothing deployed). Sessions restarted empty at 2026-11-26 00:10 and again ~11:52; work stopped at 05:24. From 12:50 the Maestri bridge is down, so the streams run as the Maestro's subagents (account 1) in the same worktrees. The session dropped again ~00:50 on 2026-11-27; resumed 01:45 with fresh subagents: #84 S1-A (c84a, finishing uncommitted work), FunRural delta (whf1), #85 S1-A QA re-check and Code Reviewer re-check of S1-A/S1-G, PO module rules (agent/po-rules), PO archived-questions comparison (read-only), designer #80/#81 (ux80, ux81) and #87 (ux87).
 
 | Slice | Owner | Status | Revision | Blockers | Next step |
 |---|---|---|---|---|---|
@@ -24,10 +24,8 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 
 ## Open with the user
 
-- GitHub: set `main` as default branch with force-push protection.
-- #87: approve spec v5 and ADR 0035 rev 7.
-- #88 (staff termination access): Q-1, Q-2.
-- Approve ADR 0029 and ADR 0030.
-- Staff termination does not remove access (pre-existing gap): backlog priority?
-- Production check: no `upload`/`dashboard` schema ever deployed.
-- Older open items (rules review B1–B4, D; accountant C1–C7; FunRural Q1–Q15; tax calculator T1–T9) stay as recorded in their specs.
+- Production: the user runs `\dn` and pastes the output (no `upload`/`dashboard` schema expected). No production access for agents.
+- Payroll revenue codes and 13th advance code; fiscal per-profile tax values: waiting on the accountant.
+- Fiscal proposals (sale a fixar note, vehicle UF): PO preparing (agent/po-rules).
+- Scale-app facts from the scale computer: the user collects them.
+- GitHub: `main` is the default branch; branch protection is unavailable on the plan (HTTP 403), so S1-G I1 (CODEOWNERS, required checks) is dropped.
