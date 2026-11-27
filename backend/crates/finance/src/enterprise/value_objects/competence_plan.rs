@@ -1492,4 +1492,62 @@ mod tests {
         assert_eq!(figures(&plan, tax, oct()).withheld_after, 500);
         assert!(plan.months.iter().all(|figures| figures.delta == 0));
     }
+
+    #[test]
+    fn a_single_purchase_that_would_empty_a_paid_month_is_emptying_in_every_mode() {
+        let tax = Uuid::now_v7();
+        for mode in EVERY_MODE {
+            let plan = plan(
+                &[purchase(tax, "2026-09-10", 300, to(oct()))],
+                &[month(tax, sep(), 300, 300)],
+                mode,
+            );
+
+            assert_eq!(
+                outcomes(&plan),
+                [Some(Outcome::EmptyingSettledMonth)],
+                "{mode:?}"
+            );
+            assert_eq!(figures(&plan, tax, sep()).withheld_after, 300);
+            assert_eq!(figures(&plan, tax, oct()).withheld_after, 0);
+        }
+    }
+
+    #[test]
+    fn an_unpaid_month_is_never_held_leaving_settled_and_its_leavers_move_when_the_installments_take_them()
+     {
+        let tax = Uuid::now_v7();
+        let purchases = [
+            purchase(tax, "2026-09-10", 200, to(oct())),
+            purchase(tax, "2026-09-11", 300, to(oct())),
+        ];
+        for mode in EVERY_MODE {
+            let plan = plan(&purchases, &[month(tax, sep(), 1_000, 0)], mode);
+
+            assert_eq!(outcomes(&plan), [Some(Outcome::Move); 2], "{mode:?}");
+            assert_eq!(figures(&plan, tax, sep()).withheld_after, 500);
+        }
+    }
+
+    #[test]
+    fn a_forced_held_installments_hold_removing_an_inflow_holds_the_leavers_of_the_month_it_was_entering()
+     {
+        let tax = Uuid::now_v7();
+        let november = date("2026-11-01");
+        let inflow = purchase(tax, "2026-09-10", 500, to(oct()));
+        let leaver = purchase(tax, "2026-10-10", 300, to(november));
+        let (inflow_id, leaver_id) = (inflow.id, leaver.id);
+        let plan = plan(
+            &[inflow, leaver],
+            &[two_installments_half_paid(tax), month(tax, oct(), 500, 500)],
+            PlanMode::Recompute { force: true },
+        );
+
+        let by_id = outcome_by_id(&plan);
+        assert_eq!(by_id[&inflow_id], Some(Outcome::HeldInstallments));
+        assert_eq!(by_id[&leaver_id], Some(Outcome::HeldLeavingSettled));
+        assert!(plan.months.iter().all(|figures| figures.delta == 0));
+        assert_eq!(figures(&plan, tax, oct()).withheld_after, 500);
+        assert_eq!(figures(&plan, tax, sep()).withheld_after, 1_000);
+    }
 }
