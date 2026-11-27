@@ -50,7 +50,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | Code | Status | Message | When |
 |---|---|---|---|
 | `partner_document_in_use` | 409 | Já existe um parceiro com este CPF ou CNPJ nesta companhia. | partner `register` or `update` with the document of another partner of the company, not removed |
-| `partner_has_open_items` | 422 | Não é possível excluir este parceiro de vez: ele ainda tem {saldo de grãos / conta em aberto / contrato em aberto}. Resolva antes de excluir. (PO wording, open to the user's veto) | partner `purge` while one of the blocks of the purge holds (#95, not built); the list names every block that holds |
+| `partner_has_open_items` | 422 | Não é possível excluir este parceiro de vez: ele ainda tem {saldo de grãos / conta em aberto / contrato em aberto}. Resolva antes de excluir. (approved by the user 2026-11-27, Phase 0 review, V-PURGE) | partner `purge` while one of the blocks of the purge holds (#95, not built); the list names every block that holds |
 
 The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
 

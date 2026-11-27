@@ -60,7 +60,20 @@ A grain merchant's feature on the screens: see `docs/company-kinds.md`.
 
 A producer taking his own grain out of the warehouse. He pays only the drying and cleaning fee.
 
-> **To change (user, 2026-11-27, not built, backlog #98):** the fee becomes variable by grain condition: a table per company and safra by moisture and impurity ranges (versioned, never retroactive, edited with its own permission); the rate is locked at each receipt from the measured moisture and impurity (a per-ticket override needs its own permission and a reason, audited), and the withdrawal is charged with the rates locked at receipt. Grain sold to the cerealista pays no fee. It replaces the hand-edited `fee_per_sack` below and the single `drying_cleaning_fee_per_sack`. Spec and open questions: `docs/product/features/drying-cleaning-fee-table.md` (at the repository root). Until built, the rules below stay.
+> **To change (user, 2026-11-27, not built, backlog #98):** the fee becomes variable by grain condition: a table per company and safra by moisture and impurity ranges (versioned, never retroactive, edited with its own permission); the rate is locked at each receipt from the measured moisture and impurity (a per-ticket override needs its own permission and a reason, audited), and the withdrawal is charged with the rates locked at receipt. Grain sold to the cerealista pays no fee. It replaces the hand-edited `fee_per_sack` below and the single `drying_cleaning_fee_per_sack`. Spec: `docs/product/features/drying-cleaning-fee-table.md` (at the repository root). Until built, the rules below stay.
+>
+> **The fee table's details (user, 2026-11-27, Phase 0 review, Q-F1 to Q-F7):**
+>
+> | Item | Rule |
+> |---|---|
+> | Shape (Q-F1 (b)) | two scales summed: a drying rate per saca by moisture range plus a cleaning rate per saca by impurity range; a receipt's rate = its drying rate + its cleaning rate (rejected: one grid of moisture × impurity) |
+> | No measured value (Q-F2 (b)) | a receipt whose ticket brought no measured value gets no rate: it waits as "sem taxa definida" until a member with `drying_fee_override:update` sets it (rejected: the lowest range's rate) |
+> | Receipts a withdrawal or sale consumes (Q-F3 (a)) | the oldest receipts first within each safra (FIFO by receipt; the safras' order is the outbound FIFO by safra, `crates/inventory/docs/tickets-and-purchases.md`); a sale to the cerealista consumes receipts the same way, so they are never charged later (rejected: the average rate of the remaining receipts) |
+> | Grain without a receipt rate (Q-F4) | sacas withdrawn beyond the producer's receipts (a negative balance, sold to him at the lousa plus the markup) pay no fee; grain received before the table existed is charged at the company's current `drying_cleaning_fee_per_sack` |
+> | Service contracts (#84, Q-F5) | a ticket linked to a service contract is billed only by its statement (medição), never by the table; a contract with "Isenta taxa de retirada" keeps the withdrawal fee at 0, as today |
+> | A safra without a table (Q-F6 (a)) | its receipts wait as "sem taxa definida" (as Q-F2), and the table screen warns when a safra in progress has no table (rejected: the previous safra's table) |
+> | Withdrawals already registered (Q-F7) | keep their fee and receivable; the table applies from its first version on |
+> | Permissions | `drying_fee_table:update` (edit the table) and `drying_fee_override:update` (a receipt's rate, with a mandatory reason, audited); code names approved 2026-11-27 |
 
 | Field | Type | Rules |
 |---|---|---|

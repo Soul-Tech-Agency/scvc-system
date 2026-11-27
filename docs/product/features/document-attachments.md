@@ -142,7 +142,7 @@ None open. Q-1..Q-6 of the earlier version were **answered by the user on 2026-1
 - **AC-47 (was Q-5, "Sem nota fiscal").** The indicator is derived from **all sources**: an NF-e issued by the system, an imported note linked to the account, or an attachment of type Nota fiscal. Amends AC-19. Rejected: attachments only.
 - **AC-48 (was Q-6, who sees documents, and the payroll exception).** Whoever can see the account or settlement sees its documents, **except** accounts of the **payroll category** (guides, payslips): their documents, receipts and fields follow the **"Folha" permission** of [payroll](payroll.md), so individual salaries are not exposed through attachments; the owner always sees. Without Folha such documents are hidden from the account screen, the list filters and counts, the export of non-owners, and the assistant's metadata (AC-29); the account itself stays visible as any payable. Amends AC-26 (viewing). Rejected: only who can attach.
 
-## Product decisions from the design review (PO defaults, 2026-11-05)
+## Product decisions from the design review (PO defaults, 2026-11-05; confirmed by the user, decisions D:322 with the indicators condition and D:327, as recorded in the Phase 0 review, row P-063)
 
 Raised by the Product Designer (`inbox/reports/design-attachments.md`); decided by the PO as defaults, none contradicts a user decision. Flagged for the user at the end.
 
@@ -155,7 +155,7 @@ Raised by the Product Designer (`inbox/reports/design-attachments.md`); decided 
 - **AC-55 (company deletion, ADR 0016 D-2 and Amendment 1).** The retained documents leave with the full export; the company stays blocked until the .zip is downloaded and the download is recorded, and only then are the documents purged ([company-data-export](company-data-export.md) AC-17 to AC-21). Refines AC-33.
 - **AC-56 (barter, ADR 0016 D-1).** A settlement that is a barter compensation does not count as "sem comprovante"; the compensated account shows the link to the barter record as its proof.
 
-**Need the user (flagged):** only AC-51 (silent vs a visible "restricted" line for payroll documents) touches what the user decided on privacy (Q-6: payroll documents follow Folha); the PO default is silent. AC-49, AC-50, AC-52, AC-53 are low-risk and stay with the PO unless the user objects.
+**Was flagged for the user:** AC-51 (silent vs a visible "restricted" line for payroll documents); the user confirmed the defaults (D:322, with the indicators condition, and D:327; recorded as confirmed in the Phase 0 review of 2026-11-27, row P-063).
 
 ## Stock rule (user, 2026-11-05)
 

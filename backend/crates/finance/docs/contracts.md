@@ -87,7 +87,7 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | `margin_partial` | Parcial | true while a side's price isn't known for all of the linked quantity |
 
 - A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
-- The margin is gross: no freight, drying, taxes, commissions, or the cost of the payment terms. The screens label it "Margem bruta" (user, 2026-11-27), with the help text "Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento." (PO wording, open to the user's veto). The margin after the brokers' commissions is shown beside it (see The margin after the commission in `docs/brokerage.md`).
+- The margin is gross: no freight, drying, taxes, commissions, or the cost of the payment terms. The screens label it "Margem bruta" (user, 2026-11-27), with the help text "Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento." (approved by the user 2026-11-27, Phase 0 review, V-MARGIN). The margin after the brokers' commissions is shown beside it (see The margin after the commission in `docs/brokerage.md`).
 - A `margin_total` too large to compute in a 64-bit integer of cents (only with absurd quantities, around 10^17 grams or more) is `null`, with `margin_per_sack` still shown; the quantities themselves are never refused for it.
 
 ### Value objects
@@ -127,7 +127,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 
 **Technical design** (accepted in `docs/adr/0003-barter-offset.md` at the repository root, with the bodies; slice 1 built, the short closing not):
 
-- The contract carries `barter_purchase_ids` (empty: no barter), set by `register` and `update` with `barter: { input_purchase_ids }` (`null` clears it), with the contract's own permission; the purchases must be of the company and not canceled (`NotFound` otherwise). At most 50 input purchases per contract (`DomainError::Invalid` with field `barter`, "A troca aceita no máximo 50 compras de insumo."; provisional, 2026-10-27); their total is summed without overflow ("Quantidade ou preço grande demais." past the cents range).
+- The contract carries `barter_purchase_ids` (empty: no barter), set by `register` and `update` with `barter: { input_purchase_ids }` (`null` clears it), with the contract's own permission; the purchases must be of the company and not canceled (`NotFound` otherwise). At most 50 input purchases per contract (`DomainError::Invalid` with field `barter`, "A troca aceita no máximo 50 compras de insumo."; decided by the user 2026-11-27, Phase 0 review, P-041); their total is summed without overflow ("Quantidade ou preço grande demais." past the cents range).
 - **One hook:** wherever a sale's own receivable is generated under a contract with a barter part (today only a `sale update` that sets the contract: a delivery in `ApplyMovementUseCase` is priced at the lousa, never by a contract), the offset is planned and saved in the same `Changes`, so the receivable is never saved without it. It runs with that usecase's actor and records `finance.offset.register` (subject: the buyer). No event.
 - **Reversal:** the `Reversal` of the sale's movement reverses its offsets first (sale `cancel` takes only a pending sale, which has no receivable), in the same transaction; then the existing rule decides `Canceled` or `Reverted` from the settlements left. Any other change to a title with an offset meets `title_has_settlements`, as with a payment.
 - **Answer:** `barter` (`null` without one): `input_purchases` (`id`, `purchased_on`, `invoice_number`, `total`, `payable_open_amount`), `value`, `quantity` (grams: sacas to 2 places × 60 000), `offset_value`, `remaining_value`, `remaining_quantity`. `GET /input-purchases` takes `in_barter` and answers `barter_contract_id`.
@@ -136,8 +136,8 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 |---|---|---|---|
 | `barter_supplier_not_buyer` | 422 | A troca só paga insumos comprados do próprio comprador do contrato. | a barter part with an input purchase of another supplier |
 | `barter_purchase_linked` | 422 | Esta compra de insumos já está em outro contrato de troca. | an input purchase already in another contract's barter part |
-| `invalid` (field `barter`) | 422 | A troca só vale para contrato de venda. (provisional, 2026-10-27) | a barter part on a purchase contract |
-| `invalid` (field `barter`) | 422 | A troca aceita no máximo 50 compras de insumo. (provisional, 2026-10-27) | a barter part with more than 50 input purchases |
+| `invalid` (field `barter`) | 422 | A troca só vale para contrato de venda. (decided by the user 2026-11-27, Phase 0 review, P-038) | a barter part on a purchase contract |
+| `invalid` (field `barter`) | 422 | A troca aceita no máximo 50 compras de insumo. (decided by the user 2026-11-27, Phase 0 review, P-041) | a barter part with more than 50 input purchases |
 
 ## Usecases
 

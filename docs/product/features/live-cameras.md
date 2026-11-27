@@ -50,7 +50,7 @@ Each slice starts only after the previous one is accepted by the user.
 
 ## Acceptance criteria
 
-Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts and the user approves them. Each AC points to the decision that holds its rule ([Decisions](#decisions)).
+Texts in pt-BR: the `ux-ui-designer` writes the screens' texts and the user approves them; the texts written here were provisional and were decided by the user 2026-11-27 (Phase 0 review, P-118). Each AC points to the decision that holds its rule ([Decisions](#decisions)).
 
 ### Slice 1: register, key, media authorization (US-1, US-2, US-3)
 
@@ -109,13 +109,13 @@ Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts a
 
 ### Slice 3: offline alerts (US-7)
 
-- **AC-26** Each camera has a responsible: a member of the company with `camera:read`; with none (or one who left or lost the permission), the alert goes to the company's owners (B8). Given a camera with no publish for more than N minutes (default 10, from 5 to 120, per camera; B10) during its expected hours (always, by default, or one optional daily window per camera in Brasília time; B9), then one alert goes to the responsible **by WhatsApp** (B8): provisional text "Câmera {camera_name} ({company_name}) está offline desde {HH:mm}. Confira a energia e o Wi-Fi no local." `monitoring` detects and publishes an event; `notification` only sends, as with the scale's alerts (A8).
+- **AC-26** Each camera has a responsible: a member of the company with `camera:read`; with none (or one who left or lost the permission), the alert goes to the company's owners (B8). Given a camera with no publish for more than N minutes (default 10, from 5 to 120, per camera; B10) during its expected hours (always, by default, or one optional daily window per camera in Brasília time; B9), then one alert goes to the responsible **by WhatsApp** (B8): text (decided by the user 2026-11-27, Phase 0 review, P-118) "Câmera {camera_name} ({company_name}) está offline desde {HH:mm}. Confira a energia e o Wi-Fi no local." `monitoring` detects and publishes an event; `notification` only sends, as with the scale's alerts (A8).
 - **AC-27** Given the same outage goes on, then no second alert is sent (one per outage). Given the camera comes back, then one recovery message: "Câmera {camera_name} ({company_name}) voltou a funcionar às {HH:mm}, depois de {duration} offline." A drop shorter than N minutes sends nothing.
 - **AC-28** In the app, the outage shows on the grid's status badge; there is no in-app notification center (A8).
 
 ## Field setup checklist
 
-For the operator in the field; shown on screen after registering a camera (AC-2) and kept in the docs. Texts in pt-BR, provisional; the codec line follows the field test (Q7):
+For the operator in the field; shown on screen after registering a camera (AC-2) and kept in the docs. Texts in pt-BR, decided by the user 2026-11-27 (Phase 0 review, P-118); the codec line follows the field test (Q7):
 
 1. Ligue a câmera perto do roteador Starlink e conecte-a ao Wi-Fi (app Intelbras SIM Next, ou IP Utility e o painel web da câmera). Crie uma senha forte de administrador e atualize o firmware.
 2. Vídeo:

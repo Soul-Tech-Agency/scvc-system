@@ -15,7 +15,7 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | company_id | `Uuid` | |
 | planting_id | `Uuid` | a plantio of the company, not removed, whose talhão isn't removed (`field_removed`); cannot change |
 | harvested_on | `NaiveDate` | required; not in the future (Brasília's today) |
-| net_grams | `i64` | the peso líquido, greater than 0 and at most 100.000 kg (100 t, 100.000.000 g); above it, `invalid` on the weight |
+| net_grams | `i64` | the peso líquido, greater than 0 and at most 100.000 kg (100 t, 100.000.000 g); above it, `invalid` on the weight. **To change (user, 2026-11-27, Phase 0 review, row P-085 answered NO; not built, backlog #117):** a load above 60 t requires an explicit confirmation (a per-load sanity limit); the rejected provisional rule (Maestro, 2026-10-27: no weight cap per load until the user decides one) no longer stands. Whether the 100 t ceiling stays above the confirmation, and whether scale tickets get the same limit, are for the spec to follow |
 | final_grams | `i64` | the peso final, after the discounts; greater than 0 and at most `net_grams` |
 | destination_id | `Option<Uuid>` | where the grain went (the cerealista): a partner of the company (`PartnerDirectory`) |
 | ticket_code | `Option<String>` | the ticket's code at the destination, as typed |

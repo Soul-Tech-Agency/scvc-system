@@ -106,4 +106,4 @@ A ticket's `register` record has no subjects when its participants are linked to
 
 ## Pending (do not implement until defined)
 
-1. **Alert for tickets refused by the stock (#101):** decided that it exists, by WhatsApp, except the sobra técnica (see Stock in `docs/stock.md`). Open, with the PO's proposal: who gets it (proposal: the scale's responsible, else the owners, as the awaiting-link alert), when (proposal: at once, grouped per scale under the same night and ceiling rules), and the text (proposal: "Ticket {código} da balança {balança} foi recusado pelo estoque: {motivo}. Confira em {link}.", with `{motivo}` in pt-BR per code: "produto não encontrado", "produto sem unidade em kg", "produtor não encontrado", "safra não encontrada", "saldo insuficiente", "quantidade inválida").
+None.

@@ -81,7 +81,7 @@ service_contract:create  service_contract:read  service_contract:update  service
 service_statement:create  service_statement:read  service_statement:delete
 ```
 
-Decided, not built (code names proposed by the PO): `price:negotiate` ("Negociar preço", #97, user directive 2026-11-26: a price above or below the lousa on purchases, fixações, and harvest closings; it replaces the two permissions proposed on 2026-11-27), `drying_fee_table:update` and `drying_fee_override:update` (#98). See `docs/stock-and-pricing.md` and `docs/product/features/drying-cleaning-fee-table.md`.
+Decided, not built (code names approved by the user 2026-11-27, Phase 0 review): `price:negotiate` ("Negociar preço", #97, user directive 2026-11-26: a price above or below the lousa on purchases, purchase-contract fixações, and harvest closings; it replaces the two permissions proposed on 2026-11-27), `drying_fee_table:update` and `drying_fee_override:update` (#98). See `docs/stock-and-pricing.md` and `docs/product/features/drying-cleaning-fee-table.md`.
 
 `service_*` and `contract:*` grant nothing on each other's contracts; `service_statement:delete` is a statement's reverse (see `docs/service-contracts.md`).
 
@@ -122,4 +122,3 @@ Decided by the user on 2026-11-27:
 
 1. **When the Funrural is not withheld (accountant item A1, 2026-11-27, open):** today the withholding is turned on or off by hand per producer (a producer "na folha" has nothing of the 1.63% withheld; see `docs/withholdings.md`). The accountant confirms: whether a producer who opted for payroll still has the SENAR withheld by the buyer; whether a legal-entity producer (CNPJ) never has withholding; and other cases (court order, export). PO recommendation if the SENAR stays due: register "SENAR" as a second tax in the existing registry, with no new work. Nothing changes until the answer.
 2. **PIS/COFINS on service revenue (accountant item A4, 2026-11-27, open):** under Lucro Real, the PIS/COFINS on the cleaning and drying revenue of service contracts (#84) and of the drying fee charged at withdrawal; asked with the NFS-e (fiscal Pending 5). Service contracts record the revenue only, with no tax (S18), until the answer.
-3. **The edges of "a price different from the lousa" (#97, open with the user):** the rule is decided (see A price different from the lousa in `docs/stock-and-pricing.md`). Open: (a) on the fixação of a purchase contract a fixar, whether the prefilled price is the lousa plus the contract's agreed `premium` (PO recommendation: yes, the premium was agreed in the contract, so only a price different from lousa + premium needs "Negociar preço"); (b) whether the rule touches a sale contract's fixação, whose price is the buyer's (PO recommendation: no, it has no lousa to follow).

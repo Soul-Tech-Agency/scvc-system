@@ -23,7 +23,7 @@ A talhão: a plot of the farm.
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | property_id | `Option<Uuid>` | a propriedade of the company, not removed; `None` = no propriedade |
-| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one); case-sensitive |
+| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one); case-sensitive today. **To change (user, 2026-11-27, Phase 0 review, row P-077 answered NO; not built, backlog #115):** unique case-insensitively ("Talhão A" = "talhão a"); the rejected provisional rule (night mode, 2026-10-25: case-sensitive names) no longer stands; existing duplicates in production need a read-only check before the unique index |
 | area_m2 | `i64` | required; greater than 0; the area in square meters (see Area) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |

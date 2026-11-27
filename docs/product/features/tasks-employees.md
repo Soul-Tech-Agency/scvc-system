@@ -31,9 +31,9 @@ Clarified with the user (relayed by the Maestro, 2026-11-07):
 | Telling the employee | not now (#35 Pending 2 stands: revisit after a month of use) | [confirmed] Q-3 (a) |
 | Assistant connections with read-only access ("somente consultar") | the employee privacy rule stands: the task shows, the employee shows as "funcionário (oculto)" with no id or name, in the summary too; full access sees the name | [confirmed] Q-5 (a) |
 | How a responsible is identified | [ADR 0021](../../adr/0021-tasks-employee-responsibles.md) Decision 1 | [confirmed] ADR accepted |
-| What the picker shows of an employee | the name only, marked "sem acesso", to whoever may pick responsibles; no CPF, phone or function | PO default [proposal], like `GET /member-names` (T1) |
-| An employee who later gets a login | the same person: his tasks and runs follow him into Minhas tarefas and Hoje, without duplicates | PO default [proposal] |
-| "Quem pediu" | stays a member (whoever registers, by default) | PO default [proposal] |
+| What the picker shows of an employee | the name only, marked "sem acesso", to whoever may pick responsibles; no CPF, phone or function | [confirmed] decided by the user 2026-11-27, Phase 0 review, P-105 (was a PO default), like `GET /member-names` (T1) |
+| An employee who later gets a login | the same person: his tasks and runs follow him into Minhas tarefas and Hoje, without duplicates | [confirmed] decided by the user 2026-11-27, Phase 0 review, P-105 |
+| "Quem pediu" | stays a member (whoever registers, by default) | [confirmed] decided by the user 2026-11-27, Phase 0 review, P-105 |
 
 ## Slices
 
@@ -53,7 +53,7 @@ Today is 07/11/2026 in the examples. The cerealista has the members Ana (`task:c
 
 ### Slice 1: employees without login as task responsibles
 
-- **AC-2. The picker.** Given Ana registering "Limpar a lagoa", when she opens "Responsáveis", then she sees in one list the members (by name) and the **current** employees without login (by name, with the mark "sem acesso"), searchable by name; she picks João, Pedro and Luiz, and the task saves with the three. An employee with a login shows once, as the member. No CPF, phone, function or other employee data reaches the screen, and Ana needs no `member:read` or `employee:read` [proposal, PO default].
+- **AC-2. The picker.** Given Ana registering "Limpar a lagoa", when she opens "Responsáveis", then she sees in one list the members (by name) and the **current** employees without login (by name, with the mark "sem acesso"), searchable by name; she picks João, Pedro and Luiz, and the task saves with the three. An employee with a login shows once, as the member. No CPF, phone, function or other employee data reaches the screen, and Ana needs no `member:read` or `employee:read` [confirmed, user 2026-11-27, Phase 0 review, P-105].
 - **AC-3. Who is current.** Only employees who are current in `staff` (admitted on or before today, not terminated before today, not removed) can be picked. A terminated or removed employee is refused: "Escolha um membro ou um funcionário atual da companhia." (replaces #35 AC-2's "Escolha um membro da companhia.").
 - **AC-4. The task shows them.** The task, the lists and the filter "Responsável" show members and employees alike, by name; an employee without login has the mark "sem acesso".
 - **AC-5. Moving the status [confirmed, Q-1 (a)].** For a task whose responsibles are João, Pedro and Luiz: João moves it as today (AC-7); Pedro and Luiz cannot, since they have no login; Ana (`task:update`) or the owner moves it for them. A task whose only responsibles have no login is moved only by the owner or `task:update`. Nothing else changes in #35 AC-7.
