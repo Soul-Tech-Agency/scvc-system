@@ -47,6 +47,10 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - L-1: the read-only query (agent/whf1 bfccfe82) is under review by Code Reviewer and QA [Security] before it is handed to the user.
 - AC-20 before/after (the R$ 197,21 case under L-2): being produced, then shown to the user.
 
+**#89 (Phase 2, parked at agent/b89 a630b6c3)**
+- The two logged-in endpoints keep different answers for "contact mismatch / no code" and "wrong code (attempt counted)": this only concerns the caller's own pending code. Acceptable?
+- A possible account-existence leak may sit in party's contact-change request (the new contact's uniqueness check), outside #89. Add a Phase 2 item to analyse it?
+
 **Production and external**
 - No production access for agents. (`\dn` answered 2026-11-27: 17 schemas, no upload/dashboard/monitoring; see decisions.md.)
 - Accountant: A1–A5 (Funrural SENAR/CNPJ cases, warehouse notes, inter-company transfer note, NFS-e, sale a fixar note); payroll revenue codes and 13th advance code; fiscal per-profile tax values.
