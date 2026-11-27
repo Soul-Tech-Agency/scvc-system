@@ -71,6 +71,7 @@ pub struct PlanPurchase {
     pub producer_id: Uuid,
     pub purchased_on: NaiveDate,
     pub canceled: bool,
+    pub reverted: bool,
     pub stored: Competence,
     pub resolved: Resolved,
     pub counted: Vec<(Uuid, i64)>,
@@ -164,6 +165,9 @@ fn initial(purchase: &PlanPurchase, mode: PlanMode) -> (Option<Outcome>, Option<
         let differs = stored.source() != resolution.source
             || stored.warnings() != resolution.warnings.as_slice();
         return (None, differs.then_some(refreshed), false);
+    }
+    if purchase.reverted {
+        return (None, None, false);
     }
     if purchase.canceled || purchase.counted.is_empty() {
         return (Some(Outcome::CompetenceOnly), Some(refreshed), false);
@@ -503,6 +507,7 @@ mod tests {
             producer_id: Uuid::now_v7(),
             purchased_on: date(day),
             canceled: false,
+            reverted: false,
             stored: Competence::of_purchase(date(day)),
             resolved,
             counted: vec![(tax, amount)],
@@ -728,6 +733,27 @@ mod tests {
             let after = item.after.as_ref().unwrap();
             after.month() == oct() && after.pending().is_none()
         }));
+    }
+
+    #[test]
+    fn a_purchase_with_a_reverted_withholding_keeps_its_month_in_every_mode() {
+        let tax = Uuid::now_v7();
+        for mode in [
+            PlanMode::Live,
+            PlanMode::Replay,
+            PlanMode::Recompute { force: false },
+            PlanMode::Recompute { force: true },
+        ] {
+            let mut reverted = purchase(tax, "2026-09-10", 0, to(oct()));
+            reverted.canceled = true;
+            reverted.reverted = true;
+            reverted.counted.clear();
+
+            let plan = plan(&[reverted], &[month(tax, sep(), 300, 300)], mode);
+
+            assert_eq!(outcomes(&plan), [None]);
+            assert!(plan.changed().next().is_none());
+        }
     }
 
     #[test]

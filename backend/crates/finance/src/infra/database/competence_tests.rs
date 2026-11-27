@@ -19,10 +19,13 @@ use crate::application::usecases::document::fields::{
 };
 use crate::application::usecases::document::fiscal_note::ProjectFiscalNoteUseCase;
 use crate::application::usecases::document::link::UnlinkDocumentUseCase;
-use crate::application::usecases::fixtures::{date, moment, sacks};
+use crate::application::usecases::fixtures::{date, inbox, moment, sacks};
 use crate::application::usecases::purchase::SpotPriceInput;
 use crate::application::usecases::purchase::register::{
     RegisterPurchaseRequest, RegisterPurchaseUseCase,
+};
+use crate::application::usecases::purchase::reject::{
+    RejectPurchaseRequest, RejectPurchaseUseCase,
 };
 use crate::application::usecases::withholding_competence::refresh::RefreshCompetenceUseCase;
 use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
@@ -622,6 +625,76 @@ async fn a_forced_apply_never_empties_a_paid_month_and_applies_the_rest(pool: Pg
     assert_eq!(pending.month(), month("2026-10-01"));
     assert_eq!(
         case.stored(&other).await.competence().month(),
+        month("2026-10-01")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reverted_withholding_never_moves_on_a_live_link_a_replay_or_a_recompute(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let canceled = case.purchase("2026-09-10").await;
+    case.purchase("2026-10-15").await;
+    let leaver = case.purchase("2026-08-20").await;
+    case.settle_month("2026-09-01", FUNRURAL).await;
+    RejectPurchaseUseCase::new(case.docs.repositories.clone())
+        .handle(
+            &case.docs.kit.system(),
+            RejectPurchaseRequest {
+                purchase_id: canceled.id(),
+                code: "insufficient_stock".to_string(),
+                inbox: inbox("finance.PurchaseRejected"),
+            },
+        )
+        .await
+        .unwrap();
+    let withheld = |month: &'static str| {
+        let pool = pool.clone();
+        let company_id = case.docs.company_id();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COALESCE(SUM(w.amount), 0)::bigint
+                 FROM finance.purchase_withholdings w
+                 JOIN finance.purchases p ON p.id = w.purchase_id
+                 WHERE p.company_id = $1 AND w.status IN ('withheld', 'reverted')
+                   AND COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
+                       = $2",
+            )
+            .bind(company_id)
+            .bind(date(month))
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(withheld("2026-09-01").await, FUNRURAL);
+
+    let invoice = case.note(&canceled, Some("2026-10-02"), 1, false).await;
+    case.note_again(invoice, Some(canceled.id()), Some("2026-10-02"), 2, true)
+        .await;
+    for force in [false, true] {
+        let Recomputed::Planned(dry) = case
+            .mover()
+            .dry_run(&case.plan_request(force))
+            .await
+            .unwrap()
+        else {
+            panic!("expected a plan");
+        };
+        let Recomputed::Planned(_) = case.apply(force, &dry.digest).await else {
+            panic!("expected the apply");
+        };
+    }
+    case.note(&leaver, Some("2026-10-03"), 1, false).await;
+
+    let stored = case.stored(&canceled).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    assert_eq!(stored.competence().pending(), None);
+    assert_eq!(withheld("2026-09-01").await, FUNRURAL);
+    assert_eq!(withheld("2026-10-01").await, 2 * FUNRURAL);
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
+    assert_eq!(
+        case.stored(&leaver).await.competence().month(),
         month("2026-10-01")
     );
 }

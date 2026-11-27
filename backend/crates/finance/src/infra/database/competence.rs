@@ -353,6 +353,7 @@ struct LockedPurchase {
     producer_id: Uuid,
     purchased_on: NaiveDate,
     canceled: bool,
+    reverted: bool,
     version: i64,
     competence: Competence,
     counted: Vec<(Uuid, i64)>,
@@ -421,6 +422,9 @@ async fn load_purchases(
                 producer_id: row.producer_id,
                 purchased_on: row.purchased_on,
                 canceled: row.status == "canceled",
+                reverted: own
+                    .iter()
+                    .any(|withholding| withholding.status == "reverted"),
                 version: row.version,
                 competence: competence_of(
                     row.competence,
@@ -583,6 +587,7 @@ async fn plan_locked(
             producer_id: purchase.producer_id,
             purchased_on: purchase.purchased_on,
             canceled: purchase.canceled,
+            reverted: purchase.reverted,
             stored: purchase.competence.clone(),
             resolved,
             counted: purchase.counted.clone(),
