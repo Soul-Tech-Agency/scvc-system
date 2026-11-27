@@ -30,12 +30,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 
 Single list (user directive R-2). Directive compliance: [directive-tracker.md](directive-tracker.md).
 
-**Deviations from the directive (see the tracker's Deviations table)**
-- DEV-1: does #89 (constant-time login) join Phase 2 with #88? Parked until answered.
-- DEV-2: Phase 0.3 status-header fixes run after the 0.2 merges.
-- DEV-3: merge order whf1 → port → c84a (with s84f) → c85a → c85i.
-- DEV-4: production queries (L-1, Phase 2.5) are handed to the user as SQL.
-- DEV-6, DEV-7: for visibility (CI started in parallel; docs-only merge without a full run).
+**Deviations from the directive** (tracker, Deviations table): DEV-1 resolved (#89 in Phase 2), DEV-2/DEV-6 accepted, DEV-3 accepted on condition U-3, DEV-4 accepted (U-4), DEV-5 resolved (DONE-DOC), DEV-7 accepted (confirmed docs-only). None open.
 
 **Phase 0**
 - DONE-DOC approvals (record "aprovado" here with the Brasília date): 0.1 canonical decisions.md (no conflicting entries were found: the list is empty); A-3 directive precedence record; later 0.3 and 0.4.
