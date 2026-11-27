@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Starts a throwaway PostgreSQL for CI (POSTGRES_IMAGE, default postgres:16, as production) and waits
+# Starts a throwaway PostgreSQL for CI (POSTGRES_IMAGE, default postgres:16-bookworm pinned by digest, PostgreSQL 16.16, the image production runs) and waits
 # until it answers. fsync is off: the data lives only for the job.
 # Usage: start-postgres.sh <container name> <host port>
 set -euo pipefail
 
 name="${1:?container name}"
 port="${2:?host port}"
-image="${POSTGRES_IMAGE:-postgres:16}"
+image="${POSTGRES_IMAGE:-postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37}"
 
 docker run --detach --name "$name" \
   --env POSTGRES_PASSWORD=ci-only \

@@ -73,7 +73,7 @@ jobs:
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: frontend/.next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-${{ github.sha }}
+          key: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-${{ hashFiles('frontend/src/**', 'frontend/public/**', 'frontend/next.config.ts', 'frontend/tsconfig.json') }}
           restore-keys: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-
 
       - name: Build
