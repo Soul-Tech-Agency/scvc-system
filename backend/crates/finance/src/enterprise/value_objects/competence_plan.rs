@@ -310,7 +310,12 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
             .filter_map(|(key, delta)| {
                 let (month, shrink) = shrink_of(key, *delta)?;
                 if !mode.forced() {
-                    return Some((*key, Outcome::HeldLeavingSettled));
+                    let outcome = if settled_of(Some(month)) > 0 {
+                        Outcome::HeldLeavingSettled
+                    } else {
+                        Outcome::HeldInstallments
+                    };
+                    return Some((*key, outcome));
                 }
                 month
                     .payable
@@ -574,7 +579,16 @@ mod tests {
     }
 
     fn two_installments_half_paid(tax: Uuid) -> PlanMonth {
-        let mut title = Title::new(TitleDraft {
+        let mut month = two_installments_unpaid(tax);
+        if let Some(title) = month.payable.as_mut() {
+            title.settle(1, 500).unwrap();
+        }
+        month.referenced = vec![1, 2];
+        month
+    }
+
+    fn two_installments_unpaid(tax: Uuid) -> PlanMonth {
+        let title = Title::new(TitleDraft {
             company_id: Uuid::nil(),
             kind: TitleKind::Payable,
             partner_id: Some(Uuid::now_v7()),
@@ -593,13 +607,42 @@ mod tests {
             ],
         })
         .unwrap();
-        title.settle(1, 500).unwrap();
         PlanMonth {
             tax_id: tax,
             month: sep(),
             withheld: 1_000,
             payable: Some(title),
-            referenced: vec![1, 2],
+            referenced: vec![],
+        }
+    }
+
+    #[test]
+    fn without_force_leavers_of_an_unpaid_month_whose_last_installment_cannot_take_the_shrink_are_held_installments()
+     {
+        let tax = Uuid::now_v7();
+        let purchases = [
+            purchase(tax, "2026-09-10", 300, to(oct())),
+            purchase(tax, "2026-09-11", 300, to(oct())),
+        ];
+        for mode in [PlanMode::Live, PlanMode::Recompute { force: false }] {
+            let plan = plan(&purchases, &[two_installments_unpaid(tax)], mode);
+
+            assert_eq!(
+                outcomes(&plan),
+                [Some(Outcome::HeldInstallments); 2],
+                "{mode:?}"
+            );
+            assert_eq!(
+                plan.items[0]
+                    .after
+                    .as_ref()
+                    .unwrap()
+                    .pending()
+                    .unwrap()
+                    .reason(),
+                PendingReason::HeldInstallments
+            );
+            assert_eq!(figures(&plan, tax, sep()).withheld_after, 1_000);
         }
     }
 

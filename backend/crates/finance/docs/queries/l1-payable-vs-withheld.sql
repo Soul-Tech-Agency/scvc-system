@@ -18,6 +18,9 @@
 --
 -- Do not run it during a deploy or a migration.
 --
+-- installments.company_id is nullable while its backfill is pending: an installment with a
+-- NULL company_id is matched by its title only.
+--
 -- How to run (as a user that can read the finance schema):
 --   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f l1-payable-vs-withheld.sql
 
@@ -50,7 +53,7 @@ payables AS (
    AND t.deleted_at IS NULL
   JOIN finance.installments i
     ON i.title_id = t.id
-   AND i.company_id = t.company_id
+   AND (i.company_id IS NULL OR i.company_id = t.company_id)
   GROUP BY m.company_id, m.tax_id, m.month
 ),
 months AS (
