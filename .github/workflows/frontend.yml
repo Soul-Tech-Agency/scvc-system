@@ -1,6 +1,7 @@
 name: Frontend
 
-# Runs on every push to the production lineage (build/first-round) and to main, and can be called
+# Runs on every push to the production lineage (build/first-round) and to main, except pushes that touch only docs/**
+# and a push to main of the build/first-round tip (dedupe job), and can be called
 # by another workflow. On push, Playwright runs only the smoke subset (the *-screens specs, desktop
 # project). The full Playwright suite (every spec, all four projects) runs ONLY NIGHTLY, in
 # e2e-nightly.yml. The real-backend specs (e2e/real-backend*.spec.ts) skip themselves without
@@ -9,6 +10,8 @@ name: Frontend
 on:
   push:
     branches: [build/first-round, main]
+    paths-ignore:
+      - "docs/**"
   workflow_call:
   workflow_dispatch:
 
@@ -16,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: frontend-${{ github.workflow }}-${{ github.sha }}
+  group: frontend-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
@@ -32,8 +35,37 @@ defaults:
     working-directory: frontend
 
 jobs:
+  dedupe:
+    name: Skip a commit already run on build/first-round
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Run unless this is a push to main of the build/first-round tip
+        id: check
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          run=true
+          if [ "$EVENT_NAME" = push ] && [ "$REF" = refs/heads/main ]; then
+            lineage="$(gh api "repos/$REPO/git/ref/heads/build/first-round" --jq .object.sha 2>/dev/null || true)"
+            if [ "$lineage" = "$SHA" ]; then
+              run=false
+              echo "::notice::$SHA is the tip of build/first-round, whose run covers it: skipped on main."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   lint-typecheck:
     name: Lint and typecheck
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -65,6 +97,8 @@ jobs:
 
   vitest:
     name: Unit and integration tests (Vitest)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -93,6 +127,8 @@ jobs:
 
   e2e-smoke:
     name: Playwright smoke (*-screens specs, desktop)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

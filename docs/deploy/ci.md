@@ -69,6 +69,8 @@ The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no bac
 
 ## Not run in CI
 
+- **Docs-only pushes.** `backend.yml` and `frontend.yml` ignore a push whose changed files are all under `docs/**` (`paths-ignore`). The code of that commit equals the code of the previous push, which already ran. `backend/docs/**` and `frontend/docs/**` are not under `docs/**` and still run. `e2e-nightly.yml` keeps its schedule.
+- **The same commit on `main` after `build/first-round`.** Each run starts with a `dedupe` job. On a push to `main` whose SHA is the current tip of `build/first-round`, it skips every other job: the `build/first-round` run of that SHA covers it. Any other push, the first push of a new SHA, `workflow_dispatch` and `workflow_call` run everything; if the tip cannot be read, the run goes ahead. Push both branches in one `git push` (or `build/first-round` first), so the commit runs once, on `build/first-round`. The triggers stay as ADR 0033 D14 sets them: `push` on `build/first-round` and `main`, plus `workflow_call`.
 - `frontend/e2e/real-backend*.spec.ts` skip themselves without `E2E_BACKEND_LOG` (they need a running API with its log and, for some, `E2E_PSQL` and a fixed month). They run in neither the push nor the nightly workflows. Running them needs a job that builds and starts the API against Postgres; that is a follow-up.
 - `real_authorized_notes_verify_against_the_bundled_icp_brasil_chain` (`backend/crates/shared_kernel/src/nfe/signature_tests.rs`, line 2020) returns early with `SKIPPED` unless `NFE_REAL_FIXTURES_DIR` points at real authorized NF-e files, which stay outside the repository. It passes without checking anything in CI.
 - Three `#[ignore]` tests (measurements, run by hand with `-- --ignored`): `backend/app/src/router/tests/negative_manual.rs` line 992, `backend/crates/data_export/src/application/usecases/company_export/archive.rs` line 501, and `backend/crates/finance/src/infra/database/tests.rs` line 8519.
@@ -86,7 +88,7 @@ If `test` stays above about 20 minutes with a warm cache, split it: build the te
 
 ## Deploy and change rules
 
-- Deploy only a commit whose `Backend` and `Frontend` runs are green (on the Actions page, for that exact SHA).
+- Deploy only a commit whose `Backend` and `Frontend` runs are green (on the Actions page, for that exact SHA, on `build/first-round`; the `main` run of the same SHA is skipped).
 - After each deploy, set the repository variable `PRODUCTION_REF` to the deployed SHA, so the next migration gate upgrades from what production really runs.
 - Any change to `.github/**`, including an entry in `.github/migration-gate/allow.txt`, needs a matching entry of the user's approval in `docs/delivery/decisions.md`: these files decide what the gates check.
 

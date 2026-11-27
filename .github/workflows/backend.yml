@@ -1,12 +1,15 @@
 name: Backend
 
-# Runs on every push to the production lineage (build/first-round) and to main, and can be called
-# by another workflow. Nothing here runs only nightly: the whole backend suite runs on each push.
+# Runs on every push to the production lineage (build/first-round) and to main, except pushes that touch only docs/**
+# and a push to main of the build/first-round tip (dedupe job), and can be called by another workflow. Nothing here
+# runs only nightly: the whole backend suite runs on each push.
 # What each job covers, and its known gaps, is in docs/deploy/ci.md.
 
 on:
   push:
     branches: [build/first-round, main]
+    paths-ignore:
+      - "docs/**"
   workflow_call:
     inputs:
       migration-base-ref:
@@ -26,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: backend-${{ github.workflow }}-${{ github.sha }}
+  group: backend-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
@@ -43,8 +46,37 @@ defaults:
     shell: bash
 
 jobs:
+  dedupe:
+    name: Skip a commit already run on build/first-round
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Run unless this is a push to main of the build/first-round tip
+        id: check
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          run=true
+          if [ "$EVENT_NAME" = push ] && [ "$REF" = refs/heads/main ]; then
+            lineage="$(gh api "repos/$REPO/git/ref/heads/build/first-round" --jq .object.sha 2>/dev/null || true)"
+            if [ "$lineage" = "$SHA" ]; then
+              run=false
+              echo "::notice::$SHA is the tip of build/first-round, whose run covers it: skipped on main."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   fmt:
     name: Format (cargo fmt --check)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -64,6 +96,8 @@ jobs:
 
   clippy:
     name: Clippy -D warnings (offline, SQLX_OFFLINE=true)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -106,6 +140,8 @@ jobs:
 
   test:
     name: Tests (cargo test, Postgres 16)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -143,6 +179,8 @@ jobs:
 
   migration-gate:
     name: Migration gate (upgrade a seeded database from the base revision)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
