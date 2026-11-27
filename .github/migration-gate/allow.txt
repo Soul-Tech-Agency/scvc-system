@@ -3,3 +3,5 @@
 # One per line: <schema.table> or <schema.table.column>, then the approval reference.
 # Example: finance.titles.old_amount   dropped, approved by the user on 2026-12-01 (decisions.md)
 # Remove an entry once the release that needed it is in production.
+# A widened column type (varchar(n) to longer or text, smallint/integer to a larger integer, numeric
+# with more digits) is only a warning and needs no entry; a narrowed or other type change blocks.

@@ -156,7 +156,11 @@ psql_db gate_upgrade -c "DROP TABLE IF EXISTS ci_gate.allow" -c "CREATE TABLE ci
 grep -vE '^[[:space:]]*(#|$)' "$gate/allow.txt" 2>/dev/null | awk '{print $1}' | sort -u > "$tmp/allow" || true
 psql_db gate_upgrade -c "\\copy ci_gate.allow FROM '$tmp/allow'"
 psql_db gate_upgrade -f "$gate/compare.sql" | tee "$out/findings.txt"
-blocking="$(psql -X -tA "$server/gate_upgrade" -c "SELECT count(*) FROM ci_gate.findings WHERE NOT allowed")"
+blocking="$(psql -X -tA "$server/gate_upgrade" -c "SELECT count(*) FROM ci_gate.findings WHERE blocking AND NOT allowed")"
+psql -X -tA -F ' ' "$server/gate_upgrade" -c "SELECT object, detail FROM ci_gate.findings WHERE NOT blocking AND NOT allowed ORDER BY object" > "$tmp/widened"
+while IFS=' ' read -r object detail; do
+  [ -n "$object" ] && warn "Column type widened (no approval needed, backend/docs/production-data.md): $object $detail"
+done < "$tmp/widened"
 if [ "$blocking" != "0" ]; then
   err "$blocking seeded row(s) or column(s) were lost or changed by the new migrations (findings above). If the user approved it, list the object in .github/migration-gate/allow.txt in the same change."
   echo "- Upgrade: **$blocking blocking finding(s)** (findings.txt)." >> "$summary"
