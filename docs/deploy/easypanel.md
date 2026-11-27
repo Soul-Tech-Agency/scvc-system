@@ -91,6 +91,12 @@ Todas ficam só na aba Environment do EasyPanel. Nada disso vai para o Git, para
 | `BACKUP_FILES_S3_PREFIX` | opcional, `files` (padrão): a "pasta" da cópia dos arquivos no bucket. |
 | `BACKUP_FILES_SOURCE_ENDPOINT` | opcional, `http://rustfs:9000` (padrão, o RustFS pela rede interna). Com um bucket S3 externo, o mesmo valor de `S3_ENDPOINT`. O bucket e a chave lidos são os da API (`S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). |
 | `BACKUP_STATUS_ACCESS_KEY_ID`, `BACKUP_STATUS_SECRET_ACCESS_KEY` | opcionais (as duas ou nenhuma): um **segundo** token do R2, só **Object Read**, no mesmo bucket de backups. É o único token que o `api` recebe, para mostrar o estado dos backups no painel administrativo; o `api` também recebe `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET` e os dois prefixos, nunca o token de escrita nem as senhas de criptografia. |
+| `FEATURE_CAMERAS` | opcional, `false` (padrão): as câmeras ao vivo (#85) ficam desligadas no `api` e no `mcp`. Só mude para `true` depois que o usuário aprovar a funcionalidade; com `false`, nenhuma `MEDIA_*` é lida. |
+| `MEDIA_INTERNAL_BIND_ADDRESS`, `MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`, `MEDIA_PUBLIC_URL`, `MEDIA_RTMP_URL`, `MEDIA_API_URL` | opcionais, vazias por padrão; só lidas com `FEATURE_CAMERAS=true`, e então as sete juntas ou nenhuma. Formatos em `backend/app/CLAUDE.md` ("Environment variables"); os três segredos com `openssl rand -hex 32`, todos diferentes. |
+| `MEDIA_PROXY_URL` | opcional, vazia por padrão; com as câmeras ligadas, obrigatória: o proxy do Tailscale (`http://tailscale:1055`). |
+| `MEDIA_ALERT_URL`, `MEDIA_AUTH_ALERT_PER_MINUTE` | opcionais: monitor externo (`https://`) avisado quando a rota interna passa de `MEDIA_AUTH_ALERT_PER_MINUTE` chamadas por minuto (`600` por padrão). |
+| `MEDIA_H265_ENABLED` | opcional, `false` (padrão): aceitar H.265 além de H.264. |
+| `MEDIA_INTERNAL_READER_ENABLED`, `MEDIA_INTERNAL_READER_TOKEN`, `MEDIA_INTERNAL_NETWORKS` | opcionais, desligadas por padrão: o leitor interno de vídeo; ligado (`true`), o token (`openssl rand -hex 32`) e as redes (endereços únicos, separados por vírgula) são obrigatórios. |
 
 Para gerar um valor: `openssl rand -base64 48` em qualquer terminal (inclusive o console do EasyPanel). Para a `MCP_INTROSPECTION_SECRET`, a mínima é 32 caracteres. Se faltar uma variável obrigatória, o compose (ou a API) para dizendo qual.
 
