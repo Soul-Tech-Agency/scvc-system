@@ -41,7 +41,7 @@ The gate answers one question: does this revision's migrations upgrade a databas
 
 The job uploads `migration-gate-out/` (seed reports for both schemas, findings, schema dumps and diff).
 
-The script was exercised locally against Postgres 16 with a psql stand-in for sqlx-cli (upgrade from `1dcb6a30^`, 14 new migrations: passed; a migration dropping a column and rewriting a value: failed with both findings). Its first run with the real sqlx-cli is the first CI run.
+The script was exercised locally against Postgres 16 with a psql stand-in for sqlx-cli (upgrade from `1dcb6a30^`, 14 new migrations: passed; a migration dropping a column and rewriting a value: failed with both findings; an edited and a deleted migration, a stray file, an old version, a missing down and a folder outside `migrate()`: each failed; the seed-coverage step passed with 149 of 188 tables). Its first run with the real sqlx-cli is the first CI run.
 
 **The seed** (`.github/migration-gate/autoseed.sql`) is generated from the catalog of the base schema, so it follows the schema without upkeep. Each application table gets up to two rows: row 1 fills every column without a default (nullable ones too), row 2 only the `NOT NULL` ones (nullables stay `NULL`). All `company_id` columns hold one company. Values come from the column types, the literals in the table's `CHECK` constraints (filtered through the single-column checks), and common Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). Foreign keys take a row of the parent table, so children are seeded after their parents. Range-partitioned tables get an October 2026 partition named like the app's (`<table>_2026_10`). On the schema of 2026-11-27 it seeds 149 of 188 tables with 281 rows.
 
