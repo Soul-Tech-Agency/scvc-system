@@ -81718,17 +81718,11 @@
             "example": "ticket_not_linkable"
           },
           "field": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "description": "An `invalid` names its field"
           },
           "index": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "description": "A non-ticket error at a list position names its index",
             "minimum": 0
           },
@@ -81736,10 +81730,7 @@
             "type": "string"
           },
           "ticket_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "format": "uuid",
             "description": "Only on a per-ticket code"
           }
