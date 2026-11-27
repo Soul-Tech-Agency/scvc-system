@@ -8,7 +8,7 @@ Rules of this tracker (user, 2026-11-26):
 - Any deviation from the directive gets a **DEVIATION** row and goes on the "Open with the user" list in [board.md](board.md).
 - The tracker is updated in the same commit as the work and attached in full to every phase report.
 
-No CI exists yet (Phase 1 is in progress), so no item can be DONE today.
+No CI exists yet (Phase 1 is in progress), so no item is DONE.
 
 ## Ground rules
 
@@ -92,7 +92,7 @@ No CI exists yet (Phase 1 is in progress), so no item can be DONE today.
 |---|---|---|---|---|---|---|---|---|
 | A-1 Price permission | "a price above or below the lousa requires the permission "negotiate price" (seller role), but NO per-case approval. The reason is OPTIONAL (free note) … Always store the lousa price of the day, the price used and the difference, and keep it auditable. B14 (negative additional) follows the same rule." | IN PROGRESS (docs) | agent/po-rules | cde2f7ba | e.g. `a_price_off_the_lousa_needs_the_negotiate_price_permission_but_no_reason` | — | No | Recorded in finance docs (`price:negotiate`). Open: contract premium on a fixação; sale-contract fixações. Build is Phase 3 (3.6). |
 | A-2 R5 refinement | "FIFO by safra automatically; manual safra choice only for corrections, with a permission and a mandatory reason." | IN PROGRESS (docs) | agent/po-rules | cde2f7ba | e.g. `a_safra_is_chosen_by_hand_only_in_a_correction_with_a_reason` | — | No | Spec #99. Open: which permission (Q-H5). Build is Phase 3 (3.2). |
-| A-3 Directive precedence | "the directive is the most recent decision. Where it overlaps with the 27/11 (UTC) answers, the directive wins." | DONE (record) | build/first-round | 7545c68b | n/a | n/a | No | Record only; no test or CI applies (see DEV-5). |
+| A-3 Directive precedence | "the directive is the most recent decision. Where it overlaps with the 27/11 (UTC) answers, the directive wins." | IN PROGRESS | build/first-round | 7545c68b | n/a | — | No | Record only; no test or CI applies, so it cannot be DONE under the rule until DEV-5 is answered. |
 | A-4 L-1 production check | "Run the read-only production query before the Funrural release and send me the report. Write nothing." | IN PROGRESS | agent/whf1 | — | n/a (read-only query) | — | No (read-only) | See DEV-4: agents have no production access, so the user runs the query. |
 | A-5 L-2 net withholding | "a month is judged by its NET withholding (reversals included). Refuse any competence move that would leave a paid month with a net of zero or below the amount already paid on its guide." | NOT STARTED | agent/whf1 | — | e.g. `a_competence_move_never_leaves_a_paid_month_below_what_was_paid` | — | No | Delta goes to the whf1 developer once QA frees the worktree; then QA, Code Reviewer, QA [Security]. Changes F-7 behavior for moves (no "pago a mais" from a move). |
 
