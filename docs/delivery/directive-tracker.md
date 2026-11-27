@@ -87,7 +87,7 @@ No item can be DONE while CI is red (user, 2026-11-27, DEV-8). Every failure tha
 
 | Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes | Last updated |
 |---|---|---|---|---|---|---|---|---|---|
-| 5.1 Commercial ADRs | "ADR for: real tenant isolation at the DB level, time zone per company, payroll rubrics offered as a template instead of seeded, brand from configuration, scale-app release channel off a personal GitHub account." | NOT STARTED | — | — | n/a (spec) | — | No | | 2026-11-27 |
+| 5.1 Commercial ADRs | "ADR for: real tenant isolation at the DB level, time zone per company, payroll rubrics offered as a template instead of seeded, brand from configuration, scale-app release channel off a personal GitHub account." | NOT STARTED | — | — | n/a (spec) | — | Input (user, 2026-11-27): production has one role "scvc" owning all 16 module schemas (`\dn`). | | 2026-11-27 |
 
 ## Reporting
 

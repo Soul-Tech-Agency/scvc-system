@@ -59,7 +59,7 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - Pre-first-client priority list (proposal).
 
 **Production and external**
-- Production: the user runs `\dn` and pastes the output (no `upload`/`dashboard` schema expected). No production access for agents.
+- No production access for agents. (`\dn` answered 2026-11-27: 17 schemas, no upload/dashboard/monitoring; see decisions.md.)
 - Accountant: A1–A5 (Funrural SENAR/CNPJ cases, warehouse notes, inter-company transfer note, NFS-e, sale a fixar note); payroll revenue codes and 13th advance code; fiscal per-profile tax values.
 - Scale-app facts from the scale computer: the user collects them.
 - Screen texts (#80, #81, #87): review page https://claude.ai/artifact/JUL3xTKVT8F32g67xp2jZT

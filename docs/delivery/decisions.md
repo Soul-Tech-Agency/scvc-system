@@ -568,3 +568,5 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
   9. **EasyPanel auto-deploy stays OFF** (manual deploy only). The user's `inbox/` does NOT go into the repository: it is kept out of git (.gitignore). The user runs `\dn` and handles the GitHub Actions permissions.
   Canonical: docs/delivery/directive-tracker.md (rows 1.4, 1.5, 1.F-n, 2.8, DEV-8), ADR 0028 and the withholding-competence spec (AC-20, PO), ADR 0034 Delta 13, auth module doc (#89).
 
+- **Production schemas (2026-11-27, America/Sao_Paulo; the user ran `\dn` on scvc-postgres).** 17 schemas: audit, auth, data_export, drying, farming, finance, fiscal, inventory, notification, outbox, party, payroll, procurement, public (owner pg_database_owner), staff, tasks, weighing; every one except public owned by the single role "scvc". No `upload`, `dashboard` or `monitoring` schema: no archived-lineage migration (ADRs 0029/0030) ran in production, and cameras/service contracts are not deployed, as expected. The single owning role is input for the Phase 5 tenant-isolation ADR (tracker 5.1).
+
