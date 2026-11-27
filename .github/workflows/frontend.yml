@@ -1,7 +1,7 @@
 name: Frontend
 
 # Runs on every push to the production lineage (build/first-round) and to main, except pushes that touch only docs/**
-# and a push to main of the build/first-round tip (dedupe job), and can be called
+# and a push to main of a SHA whose build/first-round push run succeeded (dedupe job), and can be called
 # by another workflow. On push, Playwright runs only the smoke subset (the *-screens specs, desktop
 # project). The full Playwright suite (every spec, all four projects) runs ONLY NIGHTLY, in
 # e2e-nightly.yml. The real-backend specs (e2e/real-backend*.spec.ts) skip themselves without
@@ -36,13 +36,16 @@ defaults:
 
 jobs:
   dedupe:
-    name: Skip a commit already run on build/first-round
+    name: Skip a commit already green on build/first-round
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
-      - name: Run unless this is a push to main of the build/first-round tip
+      - name: Run unless this is a push to main of a SHA whose build/first-round push run succeeded
         id: check
         working-directory: ${{ github.workspace }}
         env:
@@ -51,13 +54,18 @@ jobs:
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
+          WORKFLOW_FILE: frontend.yml
+          LINEAGE: build/first-round
         run: |
           run=true
           if [ "$EVENT_NAME" = push ] && [ "$REF" = refs/heads/main ]; then
-            lineage="$(gh api "repos/$REPO/git/ref/heads/build/first-round" --jq .object.sha 2>/dev/null || true)"
-            if [ "$lineage" = "$SHA" ]; then
+            if green="$(gh api "repos/$REPO/actions/workflows/$WORKFLOW_FILE/runs?branch=$LINEAGE&event=push&head_sha=$SHA&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.head_sha == env.SHA and .head_branch == env.LINEAGE and .event == "push" and .status == "completed" and .conclusion == "success" and (.path | sub("@.*$"; "")) == (".github/workflows/" + env.WORKFLOW_FILE))] | length')" \
+                && [ "$green" -gt 0 ] 2>/dev/null; then
               run=false
-              echo "::notice::$SHA is the tip of build/first-round, whose run covers it: skipped on main."
+              echo "::notice::A successful push run of $WORKFLOW_FILE on $LINEAGE covers $SHA: skipped on main. Read the result on $LINEAGE."
+            else
+              echo "No successful push run of $WORKFLOW_FILE on $LINEAGE for $SHA (or the API could not be read): running everything."
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
