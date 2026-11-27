@@ -38,6 +38,10 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - PROVISÓRIA review: [provisional-review.md](provisional-review.md), 121 rows for yes/no.
 - Branch inventory: [branch-inventory.md](branch-inventory.md): approve the 40 drops; #62 slice 3 branches never integrated (build/scale-r1-backend, build/scale-r3-design, build/scale-r3-frontend): keep, merge or drop?; reset the local main checkout to origin/main?
 
+**CI (Phase 1)**
+- Which commit runs in production today? It becomes the repository variable PRODUCTION_REF (migration-gate base), updated after each deploy.
+- Optional: a schema-only pg_dump of production would let the migration gate catch drift between production and its migrations.
+
 **Funrural (ADR 0028)**
 - L-1: run the read-only query (SQL to be supplied) before release and paste the result.
 

@@ -34,9 +34,9 @@ No CI exists yet (Phase 1 is in progress), so no item is DONE.
 
 | Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes | Last updated |
 |---|---|---|---|---|---|---|---|---|---|
-| 1.1 Backend CI | "backend: cargo fmt --check, cargo clippy -D warnings, cargo test (with Postgres), sqlx offline check, migration gate with a seed that matches the production schema." | IN PROGRESS | agent/ci | 88938804 (work in progress) | — | — | No | Triggers: push to build/first-round and main + workflow_call. | 2026-11-27 |
-| 1.2 Frontend CI | "frontend: lint, typecheck, vitest. Playwright smoke subset on push; full Playwright nightly." | IN PROGRESS | agent/ci | 88938804 (work in progress) | — | — | No | | 2026-11-27 |
-| 1.3 No silent skips | "If the full suites are too slow for the host, fix that (split, parallelize, run nightly), but do not skip them silently." | IN PROGRESS | agent/ci | — | — | — | No | Anything nightly-only is to be listed in docs/deploy/ci.md. | 2026-11-27 |
+| 1.1 Backend CI | "backend: cargo fmt --check, cargo clippy -D warnings, cargo test (with Postgres), sqlx offline check, migration gate with a seed that matches the production schema." | IN PROGRESS | agent/ci | af2661d2 (agent/ci) | — | — | No | backend.yml: fmt, clippy -D warnings (SQLX_OFFLINE), cargo test with Postgres 16, migration gate (synthetic seed from the base schema: 149 of 188 tables; down/up check). No query! macros, so the sqlx check is offline compile + a guard. Code Reviewer and QA [Security] running. First run happens on the first push after merge. Needs the repository variable PRODUCTION_REF (user). | 2026-11-27 |
+| 1.2 Frontend CI | "frontend: lint, typecheck, vitest. Playwright smoke subset on push; full Playwright nightly." | IN PROGRESS | agent/ci | af2661d2 (agent/ci) | — | — | No | frontend.yml: lint, typecheck, vitest, Playwright smoke (10 *-screens specs, desktop); e2e-nightly.yml: full Playwright, 4 projects, 8 shards, 03:00 Brasília (fires only once on main). Reviews running. | 2026-11-27 |
+| 1.3 No silent skips | "If the full suites are too slow for the host, fix that (split, parallelize, run nightly), but do not skip them silently." | IN PROGRESS | agent/ci | af2661d2 (agent/ci) | — | — | No | Nightly-only and never-run sets stated in docs/deploy/ci.md: e2e/real-backend*.spec.ts run nowhere yet (need a job that starts the API; follow-up). | 2026-11-27 |
 
 ## Phase 2 — Integrity fixes (each needs tests reproducing dossier 07 §4 first)
 
