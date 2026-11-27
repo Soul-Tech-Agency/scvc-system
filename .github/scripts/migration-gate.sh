@@ -67,6 +67,25 @@ recreate_db() {
   psql_db postgres -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1"
 }
 
+mkdir -p "$tmp/base"
+git archive "$base" backend | tar -x -C "$tmp/base"
+base_backend="$tmp/base/backend"
+head_backend="$root/backend"
+[ -n "$(migration_order "$base_backend")" ] || { echo "::error::Could not read the migration order from the base's backend/app/src/main.rs."; exit 1; }
+[ -n "$(migration_order "$head_backend")" ] || { echo "::error::Could not read the migration order from backend/app/src/main.rs."; exit 1; }
+
+echo "== 0. Every migrations folder is run by app's migrate()"
+head_order=" $(migration_order "$head_backend" | tr '\n' ' ') "
+for dir in "$head_backend"/app/migrations "$head_backend"/crates/*/migrations; do
+  ls "$dir"/*.up.sql > /dev/null 2>&1 || continue
+  crate_path="${dir%/migrations}"
+  if [ "$crate_path" = "$head_backend/app" ]; then crate=app; else crate="${crate_path##*/}"; fi
+  case "$head_order" in
+    *" $crate "*) ;;
+    *) err "backend/${dir#"$head_backend/"} has migrations but app/src/main.rs migrate() does not run them: the gate and production would skip them." ;;
+  esac
+done
+
 echo "== 1. Static rules for the migrations added since $base"
 mig_paths=(':(glob)backend/app/migrations/**' ':(glob)backend/crates/*/migrations/**')
 git diff --name-status --no-renames "$base" HEAD -- "${mig_paths[@]}" > "$out/changed-migrations.txt"
@@ -75,13 +94,25 @@ while IFS=$'\t' read -r status path; do
   case "$status" in
     M) err "Committed migration edited: $path. A migration is never changed once committed; write a new one." "$path" ;;
     D) err "Committed migration deleted: $path. sqlx refuses to start when an applied migration is missing." "$path" ;;
-    A) case "$path" in *.up.sql) new_ups+=("$path") ;; esac ;;
+    A) case "$path" in
+         *.up.sql) new_ups+=("$path") ;;
+         *.down.sql | */.gitkeep) ;;
+         *) err "File in a migrations folder that is not a migration (*.up.sql, *.down.sql or .gitkeep): $path. sqlx would read or reject it." "$path" ;;
+       esac ;;
   esac
 done < "$out/changed-migrations.txt"
 
 for path in "${new_ups[@]}"; do
   down="${path%.up.sql}.down.sql"
   [ -f "$root/$down" ] || err "New migration without its down file: $down." "$path"
+  version="$(basename "$path" | sed -nE 's/^([0-9]+)_.*/\1/p')"
+  base_latest="$(latest_version "$tmp/base/${path%/migrations/*}")"
+  rel_crate="${path%/migrations/*}"
+  if [ -z "$version" ]; then
+    err "Migration file name does not start with a version number: $path." "$path"
+  elif [ "$version" -le "$base_latest" ]; then
+    err "New migration $version is not newer than the base's latest migration of ${rel_crate#backend/} ($base_latest): give it a version after $base_latest." "$path"
+  fi
   first="$(awk 'NF{print; exit}' "$root/$path")"
   if [ "$first" = "-- no-transaction" ]; then
     grep -qi 'CONCURRENTLY' "$root/$path" || err "A -- no-transaction migration holds only a CREATE/DROP INDEX CONCURRENTLY statement." "$path"
@@ -102,12 +133,6 @@ echo "New migrations since the base: ${#new_ups[@]}."
 } >> "$summary"
 
 echo "== 2. Upgrade a seeded database from the base revision"
-mkdir -p "$tmp/base"
-git archive "$base" backend | tar -x -C "$tmp/base"
-base_backend="$tmp/base/backend"
-head_backend="$root/backend"
-[ -n "$(migration_order "$base_backend")" ] || { echo "::error::Could not read the migration order from the base's backend/app/src/main.rs."; exit 1; }
-
 recreate_db gate_upgrade
 migrate_all "$base_backend" gate_upgrade
 psql_db gate_upgrade -f "$gate/autoseed.sql" > "$out/autoseed.log" 2>&1 || { cat "$out/autoseed.log"; echo "::error::The seed failed."; exit 1; }
@@ -117,7 +142,9 @@ seeded_tables="$(awk -F'\t' '$3=="seeded"' "$out/seed-report.tsv" | wc -l)"
 all_tables="$(wc -l < "$out/seed-report.tsv")"
 seeded_rows="$(awk -F'\t' '{s+=$2} END {print s+0}' "$out/seed-report.tsv")"
 echo "Seed: $seeded_tables of $all_tables tables, $seeded_rows rows (unseeded tables in seed-report.tsv)."
-echo "- Seed: $seeded_tables of $all_tables tables seeded, $seeded_rows rows; the tables not seeded are in the artifact (seed-report.tsv)." >> "$summary"
+echo "- Seed (base schema): $seeded_tables of $all_tables tables seeded, $seeded_rows rows; the tables not seeded are in the artifact (seed-report.tsv)." >> "$summary"
+awk -F'\t' '$1=="party.companies" && $3=="seeded"' "$out/seed-report.tsv" | grep -q . \
+  || err "The seed did not fill party.companies on the base schema: the upgrade check would run on an empty tenant."
 
 if ! migrate_all "$head_backend" gate_upgrade; then
   err "This revision's migrations failed on the seeded base database (see the sqlx output above)."
@@ -168,6 +195,25 @@ else
     echo "- Down/up: **schema differs** (schema-down-up.diff)." >> "$summary"
   fi
 fi
+
+echo "== 4. Seed coverage of this revision's schema"
+recreate_db gate_head
+migrate_all "$head_backend" gate_head
+psql_db gate_head -f "$gate/autoseed.sql" > "$out/autoseed-head.log" 2>&1 || { cat "$out/autoseed-head.log"; echo "::error::The seed failed on this revision's schema."; exit 1; }
+psql_db gate_head -c "\\copy (SELECT tbl, seeded, status, coalesce(detail, '') FROM ci_gate.seed_report ORDER BY tbl) TO '$out/seed-report-head.tsv'"
+head_seeded="$(awk -F'\t' '$3=="seeded"' "$out/seed-report-head.tsv" | wc -l)"
+head_tables="$(wc -l < "$out/seed-report-head.tsv")"
+floor="$(grep -vE '^[[:space:]]*(#|$)' "$gate/seed-floor" | head -n 1 | tr -d '[:space:]')"
+echo "Seed (this revision): $head_seeded of $head_tables tables; floor $floor."
+echo "- Seed (this revision's schema): $head_seeded of $head_tables tables seeded; committed floor $floor (.github/migration-gate/seed-floor)." >> "$summary"
+[ "$head_seeded" -ge "$floor" ] || err "The seed fills $head_seeded tables on this revision's schema, below the committed floor of $floor (.github/migration-gate/seed-floor)."
+awk -F'\t' '$1=="party.companies" && $3=="seeded"' "$out/seed-report-head.tsv" | grep -q . \
+  || err "The seed did not fill party.companies on this revision's schema."
+awk -F'\t' 'NR==FNR { if ($3=="seeded") base[$1]=1; next } ($1 in base) && $3!="seeded" { print $1 "\t" $4 }' \
+  "$out/seed-report.tsv" "$out/seed-report-head.tsv" > "$out/seed-lost.tsv"
+while IFS=$'\t' read -r tbl why; do
+  err "Table $tbl is seeded on the base schema but no longer on this revision's ($why): the new migrations made it unseedable, so its data is no longer checked. Adjust .github/migration-gate/autoseed.sql."
+done < "$out/seed-lost.tsv"
 
 if [ "$errors" -gt 0 ]; then
   echo "Migration gate: $errors error(s)."
