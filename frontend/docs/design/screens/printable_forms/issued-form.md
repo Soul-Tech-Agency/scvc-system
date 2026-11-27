@@ -72,7 +72,7 @@ A value whose field the version no longer has is impossible (published versions 
 
 **The line at the end:** "Fichas emitidas não mudam. Para corrigir uma ficha, use Duplicar." (`text-sm text-muted-foreground`). The wrong ficha stays as it is, with no mark (AC-32).
 
-The page does **not** draw the page itself: the stored PDF is the proof; "Imprimir" and "Baixar PDF" open it. (Showing the PDF inline is Q-D5, recommended no.)
+The page does **not** draw the page itself: the stored PDF is the proof; "Imprimir" and "Baixar PDF" open it. (Showing the PDF inline was rejected, Q-D5.)
 
 ## After "Emitir" (`?emitida=1`)
 
@@ -94,7 +94,7 @@ None: the page edits nothing.
 | Duplicar | goes to `/formularios/modelos/{template_id}/preencher?duplicar={id}`; **disabled with the visible reason** when the template is archived: "Este modelo está arquivado. Reative-o para preencher ou duplicar." and, with `manage`, a link "Reativar modelo" (a call from the list's dialog logic) | none |
 | Emitir outra ficha | goes to the fill page | none |
 
-The print button uses the spec's two words: **"Imprimir"** when the page opens right after issuing (AC-25: the first paper) and **"Reimprimir"** on every later visit and in the list (AC-34). It is the same call and the same file; its description says "Imprime o mesmo arquivo da emissão." Whether one word should serve both is Q-D3 (recommended: keep the spec's two words).
+The print button uses the spec's two words: **"Imprimir"** when the page opens right after issuing (AC-25: the first paper) and **"Reimprimir"** on every later visit and in the list (AC-34). It is the same call and the same file; its description says "Imprime o mesmo arquivo da emissão." The two words are decided (Q-D3).
 
 ## States and texts
 

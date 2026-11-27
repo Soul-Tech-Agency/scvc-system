@@ -186,7 +186,7 @@ Ids of blocks and fields (`b_` or `f_` + 8 base32 characters) are created by the
 | Conflict | the `AlertDialog` above |
 | Preview busy or limited | the `notice` rows of `index.md`, rule 3 |
 | Published template, no draft | `Empty` "Este modelo está publicado" |
-| Archived template | (Q-D2, option **(a)** read-only) `Alert` `info` "Este modelo está arquivado. Reative-o para editar." and every control disabled; the page and the list still show |
+| Archived template | (Q-D2, decided: read-only) `Alert` `info` "Este modelo está arquivado. Reative-o para editar." and every control disabled; the page and the list still show |
 | Never published, only draft | normal; "Excluir modelo" is in the menu |
 | 404 | `Not found` of 6.7 "Voltar para Modelos" |
 | 403 | `ForbiddenState` |
@@ -199,7 +199,7 @@ Ids of blocks and fields (`b_` or `f_` + 8 base32 characters) are created by the
 | ≥ 1280 px | the three panes as drawn |
 | 1024–1279 px | two panes: left = a `Tabs` with "Blocos" and "Propriedades" (the second opens by itself when a block is selected by a click on the page), right = "Página" |
 | 768–1023 px | one pane with `Tabs` "Blocos", "Propriedades", "Página"; the toolbar wraps; the counters line is inside "Blocos" |
-| < 768 px (phone) | the same three tabs, a sticky bottom bar (`border-t`, safe-area) with the `SaveStatus` text and **Publicar** (`lg`, 44 px); an `Alert` `info` at the top, dismissible for the session: "O construtor é mais confortável no computador. Você pode editar daqui, mas a página fica pequena." (not a block: Q-D1); the block list rows are 56 px; "Adicionar bloco" is a full-width 44 px button above the bar; the page tab opens at 100% with scroll |
+| < 768 px (phone) | the same three tabs, a sticky bottom bar (`border-t`, safe-area) with the `SaveStatus` text and **Publicar** (`lg`, 44 px); an `Alert` `info` at the top, dismissible for the session: "O construtor é mais confortável no computador. Você pode editar daqui, mas a página fica pequena." (not a block, Q-D1 decided); the block list rows are 56 px; "Adicionar bloco" is a full-width 44 px button above the bar; the page tab opens at 100% with scroll |
 
 On a phone, "Subir" and "Descer" are always visible on every row (no selection needed), since a long-press menu is not a path for everyone. The toolbar's name button and "Mais ações" stay at the top.
 

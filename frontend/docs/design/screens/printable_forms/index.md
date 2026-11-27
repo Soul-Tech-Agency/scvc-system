@@ -1,6 +1,6 @@
 # Printable forms (#87): index, routes, shared rules, and requests
 
-Feature spec: `docs/product/features/printable-forms.md` v5 (50 AC, D-1 to D-35). ADR: `docs/adr/0035-printable-forms.md` rev 7 with its Amendment 1, and `docs/adr/0035-printable-forms.openapi.yaml`. Status of these specs: **reconciled 2026-11-27 with the final spec v5 and ADR 0035 rev 7 (Amendment 1 included); ready for `frontend-dev` once the user approves the new texts in `texts.md` and answers the questions Q-D1 to Q-D7 below** (each has a recommended default, so the build can start on the recommendations). The design system was updated on the same date with what these screens need (see "Applied to the design system"); nothing in it is provisional but the items of "Open design questions".
+Feature spec: `docs/product/features/printable-forms.md` v5 (50 AC, D-1 to D-35). ADR: `docs/adr/0035-printable-forms.md` rev 7 with its Amendment 1, and `docs/adr/0035-printable-forms.openapi.yaml`. Status of these specs: **reconciled 2026-11-27 with the final spec v5 and ADR 0035 rev 7 (Amendment 1 included); ready for `frontend-dev`; the user approved the design decisions Q-D1 to Q-D7 (see "Design decisions"); only the approval of the new texts in `texts.md` is pending (it comes through a review page)**. The design system was updated on the same date with what these screens need (see "Applied to the design system").
 
 Users build their own templates: there is **no standard template** in this delivery (D-1, D-25); the "Modelos" list is empty on a new company and its first action is "Novo modelo". The Ficha de Aplicação is the acceptance test (AC-45, `ficha-aplicacao-walkthrough.md`), built by hand in the builder.
 
@@ -42,7 +42,7 @@ A new group **Fichas e formulários** (both company kinds), icon `Printer`, plac
 | none of the three | the menu group is not drawn; a direct link shows `ForbiddenState` |
 | owner or `company:update` | sets the company logo (`../party/company-logo.md`); `printable_form_template:manage` alone does not |
 
-A member with `printable_form:issue` and neither `read` nor `manage` cannot list the templates (the API answers 403): the page shows `ForbiddenState`. The permissions matrix should therefore tick "Ver" when "Preencher e emitir" is ticked (Q-D4). An integration key never holds these permissions, and the assistant never reaches them: nothing in these screens is offered to a key or to the assistant.
+A member with `printable_form:issue` and neither `read` nor `manage` cannot list the templates (the API answers 403): the page shows `ForbiddenState`. The permissions matrix should therefore tick "Ver" when "Preencher e emitir" is ticked (Q-D4, decided). An integration key never holds these permissions, and the assistant never reaches them: nothing in these screens is offered to a key or to the assistant.
 
 ## Where the work happens: the flows
 
@@ -188,16 +188,18 @@ All five requests of the first version of these specs were answered and are fold
 
 AC-1 to AC-14 (`templates.md`, `builder.md`, `builder-properties.md`), AC-15 to AC-22 (`builder-properties.md`, `builder.md`), AC-23 to AC-30 (`fill.md`), AC-31 to AC-34 (`issued-form.md`, `issued-forms.md`), AC-35 to AC-38 (`fill.md`), AC-39 (`builder-header-logo.md`), AC-46 and AC-47 (`../party/company-logo.md`), AC-48, AC-49 (`fill.md`), AC-50 (`templates.md`), AC-45 (`ficha-aplicacao-walkthrough.md`). AC-40 to AC-44 are backend and export rules with no screen; the screens only never show a personal value in a toast, a URL, or a title.
 
-## Open design questions
+## Design decisions (Q-D1 to Q-D7, decided by the user 2026-11-27)
 
-The spec has no open question (v5). These are the designer's, where the docs are silent. Each is specified in the screens **with the recommended option**, so `frontend-dev` can build on it and a different answer is a small change.
+The spec has no open question (v5). These were the designer's questions where the docs were silent; the user approved the recommended option of each. None is open.
 
-| # | Question | Options | Recommendation | Where |
-|---|---|---|---|---|
-| Q-D1 | The builder on a phone | (a) editable, with a dismissible notice that it is more comfortable on a computer; (b) read-only on a phone | (a): the farm manager may need a quick fix in the field | `builder.md` Responsive |
-| Q-D2 | An archived template in the builder | (a) read-only, "Este modelo está arquivado. Reative-o para editar."; (b) editable | (a): AC-30 blocks filling an archived template, so editing it has no use until it is reactivated | `builder.md` States, `builder-properties.md` |
-| Q-D3 | The print button's word | (a) "Imprimir" right after issuing and "Reimprimir" on every later visit and in the list (the spec's two words); (b) "Imprimir" everywhere | (a): the spec uses both words for the same file | `issued-form.md` |
-| Q-D4 | A member who fills (`issue`) without `read` | (a) the matrix ticks "Ver" when "Preencher e emitir" is ticked; (b) the API lets `issue` list the published templates | (a): no backend change; (b) is a decision for the PO and the architect | `index.md` Permissions |
-| Q-D5 | The issued form's page | (a) values only, the PDF opens with "Imprimir" and "Baixar PDF"; (b) the PDF's page inline | (a): the page for the screen is the `blob:` SVG of a preview, and an issued form has none; the stored PDF is the proof | `issued-form.md` |
-| Q-D6 | `SymbolMenu`, "Inserir símbolo" | (a) build it (`·`, `×`, `°`, `–`, `±`, `≤`, `≥`, `%`); (b) no menu, the user pastes | (a): the reference form needs `·`, `×` and `°`, and the Brazilian keyboard has none of the three | `index.md` Shared, `ficha-aplicacao-walkthrough.md` |
-| Q-D7 | The characters of a template's name | (a) the new, copy and rename dialogs show whatever 422 the API sends on `name`, with no rule of their own; (b) the API applies AC-23's character rule to the name too | (b), as a PO or architect confirmation: the title starts equal to the name (AC-1) and an emoji there would be refused at the header; the dialogs work either way | `templates.md` |
+| # | Decision | Rejected | Where |
+|---|---|---|---|
+| Q-D1 | The builder is editable on a phone, with a dismissible notice that it is more comfortable on a computer | read-only on a phone | `builder.md` Responsive |
+| Q-D2 | An archived template opens read-only in the builder: "Este modelo está arquivado. Reative-o para editar." | editable | `builder.md` States, `builder-properties.md` |
+| Q-D3 | "Imprimir" right after issuing and "Reimprimir" on every later visit and in the list (the spec's two words) | "Imprimir" everywhere | `issued-form.md` |
+| Q-D4 | The permissions matrix ticks "Ver" when "Preencher e emitir" is ticked; no backend change | the API lets `issue` list the published templates | `index.md` Permissions, `system/patterns-permissions-matrix.md` |
+| Q-D5 | The issued form shows values only; the stored PDF opens with "Imprimir" and "Baixar PDF" | the PDF's page inline | `issued-form.md` |
+| Q-D6 | `SymbolMenu`, "Inserir símbolo", is built (`·`, `×`, `°`, `–`, `±`, `≤`, `≥`, `%`) | no menu, the user pastes | `index.md` Shared, `ficha-aplicacao-walkthrough.md` |
+| Q-D7 | **The API applies AC-23's character rule to the template's name too** (the title starts equal to the name, AC-1, so an emoji in the name would be refused at the header); the new, copy and rename dialogs show the API's 422 on `name` under the field | no character rule on the name | `templates.md` |
+
+**For the PO and the Architect to record (Q-D7):** AC-1 (and AC-5, AC-50) and ADR 0035 D4 must say that a template's `name` follows AC-23's character rule ("O texto tem caracteres que não podem ser impressos.") on create, copy and rename, with a 422 `invalid` on `field: name`. Until they do, the dialogs already show any 422 on `name`.

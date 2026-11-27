@@ -279,7 +279,7 @@ Farming (backlog #39), **farms only**, and drying (backlog #38), **grain merchan
 
 Existing screens changed by the farming and drying specs: `screens/inventory/harvests.md` (the column "Tipo", "Ver talhões da safra"), `harvest-form.md` (the type, the name suggestion, the overlap message), `harvest-costs.md` (the link "Ver o custo por talhão"), `movements.md` and `movement.md` (the origin "Aplicação no talhão"), `screens/weighing/discount-aliases.md` (the switch "É umidade" and the `umidade` filter), and `ticket.md` and `ticket-correction.md` (the safra's type in the picker and its help).
 
-Printable forms (backlog #87, `docs/product/features/printable-forms.md` v5, ADR 0035 rev 7), both company kinds. The routes are in pt-BR; the API operation names are `printable_forms_*` and `party_company_logo_*` (the ADR's `docs/adr/0035-printable-forms.openapi.yaml`). Start at `screens/printable_forms/index.md` (routes, permissions, shared rules, open design questions).
+Printable forms (backlog #87, `docs/product/features/printable-forms.md` v5, ADR 0035 rev 7), both company kinds. The routes are in pt-BR; the API operation names are `printable_forms_*` and `party_company_logo_*` (the ADR's `docs/adr/0035-printable-forms.openapi.yaml`). Start at `screens/printable_forms/index.md` (routes, permissions, shared rules, design decisions).
 
 | Screen | Route | Spec |
 |---|---|---|

@@ -90,7 +90,7 @@ Names are the contracts the specs use. Each one is described by behavior, not by
 | `TimeInput`, `TimeRangeInput` | `TimeInput` is the masked `00:00` input of 7.5 on its own ("Hora inválida. Use hh:mm."); `TimeRangeInput` is "das [__:__] às [__:__]", each side optional |
 | `OptionsCombobox` | a combobox of a list the server searches (`Popover` + `Command`, 20 results, debounce 300 ms) with an optional last row "Usar “{texto}” sem cadastro"; value `{ id \| null, label }`; a bottom `Sheet` on phones (6.12) |
 | `ReorderableRows` | rows that move with "Subir" and "Descer" and are removed, with the accessible names and polite statuses of 6.21, written once: the options of a list, the columns of a table, the signature lines of a form |
-| `SymbolMenu` | "Inserir símbolo" beside a free text field: lists `·`, `×`, `°`, `–`, `±`, `≤`, `≥`, `%` and inserts at the cursor (only if the user approves it, `screens/printable_forms/index.md`, Q-D6) |
+| `SymbolMenu` | "Inserir símbolo" beside a free text field: lists `·`, `×`, `°`, `–`, `±`, `≤`, `≥`, `%` and inserts at the cursor (decided, `screens/printable_forms/index.md`, Q-D6) |
 | `CancelPurgeDialog` | the `simple` `ConfirmDialog` that cancels a company's purge, used by the banner, `/companhia`, `/companhia/apagar`, and the list of removed companies. Props: the target (the active company, or a removed one by id) and its name. The texts of the active company are in `screens/party/purge-banner.md`; those of a removed one, in `screens/party/removed-companies.md` |
 
 Components local to a feature (a feature never imports from another, so what two modules need goes to `components/shared`):
