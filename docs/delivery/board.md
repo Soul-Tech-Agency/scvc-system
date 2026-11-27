@@ -40,7 +40,7 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - Dashboard #27 slice A1/A2 exists only on the archived lineage: port it later, or leave it?
 
 **CI (Phase 1)**
-- PRODUCTION_REF: the user sends the deployed SHA from EasyPanel.
+- PRODUCTION_REF set to ed520ad6 (2026-11-27). Production's `deploy/docker-compose.override.yml` is not in the repository: the user sends its content (secrets redacted).
 - Optional: a schema-only pg_dump of production would let the migration gate catch drift between production and its migrations.
 - Every push runs the full suites, including docs-only pushes, and build/first-round and main pushed with the same commit run twice. Add `paths-ignore: docs/**` and/or group runs by commit?
 - The user handles: Actions "Workflow permissions" read-only, allowed actions, Dependabot. EasyPanel auto-deploy stays OFF.
