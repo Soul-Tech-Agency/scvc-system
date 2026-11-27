@@ -13,6 +13,7 @@
 - **Delta 10 (2026-11-26, the user's answer on a negative moisture):** a **negative** measured moisture is treated like one above 100: `ticket_moisture_ambiguous`, not billable on the drying line, flagged for correction at the scale (D3). Exactly 0 and exactly 100 are accepted. Rejected: accepting it with the points floored to 0. **For `backend-dev`:** on `agent/s84f` the check is in `backend/crates/finance/src/…/tickets.rs` (around line 95), which today refuses two moisture discounts and a value above 100 on a `per_sack_per_moisture_point` line; it adds `< 0` to the same refusal, with tests for -0.001, 0, 100 and 100.001. **Re-check:** Code Review on D3.
 - **Delta 11 (2026-11-26, as built in S1-F, no decision change):** the period preview's per-request cost is bounded (security L1 on S1-F). It reads at most 5 000 unbilled links, and the weighing lookup goes in batches of 500 ids (D5).
 - **Delta 12 (2026-11-27, S1-A's conflicts with existing rules):** (1) `finance_service_statement_preview` is `full_read`, not `read`: a read by `POST` is `full_read` and listed in `app`'s `READ_BY_POST` and `mcp`'s `PREVIEW_ONLY`, like the other `POST` previews; it is never an assistant tool, and the statement register's enricher reads it and fills `contract_version` and `total` (D9.1). (2) The pt-BR previews of D9 (security I1) are code in `backend/mcp`, owned by S1-A (D9.2, D12). (3) The 422 of link and confirm keeps `TicketErrorBody`, with `ticket_id` optional and `field`, `index` documented (D8.1). The earlier reference to `finance_preview_titles` was wrong: it is an `mcp` tool, not an operation of the file.
+- **Delta 13 (2026-11-27, S1-A as built and user condition U-3):** `ENRICHED` holds no service-contract id (D9.2); the assistant's text for `ticket_moisture_ambiguous` is the design text, pending the user's text review; the service-contract assistant operations are hidden outside `SERVICE_COMPANY_KINDS`; #84 is inert in production behind `FEATURE_SERVICE_CONTRACTS` (default off) until the user approves it. See "Delta 13" below.
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
 **User decisions applied:** S1–S19, S5 and S9.1 (2026-11-23/24), and #84 Q-1..Q-7 (2026-11-25; code review CR-13: the spec's numbering, so they don't clash with #85's Q-S1), recorded in `docs/delivery/decisions.md`. Q-3.1 and Q-9 (later 2026-11-25, Delta 8). None open.
@@ -380,7 +381,7 @@ Every write goes through the assistant's preview and confirmation, as any `write
 
 ### D9.2 The assistant's pt-BR previews (security I1, Delta 12)
 
-Code in `backend/mcp/src/enrichers.rs` (the three ids join `ENRICHED`), owned by **S1-A** (D12). Texts are provisional until `ux-ui-designer` reviews them; where `frontend/docs/design/screens/finance/service-contract-messages.md` already has a text for a code, use it.
+Code in `backend/mcp/src/enrichers.rs` (the three ids join `ENRICHED` *(superseded by Delta 13 (a))*), owned by **S1-A** (D12). Texts are provisional until `ux-ui-designer` reviews them; where `frontend/docs/design/screens/finance/service-contract-messages.md` already has a text for a code, use it.
 - **`finance_service_contract_register`:** with `waives_withdrawal_fee` true, the line `Isenta da taxa de retirada até dd/mm/aaaa` (`waives_withdrawal_fee_until`, with `enrichers::date`). Off: no line.
 - **`finance_service_contract_update`:** the waiver after the change is the record (`before`) overlaid with the body's two fields.
   - on after the change: `Isenta da taxa de retirada até dd/mm/aaaa`, on every update (also one that doesn't touch the waiver), and ` (antes: dd/mm/aaaa)` appended when it was on with another date, or ` (antes: sem isenção)` when it was off;
@@ -389,7 +390,7 @@ Code in `backend/mcp/src/enrichers.rs` (the three ids join `ENRICHED`), owned by
 - **`finance_service_statement_register`** (after D9.1's preview read):
   - 404 from the preview: the tool failure with the API's message, as other enrichers do;
   - 422 from the preview (`invalid`, `service_contract_closed`): `blocked` with its code and message;
-  - 200 with any `flagged` ticket or a `billable_ticket_ids` set different from the asked `ticket_ids`: not ready (`blocked`, the first flag's code, message `Há tickets que não podem entrar na medição. Tire-os da lista e faça a prévia de novo.`), and one line per flagged ticket: `Ticket <scale_code, else the id>: <text of its code>` (`ticket_not_linkable`: não pode entrar neste contrato; `ticket_not_linked`: não está vinculado a este contrato; `ticket_billed`: já está em outra medição; `ticket_without_moisture`: sem umidade medida; `ticket_moisture_ambiguous`: umidade fora de 0 a 100, corrija na balança);
+  - 200 with any `flagged` ticket or a `billable_ticket_ids` set different from the asked `ticket_ids`: not ready (`blocked`, the first flag's code, message `Há tickets que não podem entrar na medição. Tire-os da lista e faça a prévia de novo.`), and one line per flagged ticket: `Ticket <scale_code, else the id>: <text of its code>` (`ticket_not_linkable`: não pode entrar neste contrato; `ticket_not_linked`: não está vinculado a este contrato; `ticket_billed`: já está em outra medição; `ticket_without_moisture`: sem umidade medida; `ticket_moisture_ambiguous`: umidade fora de 0 a 100, corrija na balança *(superseded by Delta 13 (b))*);
   - otherwise the lines `Contrato nº <number>`, `Cliente: <partner_name>`, `Tickets: <n>` and `Total: R$ <x>` (`enrichers::brl` of the preview's `total`), before confirmation. Number and client come from `GET /service-contracts/{id}` of the actor's company; a `null` `partner_name` shows `Cliente: não encontrado`.
 - No weight, moisture or price of a ticket appears in these lines (security I4), only the counts and the total.
 
@@ -616,6 +617,23 @@ The user changed Q-3 from the recommendation: grain under a service contract (Po
 
 **Slice S1-C** (D12): `finance` (use case, repository read, HTTP shape) plus the regenerated `backend/openapi.json`, after S1-F (it needs the table and the repository) and after the S1-F + S1-A merge (it takes `openapi.json` from S1-A then).
 
+## Delta 13 (2026-11-27): S1-A as built, and user condition U-3
+
+It wins over D2, D9 and D9.2 where they differ.
+
+**(a) `ENRICHED` (D9.2).** D9.2's "(the three ids join `ENRICHED`)" is dropped. `ENRICHED` only unblocks `write_s` operations; the enricher runs from the `enrich` match for every write. So `finance_service_contract_register`, `finance_service_contract_update` and `finance_service_statement_register` get their D9.2 lines through their arms of the `enrich` match, and none of them is added to `ENRICHED`.
+
+**(b) The assistant's text for `ticket_moisture_ambiguous` (D9.2).** One text covers both causes: two moisture discounts on one ticket, or a value outside 0–100. The assistant uses the design text of `frontend/docs/design/screens/finance/service-contract-messages.md` (the `ticket_moisture_ambiguous` row), quoted:
+
+> "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor passa de 100%. Corrija na balança para cobrar a secagem."
+
+It replaces D9.2's short text ("umidade fora de 0 a 100, corrija na balança"). **Pending the user's text review:** the design text says "passa de 100%" and does not yet name a negative value (Delta 10); "Notes for the PO" suggested "o valor está fora de 0 a 100%". If the user changes the text, the design doc changes first and the assistant follows it.
+
+**(c) Company kind (D2, D9).** The service-contract assistant operations (every `finance_service_*` line of D9) are hidden for companies whose kind is outside `SERVICE_COMPANY_KINDS`: they are not listed, not described and not callable for such a company, the same gate as the routes' 404 (D2).
+
+**(d) User condition U-3 (2026-11-27): inert in production.** #84 stays inert in production behind the flag `FEATURE_SERVICE_CONTRACTS`, until the feature is complete and the user approves it.
+- **Default off.** With the flag off, `app` mounts no service-contract route (`finance::service_contracts_router` is not mounted, so every route of D8 is 404) and `mcp` exposes no service-contract assistant operation (none listed, described or callable).
+
 ## Consequences
 
 - (+) Trading figures can't see service contracts, except the receiving capacity's deliberate exclusion (D14). No existing table, `CHECK` or row changes, besides one widened origin `CHECK` and one nullable column.
@@ -652,6 +670,8 @@ Record: `docs/delivery/decisions.md`, "User decisions (2026-11-25), Funrural wit
 ## Questions for the user
 
 None open.
+
+**Open (Delta 13, 2026-11-27):** the user's review of the `ticket_moisture_ambiguous` text (Delta 13 (b)): it does not yet name a negative moisture (Delta 10).
 
 ## Notes for the PO (not questions for the user)
 
