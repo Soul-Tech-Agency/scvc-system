@@ -32,12 +32,11 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 
 **Deviations from the directive** (tracker, Deviations table): DEV-8 accepted with conditions (CI merged while red). None open.
 
-**Phase 0** (sent to the user 2026-11-27; answers will follow)
-- DONE-DOC approvals (record "aprovado" here with the Brasília date): 0.1 canonical decisions.md (empty conflict list); A-3 directive precedence record; later 0.3 and 0.4.
+**Phase 0**
+- Answered 2026-11-27 (decisions.md, "Phase 0 review answers"): PO questions, branch proposals, the 121 provisional rows (11 NO rows are now tracker items 4.9..4.19).
+- DONE-DOC approvals still need your explicit "aprovado" (with the Brasília date) for: 0.1 canonical decisions.md (empty conflict list), 0.4 provisional table (all rows answered), A-3 directive precedence record, U-5 worktree scan, U-6 last-updated column; later 0.3.
 - Approvals recorded: none yet.
-- PROVISÓRIA review: [provisional-review.md](provisional-review.md), 121 rows for yes/no.
-- Branch inventory: [branch-inventory.md](branch-inventory.md): approve the 40 drops; #62 slice 3 branches (build/scale-r1-backend, build/scale-r3-design, build/scale-r3-frontend): keep, merge or drop?; reset the local main checkout to origin/main?
-- Dashboard #27 slice A1/A2 exists only on the archived lineage: port it later, or leave it?
+- 4.11 (assistant may not cancel a company purge) and 4.19 (signed copy removal, owner only) are authorization rules: move them into Phase 2 (2.7 security)?
 
 **CI (Phase 1)**
 - PRODUCTION_REF set to ed520ad6 (2026-11-27). Production's `deploy/docker-compose.override.yml` is not in the repository: the user sends its content (secrets redacted).
@@ -48,15 +47,6 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 **Funrural (ADR 0028)**
 - L-1: the read-only query (agent/whf1 bfccfe82) is under review by Code Reviewer and QA [Security] before it is handed to the user.
 - AC-20 before/after (the R$ 197,21 case under L-2): being produced, then shown to the user.
-
-**Product Owner questions (agent/po-rules)** (sent to the user 2026-11-27)
-- Price rule: is the prefilled fixação price lousa + contract premium? Do sale-contract fixações follow the rule?
-- Safra correction permission (Q-H5): new permission or the existing ticket correction one?
-- #99: Q-H1 (sem safra first or last), Q-H3 (own stock and the sobra técnica repost).
-- #98 fee table: Q-F1 to Q-F7.
-- #101 refused-ticket alert details; #102 company-zip details; #104 plate without UF.
-- Texts and names to veto: partner-purge error text, "Margem bruta" help text, permission codes `price:negotiate`, `drying_fee_table:update`, `drying_fee_override:update`.
-- Pre-first-client priority list (proposal).
 
 **Production and external**
 - No production access for agents. (`\dn` answered 2026-11-27: 17 schemas, no upload/dashboard/monitoring; see decisions.md.)
