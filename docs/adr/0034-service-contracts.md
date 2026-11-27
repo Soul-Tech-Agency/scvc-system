@@ -625,9 +625,9 @@ It wins over D2, D9 and D9.2 where they differ.
 
 **(b) The assistant's text for `ticket_moisture_ambiguous` (D9.2).** One text covers both causes: two moisture discounts on one ticket, or a value outside 0–100. The assistant uses the design text of `frontend/docs/design/screens/finance/service-contract-messages.md` (the `ticket_moisture_ambiguous` row), quoted:
 
-> "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor passa de 100%. Corrija na balança para cobrar a secagem."
+> "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem."
 
-It replaces D9.2's short text ("umidade fora de 0 a 100, corrija na balança"). **Pending the user's text review:** the design text says "passa de 100%" and does not yet name a negative value (Delta 10); "Notes for the PO" suggested "o valor está fora de 0 a 100%". If the user changes the text, the design doc changes first and the assistant follows it.
+It replaces D9.2's short text ("umidade fora de 0 a 100, corrija na balança"). **User's decision (2026-11-27):** the text is exactly the one quoted above ("o valor está fora de 0 a 100%", which covers a negative value, Delta 10), replacing the design text's "o valor passa de 100%".
 
 **(c) Company kind (D2, D9).** The service-contract assistant operations (every `finance_service_*` line of D9) are hidden for companies whose kind is outside `SERVICE_COMPANY_KINDS`: they are not listed, not described and not callable for such a company, the same gate as the routes' 404 (D2).
 
