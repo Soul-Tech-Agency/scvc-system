@@ -151,7 +151,7 @@ Routes: `/service-contracts`, `/service-contracts/next-number`, `/service-contra
 | `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo." |
 | `service_contract_open` | "Este contrato de serviço já está aberto." |
 | `invalid` on `waives_withdrawal_fee_until`, past the bound | "A isenção pode valer até 1 ano depois do fim do período." (#84 Q-9) |
-| `ticket_moisture_ambiguous` | "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0% a 100%. Corrija na balança para cobrar a secagem." |
+| `ticket_moisture_ambiguous` | "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem." (approved by the user, 2026-11-27) |
 | `ticket_not_linked` | "Este ticket não está vinculado a este contrato de serviço." |
 | `statement_reversed` | "Esta medição já foi estornada." |
 | `service_contract_in_use` | "Este contrato de serviço tem tickets vinculados. Desvincule os tickets antes de trocar o cliente ou o produto, ou de remover o contrato." |
