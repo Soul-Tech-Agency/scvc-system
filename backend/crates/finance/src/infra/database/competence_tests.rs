@@ -531,7 +531,7 @@ async fn the_recompute_plans_without_writing_then_applies_with_the_same_digest(p
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_forced_leave_of_a_paid_month_keeps_the_payable_at_what_was_paid(pool: PgPool) {
+async fn a_competence_move_never_leaves_a_paid_month_below_what_was_paid(pool: PgPool) {
     let case = Case::new(&pool).await;
     let kept = case.purchase("2026-09-10").await;
     let moved = case.purchase("2026-09-28").await;
@@ -548,35 +548,43 @@ async fn a_forced_leave_of_a_paid_month_keeps_the_payable_at_what_was_paid(pool:
         "held_leaving_settled"
     );
 
-    let Recomputed::Planned(dry) = case
-        .mover()
-        .dry_run(&case.plan_request(true))
-        .await
-        .unwrap()
-    else {
-        panic!("expected a plan");
-    };
-    let Recomputed::Planned(applied) = case.apply(true, &dry.digest).await else {
-        panic!("expected the apply");
-    };
+    for force in [false, true] {
+        let Recomputed::Planned(dry) = case
+            .mover()
+            .dry_run(&case.plan_request(force))
+            .await
+            .unwrap()
+        else {
+            panic!("expected a plan");
+        };
+        let Recomputed::Planned(applied) = case.apply(force, &dry.digest).await else {
+            panic!("expected the apply");
+        };
 
-    let item = applied
-        .plan
-        .items
-        .iter()
-        .find(|item| item.purchase_id == moved.id())
-        .unwrap();
-    assert_eq!(item.outcome.unwrap().as_str(), "forced_move");
-    let september = applied
-        .plan
-        .months
-        .iter()
-        .find(|figures| figures.month == month("2026-09-01"))
-        .unwrap();
-    assert_eq!(september.withheld_after, FUNRURAL);
-    assert_eq!(september.overpaid_after, FUNRURAL);
-    assert_eq!(case.amount("2026-09-01").await, 2 * FUNRURAL);
-    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+        let item = applied
+            .plan
+            .items
+            .iter()
+            .find(|item| item.purchase_id == moved.id())
+            .unwrap();
+        assert_eq!(item.outcome.unwrap().as_str(), "held_leaving_settled");
+        let september = applied
+            .plan
+            .months
+            .iter()
+            .find(|figures| figures.month == month("2026-09-01"))
+            .unwrap();
+        assert_eq!(september.withheld_after, 2 * FUNRURAL);
+        assert_eq!(september.overpaid_after, 0);
+        assert_eq!(case.amount("2026-09-01").await, 2 * FUNRURAL);
+        assert_eq!(case.amount("2026-10-01").await, 0);
+        let stored = case.stored(&moved).await;
+        assert_eq!(stored.competence().month(), month("2026-09-01"));
+        assert_eq!(
+            stored.competence().pending().unwrap().month(),
+            month("2026-10-01")
+        );
+    }
     assert_eq!(
         case.stored(&kept).await.competence().month(),
         month("2026-09-01")
@@ -697,36 +705,6 @@ async fn a_reverted_withholding_never_moves_on_a_live_link_a_replay_or_a_recompu
         case.stored(&leaver).await.competence().month(),
         month("2026-10-01")
     );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_growth_below_the_overpaid_amount_leaves_the_payable_at_what_was_paid(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    case.purchase("2026-09-10").await;
-    let moved = case.purchase("2026-09-28").await;
-    case.settle_month("2026-09-01", 2 * FUNRURAL).await;
-    case.note(&moved, Some("2026-10-02"), 1, false).await;
-    let Recomputed::Planned(dry) = case
-        .mover()
-        .dry_run(&case.plan_request(true))
-        .await
-        .unwrap()
-    else {
-        panic!("expected a plan");
-    };
-    case.apply(true, &dry.digest).await;
-
-    case.purchase("2026-09-11").await;
-
-    let september = case.month("2026-09-01").await.unwrap();
-    assert_eq!(september.amount(), 2 * FUNRURAL);
-    assert_eq!(september.open_amount(), 0);
-
-    case.purchase("2026-09-12").await;
-
-    let september = case.month("2026-09-01").await.unwrap();
-    assert_eq!(september.amount(), 3 * FUNRURAL);
-    assert_eq!(september.open_amount(), FUNRURAL);
 }
 
 #[sqlx::test(migrations = false)]
@@ -983,6 +961,117 @@ async fn a_link_racing_a_purchase_update_never_deadlocks_and_keeps_the_months_co
     .await
     .unwrap();
     assert_eq!(inconsistent, 0);
+}
+
+const L1_QUERY: &str = include_str!("../../../docs/queries/l1-payable-vs-withheld.sql");
+
+type L1Row = (Uuid, String, NaiveDate, i64, i64, i64, i64, i64);
+
+#[test]
+fn the_l1_query_is_one_read_only_transaction_that_writes_nothing() {
+    let statements: String = L1_QUERY
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .to_uppercase();
+    assert!(statements.trim_start().starts_with("BEGIN READ ONLY;"));
+    assert!(statements.trim_end().ends_with("ROLLBACK;"));
+    let words: Vec<&str> = statements
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .collect();
+    for forbidden in [
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "MERGE",
+        "CREATE",
+        "ALTER",
+        "DROP",
+        "TRUNCATE",
+        "GRANT",
+        "REVOKE",
+        "COPY",
+        "TEMP",
+        "TEMPORARY",
+        "COMMIT",
+        "DO",
+        "CALL",
+    ] {
+        assert!(!words.contains(&forbidden), "{forbidden}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_l1_query_lists_only_the_months_whose_payable_differs_from_max_of_withheld_and_paid(
+    pool: PgPool,
+) {
+    use sqlx::Row;
+
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-10").await;
+    case.purchase("2026-10-10").await;
+    case.purchase("2026-11-10").await;
+    case.settle_month("2026-09-01", FUNRURAL).await;
+    let october = case.month("2026-10-01").await.unwrap();
+    sqlx::query("UPDATE finance.installments SET amount = amount + 100 WHERE title_id = $1")
+        .bind(october.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let november = case.month("2026-11-01").await.unwrap();
+    sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE id = $1")
+        .bind(november.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let rows = sqlx::raw_sql(L1_QUERY).fetch_all(&pool).await.unwrap();
+
+    let found: Vec<L1Row> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.get("company_id"),
+                row.get("tax"),
+                row.get("month"),
+                row.get("payable_total"),
+                row.get("w"),
+                row.get("s"),
+                row.get("expected"),
+                row.get("difference"),
+            )
+        })
+        .collect();
+    for row in &found {
+        println!("{row:?}");
+    }
+    let company_id = case.docs.company_id();
+    assert_eq!(
+        found,
+        [
+            (
+                company_id,
+                "Funrural".to_string(),
+                month("2026-10-01"),
+                FUNRURAL + 100,
+                FUNRURAL,
+                0,
+                FUNRURAL,
+                100
+            ),
+            (
+                company_id,
+                "Funrural".to_string(),
+                month("2026-11-01"),
+                0,
+                FUNRURAL,
+                0,
+                FUNRURAL,
+                -FUNRURAL
+            ),
+        ]
+    );
 }
 
 #[path = "qa_competence_tests.rs"]
