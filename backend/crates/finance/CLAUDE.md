@@ -108,4 +108,6 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 - Withholding competence, Q-7 (spec `withholding-competence-by-nf.md`; `docs/withholdings.md`, Resolving it): whether a document whose key is present but ignored (wrong check digit, out of range) may use its typed issue date. Built on the default until the user answers: no, only a document with no key at all uses its typed date.
 
+- Funrural guide due date (spec `funrural-due-date.md`; `docs/withholdings.md`, The due date and Existing months): the recalculation of existing unpaid months waits for DD-2 (a date moved by hand), DD-3 (a payable of several installments), DD-4 (how it is written) and DD-9 (a reversed settlement), and the user's "pode aplicar" on the read-only list; a previous business day inside the competence month (DD-6); the date the withheld list shows for a payable moved by hand or split (DD-8); whether a change of `due_day_adjustment` tells the owners (DD-7) or a tax change reaches unpaid existing months (DD-5, until then only new months).
+
 - Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.

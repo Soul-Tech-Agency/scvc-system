@@ -2,7 +2,7 @@
 
 A grain merchant's feature on the screens: see `docs/company-kinds.md`.
 
-The company withholds some taxes from what it pays a producer for his grain (the Funrural, when the producer contributes on the sale: "retenção na nota") and pays them to the government itself, once a month (the DARF). When the producer contributes on his payroll ("na folha"), the company withholds nothing, of any part: he pays it himself. Spec: `docs/product/features/purchase-tax-withholding.md` and, for the competence month, `docs/product/features/withholding-competence-by-nf.md` (at the repository root).
+The company withholds some taxes from what it pays a producer for his grain (the Funrural, when the producer contributes on the sale: "retenção na nota") and pays them to the government itself, once a month (the DARF). When the producer contributes on his payroll ("na folha"), the company withholds nothing, of any part: he pays it himself. Spec: `docs/product/features/purchase-tax-withholding.md` and, for the competence month, `docs/product/features/withholding-competence-by-nf.md`, and, for the guide's due date, `docs/product/features/funrural-due-date.md` (at the repository root).
 
 ## Entities
 
@@ -19,7 +19,8 @@ A tax the company withholds, in its registry.
 | withheld_by_default | `bool` | whether a producer without a setting of his own has it withheld |
 | active | `bool` | an inactive tax is never added to a purchase, on `register` or `update`; purchases that already have it keep it, also through an update (see Changing them) |
 | payee_id | `Uuid` | who the company pays it to: a partner of the company (`PartnerDirectory`), e.g., the Receita Federal registered as a partner |
-| due_day | `i16` | from 1 to 31: the day of the next month the month's payable is due (e.g., 20) |
+| due_day | `i16` | from 1 to 31: the day of the month after the competence month the month's payable is due (e.g., 20: competence 11/2026 is due on 20/12/2026; see The due date) |
+| due_day_adjustment | `DueDayAdjustment` | what happens when that day is not a business day: `previous_business_day` (default, also for the taxes that exist at the release) or `none` (user, 2026-11-27: a setting, not hard-coded, until the accountant confirms the rule) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -59,11 +60,12 @@ What the company owes the government for one tax in one month: the payable that 
 | tax_id | `Uuid` | |
 | month | `NaiveDate` | the first day of its purchases' competence month (see Competence); unique with `company_id` and `tax_id` |
 | payee_id | `Uuid` | the tax's payee, copied when the month is created |
-| due_on | `NaiveDate` | the tax's `due_day` of the next month, copied when the month is created; a day that month doesn't have is its last day (31 in April is 30/04). It isn't moved to a business day: the clerk moves the payable's date by hand while it has no settlement |
+| due_on | `NaiveDate` | computed from the tax's `due_day` and `due_day_adjustment` when the month is created (see The due date), then fixed; the clerk may still move the payable's date by hand while it has no settlement |
 
 ### Value objects
 
 - `WithholdingStatus`: `Withheld`, `Canceled`, or `Reverted`. Stored as `withheld` / `canceled` / `reverted`.
+- `DueDayAdjustment`: `None` or `PreviousBusinessDay`. Stored as `none` / `previous_business_day`; the API takes and answers the same strings (names proposed, user 2026-11-27 decided the two options). Shown as "Manter o dia, mesmo sem expediente" and "Antecipar para o dia útil anterior" (proposed).
 
 ## Withholding on a purchase
 
@@ -134,7 +136,7 @@ A purchase whose resolved month differs from its `competence` moves its `Withhel
 
 One pass decides, per tax and month:
 
-- **A paid month** is one whose payable has any settlement (user, 2026-11-25).
+- **A paid month** is one whose payable has any settlement (user, 2026-11-25); what was paid on it is the sum of the settlements on its installments. Only a settlement makes a month paid: never the end of its competence month, nor its due date passing (user, 2026-11-27). A month past its due date with nothing settled is an unpaid (overdue) month, and moves out of and into it are not guarded.
 - **Entering:** a move into a paid month is held, `held_entering_settled`.
 - **Leaving:** for each month left, the moves out of it are taken in `(purchased_on, purchase id)` order with a running total per tax; a purchase passes when, for every tax, the month's withheld total minus the running total stays at or above what was paid on its payable and the payable's last installment can take it; otherwise it is held, `held_leaving_settled`, and skipped (later, smaller ones may still pass). Moves into that month are not counted for its leaving guard. A held purchase gives up its entry too.
 - **Emptying or below what was paid:** a month is judged by its net withheld total (`Withheld` and `Reverted`, after every move into and out of it). A paid month whose net would end at 0 or less marks its leaving moves `emptying_settled_month`; one whose net would end above 0 but below what was paid on its payable marks them `held_leaving_settled`. They are held, forced or not (user, 2026-11-26; see Recompute). Every purchase leaving that month is held, not the fewest that would keep it at what was paid: their tax was already paid on that month's guide (user, 2026-11-27). The text users read for `held_leaving_settled` is "Mantida no mês já pago" (user, 2026-11-27).
@@ -158,11 +160,30 @@ One pass decides, per tax and month:
 - One payable per `MonthlyWithholding`, to its `payee_id`, in the system category `Impostos retidos` (`WithheldTax`, see `docs/categories-and-report.md`), so the report by category shows the taxes due and paid; with the month as its origin (`TitleOrigin::MonthlyWithholding(id)`), described `{tax name} retido em {mm/aaaa}` (e.g., `Funrural retido em 03/2026`).
 - Its total is the sum of the month's `Withheld` and `Reverted` amounts of that tax. It is created with one installment, due on `due_on`; the user may split it, like any title, keeping its total. The first priced purchase of the month creates the `MonthlyWithholding` and its payable; each later one grows it, in its own transaction, even after the payable was paid (what is left is still owed, and overdue once the date passed). It shrinks only as in Changing them and Undoing.
 - A growth or a shrink changes its last installment, as a fixation's receivable does. A shrink the last installment can't take (it would go to 0 or less while other installments remain, or below what was settled on it) counts as one that would fall below what was paid: a purchase update is refused (`withholding_month_settled`), and an undone purchase's withholding becomes `Reverted`; the user then fixes the payable's installments by hand.
-- A change of the tax's payee or due day applies to the months created from then on; an existing month keeps its own.
+- A change of the tax's payee, due day, or adjustment applies to the months created from then on; an existing month keeps its own (whether a change should also reach the unpaid existing months: Pending, spec `funrural-due-date.md` DD-5).
+
+### The due date
+
+The guide of a competence month is due in the following month (user, 2026-11-27; spec `docs/product/features/funrural-due-date.md`). `due_on` is computed once, when the `MonthlyWithholding` is created, in this order:
+
+| Step | Rule | Example (`due_day` 20) |
+|---|---|---|
+| 1 | the tax's `due_day` of the month after the competence month | competence 11/2026 → 20/12/2026 |
+| 2 | a day that month doesn't have is its last day | `due_day` 31, competence 03/2027 → 30/04/2027 |
+| 3 | with `previous_business_day`, a day that is not a business day becomes the nearest earlier business day; with `none`, it stays | 20/12/2026 is a Sunday → 18/12/2026 (Friday); with `none`, 20/12/2026 |
+
+- **Business day:** Monday to Friday and not a banking holiday: the national holidays plus Carnival Monday and Tuesday and Corpus Christi (`shared_kernel::calendar::banking_holidays`, `BusinessWeek::MondayToFriday`; user, 2026-11-27, rejected: national holidays only). State and municipal holidays don't count.
+- Examples with `previous_business_day`: competence 10/2026 → 20/11/2026 is Consciência Negra (Friday) → 19/11/2026; `due_day` 9, competence 01/2027 → 09/02/2027 is Carnival Tuesday, 08/02 Carnival Monday → 05/02/2027; `due_day` 31, competence 01/2027 → 28/02/2027 is a Sunday → 26/02/2027.
+- When step 3 would reach a day of the competence month itself (a low `due_day`, e.g. 1, on a non-business day): Pending (spec DD-6).
+- The payable's single installment is created due on `due_on`. Growing or shrinking the payable never changes it; the clerk may move the installment's date by hand while it has no settlement (test `the_month_payable_due_date_moves_by_hand_while_unpaid_and_its_total_stays`).
+
+### Existing months (operational, 2026-11-27)
+
+At the release, the due date of every existing month payable with no settlement at all is recalculated by The due date with its tax's current `due_day` and `due_day_adjustment` (user, 2026-11-27; rejected: keep them). Months with any settlement keep theirs. It is a change of production data, done as the DEV-4 flow: first a read-only query (`BEGIN READ ONLY; … ROLLBACK;`, no writes) listing each month payable that would change (company, tax, competence, current and new due date) goes to the user; the change runs only after the user's "pode aplicar" on that list, never at startup and never as a migration that changes the dates (`backend/docs/production-data.md`: past records are corrected through usecases, audited). Open: a date moved by hand, a payable split into several installments, a reversed settlement, and how it is written (Pending, spec DD-2, DD-3, DD-4, DD-9).
 
 ### The owners are told
 
-A tax `update` that changes the payee or the due day publishes `WithholdingTaxPaymentChanged`, in the same transaction, so `notification` tells the company's owners by e-mail and by WhatsApp: changing who receives the tax is a fraud risk, as with a partner's payment account. The event carries who changed it (`changed_by`, `None` for an integration key), the tax's name, the old and the new payee with their names (`PartnerDirectory.names`, read before the transaction; `None` for a partner it no longer finds), and the old and the new due day; never a document. An update that changes only the name, the rate, `withheld_by_default`, or `active` publishes nothing.
+A tax `update` that changes the payee or the due day publishes `WithholdingTaxPaymentChanged`, in the same transaction, so `notification` tells the company's owners by e-mail and by WhatsApp: changing who receives the tax is a fraud risk, as with a partner's payment account. The event carries who changed it (`changed_by`, `None` for an integration key), the tax's name, the old and the new payee with their names (`PartnerDirectory.names`, read before the transaction; `None` for a partner it no longer finds), and the old and the new due day; never a document. An update that changes only the name, the rate, `withheld_by_default`, or `active` publishes nothing. Whether a change of `due_day_adjustment` publishes it too: Pending (spec DD-7).
 
 ## Usecases
 
@@ -170,7 +191,7 @@ A tax `update` that changes the payee or the due day publishes `WithholdingTaxPa
 |---|---|---|
 | withholding tax register | owner or `withholding_tax:create` | see WithholdingTax |
 | withholding tax get / list | owner or `withholding_tax:read` | `list` ordered by `name, id`; filter: `active` |
-| withholding tax update | owner or `withholding_tax:update` | the name, the rate, `withheld_by_default`, `active`, the payee, and `due_day`; the new name and rate reach only purchases registered, and taxes newly added to a purchase by an update, from then on (a tax already on a purchase keeps its copied name and rate, see Changing them); the new payee and day, only months created from then on; a new payee or day publishes `WithholdingTaxPaymentChanged` (see The owners are told) |
+| withholding tax update | owner or `withholding_tax:update` | the name, the rate, `withheld_by_default`, `active`, the payee, `due_day`, and `due_day_adjustment`; the new name and rate reach only purchases registered, and taxes newly added to a purchase by an update, from then on (a tax already on a purchase keeps its copied name and rate, see Changing them); the new payee, day, and adjustment, only months created from then on; a new payee or day publishes `WithholdingTaxPaymentChanged` (see The owners are told) |
 | withholding tax remove | owner or `withholding_tax:delete` | only a tax no purchase withheld (`withholding_tax_in_use`): one that was withheld is deactivated instead; also removes the producers' settings for it |
 | producer withholdings get | owner or `withholding_tax:read` | each tax not removed, with the producer's setting (or none) and whether it is withheld for him |
 | producer withholdings update | owner or `withholding_tax:update` | sets or clears (`null`) the producer's setting for each tax given |
@@ -188,7 +209,8 @@ Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) a
 - `POST /purchases` takes `withholding_tax_ids` (optional); `PATCH /purchases/{id}` takes `withholding_tax_ids` and, with it, `installments`. A purchase carries `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value` (the sum of its withholdings' amounts, whatever their status, so a canceled purchase still shows what it had withheld), and `net_value` (the last three `null` while unpriced), and `competence`, `competence_source`, `competence_pending`, `competence_pending_reason`, `competence_warnings` (see Competence); each row of `GET /purchase-withholdings` adds `competence`, `competence_source` and `competence_pending`; the list takes an optional `period=competence|purchased_on`, `competence` by default (user, 2026-11-25), where `from` and `to` filter the purchase's competence month.
 - `POST /purchase-withholdings/recompute-competence`: the dry run, the apply, and the forced apply (`force: true` with `note`); body and answer in ADR 0028.
 - Export: `financeiro/compras.csv` adds the columns "Competência", "Origem da competência" and "Competência pendente".
-- A tax carries `payee_name` (`PartnerDirectory.names`).
+- A tax carries `payee_name` (`PartnerDirectory.names`) and `due_day_adjustment`; `register` takes it optionally (default `previous_business_day`), `update` optionally.
+- Each row of `GET /purchase-withholdings` adds `due_on`, the due date of its month's payable (`null` while the month has none; which date when the payable was moved by hand or split: Pending, spec DD-8). The screen `/financeiro/impostos-retidos` shows each row's month as "Competência {mm/aaaa} · vence {dd/mm/aaaa}" (user, 2026-11-27), from `competence` and `due_on`, instead of the purchase's month.
 
 ## Errors
 
@@ -203,13 +225,13 @@ Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) a
 
 A forced recompute without a note is `invalid` on `note` ("Informe o motivo para mover meses já pagos.", proposed); an apply without `plan_digest` is `invalid` on `plan_digest` ("Simule antes de aplicar.").
 
-A rate out of range or with more than 2 decimal places is `invalid` on `rate` ("Informe um percentual maior que 0 e até 100, com até 2 casas decimais."); a `due_day` outside 1 to 31 is `invalid` on `due_day` ("Informe um dia de vencimento de 1 a 31.").
+A rate out of range or with more than 2 decimal places is `invalid` on `rate` ("Informe um percentual maior que 0 e até 100, com até 2 casas decimais."); a `due_day` outside 1 to 31 is `invalid` on `due_day` ("Informe um dia de vencimento de 1 a 31."); a `due_day_adjustment` other than `none` or `previous_business_day` is `invalid` on `due_day_adjustment` ("Escolha como ajustar o vencimento em dia sem expediente.", proposed).
 
 ## Tables
 
 | Table | Description |
 |---|---|
-| `finance.withholding_taxes` | the registry; unique `(company_id, name)` among those not removed |
+| `finance.withholding_taxes` | the registry; unique `(company_id, name)` among those not removed; `due_day_adjustment` is additive, `NOT NULL DEFAULT 'previous_business_day'`, text with a `CHECK` on the two values (a new column, so the `CHECK` narrows no existing row) |
 | `finance.producer_withholdings` | the producers' settings; primary key `(company_id, producer_id, tax_id)` |
 | `finance.purchase_withholdings` | each purchase's withholdings; primary key `(purchase_id, tax_id)`; `amount` is the only nullable column |
 | `finance.monthly_withholdings` | the months; unique `(company_id, tax_id, month)` |
