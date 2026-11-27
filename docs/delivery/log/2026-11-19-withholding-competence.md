@@ -16,3 +16,6 @@
 - Optional Info from security review: audit flag for forced mode (backlog candidate).
 - Q2 (paid month never emptied) awaits user confirmation as recorded in decisions.md.
 - Push/release of rel-10 requires user authorization.
+
+## Note (2026-11-27): code and ADR 0028 lost, being rebuilt
+Dossier finding C4 (docs/review/system-dossier/06-specs-adrs-backlog.md on agent/dossier). The code and ADR 0028 recorded above were never pushed: build/rel-10-int, the revisions 8bf0d96d, 939cd5b4 and 2089620d, and docs/arch-withholding-competence @ eab760ed are not on GitHub, and no ADR 0028 or `competence*.rs` exists on the production lineage. The feature is being rebuilt on `agent/whf1`, and ADR 0028 on `agent/w190-adr0028` (user decisions of 2026-11-25 in decisions.md). The gate verdicts above apply to the lost revisions only, not to the rebuild. The text above is kept unchanged.

@@ -1,0 +1,3 @@
+# The fewest tables the generated seed must fill on this revision's schema (149 of 188 on 2026-11-27).
+# Raise it when the seed improves; lower it only with the reason in the commit.
+140
