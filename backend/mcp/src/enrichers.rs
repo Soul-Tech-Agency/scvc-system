@@ -569,7 +569,9 @@ fn flag_text(code: &str) -> &'static str {
         "ticket_not_linked" => "não está vinculado a este contrato",
         "ticket_billed" => "já está em outra medição",
         "ticket_without_moisture" => "sem umidade medida",
-        "ticket_moisture_ambiguous" => "umidade fora de 0 a 100, corrija na balança",
+        "ticket_moisture_ambiguous" => {
+            "há mais de um desconto marcado como umidade ou a umidade está fora de 0 a 100%. Corrija na balança para cobrar a secagem"
+        }
         _ => "não pode entrar na medição",
     }
 }
@@ -1001,7 +1003,9 @@ impl Assistant {
                 &record_path("service-contracts", &body["service_contract_id"])?,
             )
             .await?;
-        let tickets = body["ticket_ids"].as_array().map_or(0, Vec::len);
+        let tickets = preview["billable_ticket_ids"]
+            .as_array()
+            .map_or(0, Vec::len);
         let mut sent = match body {
             Value::Object(fields) => fields.clone(),
             _ => Map::new(),

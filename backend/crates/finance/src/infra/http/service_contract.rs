@@ -579,12 +579,15 @@ pub struct TicketErrorDetail {
     message: String,
     /// Only on a per-ticket code
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     ticket_id: Option<Uuid>,
     /// An `invalid` names its field
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     field: Option<String>,
     /// A non-ticket error at a list position names its index
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     index: Option<usize>,
 }
 

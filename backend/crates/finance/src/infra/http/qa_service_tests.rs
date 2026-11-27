@@ -564,6 +564,17 @@ fn the_ticket_error_documents_ticket_id_field_and_index_as_optional() {
     }
 }
 
+#[test]
+fn the_ticket_error_optional_fields_are_absent_never_null() {
+    use utoipa::OpenApi;
+    let spec = serde_json::to_value(super::ApiDoc::openapi()).unwrap();
+    let properties = &spec["components"]["schemas"]["TicketErrorDetail"]["properties"];
+
+    assert_eq!(properties["ticket_id"]["type"], "string");
+    assert_eq!(properties["field"]["type"], "string");
+    assert_eq!(properties["index"]["type"], "integer");
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_link_422_carries_ticket_id_only_for_a_ticket_and_field_only_for_invalid(pool: PgPool) {
     let http = Http::new(&pool).await;
@@ -643,7 +654,7 @@ async fn a_statement_422_carries_ticket_id_only_for_a_ticket_and_field_only_for_
         .await;
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert!(code(&refused).starts_with("ticket_"), "{refused}");
+    assert_eq!(code(&refused), "ticket_not_linked", "{refused}");
     assert_eq!(refused["error"]["ticket_id"], json!(missing));
     assert!(refused["error"].get("field").is_none(), "{refused}");
     assert_eq!(

@@ -69,7 +69,12 @@ fn statement_preview(body: &Value) -> Response {
             };
             Json(json!({ "data": {
                 "contract_version": 7, "truncated": false,
-                "items": [{ "ticket_id": FIRST, "basis_grams": 29_400_000, "moisture": "18.5", "amount": 123_456 }],
+                "items": [{
+                    "ticket_id": FIRST, "scale_code": "7001", "second_weighing_at": "2026-11-10T14:00:00Z",
+                    "service_type": "drying", "pricing": "per_sack_per_moisture_point", "price": 35,
+                    "base_moisture": "14", "basis_weight_grams": 29_400_000, "measured_moisture": "18.5",
+                    "moisture_points": "4.5", "value": 123_456,
+                }],
                 "flagged": flagged, "billable_ticket_ids": billable, "total": 275_000,
             } }))
             .into_response()
@@ -366,7 +371,7 @@ async fn flagged_tickets_block_the_statement_with_one_line_per_ticket() {
     assert_eq!(item["check"]["message"], REFUSED);
     let lines = lines(&shown);
     assert!(
-        lines.contains(&"Ticket 7002: umidade fora de 0 a 100, corrija na balança".to_owned()),
+        lines.contains(&"Ticket 7002: há mais de um desconto marcado como umidade ou a umidade está fora de 0 a 100%. Corrija na balança para cobrar a secagem".to_owned()),
         "{lines:?}"
     );
     assert!(
@@ -446,4 +451,18 @@ async fn the_statement_preview_is_no_read_tool() {
         !reads.contains("finance_service_statement_preview"),
         "{reads}"
     );
+}
+
+#[tokio::test]
+async fn the_statement_register_counts_a_repeated_ticket_once() {
+    let (server, _) = server().await;
+    let mut item = statement(SHORT);
+    item["body"]["ticket_ids"] = json!([FIRST, FIRST]);
+
+    let (is_error, shown) = preview(&server, item).await;
+
+    assert!(!is_error, "{shown}");
+    let lines = lines(&shown);
+    assert!(lines.contains(&"Tickets: 1".to_owned()), "{lines:?}");
+    assert!(!lines.contains(&"Tickets: 2".to_owned()), "{lines:?}");
 }
