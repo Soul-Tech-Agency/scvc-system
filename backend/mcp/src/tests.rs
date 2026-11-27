@@ -1252,3 +1252,54 @@ fn the_assistant_offers_the_camera_reads_while_the_cameras_flag_is_on() {
     );
     assert!(state.catalog.read_at("/cameras", "read").is_some());
 }
+
+#[tokio::test]
+async fn no_tool_lists_describes_or_reads_a_camera_operation_while_the_cameras_flag_is_off() {
+    let server = server().await;
+
+    let (is_error, listed) = server.call("list_read_operations", json!({})).await;
+    assert!(!is_error, "{listed}");
+    assert!(!listed.contains("monitoring_camera"), "{listed}");
+    let (is_error, listed) = server.call("list_operations", json!({})).await;
+    assert!(!is_error, "{listed}");
+    assert!(!listed.contains("monitoring_camera"), "{listed}");
+
+    for tool in ["describe_operation", "read"] {
+        for operation_id in ["monitoring_camera_list", "monitoring_camera_get"] {
+            let (is_error, text) = server
+                .call(tool, json!({ "operation_id": operation_id }))
+                .await;
+            assert!(is_error, "{tool} {operation_id}");
+            assert_eq!(
+                text, "Operação não disponível para o assistente.",
+                "{tool} {operation_id}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_camera_write_route_is_offered_while_the_cameras_flag_is_off() {
+    let off = state_with_cameras(None);
+    let on = state_with_cameras(Some("true"));
+    let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
+
+    for scope in ["read", "full"] {
+        for (method, path) in [
+            ("POST", "/cameras".to_string()),
+            ("PATCH", camera.to_string()),
+            ("DELETE", camera.to_string()),
+            ("POST", format!("{camera}/rotate-key")),
+            ("POST", format!("{camera}/viewer-tokens")),
+        ] {
+            assert!(
+                !off.catalog.write_route(method, &path, scope),
+                "{scope} {method} {path}"
+            );
+            assert!(
+                !on.catalog.write_route(method, &path, scope),
+                "{scope} {method} {path}"
+            );
+        }
+    }
+}
