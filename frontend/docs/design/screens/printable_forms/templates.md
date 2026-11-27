@@ -104,7 +104,7 @@ Title "Novo modelo" · description "Dê um nome para o modelo. Você monta a fic
 |---|---|---|---|---|---|---|
 | Nome do modelo | text, counter "0/60" under the field (shown from 48) | none | yes | empty | "Informe o nome do modelo." (new) · "O nome pode ter no máximo 60 caracteres." · 409 `template_name_in_use` on the field: "Já existe um modelo com este nome." | `name` |
 
-Helper: "Este nome é o do modelo na lista. O título que sai na ficha você escolhe no cabeçalho." (it starts equal to the name, AC-1). Confirm "Criar modelo" (pending "Criando…"): `POST /printable-forms/templates` `{ name }` → 201; goes to `/formularios/modelos/{id}/editar` with focus on the first property. No success toast (the page changes). Enter submits.
+Helper: "Este nome é o do modelo na lista. O título que sai na ficha você escolhe no cabeçalho." (it starts equal to the name, AC-1). Confirm "Criar modelo" (pending "Criando…"): `POST /printable-forms/templates` `{ name }` → 201; goes to `/formularios/modelos/{id}/editar` with focus on the first property. No success toast (the page changes). Enter submits. A 422 `invalid` on `name` shows under the field with the API's message (Q-D7).
 
 ### Copiar modelo (`Dialog`; AC-5)
 
@@ -114,7 +114,7 @@ Title "Copiar modelo" · description "Cria um modelo novo com os mesmos blocos d
 |---|---|---|---|---|---|
 | Nome da cópia | text, counter | yes | "{nome} (cópia)", all selected on open | "Informe o nome do modelo." · "O nome pode ter no máximo 60 caracteres." (also shown at once when the proposed name passes 60) · "Já existe um modelo com este nome." (409, field) | `name` |
 
-Confirm "Copiar modelo" (pending "Copiando…"): `POST /printable-forms/templates/{id}/copy` `{ name }` → 201; toast "Modelo copiado." and goes to the new template's builder. The copy keeps the header's logo choice (AC-39). If the source was never published the copy is made from its draft; the dialog says nothing about it.
+A 422 `invalid` on `name` shows under the field with the API's message (Q-D7). Confirm "Copiar modelo" (pending "Copiando…"): `POST /printable-forms/templates/{id}/copy` `{ name }` → 201; toast "Modelo copiado." and goes to the new template's builder. The copy keeps the header's logo choice (AC-39). If the source was never published the copy is made from its draft; the dialog says nothing about it.
 
 ### Renomear modelo (`Dialog`; AC-50)
 

@@ -277,7 +277,7 @@ A selected block with problems opens its pane with the first problem's field in 
 | Block loaded | the sections above |
 | A field of the block has a problem | `FieldError` under it after blur or after a publish try; the block has "Corrigir" or "Incompleto" in the list |
 | A limit reached | the control stops at the limit with its line ("A lista pode ter no máximo 20 opções.") |
-| Archived template | every control disabled (question 4 of the report) |
+| Archived template | every control disabled (Q-D2) |
 
 ## Responsive
 

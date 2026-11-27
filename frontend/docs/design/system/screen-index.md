@@ -279,6 +279,20 @@ Farming (backlog #39), **farms only**, and drying (backlog #38), **grain merchan
 
 Existing screens changed by the farming and drying specs: `screens/inventory/harvests.md` (the column "Tipo", "Ver talhões da safra"), `harvest-form.md` (the type, the name suggestion, the overlap message), `harvest-costs.md` (the link "Ver o custo por talhão"), `movements.md` and `movement.md` (the origin "Aplicação no talhão"), `screens/weighing/discount-aliases.md` (the switch "É umidade" and the `umidade` filter), and `ticket.md` and `ticket-correction.md` (the safra's type in the picker and its help).
 
+Printable forms (backlog #87, `docs/product/features/printable-forms.md` v5, ADR 0035 rev 7), both company kinds. The routes are in pt-BR; the API operation names are `printable_forms_*` and `party_company_logo_*` (the ADR's `docs/adr/0035-printable-forms.openapi.yaml`). Start at `screens/printable_forms/index.md` (routes, permissions, shared rules, open design questions).
+
+| Screen | Route | Spec |
+|---|---|---|
+| Modelos (the list, with the dialogs New, Copy, Rename, Archive, Delete, Discard and the reactivate conflict) | `/formularios/modelos` | `screens/printable_forms/templates.md` |
+| Construtor (the block list, the page, the properties, autosave, publish) | `/formularios/modelos/{id}/editar` | `screens/printable_forms/builder.md`, `builder-properties.md`, `builder-header-logo.md` |
+| Preencher (fill, preview, issue; also the duplicate) | `/formularios/modelos/{id}/preencher` (`?duplicar={id}`) | `screens/printable_forms/fill.md` |
+| Formulários emitidos | `/formularios/emitidos` | `screens/printable_forms/issued-forms.md` |
+| Uma ficha emitida | `/formularios/emitidos/{id}` (`?emitida=1`) | `screens/printable_forms/issued-form.md` |
+| Logotipo da companhia (a section of Dados da companhia) | `/companhia#logotipo` | `screens/party/company-logo.md` |
+| The Ficha de Aplicação recreated (acceptance walkthrough, AC-45) | none | `screens/printable_forms/ficha-aplicacao-walkthrough.md` |
+
+The printable forms parameters: `busca` (template name, or the text of the issued list), `situacao` (a template's `draft`, `published`, `archived`), `modelo` (a template's id), `numero` (a whole number), `periodo`, `de`, `ate` (6.2), `pagina`, `duplicar` (an issued form's id, on the fill page) and `emitida=1` (removed after the first render).
+
 Platform admin, slice 1 (backlog #23, `docs/product/features/platform-admin.md`), in the Admin layout (3.8) except the support dialog. The routes are under `/admin` (D1, not pt-BR on purpose); the API names are proposals, confirmed by the ADR of the admin caller.
 
 | Screen | Route | Spec |

@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/companies-and-members.md` (Company: get, updat
 
 ## Purpose
 
-Show the company's identity, let whoever may change its name do it, let any member leave it, and let an owner remove it. Three separate jobs on one settings page, each in its own section with its own button. A fourth section, "Assistente de IA" (owner turns the AI assistant on or off), sits between "Sua participação" and the removal: `screens/party/company-assistant.md`. Another, "Fazendas vinculadas" on a cerealista or "Cerealistas vinculadas" on a farm (links between companies), sits between "Dados" and "Sua participação": `screens/party/company-links.md`.
+Show the company's identity, let whoever may change its name do it, let any member leave it, and let an owner remove it. Three separate jobs on one settings page, each in its own section with its own button. A fourth section, "Assistente de IA" (owner turns the AI assistant on or off), sits between "Sua participação" and the removal: `screens/party/company-assistant.md`. Another, "Fazendas vinculadas" on a cerealista or "Cerealistas vinculadas" on a farm (links between companies), sits between "Dados" and "Sua participação": `screens/party/company-links.md`. **"Logotipo da companhia"** (#87, the owner or `company:update` sends, changes, and removes the logo; every member sees it) sits right after "Dados" and before the links: `screens/party/company-logo.md`; `company:update` now covers the name **and the logo**, and the read-only `Alert` of "Dados" ("Você pode ver estes dados, mas não pode alterá-los.") is shared by both sections. The page's `h2`s therefore start Dados, Logotipo da companhia, the links, Sua participação.
 
 ## Layout
 
@@ -64,6 +64,7 @@ Without `company:update` (and not an owner), the name is also a `LabeledValue`, 
 
 | Action | What it does | Call |
 |---|---|---|
+| Logotipo da companhia (the three calls) | see `company-logo.md` | `GET /company/logo`, `PUT /company/logo`, `DELETE /company/logo`; `GET /company` carries `logo` (or `null`) |
 | Open the page | loads the company | `GET /company` (`party_company_get`): `id`, `name`, `document`, `kind`, `created_at`, `deleted_at`, `membership` (`null` for an integration key). The company also carries `purge: { status, purge_at, requested_by, requested_by_name }` (`null` when none is scheduled); it is the API's as built and is in `openapi.json` (Q55 answered) |
 | Salvar | renames; toast "Alterações salvas."; the company switcher in the header updates | `PATCH /company` `{ name }` (`party_company_update`; `UpdateCompanyBody` has only `name`; the document and the kind never change, and any other field is a 400 `bad_request`) → 200 with the company |
 | Deixar a companhia | opens a `simple` `ConfirmDialog`: title "Deixar a companhia {nome}?", text "Você perde o acesso a ela. Para voltar, um dono precisa adicionar você de novo.", buttons "Cancelar" and "Deixar a companhia". On success: toast "Você deixou {nome}.", clears the active company and the cache, goes to `/companhias`. If the person is the last owner, the API refuses with 422 `last_owner`; its message, "A companhia precisa ter pelo menos um dono.", shows in an `Alert` inside the dialog, which stays open with "Fechar" as its only button and the line "Torne outra pessoa dona antes, ou apague a companhia." | `DELETE /members/{id}` with the person's own member id, `membership.member_id` of `GET /company` (`party_member_remove`) → 200 with the member; any member may remove their own membership, and a 422 `last_owner` refuses the last owner |
@@ -98,7 +99,7 @@ Without `company:update` (and not an owner), the name is also a `LabeledValue`, 
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived: only the name changes; the document and kind are immutable; removing the company is owner only and publishes `CompanyRemoved` (the integration keys are revoked); any member can leave unless they are the last owner.
+None (no feature spec). Derived: only the name and the logo change (`company:update` covers both, #87 D-27); the document and kind are immutable; removing the company is owner only and publishes `CompanyRemoved` (the integration keys are revoked); any member can leave unless they are the last owner.
 
 ## Open points
 

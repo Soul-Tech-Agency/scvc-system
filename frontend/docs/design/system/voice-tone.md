@@ -167,6 +167,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Leitura; umidade de entrada, umidade de saída; pontos retirados; temperatura 1, 2, 3 | medição, registro (for a reading), pontos removidos | one line of the sheet; the points are the difference of the moistures |
 | Operador; ajudante | funcionário, auxiliar | who ran the shift (a member of the company); the helper is a typed name |
 | Lenha (metro estéreo) | madeira | firewood is bought by the metro estéreo; its bills go in an expense category |
+| Modelo (o que o escritório monta); ficha (uma folha preenchida e emitida); formulário (a área e a lista: "Formulários emitidos"); bloco; campo; rascunho; publicar; emitir; reimprimir; duplicar; "Imprimir em branco"; "Obrigatório para emitir"; logotipo | template, layout, versionar, renderizar, gerar PDF, formulário (for one sheet), cadastro (for a template) | `printable_forms` (#87): the office builds a modelo from blocos, publishes it, and a member fills it and emits a ficha with a number ("Nº 0001"); an issued ficha never changes, a correction is a new one ("Duplicar"); the file is "PDF" |
 
 ### Standard strings
 

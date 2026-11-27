@@ -20,6 +20,7 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 | Financeiro | `finance` | yes | yes (Impostos retidos and Configurações are `grain_merchant` only: see the Kinds column) | defined by the finance specs: the money (contas a pagar e a receber, accounts, lançamentos, supplies, freight, taxes withheld, commissions, payments to employees, categories) |
 | Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
 | Tarefas | `tasks` | yes | yes | defined by the tasks specs |
+| Fichas e formulários | `printable_forms` | yes | yes | Modelos, Formulários emitidos (#87) |
 | Equipe | `staff` | yes | yes | Funcionários, Ponto |
 | Cadastros | `party` | yes | yes | Parceiros |
 | Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração, Assistentes conectados |
@@ -147,6 +148,13 @@ Entries defined by the tasks specs (backlog #35); the group serves both company 
 | Tarefas | Rotinas | `/tarefas/rotinas` | `Repeat` | `routine:read` |
 | Tarefas | Áreas e setores | `/tarefas/areas` | `MapPinned` | any of `sector:create`, `sector:update`, `sector:delete` |
 
+Entries defined by the printable forms specs (backlog #87, `screens/printable_forms/index.md`); the group serves both company kinds and goes after Tarefas and before Equipe. The icon of the group is `Printer`. The builder (`/formularios/modelos/{id}/editar`) and the fill page (`.../preencher`) are not entries: "Modelos" stays the active item for both (`alsoActiveFor`); `/formularios/emitidos/{id}` keeps "Formulários emitidos" active. The group is not drawn for a member with none of the three permissions.
+
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Fichas e formulários | Modelos | `/formularios/modelos` | `LayoutTemplate` | any of `printable_form:read`, `printable_form_template:manage` |
+| Fichas e formulários | Formulários emitidos | `/formularios/emitidos` | `FileCheck2` | `printable_form:read` |
+
 "Tarefas" and "Resumo do mês" (`/tarefas/resumo`) are joined by a `SectionNav` named "Páginas de tarefas"; "Rotinas" and "Execuções" (`/tarefas/execucoes`) by a `SectionNav` named "Páginas de rotinas". "Quem recebe o relatório" (`/tarefas/relatorio/destinatarios`, owner only) is reached from the report page, not from the sidebar. The page "Áreas e setores" opens for every member (reading needs no permission) but its entry shows only to who can change something. The icons may be aliases in the installed `lucide-react`.
 
 Entries defined by the farming specs (backlog #39); the group serves farms only, so a grain merchant never sees it and a direct link shows the "not available" state. The icon of the group is `Tractor`. Daily work first, then the report, then the registry:
@@ -184,7 +192,7 @@ The partner's own pages ("Contas para pagamento" and "Impostos retidos" of a par
 
 The two pages about a company that is gone (`/companhias/removidas`, `/companhias/exportacoes`) are not in the sidebar: they are in the Bare layout and are reached as 3.7 says.
 
-Icon suggestions for the groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Comercial `Wheat`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`, Tarefas `ListTodo`, Lavoura `Tractor`, Secagem `Flame`. Meu trabalho and Equipe have none: their entries carry the icons.
+Icon suggestions for the groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Comercial `Wheat`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`, Tarefas `ListTodo`, Fichas e formulários `Printer`, Lavoura `Tractor`, Secagem `Flame`. Meu trabalho and Equipe have none: their entries carry the icons.
 
 **The home (`/`)** has a screen only for a member with `contract:read` ("Resumo", `screens/finance/contract-signed-copies.md`); for everyone else it redirects. "Resumo" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
 
