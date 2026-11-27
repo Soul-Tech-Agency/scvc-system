@@ -757,6 +757,45 @@ mod tests {
     }
 
     #[test]
+    fn a_reverted_withholding_in_the_same_month_still_refreshes_the_source_in_every_mode() {
+        let tax = Uuid::now_v7();
+        for mode in [
+            PlanMode::Live,
+            PlanMode::Replay,
+            PlanMode::Recompute { force: false },
+            PlanMode::Recompute { force: true },
+        ] {
+            let mut reverted = purchase(tax, "2026-09-10", 0, to(sep()));
+            reverted.canceled = true;
+            reverted.reverted = true;
+            reverted.counted.clear();
+
+            let plan = plan(&[reverted], &[month(tax, sep(), 300, 300)], mode);
+
+            assert_eq!(outcomes(&plan), [None]);
+            let changed: Vec<_> = plan.changed().collect();
+            assert_eq!(changed.len(), 1);
+            let after = changed[0].after.as_ref().unwrap();
+            assert_eq!(after.month(), sep());
+            assert_eq!(after.source(), CompetenceSource::FiscalInvoice);
+        }
+    }
+
+    #[test]
+    fn a_reverted_purchase_with_an_unknown_issue_date_is_reported_and_not_moved() {
+        let tax = Uuid::now_v7();
+        let mut reverted = purchase(tax, "2026-09-10", 0, Resolved::Unknown { ignored: vec![] });
+        reverted.canceled = true;
+        reverted.reverted = true;
+        reverted.counted.clear();
+
+        let plan = plan(&[reverted], &[month(tax, sep(), 300, 300)], PlanMode::Live);
+
+        assert_eq!(outcomes(&plan), [Some(Outcome::IssueDateUnknown)]);
+        assert!(plan.changed().next().is_none());
+    }
+
+    #[test]
     fn a_replay_marks_awaiting_recompute_and_moves_nothing() {
         let tax = Uuid::now_v7();
         let purchases = [purchase(tax, "2026-09-10", 300, to(oct()))];
