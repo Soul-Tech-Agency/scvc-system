@@ -45,6 +45,9 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 **CI (Phase 1)**
 - Which commit runs in production today? It becomes the repository variable PRODUCTION_REF (migration-gate base), updated after each deploy.
 - Optional: a schema-only pg_dump of production would let the migration gate catch drift between production and its migrations.
+- Rust toolchain: CI and the production image use 1.99.1, agents build with 1.100. Keep 1.99.1 (agents run fmt/clippy with +1.99.1), or move Dockerfile and CI to 1.100 together?
+- Every push runs the full suites, including docs-only pushes, and build/first-round and main pushed with the same commit run twice. Add `paths-ignore: docs/**` and/or group runs by commit? (Today nothing is skipped, as the directive asks.)
+- GitHub settings only you can change: Actions "Workflow permissions" read-only; allow only selected actions; Dependabot for github-actions and docker; confirm EasyPanel has no auto-deploy-on-push webhook.
 
 **Funrural (ADR 0028)**
 - L-1: run the read-only query (SQL to be supplied) before release and paste the result.
