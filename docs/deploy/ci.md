@@ -16,10 +16,10 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 |---|---|---|
 | `fmt` | `cargo fmt --all --check` | |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` with `SQLX_OFFLINE=true` and no `DATABASE_URL` | This is the "sqlx offline check" (below). |
-| `test` | `cargo test --workspace --locked` against Postgres 16 (`DATABASE_URL`, each `#[sqlx::test]` creates its own database) | Postgres runs with `fsync=off` (data lives only for the job). |
+| `test` | `cargo test --workspace --locked` against Postgres 16.16 (`postgres:16-bookworm`, the production image, pinned by digest in `backend.yml`; `DATABASE_URL`, each `#[sqlx::test]` creates its own database) | Postgres runs with `fsync=off` (data lives only for the job). |
 | `migration-gate` | `.github/scripts/migration-gate.sh` | Below. |
 
-Rust toolchain: `1.99.0`, the one the production image builds with (`backend/Dockerfile`, `rust:1.99-bookworm`). Debug info is reduced to line tables in CI (`CARGO_PROFILE_*_DEBUG`) to keep the target folder within the runner's disk.
+Rust toolchain: `1.99.1`, what the production image's `rust:1.99-bookworm` (`backend/Dockerfile`) resolves to. The agents' server has 1.100, whose clippy and rustfmt can differ: until the user decides the toolchain (moving `backend/Dockerfile` and CI to 1.100 together is the user's decision), run `cargo +1.99.1 fmt --all` and `cargo +1.99.1 clippy --workspace --all-targets -- -D warnings` before pushing. Debug info is reduced to line tables in CI (`CARGO_PROFILE_*_DEBUG`) to keep the target folder within the runner's disk.
 
 ### sqlx offline check
 
@@ -34,11 +34,12 @@ The backend has no compile-time query macros (`sqlx::query!` and family) and no 
 The gate answers one question: does this revision's migrations upgrade a database shaped like production without losing or changing data?
 
 1. **Base revision**: the input `migration-base-ref`, else the repository variable `PRODUCTION_REF` (the revision running in production), else the previous push to the branch (with a warning), else `HEAD~1`.
-2. **Static rules** for the migrations added since the base (`backend/docs/production-data.md`): a committed migration edited or deleted fails; a new up without its down fails; a new up that does not start with `SET LOCAL lock_timeout` fails, unless it is a `-- no-transaction` file with one `CONCURRENTLY` statement and no `SET`. Possibly destructive or narrowing statements (`DROP TABLE/COLUMN/SCHEMA/TYPE`, `RENAME TO/COLUMN`, `ALTER COLUMN ... TYPE`, `SET NOT NULL`, `UNIQUE` constraints and indexes, `DELETE`, `UPDATE`, `TRUNCATE`) are reported as warnings with their line numbers, one per file; they do not fail the job (the data check below does).
-3. **Upgrade with a seed**: a fresh Postgres 16 gets the base revision's migrations with sqlx-cli 0.9.0 built with `sqlx-toml` (the same sqlx version and the same per-crate `sqlx.toml` as the app's `migrate!()`), crate by crate in the order `app/src/main.rs` `migrate()` runs them. Then the seed, then this revision's migrations (sqlx refuses an applied migration that changed or disappeared, as the app does at startup). Every seeded row must still exist (matched by primary key) with the same value in every column that still exists; dropped tables and columns and changed column types are reported too. Any finding fails the job unless its object is in `.github/migration-gate/allow.txt`.
+2. **Static rules** for the migrations added since the base (`backend/docs/production-data.md`). These fail the job: a committed migration edited or deleted; a file in a migrations folder that is not `*.up.sql`, `*.down.sql` or `.gitkeep`; a new up without its down; a new migration whose version is not greater than the base's latest version of that crate; a new up that does not start with `SET LOCAL lock_timeout`, unless it is a `-- no-transaction` file with one `CONCURRENTLY` statement and no `SET`; and a folder of migrations under `backend/app/` or `backend/crates/*/` that `app/src/main.rs` `migrate()` does not run. Possibly destructive or narrowing statements (`DROP TABLE/COLUMN/SCHEMA/TYPE`, `RENAME TO/COLUMN`, `ALTER COLUMN ... TYPE`, `SET NOT NULL`, `UNIQUE` constraints and indexes, `DELETE`, `UPDATE`, `TRUNCATE`) are reported as warnings with their line numbers, one per file; they do not fail the job (the data check below does).
+3. **Upgrade with a seed**: a fresh Postgres 16 gets the base revision's migrations with sqlx-cli 0.9.0 built with `sqlx-toml` (the same sqlx version and the same per-crate `sqlx.toml` as the app's `migrate!()`), crate by crate in the order `app/src/main.rs` `migrate()` runs them. Then the seed, then this revision's migrations (sqlx refuses an applied migration that changed or disappeared, as the app does at startup). Every seeded row must still exist (matched by primary key) with the same value in every column that still exists; dropped tables and columns and changed column types are reported too. Any finding fails the job unless its object is in `.github/migration-gate/allow.txt` (an exact object or a prefix ending at a dot). A **widened** column type (`varchar(n)` to a longer `varchar` or `text`, `smallint` to `integer`/`bigint`, `integer` to `bigint`, `numeric` with more integer digits and no fewer decimals, or unbounded) is only a warning, because `production-data.md` asks for approval only for narrowing; every other type change blocks.
 4. **Down/up**: on another fresh database without seed, base then new migrations, schema dump, revert the new migrations with their down files (per crate, back to the base's last version), apply them again, schema dump: the two dumps must be identical.
+5. **Seed coverage**: a third fresh database gets this revision's migrations and the seed. The job fails when `party.companies` is not seeded (on the base or on this revision), when a table seeded on the base schema is no longer seeded on this revision's (its data would stop being checked), or when fewer tables are seeded than the committed floor in `.github/migration-gate/seed-floor` (140 today; the seed fills 149 of 188 tables on the schema of 2026-11-27).
 
-The job uploads `migration-gate-out/` (seed report, findings, schema dumps and diff).
+The job uploads `migration-gate-out/` (seed reports for both schemas, findings, schema dumps and diff).
 
 The script was exercised locally against Postgres 16 with a psql stand-in for sqlx-cli (upgrade from `1dcb6a30^`, 14 new migrations: passed; a migration dropping a column and rewriting a value: failed with both findings). Its first run with the real sqlx-cli is the first CI run.
 
@@ -69,6 +70,8 @@ The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no bac
 ## Not run in CI
 
 - `frontend/e2e/real-backend*.spec.ts` skip themselves without `E2E_BACKEND_LOG` (they need a running API with its log and, for some, `E2E_PSQL` and a fixed month). They run in neither the push nor the nightly workflows. Running them needs a job that builds and starts the API against Postgres; that is a follow-up.
+- `real_authorized_notes_verify_against_the_bundled_icp_brasil_chain` (`backend/crates/shared_kernel/src/nfe/signature_tests.rs`, line 2020) returns early with `SKIPPED` unless `NFE_REAL_FIXTURES_DIR` points at real authorized NF-e files, which stay outside the repository. It passes without checking anything in CI.
+- Three `#[ignore]` tests (measurements, run by hand with `-- --ignored`): `backend/app/src/router/tests/negative_manual.rs` line 992, `backend/crates/data_export/src/application/usecases/company_export/archive.rs` line 501, and `backend/crates/finance/src/infra/database/tests.rs` line 8519.
 - Backend end-to-end tests (`backend/tests/`) do not exist yet.
 
 ## Runtime estimate (2 vCPU runners, not yet measured)
@@ -80,6 +83,12 @@ The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no bac
 | `e2e-nightly.yml` (per shard, 8 in parallel) | 20 to 35 min | 15 to 30 min |
 
 If `test` stays above about 20 minutes with a warm cache, split it: build the tests once (`cargo nextest archive`) and run partitions on several runners, or a matrix by crate.
+
+## Deploy and change rules
+
+- Deploy only a commit whose `Backend` and `Frontend` runs are green (on the Actions page, for that exact SHA).
+- After each deploy, set the repository variable `PRODUCTION_REF` to the deployed SHA, so the next migration gate upgrades from what production really runs.
+- Any change to `.github/**`, including an entry in `.github/migration-gate/allow.txt`, needs a matching entry of the user's approval in `docs/delivery/decisions.md`: these files decide what the gates check.
 
 ## Settings the user owns
 
