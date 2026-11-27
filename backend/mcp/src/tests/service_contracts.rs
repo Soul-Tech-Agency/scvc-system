@@ -4,8 +4,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use axum::Router;
 use axum::extract::Path;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
@@ -82,21 +83,36 @@ fn statement_preview(body: &Value) -> Response {
     }
 }
 
+async fn grain_merchant(headers: HeaderMap) -> Response {
+    if !super::authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({ "data": {
+        "name": "Armazém Norte", "kind": "grain_merchant", "document": "11222333000181",
+        "membership": { "role": "owner", "permissions": [] },
+    }}))
+    .into_response()
+}
+
 async fn server() -> (super::Server, Asked) {
     let asked = Asked::default();
     let previews = asked.clone();
     let server = server_with(move |resource| {
-        write_api(resource, Shared::default())
-            .route(
-                "/service-contracts/{id}",
-                get(|Path(id): Path<String>| async move { Json(contract(&id)) }),
-            )
-            .route(
-                "/service-statements/preview",
-                post(move |Json(body): Json<Value>| {
-                    previews.lock().unwrap().push(body.clone());
-                    async move { statement_preview(&body) }
-                }),
+        Router::new()
+            .route("/company", get(grain_merchant))
+            .fallback_service(
+                write_api(resource, Shared::default())
+                    .route(
+                        "/service-contracts/{id}",
+                        get(|Path(id): Path<String>| async move { Json(contract(&id)) }),
+                    )
+                    .route(
+                        "/service-statements/preview",
+                        post(move |Json(body): Json<Value>| {
+                            previews.lock().unwrap().push(body.clone());
+                            async move { statement_preview(&body) }
+                        }),
+                    ),
             )
     })
     .await;

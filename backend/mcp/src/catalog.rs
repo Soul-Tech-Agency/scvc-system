@@ -604,7 +604,7 @@ mod tests {
             .filter(|operation| operation.id.starts_with("finance_service_"))
             .collect();
 
-        assert_eq!(service.len(), 21);
+        assert_eq!(service.len(), 17);
         for operation in service {
             assert!(!operation.serves("farm"), "{}", operation.id);
             assert!(operation.serves("grain_merchant"), "{}", operation.id);

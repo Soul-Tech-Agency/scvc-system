@@ -1244,7 +1244,7 @@ fn the_assistant_offers_the_service_contract_operations_while_the_flag_is_on() {
 
     let operations = service_contract_operations(&state);
 
-    assert_eq!(operations.len(), 21, "{operations:?}");
+    assert_eq!(operations.len(), 17, "{operations:?}");
     assert!(
         state
             .catalog
