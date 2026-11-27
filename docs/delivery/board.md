@@ -28,8 +28,35 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 
 ## Open with the user
 
+Single list (user directive R-2). Directive compliance: [directive-tracker.md](directive-tracker.md).
+
+**Deviations from the directive (see the tracker's Deviations table)**
+- DEV-1: does #89 (constant-time login) join Phase 2 with #88? Parked until answered.
+- DEV-2: Phase 0.3 status-header fixes run after the 0.2 merges.
+- DEV-3: merge order whf1 → port → c84a (with s84f) → c85a → c85i.
+- DEV-4: production queries (L-1, Phase 2.5) are handed to the user as SQL.
+- DEV-5: how docs-only items (0.1, 0.3, 0.4, records) close, since they cannot have a test or CI run.
+- DEV-6, DEV-7: for visibility (CI started in parallel; docs-only merge without a full run).
+
+**Phase 0**
+- PROVISÓRIA review: [provisional-review.md](provisional-review.md), 121 rows for yes/no.
+- Branch inventory: [branch-inventory.md](branch-inventory.md): approve the 40 drops; #62 slice 3 branches never integrated (build/scale-r1-backend, build/scale-r3-design, build/scale-r3-frontend): keep, merge or drop?; reset the local main checkout to origin/main?
+
+**Funrural (ADR 0028)**
+- L-1: run the read-only query (SQL to be supplied) before release and paste the result.
+
+**Product Owner questions (agent/po-rules)**
+- Price rule: is the prefilled fixação price lousa + contract premium? Do sale-contract fixações follow the rule?
+- Safra correction permission (Q-H5): new permission or the existing ticket correction one?
+- #99: Q-H1 (sem safra first or last), Q-H3 (own stock and the sobra técnica repost).
+- #98 fee table: Q-F1 to Q-F7.
+- #101 refused-ticket alert details; #102 company-zip details; #104 plate without UF.
+- Texts and names to veto: partner-purge error text, "Margem bruta" help text, permission codes `price:negotiate`, `drying_fee_table:update`, `drying_fee_override:update`.
+- Pre-first-client priority list (proposal).
+
+**Production and external**
 - Production: the user runs `\dn` and pastes the output (no `upload`/`dashboard` schema expected). No production access for agents.
-- Payroll revenue codes and 13th advance code; fiscal per-profile tax values: waiting on the accountant.
-- Fiscal proposals (sale a fixar note, vehicle UF): PO preparing (agent/po-rules).
+- Accountant: A1–A5 (Funrural SENAR/CNPJ cases, warehouse notes, inter-company transfer note, NFS-e, sale a fixar note); payroll revenue codes and 13th advance code; fiscal per-profile tax values.
 - Scale-app facts from the scale computer: the user collects them.
-- GitHub: `main` is the default branch; branch protection is unavailable on the plan (HTTP 403), so S1-G I1 (CODEOWNERS, required checks) is dropped.
+- Screen texts (#80, #81, #87): review page https://claude.ai/artifact/JUL3xTKVT8F32g67xp2jZT
+- GitHub: branch protection is unavailable on the plan (HTTP 403).

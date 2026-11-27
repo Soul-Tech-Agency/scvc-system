@@ -1,0 +1,109 @@
+# Directive tracker
+
+Compliance matrix for the product owner's directive of 2026-11-26 ("stabilization round, then rule fixes") and the answers that followed. Both are recorded in [decisions.md](decisions.md). Dates are in America/Sao_Paulo.
+
+Rules of this tracker (user, 2026-11-26):
+- **DONE** requires all three: a commit pushed to origin, at least one test that encodes the rule, and a green CI run. Otherwise the item is **IN PROGRESS**. Other states: **NOT STARTED**, **BLOCKED**.
+- Every Phase 3 user rule needs a test whose name states the rule in plain English.
+- Any deviation from the directive gets a **DEVIATION** row and goes on the "Open with the user" list in [board.md](board.md).
+- The tracker is updated in the same commit as the work and attached in full to every phase report.
+
+No CI exists yet (Phase 1 is in progress), so no item can be DONE today.
+
+## Ground rules
+
+| Item | Exact requirement (copied from the directive) | Status | Branch | Commit SHA on origin | Test(s) that prove it | CI run URL (green) | Waiting for "pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| GR-1 Freeze | "FREEZE new features. No new slices of #80, #81, #85, #87 or any other feature until Phases 0–2 are done. Finishing and merging work that is already approved is allowed (Phase 0)." | IN PROGRESS | — | — | — | — | No | No new slice started since the directive. See DEV-1 (#89). |
+| GR-2 Push everything | "Every piece of work must be pushed to origin as soon as it is committed. No local-only work." | IN PROGRESS | all | — | — | — | No | Branch scan found local-only `agent/w81`; pushed as `archive/agent-w81` (55d3531b). ~91 old archived-lineage worktrees not yet scanned ([branch-inventory.md](branch-inventory.md)). |
+| GR-3 Production data | "Production data changes (reposts, reversals, recalculations, backfills) only after my explicit "pode aplicar", with a dry-run preview first." | IN PROGRESS | — | — | — | — | Yes (standing) | No production data change made. |
+| GR-4 Normal flow | "Follow the normal flow (PO spec → Architect ADR/contract → DBA migration → backend tests first → frontend → QA). Do not decide domain questions yourself …" | IN PROGRESS | — | — | — | — | No | Open domain questions go to the board's "Open with the user". |
+| GR-5 No PROVISÓRIA | "Do not mark anything as PROVISÓRIA from now on. Either it is decided by me, or it is an open question." | IN PROGRESS | — | — | — | — | No | Nothing marked provisional since the directive. |
+
+## Phase 0 — Consolidate
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 0.1 Canonical decisions.md | "Make ONE canonical docs/delivery/decisions.md on main, merging the versions on agent/w192, agent/po-rules, port/cameras-service-contracts and agent/fa-po. Report any conflicting entries to me instead of resolving them yourself." | IN PROGRESS | build/first-round = main | 03f94a69 (in d0c2d452) | n/a (docs) | — | No | No conflicts: every version was a prefix of agent/w192. Docs item: see DEV-5. |
+| 0.2 Merge approved branches | "Merge the branches already approved by QA + Code Review into build/first-round, one at a time, with the full test suite green after each merge: agent/whf1 (ADR 0028) first, then the #84 service-contract slices (s84f, c84a), then the rest. List every open branch with its state: merge / keep / drop." | IN PROGRESS | — | inventory in this commit | full suite per merge | — | No | Inventory: [branch-inventory.md](branch-inventory.md) (6 merge, 16 keep, 40 drop; drops need the user). whf1: QA [Security] and Code Reviewer approved 0e533193; QA re-check running; L-2 delta pending. c84a still in development. See DEV-3 (merge order). |
+| 0.3 Stale status headers | "Fix stale status headers in the ADRs, specs and backlog (dossier C2, C3, C5, C6, C12). Add a "lost, rebuilt on whf1" note to the 2026-11-19 withholding-competence log (C4)." | IN PROGRESS | build/first-round | C4: 3ec5b1a6 | n/a (docs) | — | No | C4 done. C2/C3/C5/C6/C12 not started: see DEV-2. |
+| 0.4 PROVISÓRIA table | "List the 87 PROVISÓRIA entries as a table (id, module, decision, impact if wrong) and send it to me for a yes/no review. Until I answer, they stay as they are." | IN PROGRESS | build/first-round | d0c2d452 | n/a (docs) | — | No | [provisional-review.md](provisional-review.md): 121 rows (85 from PROVISÓRIA entries, 11 other agent-default markers, 25 from specs/ADRs). Sent with the Phase 0 report. |
+
+## Phase 1 — CI
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1.1 Backend CI | "backend: cargo fmt --check, cargo clippy -D warnings, cargo test (with Postgres), sqlx offline check, migration gate with a seed that matches the production schema." | IN PROGRESS | agent/ci | 88938804 (work in progress) | — | — | No | Triggers: push to build/first-round and main + workflow_call. |
+| 1.2 Frontend CI | "frontend: lint, typecheck, vitest. Playwright smoke subset on push; full Playwright nightly." | IN PROGRESS | agent/ci | 88938804 (work in progress) | — | — | No | |
+| 1.3 No silent skips | "If the full suites are too slow for the host, fix that (split, parallelize, run nightly), but do not skip them silently." | IN PROGRESS | agent/ci | — | — | — | No | Anything nightly-only is to be listed in docs/deploy/ci.md. |
+
+## Phase 2 — Integrity fixes (each needs tests reproducing dossier 07 §4 first)
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 2.1 No double payment | "Settlements, manual transactions and transfers: `version` becomes mandatory for every caller (web, MCP, integration keys), OR add an Idempotency-Key. A retried POST must never pay twice." | NOT STARTED | — | — | — | — | No | Waits for Phase 1. |
+| 2.2 Dead-lettered events | "notify the company owner (in-app + WhatsApp/email where available) when an event fails for good. Add an owner-only screen listing failed events with "requeue" (preview first). No silent failures." | NOT STARTED | — | — | — | — | No | Waits for Phase 1. |
+| 2.3 Stock movement uniqueness | "partial unique indexes on the origin for ticket, field_application, harvest_closing and input_purchase. Move the find_by_origin checks inside the write transaction. Add a unique constraint on finance.purchases.stock_movement_id." | NOT STARTED | — | — | — | — | Possibly (existing duplicates) | A migration adding a unique index fails if production already has duplicates: a read-only check comes first. |
+| 2.4 installments.settled | "derive it from settlements (my rule is "derive, don't store"). If the Architect shows that is not viable, keep it but add a DB-level consistency check, and make unsettle FAIL with an error instead of clamping to 0." | NOT STARTED | — | — | — | — | Possibly | |
+| 2.5 Stock value reconciliation | "write the reconciliation (stock_balances.value vs Σ movement_lines.cost) as a read-only report first and send me the diffs on production data. Then propose a fix (ADR) for the value-drift cases in movement_repository (decrease/increase/add_value)." | NOT STARTED | — | — | — | — | Report: no (read-only). Fix: yes | Agents have no production access: the user runs the report (see DEV-4). |
+| 2.6 Fiscal numbering | "separate counters per (company, series, environment). Homologation must never consume production numbers. Block changing the series after notes have been issued unless a new counter starts. Build #94 (NF-e status query) so a lost cancellation answer is reconciled." | NOT STARTED | — | — | — | — | Possibly (counter split) | |
+| 2.7 Security | "#88 (a terminated employee loses access) goes into this phase. Remove the sócio's full name from the OpenAPI examples (dossier 01 H13)." | NOT STARTED | — | — | — | — | Yes for #88's first run (decided 2026-11-26, Q-1 (c)) | |
+
+## Phase 3 — Business rules
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) (required name style) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 3.1 R1+R2 Funrural and NF | "A grain purchase has a fiscal status with 3 states: WITH_NF_LINKED, WITH_NF_PENDING, WITHOUT_NF ("S/ Nota"). WITHOUT_NF → no Funrural, ever. WITH_NF_* → Funrural per the tax registry. Competence month = the linked NF issue date (ADR 0028 source order). WITH_NF_PENDING stays flagged (competence_pending) until the NF is linked, and shows on a "pendente de NF" list. Funrural only for GrainMerchant companies, enforced in the API (backlog #59 for this case). Migrating existing purchases: dry-run report first, apply only after "pode aplicar"." | NOT STARTED | — | — | e.g. `funrural_is_never_withheld_on_a_purchase_without_nf` | — | Yes (migration of existing purchases) | Built on ADR 0028 / whf1. Backlog #106, #59 (po-rules). |
+| 3.2 R5 FIFO by safra | "Outbound withdrawals consume the oldest safra with balance first. When one safra is not enough, split the exit into one movement line per safra. If every safra is used up, the negative balance goes to the CURRENT (most recent started) safra. Remove the manual safra choice on outbound tickets. Keep it only for corrections, with a permission and a reason. Reposting existing tickets: dry run + "pode aplicar"." | NOT STARTED | — | — | e.g. `withdrawal_takes_the_oldest_safra_first_and_splits_across_safras` | — | Yes (repost) | Spec #99 rewritten (po-rules cde2f7ba). |
+| 3.3 R6 fee table and drying module | "KEEP the drying module. … Build the B10 fee table: per company and safra, by moisture and impurity range, versioned, never retroactive, rate locked at receipt, charged at withdrawal. An override per ticket needs a permission + reason and is audited. Architect: define how the drying module (dryer log, drying cost) relates to the fee (cost vs revenue)…" | NOT STARTED | — | — | e.g. `the_drying_fee_uses_the_rate_locked_at_receipt_when_the_grain_is_withdrawn` | — | No | Spec #98 (po-rules); Q-F1..Q-F7 open. Drying-removal revocation recorded in decisions.md; ADR 0007 gap note pending (0.3). |
+| 3.4 Input conferência | "An input purchase is created as AWAITING_CONFERENCE. The payable is created as today. Conferência = comparing the delivered items against the NF (product, quantity, unit). On approval, stock entries are posted. Divergences … recorded with a note and can produce an adjustment request to the supplier. Conferência permission is separate from purchase permission … Seeds: allow buying in sacas/bags with a conversion to the stock unit, defined per product." | NOT STARTED | — | — | e.g. `an_input_purchase_enters_stock_only_after_conferencia_against_the_nf` | — | No | Backlog #107. |
+| 3.5 Retirada de sócio | "New concept: "Retirada de sócio", always linked to a sócio (from Settings.shareholder_ids), from a bank/caixa account. … report with totals by sócio. … NOT an operating expense … payments to a sócio first settle his open grain purchase titles, and the remainder is a retirada de sócio (preview showing the split before confirming)." | NOT STARTED | — | — | e.g. `a_payment_to_a_socio_settles_his_open_grain_titles_first_and_the_rest_is_a_retirada` | — | No | Backlog #108. |
+| 3.6 Lousa as suggested price | "Wherever a price is needed, prefill the lousa price in effect (for harvest closing: the lousa of the CLOSING DATE, not "now"). The user can type a higher or lower price freely. Store both the lousa price of the day and the price used. The difference must show in reports … No approval required for the override. It must stay auditable." | NOT STARTED | — | — | see A-1 | — | No | Refined by answer A-1 (permission "negotiate price"). Backlog #97. |
+
+## Phase 4 — Gaps (spec first, then build)
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 4.1 Integrada venda futura | "on NF-e import, recognize CFOP 5922/6922 (venda futura) and 5116/5117 (remessa). Block "Criar conta a pagar a partir das duplicatas" on a venda-futura NF, with an explanation. Link each remessa to its venda futura. Warn on a possible double payable." | NOT STARTED | — | — | — | — | No | Backlog #109. |
+| 4.2 Soja 2026/27 manual exits | "Before any field application is launched for Soja 2026/27: produce the list of manual exits "Uso na Soja 2026/27" to reverse (dry run). Reverse only after "pode aplicar". Then add the setting "Defensivos só saem do estoque por aplicação"." | NOT STARTED | — | — | — | — | Yes | |
+| 4.3 Talhão cost | "include payroll allocated to field cost centers (decision U-9) and allow splitting one expense across several talhões (#51). Expose EmployerCostsUseCase over HTTP." | NOT STARTED | — | — | — | — | No | |
+| 4.4 Recurring bills | "Recurring bills (e.g. Procer Automação — monthly)." | NOT STARTED | — | — | — | — | No | |
+| 4.5 Card | "card registry (closing/due day), purchases with installments becoming the card bill, the bank as payee (#47)." | NOT STARTED | — | — | — | — | No | |
+| 4.6 Several CNPJs | "One partner entity with several CNPJs (#71 group)." | NOT STARTED | — | — | — | — | No | |
+| 4.7 Machines and tools | "Machines registry (cost per machine) and tools registry (ferramentas)." | NOT STARTED | — | — | — | — | No | |
+| 4.8 Employee transfer | "Employee transfer between companies (keeping history; CLT in both)." | NOT STARTED | — | — | — | — | No | |
+
+## Phase 5 — Commercial readiness (spec only)
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 5.1 Commercial ADRs | "ADR for: real tenant isolation at the DB level, time zone per company, payroll rubrics offered as a template instead of seeded, brand from configuration, scale-app release channel off a personal GitHub account." | NOT STARTED | — | — | n/a (spec) | — | No | |
+
+## Reporting
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| R-1 Phase reports | "After each phase: a short report (what merged, tests green, what is waiting for "pode aplicar", open questions)." | IN PROGRESS | — | — | n/a | — | No | Phase 0 report pending. |
+| R-2 Single open list | "Keep a single "Open with the user" list in docs/delivery/board.md." | IN PROGRESS | build/first-round | this commit | n/a | — | No | |
+
+## User answers after the directive (2026-11-26)
+
+| Item | Exact requirement | Status | Branch | Commit SHA on origin | Test(s) | CI run URL | "Pode aplicar"? | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A-1 Price permission | "a price above or below the lousa requires the permission "negotiate price" (seller role), but NO per-case approval. The reason is OPTIONAL (free note) … Always store the lousa price of the day, the price used and the difference, and keep it auditable. B14 (negative additional) follows the same rule." | IN PROGRESS (docs) | agent/po-rules | cde2f7ba | e.g. `a_price_off_the_lousa_needs_the_negotiate_price_permission_but_no_reason` | — | No | Recorded in finance docs (`price:negotiate`). Open: contract premium on a fixação; sale-contract fixações. Build is Phase 3 (3.6). |
+| A-2 R5 refinement | "FIFO by safra automatically; manual safra choice only for corrections, with a permission and a mandatory reason." | IN PROGRESS (docs) | agent/po-rules | cde2f7ba | e.g. `a_safra_is_chosen_by_hand_only_in_a_correction_with_a_reason` | — | No | Spec #99. Open: which permission (Q-H5). Build is Phase 3 (3.2). |
+| A-3 Directive precedence | "the directive is the most recent decision. Where it overlaps with the 27/11 (UTC) answers, the directive wins." | DONE (record) | build/first-round | 7545c68b | n/a | n/a | No | Record only; no test or CI applies (see DEV-5). |
+| A-4 L-1 production check | "Run the read-only production query before the Funrural release and send me the report. Write nothing." | IN PROGRESS | agent/whf1 | — | n/a (read-only query) | — | No (read-only) | See DEV-4: agents have no production access, so the user runs the query. |
+| A-5 L-2 net withholding | "a month is judged by its NET withholding (reversals included). Refuse any competence move that would leave a paid month with a net of zero or below the amount already paid on its guide." | NOT STARTED | agent/whf1 | — | e.g. `a_competence_move_never_leaves_a_paid_month_below_what_was_paid` | — | No | Delta goes to the whf1 developer once QA frees the worktree; then QA, Code Reviewer, QA [Security]. Changes F-7 behavior for moves (no "pago a mais" from a move). |
+
+## Deviations
+
+| Item | What | Why | On the open list? |
+|---|---|---|---|
+| DEV-1 #89 under the freeze | #89 (constant-time login, a backlog item not in any phase) was already being implemented when the directive arrived; the agent is allowed to finish and push, then the work is parked (no review, no merge). | Stopping mid-edit would lose uncommitted work (GR-2). | Yes: does #89 join Phase 2 with #88? |
+| DEV-2 Phase 0.3 after the merges | Status-header fixes (C2, C3, C5, C6, C12) wait until the 0.2 merges land. | Most of those ADRs, specs and the backlog are edited on the branches being merged; fixing them first would create conflicts on every merge. | Yes |
+| DEV-3 Merge order | The inventory proposes whf1 → port/cameras-service-contracts → c84a (with s84f) → c85a → c85i, instead of whf1 → s84f/c84a → rest. | s84f only integrates together with c84a, and c84a is still in development; port is approved and does not depend on c84a. No deploy between steps (migration order). | Yes |
+| DEV-4 Production queries | L-1 (A-4) and the 2.5 reconciliation report are handed to the user as SQL to run, instead of being run by an agent. | The user stated on 2026-11-26 that agents have no production access. | Yes |
+| DEV-5 Docs items and DONE | Governance and record items (0.1, 0.3, 0.4, A-3) cannot have a test or a CI run, so under the DONE rule they can never be DONE. | The rule was written for code; the Maestro does not decide how docs items close. | Yes: how should docs-only items close? |
+| DEV-6 Phase 1 started in parallel with Phase 0 | CI work began while Phase 0 is still open. | The directive orders Phase 1 before Phases 2–5, not after Phase 0; CI also makes the 0.2 "full suite green" checks repeatable. | Yes (for visibility) |
+| DEV-7 Docs merged without a full test run | agent/gov (docs/delivery only) was fast-forwarded into build/first-round and main without running the full suite. | Docs-only change; no code, migration or config touched. | Yes (for visibility) |
