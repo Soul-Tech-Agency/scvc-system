@@ -35,10 +35,11 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - DEV-2: Phase 0.3 status-header fixes run after the 0.2 merges.
 - DEV-3: merge order whf1 → port → c84a (with s84f) → c85a → c85i.
 - DEV-4: production queries (L-1, Phase 2.5) are handed to the user as SQL.
-- DEV-5: how docs-only items (0.1, 0.3, 0.4, records) close, since they cannot have a test or CI run.
 - DEV-6, DEV-7: for visibility (CI started in parallel; docs-only merge without a full run).
 
 **Phase 0**
+- DONE-DOC approvals (record "aprovado" here with the Brasília date): 0.1 canonical decisions.md (no conflicting entries were found: the list is empty); A-3 directive precedence record; later 0.3 and 0.4.
+- Approvals recorded: none yet.
 - PROVISÓRIA review: [provisional-review.md](provisional-review.md), 121 rows for yes/no.
 - Branch inventory: [branch-inventory.md](branch-inventory.md): approve the 40 drops; #62 slice 3 branches never integrated (build/scale-r1-backend, build/scale-r3-design, build/scale-r3-frontend): keep, merge or drop?; reset the local main checkout to origin/main?
 
