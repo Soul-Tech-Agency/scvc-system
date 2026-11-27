@@ -10,7 +10,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 |---|---|---|---|---|---|
 | #84 S1-W weighing, S1-K finance refactor | — | integrated in port branch (73046e4f) | — | — | — |
 | #84 S1-F finance (service contracts) | — | QA verified, reviewed, QA [Security] approved at 018ce40a (finance 2187 green) | agent/s84f 018ce40a | integrates only with #84 S1-A (app adapter, openapi); doc sync of the 5 000-link bound running (ADR 0034, module doc) | #84 S1-A |
-| #84 S1-A app | — | implemented (ADR 0034 Delta 12, U-3 flag, approved moisture text) | agent/c84a 2eadc07d (mcp 382 green; app 990 green, qa_74 red: pre-existing?) | — | QA Backend, Code Reviewer, QA [Security] running; then integrate S1-F + S1-A |
+| #84 S1-A app | — | implemented (ADR 0034 Delta 12, U-3 flag, approved moisture text, MCP short moisture line) | agent/c84a ab6b92c3 (mcp 382 green; app 990 green, qa_74 red: pre-existing?) | — | QA Backend, Code Reviewer, QA [Security] restarted 2026-11-27 23:59 at ab6b92c3; then integrate S1-F + S1-A |
 | #84 S1-C receiving capacity (AC-6a) | — | specified (ADR 0034 D14) | — | code slot | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
 | #85 S1-A app | — | QA verified, reviewed, QA [Security] approved at 411c4bd8 (flag U-3 inert when off; compose env contract fixed; app 1048 green + 1 load flake, mcp 365 green) | agent/c85a 411c4bd8 | — | integrate with S1-I into the port branch together with #84, after one full suite run (load) |
@@ -24,7 +24,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 
 | Module rules 2026-11-27 | Product Owner | written (agent/po-rules 0b9f8743): auth SEC-04/R-01, platform admin, name review, inventory ids, notification, fiscal; specs #98 fee table, #99 FIFO by safra; backlog #89-#105; pre-first-client proposal | agent/po-rules 0b9f8743 | 13 new questions (fee table, FIFO, alerts, texts) and the pre-first-client list wait on the user | user answers |
 | #89 SEC-04 constant-time login | — | QA verified at a630b6c3; parked for Phase 2 (user DEV-1, with #88) | agent/b89 a630b6c3 | two questions to the user (below) | Phase 2 |
-| Funrural guide due date (#26 slice 5, tracker 3.1.a–c) | backend-dev + ux-ui-designer (subagents) | specified (DD-1..DD-11 decided 2026-11-27); backend 5a/5c/5d and screen spec 5b in progress | agent/fdue db736c96 | — | QA, Code Reviewer; read-only list for existing months to the user (DEV-4) |
+| Funrural guide due date (#26 slice 5, tracker 3.1.a–c) | backend-dev + ux-ui-designer (subagents) | specified (DD-1..DD-11 decided); screen spec 5b designed (b8532564); backend 5a/5c/5d resumed 2026-11-27 23:59 from the dead session's uncommitted work | agent/fdue b8532564 | — | QA, Code Reviewer; read-only list for existing months to the user (DEV-4) |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
 ## Open with the user
