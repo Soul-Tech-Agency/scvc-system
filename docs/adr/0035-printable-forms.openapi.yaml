@@ -16,7 +16,7 @@ paths:
   /printable-forms/templates:
     get:
       operationId: printable_forms_template_list
-      description: R sees published templates not archived; M sees all and may filter by status.
+      description: R sees published templates not archived; M sees all and may filter by status. Ordered by name ascending, case and accents ignored, then id (Amendment 1).
       parameters:
         - { name: status, in: query, schema: { enum: [draft, published, archived] } }
         - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "ignoring case and accents (named search: anonymized in RequestHandled)" }
@@ -140,18 +140,18 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
-                overflow: { value: { error: { code: template_overflow, message: "O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar.", block: b_t1, excess_mm: "12.4" } } }
+                overflow: { value: { error: { code: template_overflow, message: "O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar.", block: b_tabprodx, excess_mm: "12.4" } } }
                 invalid:
                   value:
                     error:
                       code: invalid
                       message: "O modelo tem blocos incompletos."
                       details:
-                        - { path: blocks.b_t1.columns.f_lbomba.computed, message: "Escolha uma coluna de número e um campo de número do cabeçalho." }
-                        - { path: blocks.b_r3.cells.f_tipo.options, message: "A lista precisa de pelo menos 2 opções." }
-                        - { path: blocks.b_r4.cells.f_clima.options, message: "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." }
-                        - { path: blocks.b_t1.columns.f_bico.options, message: "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." }
-                        - { path: blocks.b_hdr.logo, message: "Logotipo não encontrado. Envie o logotipo de novo." }
+                        - { path: blocks.b_tabprodx.columns.f_lbombaxx.computed, message: "Escolha uma coluna de número e um campo de número do cabeçalho." }
+                        - { path: blocks.b_rowtipo2.cells.f_tipoxxxx.options, message: "A lista precisa de pelo menos 2 opções." }
+                        - { path: blocks.b_rowclima.cells.f_climaxxx.options, message: "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." }
+                        - { path: blocks.b_tabprodx.columns.f_bicoxxxx.options, message: "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." }
+                        - { path: blocks.b_header22.logo, message: "Logotipo não encontrado. Envie o logotipo de novo." }
   /printable-forms/templates/{id}/archive:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post: { operationId: printable_forms_template_archive, description: M, responses: { "200": { description: Archived } } }
@@ -159,10 +159,15 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: printable_forms_template_reactivate
-      description: M. Keeps its numbering. 409 template_name_in_use when an active template took the name; the screen offers "Renomear modelo" (U-b (a)).
+      description: M. Keeps its numbering. 409 template_name_in_use when an active template took the name, with conflicting_template_id; the screen offers "Renomear modelo" for either (U-b (a), Amendment 1).
       responses:
         "200": { description: Reactivated }
-        "409": { $ref: '#/components/responses/NameInUse' }
+        "409":
+          description: "`template_name_in_use` with the active template holding the name"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: template_name_in_use, message: "Já existe um modelo com este nome.", field: name, conflicting_template_id: 0193a000-0000-7000-8000-000000000011 } }
   /printable-forms/templates/{id}/copy:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -327,15 +332,15 @@ paths:
               template_version: 1
               duplicated_from_id: null
               values:
-                f_talhao: { id: 0193a000-0000-7000-8000-000000000201, label: A }
-                f_trat: { id: null, label: Jeferson }
-                f_qb: "10"
-                f_manha: { from: "06:00", to: "10:00" }
-                f_tarde: { from: "15:00", to: "19:00" }
-                b_t1:
-                  - { f_prod: { id: 0193a000-0000-7000-8000-000000000101, label: Disperse }, f_lalq: { amount: "100", unit: ml }, f_lbomba: null }
-                  - { f_prod: { id: null, label: "Ubifol Zn + Multimicros" }, f_lalq: { amount: "600", unit: g }, f_lbomba: null }
-                  - { f_prod: { id: null, label: "Miravis Pro" }, f_lalq: { amount: "1.7", unit: L }, f_lbomba: { amount: "18", unit: L, overridden: true } }
+                f_talhaoxx: { id: 0193a000-0000-7000-8000-000000000201, label: A }
+                f_tratorix: { id: null, label: Jeferson }
+                f_qbombaxx: "10"
+                f_manhaxxx: { from: "06:00", to: "10:00" }
+                f_tardexxx: { from: "15:00", to: "19:00" }
+                b_tabprodx:
+                  - { f_produtox: { id: 0193a000-0000-7000-8000-000000000101, label: Disperse }, f_lalqxxxx: { amount: "100", unit: ml }, f_lbombaxx: null }
+                  - { f_produtox: { id: null, label: "Ubifol Zn + Multimicros" }, f_lalqxxxx: { amount: "600", unit: g }, f_lbombaxx: null }
+                  - { f_produtox: { id: null, label: "Miravis Pro" }, f_lalqxxxx: { amount: "1.7", unit: L }, f_lbombaxx: { amount: "18", unit: L, overridden: true } }
       responses:
         "201": { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
         "200": { description: Already issued with this request_id, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
@@ -355,10 +360,10 @@ paths:
                     error:
                       code: invalid
                       message: "Corrija os campos marcados."
-                      field: values.b_t1.1.f_lalq
+                      field: values.b_tabprodx.1.f_lalqxxxx
                       details:
-                        - { path: values.b_t1.1.f_lalq, message: "Preencha L. ALQ na linha 2." }
-                overflow: { value: { error: { code: form_overflow, message: "O formulário não cabe em uma página. Encurte os campos marcados.", fields: [values.b_t1.1.f_prod] } } }
+                        - { path: values.b_tabprodx.1.f_lalqxxxx, message: "Preencha L. ALQ na linha 2." }
+                overflow: { value: { error: { code: form_overflow, message: "O formulário não cabe em uma página. Encurte os campos marcados.", fields: [values.b_tabprodx.1.f_produtox] } } }
                 archived: { value: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para preencher ou duplicar." } } }
     get:
       operationId: printable_forms_issued_list
@@ -490,7 +495,7 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorBody' }
-          example: { error: { code: render_busy, message: "A prévia está ocupada. Tente de novo em instantes." } }
+          example: { error: { code: render_busy, message: "O sistema está ocupado. Tente de novo em instantes." } }
     InvalidOrArchived:
       description: "`invalid` (with field or details) or `template_archived`"
       content:
@@ -525,10 +530,11 @@ components:
             details: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
             block: { type: string, description: "template_overflow: the first block that doesn't fit" }
             excess_mm: { type: string }
+            conflicting_template_id: { type: string, format: uuid, description: "template_name_in_use: the active template that holds the name (Amendment 1)" }
     PathMessage:
       type: object
       required: [path, message]
-      properties: { path: { type: string, example: blocks.b_t1.columns.f_lbomba.computed }, message: { type: string } }
+      properties: { path: { type: string, example: blocks.b_tabprodx.columns.f_lbombaxx.computed }, message: { type: string } }
     TemplateLimits:
       type: object
       description: Q-PO-10 values approved as initial values (2026-11-26); TemplateLimits::CURRENT, changeable without a new ADR. The example is today's table.
@@ -585,10 +591,10 @@ components:
         height_px: { type: integer }
         updated_at: { type: string, format: date-time }
     HeaderLogo:
-      description: "D2. company = the company's default logo, resolved at render (none if the company has none); template = the template's own immutable logo; none = Sem logotipo."
+      description: "D2. company = the company's default logo, resolved at render (none if the company has none); template = the template's own immutable logo (logo_id absent or null only in a draft: incompleteness, refused at publish; an unknown or another company's id is a hard 422, Amendment 1); none = Sem logotipo."
       oneOf:
         - { type: object, required: [source], properties: { source: { const: company } }, additionalProperties: false }
-        - { type: object, required: [source, logo_id], properties: { source: { const: template }, logo_id: { type: string, format: uuid } }, additionalProperties: false }
+        - { type: object, required: [source], properties: { source: { const: template }, logo_id: { type: [string, "null"], format: uuid } }, additionalProperties: false }
         - { type: object, required: [source], properties: { source: { const: none } }, additionalProperties: false }
     DraftBody:
       type: object
@@ -616,7 +622,7 @@ components:
         subtitle: { type: [string, "null"], description: header }
         columns: { description: "field_row: 1|2|3; table: the column fields", oneOf: [{ type: integer, minimum: 1, maximum: 3 }, { type: array, items: { $ref: '#/components/schemas/Field' } }] }
         cells: { type: array, items: { oneOf: [{ $ref: '#/components/schemas/Field' }, { type: "null" }] }, description: field_row }
-        text: { type: string, description: section_title, static_note }
+        text: { type: string, description: "section_title, static_note; may be empty in a draft (Amendment 1)" }
         side_note: { type: [string, "null"], description: section_title }
         style: { enum: [normal, small_italic], description: static_note }
         rows: { type: integer, minimum: 1, description: "table; maximum in TemplateLimits" }
@@ -627,7 +633,7 @@ components:
       required: [id, label, type]
       properties:
         id: { type: string, description: "f_ + 8 base32 chars, stable across versions" }
-        label: { type: string }
+        label: { type: string, description: "may be empty in a draft (incompleteness, refused at publish; Amendment 1)" }
         caption: { type: [string, "null"] }
         type: { enum: [text, number, quantity, date, time, time_range, choice, system_list] }
         required: { type: boolean, default: false, description: "Obrigatório para emitir (Q-PO-14 (a)). On a table column (Q-PO-19 (a)): every filled row must have it; the table may be empty." }
@@ -638,12 +644,12 @@ components:
         min_exclusive: { type: string }
         max: { type: string }
         suffix: { type: [string, "null"], description: number }
-        units: { type: array, items: { enum: [ml, L, g, kg, un] }, description: quantity; the first is the default }
-        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "choice; all printed with boxes on one line, the chosen one with an X in blue (Q-PO-11 (a)); options that don't fit one line of the cell or column are refused at publish (Q-PO-18 (a), Q-A4 (a))" }
-        list: { enum: [fields, current_employees, inputs], description: system_list }
+        units: { type: array, items: { enum: [ml, L, g, kg, un] }, description: "quantity; the first is the default; may be empty in a draft (incompleteness, refused at publish; Amendment 1)" }
+        options: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } }, description: "in a draft: fewer than 2, empty or repeated labels are incompleteness, refused at publish (Amendment 1); choice; all printed with boxes on one line, the chosen one with an X in blue (Q-PO-11 (a)); options that don't fit one line of the cell or column are refused at publish (Q-PO-18 (a), Q-A4 (a))" }
+        list: { enum: [fields, current_employees, inputs, null], description: "system_list; may be absent or null in a draft (incompleteness, refused at publish; Amendment 1)" }
         free_text: { type: boolean, default: true, description: system_list }
         width: { type: integer, minimum: 1, description: "table column, in parts; maximum in TemplateLimits" }
-        computed: { type: [object, "null"], properties: { fn: { const: multiply }, source: { type: string }, factor: { type: string } }, description: table column }
+        computed: { type: [object, "null"], properties: { fn: { const: multiply }, source: { type: string }, factor: { type: string } }, description: "table column; a computed quantity column's units are its source column's (AC-20, Amendment 1)" }
         overridable: { type: boolean, default: true }
     RefValue:
       type: object
@@ -677,7 +683,10 @@ components:
         fits: { type: boolean }
         excess_mm: { type: [string, "null"] }
         first_block_not_fitting: { type: [string, "null"] }
-        blocks: { type: array, items: { type: object, properties: { id: { type: string }, top_mm: { type: string }, bottom_mm: { type: string } } } }
+        blocks:
+          type: array
+          description: every block of the definition, in order; mm from the top edge of the A4 page, one decimal; bottom_mm above 297 = past the page (Amendment 1)
+          items: { type: object, required: [id, top_mm, bottom_mm], properties: { id: { type: string }, top_mm: { type: string, example: "12.7" }, bottom_mm: { type: string, example: "31.0" } } }
         details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "shape warnings and fixed lists whose options don't fit one line (refused at publish)" }
     FillPreview:
       type: object
@@ -688,7 +697,10 @@ components:
         overflow: { type: array, items: { type: [string, "null"] } }
         computed:
           type: object
-          additionalProperties: { type: object, properties: { amount: { type: string }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L" } } }
+          description: "keyed by value path values.<table_id>.<row>.<column_id> (row 0-based among the filled rows sent), as overflow and invalid; overridden cells are not here (Amendment 1)"
+          propertyNames: { pattern: '^values\.b_[a-z2-7]{8}\.[0-9]+\.f_[a-z2-7]{8}$' }
+          additionalProperties: { type: object, required: [amount, unit, text], properties: { amount: { type: [string, "null"] }, unit: { type: [string, "null"] }, text: { type: string, example: "1,125 L", description: "\"\" when the cell is empty (the screen shows —)" } } }
+          example: { values.b_tabprodx.0.f_lbombaxx: { amount: "1", unit: L, text: "1 L" } }
         invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
     IssueBody:
       type: object
