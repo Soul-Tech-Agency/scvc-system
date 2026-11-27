@@ -75,7 +75,7 @@ camera:create  camera:read  camera:update  camera:delete  camera:watch
 `POST`, `GET /cameras`, `GET`, `PATCH`, `DELETE /cameras/{id}`, `POST /cameras/{id}/rotate-key`, `POST /cameras/{id}/viewer-tokens` (OpenAPI tag `monitoring`, UI name "Câmeras"); details in `docs/cameras.md` and `docs/media-access.md`. Plus the internal `POST /internal/media/auth`, served only on the internal listener, never on the public router nor in `openapi.json` (`docs/media-access.md`).
 
 - Every public route takes the `Actor`, checks the permission first, filters by `actor.company_id()`, and answers 404 `not_found` for a camera of another company or removed (AC-12).
-- Mounted only while cameras are on (all required `MEDIA_*` variables set, ADR D9); off, the routes answer 404.
+- Mounted only while cameras are on (the feature flag `FEATURE_CAMERAS=true` and all required `MEDIA_*` variables set, ADR D9; see `backend/app/CLAUDE.md`); off, the routes answer 404. With the flag off (the default), the module's permissions are also left out of the catalog and the assistant reaches none of its operations; its migrations still run, so its tables exist, empty.
 - **No response carries the publish secret** except `register` and `rotate-key`, once (AC-1, AC-3, AC-6), with `Cache-Control: no-store`. **No response carries `publish_secret_hash` nor a camera's IP** (AC-6, AC-56, Q-P12).
 
 ## Errors

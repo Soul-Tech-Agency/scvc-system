@@ -131,18 +131,19 @@ async fn serve() -> Result<(), BoxError> {
         &gateways,
         config.awaiting_alert_mode,
         config.fiscal_retention_purge_enabled,
+        config.cameras_enabled,
     );
-    let internal = match (&config.media, &gateways.media_server) {
-        (Some(media), Some(media_server)) => {
-            all_jobs.push(jobs::stream_watch(Arc::new(monitoring::StreamWatch::new(
-                pool.clone(),
-                &media.settings,
-                media_server.clone(),
-            ))));
+    all_jobs.extend(jobs::camera_stream_watch(&pool, &config, &gateways));
+    let internal = match (config.cameras(), &gateways.media_server) {
+        (Some(media), Some(_)) => {
             let router = router::build_internal(pool.clone(), media)?;
             let listener = TcpListener::bind(media.internal_bind_address).await?;
             tracing::info!(address = %media.internal_bind_address, "media authorization listening");
             Some((listener, router))
+        }
+        _ if !config.cameras_enabled => {
+            tracing::info!("FEATURE_CAMERAS is off: the cameras are off");
+            None
         }
         _ => {
             tracing::info!("MEDIA_* are not set: the cameras are off");

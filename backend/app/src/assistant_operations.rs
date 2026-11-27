@@ -172,6 +172,18 @@ pub struct Operations {
 }
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+const CAMERAS_TAG: &str = "monitoring";
+
+pub fn without_cameras(mut spec: Value) -> Value {
+    if let Some(paths) = spec["paths"].as_object_mut() {
+        paths.retain(|_, item| {
+            !METHODS
+                .iter()
+                .any(|method| item[method]["tags"][0].as_str() == Some(CAMERAS_TAG))
+        });
+    }
+    spec
+}
 
 fn segments_of(template: &str) -> Vec<Segment> {
     template

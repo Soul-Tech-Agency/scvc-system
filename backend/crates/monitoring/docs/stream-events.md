@@ -59,11 +59,11 @@ Append-only by the module's rules (A5): no update usecase, no `REVOKE`; the only
 
 ## Retention (Q5, Q-S1)
 
-`PruneStreamEventsUseCase`, the job "Stream event cleanup", **daily at 04:00 Brasília**, runs **whether or not cameras are on**, in one transaction:
+`PruneStreamEventsUseCase`, the job "Stream event cleanup", **daily at 04:00 Brasília**, runs **whether or not cameras are on** (`MEDIA_*`), but only while the feature flag `FEATURE_CAMERAS` is on (`backend/app/CLAUDE.md`), in one transaction:
 
 | Step | Rule |
 |---|---|
-| delete | stream events older than 90 days, **except, per camera, the latest state event** (it derives the status, codec, and audio) **and the latest `publish_rejected` of each reason** (they derive the codec cooldown, the throttle, and `last_rejection`) |
+| delete | stream events older than 90 days, **except, per camera, the latest state event** (it derives the status, codec, and audio), **the latest `publish_started`** (an offline camera keeps its codec) **and the latest `publish_rejected` of each reason** (they derive the codec cooldown, the throttle, and `last_rejection`) |
 | erase the IP | `remote_ip = NULL` on each retained event older than 90 days; the event is kept (Q-S1) |
 | audit | one `ActionPerformed` per company touched, `monitoring.camera_stream_event.prune`, entity `company`, `after: { deleted, ips_erased }` only |
 

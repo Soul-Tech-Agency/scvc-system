@@ -1189,3 +1189,66 @@ async fn a_read_answers_when_an_employee_name_has_no_letters() {
         .await;
     assert!(!text.is_empty());
 }
+
+fn state_with_cameras(cameras: Option<&str>) -> crate::tools::State {
+    let config = Config::from_lookup(|name| {
+        Some(match name {
+            "BIND_ADDRESS" => "127.0.0.1:0".to_owned(),
+            "MCP_PUBLIC_URL" => "https://mcp.example.com/mcp".to_owned(),
+            "API_INTERNAL_URL" => "http://127.0.0.1:1".to_owned(),
+            "API_PUBLIC_URL" => "https://api.example.com".to_owned(),
+            "MCP_INTROSPECTION_SECRET" => SECRET.to_owned(),
+            "FEATURE_CAMERAS" => cameras?.to_owned(),
+            _ => return None,
+        })
+    })
+    .unwrap();
+    crate::state(&config).unwrap()
+}
+
+fn camera_operations(state: &crate::tools::State) -> Vec<String> {
+    state
+        .catalog
+        .operations()
+        .filter(|operation| {
+            operation.module == "monitoring" || operation.path.starts_with("/cameras")
+        })
+        .map(|operation| operation.id.clone())
+        .collect()
+}
+
+#[test]
+fn the_assistant_offers_no_camera_operation_while_the_cameras_flag_is_off() {
+    for cameras in [None, Some("false")] {
+        let state = state_with_cameras(cameras);
+        assert_eq!(
+            camera_operations(&state),
+            Vec::<String>::new(),
+            "{cameras:?}"
+        );
+        for scope in ["read", "full"] {
+            assert!(
+                state.catalog.read_at("/cameras", scope).is_none(),
+                "{scope}"
+            );
+        }
+        assert!(state.catalog.get("party_partner_list").is_some());
+    }
+}
+
+#[test]
+fn the_assistant_offers_the_camera_reads_while_the_cameras_flag_is_on() {
+    let state = state_with_cameras(Some("true"));
+
+    let operations = camera_operations(&state);
+
+    assert!(
+        operations.contains(&"monitoring_camera_list".to_owned()),
+        "{operations:?}"
+    );
+    assert!(
+        operations.contains(&"monitoring_camera_get".to_owned()),
+        "{operations:?}"
+    );
+    assert!(state.catalog.read_at("/cameras", "read").is_some());
+}

@@ -214,7 +214,12 @@ async fn method_not_allowed() -> Response {
     )
 }
 
-pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
+pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
+    let cameras: &[&'static str] = if cameras_enabled {
+        monitoring::PERMISSIONS
+    } else {
+        &[]
+    };
     party::PERMISSIONS
         .iter()
         .chain(auth::PERMISSIONS)
@@ -231,7 +236,7 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(farming::PERMISSIONS)
         .chain(payroll::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
-        .chain(monitoring::PERMISSIONS)
+        .chain(cameras)
         .copied()
         .collect()
 }
@@ -241,7 +246,7 @@ fn api_routes(
     config: &Config,
     gateways: &Gateways,
 ) -> Result<Router, crate::BoxError> {
-    let catalog = permission_catalog();
+    let catalog = permission_catalog(config.cameras_enabled);
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
     let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
@@ -426,7 +431,7 @@ fn api_routes(
         None => routes,
     };
 
-    let routes = match (&config.media, &gateways.media_server) {
+    let routes = match (config.cameras(), &gateways.media_server) {
         (Some(media), Some(media_server)) => routes.merge(company_kind::serving(
             monitoring::router(pool.clone(), media.settings.clone(), media_server.clone()),
             monitoring::COMPANY_KINDS,
@@ -562,6 +567,7 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
+            cameras_enabled: false,
             media: None,
         }
     }
@@ -1093,7 +1099,7 @@ mod tests {
 
     #[test]
     fn the_permission_catalog_holds_every_modules_permissions() {
-        let catalog = permission_catalog();
+        let catalog = permission_catalog(true);
 
         assert_eq!(
             catalog.len(),
@@ -1136,14 +1142,14 @@ mod tests {
 
     #[test]
     fn camera_watch_is_a_valid_permission_of_the_catalog() {
-        let catalog = permission_catalog();
+        let catalog = permission_catalog(true);
 
         assert!(shared_kernel::value_objects::Permission::new("camera:watch", &catalog).is_ok());
     }
 
     #[test]
     fn the_permission_catalog_has_no_duplicates_and_only_valid_permissions() {
-        let catalog = permission_catalog();
+        let catalog = permission_catalog(true);
 
         let unique: std::collections::BTreeSet<&str> = catalog.iter().copied().collect();
         assert_eq!(unique.len(), catalog.len());
@@ -1157,7 +1163,7 @@ mod tests {
 
     #[test]
     fn the_salary_permissions_staff_checks_are_finance_permissions() {
-        let catalog = permission_catalog();
+        let catalog = permission_catalog(true);
 
         assert!(!staff::FINANCE_PERMISSIONS.is_empty());
         for permission in staff::FINANCE_PERMISSIONS {
@@ -2470,7 +2476,7 @@ mod tests {
         let catalog: Vec<String> = serde_json::from_value(body["data"].clone()).unwrap();
         assert_eq!(
             catalog,
-            permission_catalog()
+            permission_catalog(false)
                 .iter()
                 .map(|p| p.to_string())
                 .collect::<Vec<_>>()
@@ -10207,7 +10213,7 @@ mod tests {
             .into_iter()
             .flat_map(|(_, permissions)| permissions.iter().copied())
             .collect();
-        for permission in permission_catalog()
+        for permission in permission_catalog(true)
             .iter()
             .filter(|permission| permission.ends_with(":read"))
         {

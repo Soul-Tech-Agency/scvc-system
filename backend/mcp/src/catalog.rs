@@ -180,6 +180,7 @@ pub struct Catalog {
 }
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+const CAMERAS_MODULE: &str = "monitoring";
 
 impl Catalog {
     pub fn embedded() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -268,6 +269,12 @@ impl Catalog {
             operations,
             classes,
         }
+    }
+
+    pub fn without_cameras(mut self) -> Self {
+        self.operations
+            .retain(|_, operation| operation.module != CAMERAS_MODULE);
+        self
     }
 
     pub fn class_of(&self, operation_id: &str) -> Option<Class> {

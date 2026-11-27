@@ -46,7 +46,7 @@ fn apply_with(
     pool: &PgPool,
     timeouts: timeout::Timeouts,
 ) -> Router {
-    let operations = Arc::new(assistant_operations());
+    let operations = Arc::new(assistant_operations(config.cameras_enabled));
     router
         .layer(from_fn_with_state(
             assistant_confirmation::ConfirmationGate::new(
@@ -141,8 +141,15 @@ pub fn apply_internal(
         .layer(from_fn(request_id::assign))
 }
 
-fn assistant_operations() -> Operations {
+fn assistant_operations(cameras_enabled: bool) -> Operations {
     let built = serde_json::to_value(crate::openapi::spec())
+        .map(|spec| {
+            if cameras_enabled {
+                spec
+            } else {
+                crate::assistant_operations::without_cameras(spec)
+            }
+        })
         .map_err(|error| error.to_string())
         .and_then(|spec| Operations::new(&spec));
     built.unwrap_or_else(|error| {
@@ -198,8 +205,30 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
+            cameras_enabled: false,
             media: None,
         }
+    }
+
+    #[test]
+    fn the_assistant_offers_no_camera_operation_while_the_cameras_flag_is_off() {
+        let off = assistant_operations(false);
+        let on = assistant_operations(true);
+        let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
+
+        for (method, path) in [
+            ("GET", "/cameras".to_string()),
+            ("POST", "/cameras".to_string()),
+            ("GET", camera.to_string()),
+            ("PATCH", camera.to_string()),
+            ("DELETE", camera.to_string()),
+            ("POST", format!("{camera}/rotate-key")),
+            ("POST", format!("{camera}/viewer-tokens")),
+        ] {
+            assert!(off.of_path(method, &path).is_none(), "{method} {path}");
+            assert!(on.of_path(method, &path).is_some(), "{method} {path}");
+        }
+        assert!(off.of_path("GET", "/partners").is_some());
     }
 
     async fn caller_kind(caller: Caller) -> String {

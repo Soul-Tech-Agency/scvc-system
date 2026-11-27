@@ -42,7 +42,7 @@ impl Gateways {
                     .map_err(|error| crate::gateway_setup("ASSISTANT_*", &error))?,
             ),
             scale_program: scale_program(config.scale_app_download_base_url.as_deref())?,
-            media_server: config.media.as_ref().map(media_server).transpose()?,
+            media_server: config.cameras().map(media_server).transpose()?,
         })
     }
 }
@@ -191,9 +191,9 @@ mod tests {
     }
 
     fn media_config(proxy_url: &str) -> MediaConfig {
-        let a = "a".repeat(64);
-        let b = "b".repeat(64);
-        let c = "c".repeat(64);
+        let a = "3f9a1c7e5b2d8046af13c9e7d5b20864e1f7a3c9b5d20e86f4a1c7e3b9d50827";
+        let b = "8c2e4a6f0b1d3957ce8a2f4b6d0193e57a9c1e3f5b7d2048c6e0a2f4b8d1936e";
+        let c = "d71b3f5a9e2c4086b1d73f5e9a0c2468fb3d5179e1a3c50d7f9b2e4a6c8013f5";
         let variables = [
             ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
             ("BIND_ADDRESS", "127.0.0.1:0"),
@@ -209,9 +209,10 @@ mod tests {
                 "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
             ),
             ("MEDIA_INTERNAL_BIND_ADDRESS", "127.0.0.1:0"),
-            ("MEDIA_AUTH_SECRET", a.as_str()),
-            ("MEDIA_REMUX_SECRET", b.as_str()),
-            ("MEDIA_VIEWER_TOKEN_SECRET", c.as_str()),
+            ("FEATURE_CAMERAS", "true"),
+            ("MEDIA_AUTH_SECRET", a),
+            ("MEDIA_REMUX_SECRET", b),
+            ("MEDIA_VIEWER_TOKEN_SECRET", c),
             ("MEDIA_PUBLIC_URL", "http://localhost:8889"),
             ("MEDIA_RTMP_URL", "rtmp://localhost:1935"),
             ("MEDIA_API_URL", "http://100.64.0.1:9997"),

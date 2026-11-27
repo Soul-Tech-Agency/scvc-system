@@ -30,6 +30,7 @@ fn media_config() -> MediaConfig {
 
 pub(super) fn cameras_on() -> (Config, Gateways) {
     let config = Config {
+        cameras_enabled: true,
         media: Some(media_config()),
         ..config(Environment::Production)
     };
@@ -104,6 +105,132 @@ async fn the_camera_routes_are_not_mounted_when_the_cameras_are_off(pool: PgPool
 
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["error"]["code"], "not_found");
+}
+
+fn cameras_flag_off() -> (Config, Gateways) {
+    let (config, gateways) = cameras_on();
+    (
+        Config {
+            cameras_enabled: false,
+            ..config
+        },
+        gateways,
+    )
+}
+
+#[sqlx::test]
+async fn the_monitoring_routes_are_not_served_while_the_cameras_flag_is_off(pool: PgPool) {
+    let (config, gateways) = cameras_flag_off();
+    let api = Running::start_with_gateways(pool, config, gateways).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = api.company_of(&token).await;
+    let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
+
+    for (method, path, body) in [
+        ("GET", "/cameras".to_string(), None),
+        (
+            "POST",
+            "/cameras".to_string(),
+            Some(json!({ "name": "Portaria" })),
+        ),
+        ("GET", camera.to_string(), None),
+        (
+            "PATCH",
+            camera.to_string(),
+            Some(json!({ "name": "Pátio" })),
+        ),
+        ("DELETE", camera.to_string(), None),
+        ("POST", format!("{camera}/rotate-key"), None),
+        ("POST", format!("{camera}/viewer-tokens"), None),
+    ] {
+        let (status, _, answer) = api
+            .call(method, &path, Some(&token), Some(&company), body)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+        assert_eq!(answer["error"]["code"], "not_found", "{method} {path}");
+    }
+}
+
+#[sqlx::test]
+async fn the_monitoring_routes_are_served_while_the_cameras_flag_is_on(pool: PgPool) {
+    let (config, gateways) = cameras_on();
+    let api = Running::start_with_gateways(pool, config, gateways).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = api.company_of(&token).await;
+
+    let (status, _, body) = api
+        .call("GET", "/cameras", Some(&token), Some(&company), None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+async fn served_permissions(api: &Running) -> Vec<String> {
+    let token = api.sign_up_and_log_in().await;
+    let (status, _, body) = api
+        .call("GET", "/permissions", Some(&token), None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    serde_json::from_value(body["data"].clone()).unwrap()
+}
+
+#[sqlx::test]
+async fn the_permission_catalog_lists_no_camera_permission_while_the_cameras_flag_is_off(
+    pool: PgPool,
+) {
+    let (config, gateways) = cameras_flag_off();
+    let api = Running::start_with_gateways(pool, config, gateways).await;
+
+    let permissions = served_permissions(&api).await;
+
+    assert!(!permissions.is_empty());
+    assert!(
+        permissions
+            .iter()
+            .all(|permission| !monitoring::PERMISSIONS.contains(&permission.as_str())),
+        "{permissions:?}"
+    );
+}
+
+#[sqlx::test]
+async fn the_permission_catalog_lists_the_camera_permissions_while_the_cameras_flag_is_on(
+    pool: PgPool,
+) {
+    let (config, gateways) = cameras_on();
+    let api = Running::start_with_gateways(pool, config, gateways).await;
+
+    let permissions = served_permissions(&api).await;
+
+    for permission in monitoring::PERMISSIONS {
+        assert!(
+            permissions.iter().any(|served| served == permission),
+            "{permission}"
+        );
+    }
+}
+
+#[sqlx::test]
+async fn a_member_cannot_be_given_a_camera_permission_while_the_cameras_flag_is_off(pool: PgPool) {
+    let (config, gateways) = cameras_flag_off();
+    let api = Running::start_with_gateways(pool, config, gateways).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = api.company_of(&token).await;
+
+    let (status, _, body) = api
+        .call(
+            "POST",
+            "/members",
+            Some(&token),
+            Some(&company),
+            Some(json!({
+                "contact": "ana@example.com",
+                "role": "restricted",
+                "permissions": ["camera:watch"]
+            })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
 }
 
 #[sqlx::test]

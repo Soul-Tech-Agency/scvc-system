@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 use uuid::Uuid;
 
+use crate::config::Config;
 use crate::gateways::Gateways;
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -153,6 +154,7 @@ pub fn all(
     gateways: &Gateways,
     awaiting_alert_mode: weighing::AwaitingAlertMode,
     fiscal_retention_purge_enabled: bool,
+    cameras_enabled: bool,
 ) -> Vec<Job> {
     let mut jobs = vec![
         audit_partitions::job(),
@@ -171,8 +173,10 @@ pub fn all(
         expired_documents::job(gateways.file_storage.clone()),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
-        stream_event_cleanup::job(chrono::Utc::now()),
     ];
+    if cameras_enabled {
+        jobs.push(stream_event_cleanup::job(chrono::Utc::now()));
+    }
     if let Some(fiscal) = &gateways.fiscal {
         jobs.push(notes_in_processing::job(fiscal.clone()));
         jobs.push(invoice_import_zips::job(
@@ -194,6 +198,17 @@ pub fn all(
 
 pub fn stream_watch(watch: Arc<monitoring::StreamWatch>) -> Job {
     stream_watch::job(watch)
+}
+
+pub fn camera_stream_watch(pool: &PgPool, config: &Config, gateways: &Gateways) -> Option<Job> {
+    let (Some(media), Some(media_server)) = (config.cameras(), &gateways.media_server) else {
+        return None;
+    };
+    Some(stream_watch(Arc::new(monitoring::StreamWatch::new(
+        pool.clone(),
+        &media.settings,
+        media_server.clone(),
+    ))))
 }
 
 pub fn start(pool: PgPool, jobs: Vec<Job>, shutdown: CancellationToken) -> Vec<JoinHandle<()>> {
@@ -332,7 +347,7 @@ mod tests {
 
     #[test]
     fn every_job_has_its_own_lock_key() {
-        let jobs = all(&gateways(), HOURLY, false);
+        let jobs = all(&gateways(), HOURLY, false, true);
         let keys: std::collections::HashSet<i64> = jobs.iter().map(Job::lock_key).collect();
 
         assert_eq!(keys.len(), jobs.len());
@@ -342,7 +357,7 @@ mod tests {
 
     #[test]
     fn each_job_runs_on_its_own_schedule() {
-        let schedule: Vec<(&str, Duration)> = all(&gateways(), HOURLY, false)
+        let schedule: Vec<(&str, Duration)> = all(&gateways(), HOURLY, false, true)
             .iter()
             .map(|job| (job.name, job.every))
             .collect();
@@ -370,7 +385,7 @@ mod tests {
 
     #[test]
     fn the_immediate_mode_dispatches_the_awaiting_alerts_every_minute_instead_of_the_hourly_job() {
-        let schedule: Vec<(&str, Duration)> = all(&gateways(), IMMEDIATE, false)
+        let schedule: Vec<(&str, Duration)> = all(&gateways(), IMMEDIATE, false, true)
             .iter()
             .filter(|job| job.name.contains("alerts"))
             .map(|job| (job.name, job.every))
@@ -383,7 +398,7 @@ mod tests {
     #[test]
     fn the_audit_partitions_run_at_startup_the_rollout_reposts_after_five_minutes_and_the_others_after_one()
      {
-        for job in all(&gateways(), HOURLY, false) {
+        for job in all(&gateways(), HOURLY, false, true) {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
                 "certificate_expiry"
@@ -398,6 +413,86 @@ mod tests {
                 name => assert_eq!(job.first_run_after, Duration::from_secs(60), "{name}"),
             }
         }
+    }
+
+    fn camera_config(cameras_enabled: &str) -> Config {
+        let variables = [
+            ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
+            ("BIND_ADDRESS", "127.0.0.1:0"),
+            ("APP_ENV", "development"),
+            ("ALLOWED_ORIGINS", "http://localhost:3000"),
+            (
+                "AUTH_CODE_SECRET",
+                "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
+            ),
+            ("APP_NAME", "Safra"),
+            (
+                "CERTIFICATE_KEY",
+                "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+            ),
+            ("FEATURE_CAMERAS", cameras_enabled),
+            ("MEDIA_INTERNAL_BIND_ADDRESS", "127.0.0.1:0"),
+            (
+                "MEDIA_AUTH_SECRET",
+                "3f9a1c7e5b2d8046af13c9e7d5b20864e1f7a3c9b5d20e86f4a1c7e3b9d50827",
+            ),
+            (
+                "MEDIA_REMUX_SECRET",
+                "8c2e4a6f0b1d3957ce8a2f4b6d0193e57a9c1e3f5b7d2048c6e0a2f4b8d1936e",
+            ),
+            (
+                "MEDIA_VIEWER_TOKEN_SECRET",
+                "d71b3f5a9e2c4086b1d73f5e9a0c2468fb3d5179e1a3c50d7f9b2e4a6c8013f5",
+            ),
+            ("MEDIA_PUBLIC_URL", "http://localhost:8889"),
+            ("MEDIA_RTMP_URL", "rtmp://localhost:1935"),
+            ("MEDIA_API_URL", "http://100.64.0.1:9997"),
+        ];
+        Config::from_lookup(|name| {
+            variables
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+        })
+        .unwrap()
+    }
+
+    fn gateways_with_a_media_server() -> Gateways {
+        Gateways {
+            media_server: Some(Arc::new(
+                monitoring::MediaMtxGateway::new("http://100.64.0.1:9997", None).unwrap(),
+            )),
+            ..gateways()
+        }
+    }
+
+    fn camera_job_names(config: &Config) -> Vec<&'static str> {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+        let gateways = gateways_with_a_media_server();
+        all(&gateways, HOURLY, false, config.cameras_enabled)
+            .into_iter()
+            .chain(camera_stream_watch(&pool, config, &gateways))
+            .map(|job| job.name)
+            .filter(|name| ["stream_watch", "stream_event_cleanup"].contains(name))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_camera_jobs_are_not_registered_while_the_cameras_flag_is_off() {
+        let off = camera_config("false");
+        let mut media_but_flag_off = camera_config("true");
+        media_but_flag_off.cameras_enabled = false;
+
+        assert!(camera_job_names(&off).is_empty());
+        assert!(camera_job_names(&media_but_flag_off).is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_camera_jobs_are_registered_while_the_cameras_flag_is_on() {
+        assert_eq!(
+            camera_job_names(&camera_config("true")),
+            ["stream_event_cleanup", "stream_watch"]
+        );
     }
 
     #[tokio::test]
@@ -426,7 +521,7 @@ mod tests {
         assert!(!job.once);
         assert!(job.quiet.is_some());
         assert!(
-            all(&gateways(), HOURLY, false)
+            all(&gateways(), HOURLY, false, true)
                 .iter()
                 .all(|job| job.name != "stream_watch")
         );
@@ -435,7 +530,7 @@ mod tests {
     #[test]
     fn only_the_stream_watch_is_quiet() {
         assert!(
-            all(&gateways(), HOURLY, false)
+            all(&gateways(), HOURLY, false, true)
                 .iter()
                 .all(|job| job.quiet.is_none())
         );
@@ -468,7 +563,7 @@ mod tests {
     #[test]
     fn the_notes_in_processing_are_not_checked_without_the_fiscal_gateway() {
         assert!(
-            all(&gateways(), HOURLY, false)
+            all(&gateways(), HOURLY, false, true)
                 .iter()
                 .all(|job| job.name != "notes_in_processing")
         );
@@ -488,7 +583,7 @@ mod tests {
         data_export::migrate(&pool).await.unwrap();
         monitoring::migrate(&pool).await.unwrap();
 
-        let mut jobs = all(&gateways(), HOURLY, false);
+        let mut jobs = all(&gateways(), HOURLY, false, true);
         jobs.push(awaiting_alerts::job());
         for job in jobs {
             let expected = if job.name == "audit_partitions" {
