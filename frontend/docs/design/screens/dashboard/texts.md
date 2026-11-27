@@ -58,7 +58,11 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `no_permission`, formula | Sem permissão para ver um dos dados deste card. | spec (AC-14) |
 | `no_permission`, second line | Peça a um dono da companhia para liberar o acesso. | approve |
 | `unavailable` | Este dado não está disponível agora. | approve |
-| `unavailable`, second line | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approve (the API's own texts "Produto ou safra não encontrado." and "Falta a lousa de {produto}." are in ADR 0030 D3 and D4, but the answer carries no reason: Q-H6) |
+| `unavailable`, second line, `not_found` | Produto ou safra não encontrado. | adr (D3, D4) |
+| `unavailable`, second line, `no_board_price` | Falta a lousa de {produto}. · Falta a lousa deste produto. (without `product:read`) | adr (D3) / approve ("deste produto") |
+| `unavailable`, second line, `not_served` | Este dado não é usado pela sua companhia. Troque o número do card ou remova-o. | approve |
+| `unavailable`, second line, no `reason` | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approve (fallback only) |
+| Format "Porcentagem" refused | Use porcentagem só em uma divisão entre valores da mesma unidade. | approve (ADR 0030 D2 leaves the text to the designer) |
 | `unavailable` button | Editar card | approve |
 | `no_current_harvest` | Nenhuma safra em andamento | user |
 | `no_current_harvest`, second line | Quando uma safra começar, o valor aparece aqui. | approve |
@@ -139,7 +143,8 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Fixed number | Valor fixo · Por exemplo 0,10 para dez por cento, ou 2 para dobrar. | approve |
 | Fixed number errors | Digite o valor fixo. · Digite um número, por exemplo 0,10. · Use até 13 dígitos antes da vírgula e até 6 depois. | approve |
 | Incomplete | Fórmula incompleta: falta um número depois de ×. · Fórmula incompleta: o grupo está vazio. | spec (shape) / approve |
-| Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. O máximo é 5 níveis. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approve (the API's example "A conta tem números demais." is provisional) |
+| Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approve (the API's example "A conta tem números demais." is provisional; the "5 níveis" was dropped because the limit is the tree's depth, not a count of groups) |
+| No harvest on this product (API 422 backup) | Este produto não tem safra. | adr (D3) |
 
 ## The suggestions
 
@@ -147,11 +152,23 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 |---|---|---|
 | Pending | Montando seu painel… | approve |
 | Done (toast) | {n} cards adicionados. · 1 card adicionado. | approve |
-| Not all fit | Nem todas as sugestões couberam: o painel aceita até 24 cards. Remova alguns cards para adicionar outros. | approve (the notice the spec leaves to the designer) |
+| Not all fit | Nem todas as sugestões couberam: o painel tem limite de cards e de dados. Remova alguns cards para adicionar outros. | approve (the notice the spec leaves to the designer; changed in the reconciliation: `truncated` also covers the 48-read cap, so no "24") |
 | Dismiss | Entendi | approve |
 | Nothing | Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel. | approve |
 | Not empty (toast) | Seu painel já tem cards. | approve |
 | Failed (toast) | Não foi possível montar o painel. Tente de novo. | approve |
+
+## New or changed in the reconciliation with ADR 0030 Delta 3 (numbered for approval)
+
+| # | Where | Text |
+|---|---|---|
+| D1 | Card `unavailable`, `not_served` | Este dado não é usado pela sua companhia. Troque o número do card ou remova-o. |
+| D2 | Card `unavailable`, `no_board_price` without `product:read` | Falta a lousa deste produto. |
+| D3 | Editor, format "Porcentagem" refused (field error and the option's description) | Use porcentagem só em uma divisão entre valores da mesma unidade. |
+| D4 | Formula limit (changed: "O máximo é 5 níveis." removed) | A conta tem grupos demais dentro de grupos. |
+| D5 | Suggestions, not all fit (changed: "até 24 cards" removed) | Nem todas as sugestões couberam: o painel tem limite de cards e de dados. Remova alguns cards para adicionar outros. |
+
+Every other row marked "approve" above is still waiting for the user, as before.
 
 ## Texts the user gave (do not change)
 

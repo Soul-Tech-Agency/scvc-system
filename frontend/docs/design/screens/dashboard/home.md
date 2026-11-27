@@ -1,8 +1,8 @@
 # Home: "Avisos" and "Meu painel"
 
-**Route:** `/` (and the stable alias `/painel`, see Q-H1) · **Layout:** App · **Users:** owner or manager (the figures they follow), office clerk, any member who has a card or a notice · **Permission:** none to open; each card and each notice follows its own source's permission · **Company kinds:** every kind; the catalog and the suggestions follow the company's modules and kind · **Backlog:** #80, slice S1
+**Route:** `/` and `/painel` (both render this page; only `/` can redirect, ADR 0030 D11) · **Layout:** App · **Users:** owner or manager (the figures they follow), office clerk, any member who has a card or a notice · **Permission:** none to open; each card and each notice follows its own source's permission · **Company kinds:** every kind; the catalog and the suggestions follow the company's modules and kind · **Backlog:** #80, slice S1
 
-Rules: `docs/product/features/custom-dashboard.md` (AC-1 to AC-8b, AC-15, AC-16), `docs/adr/0030-custom-dashboard.md` (D2, D6, D7, D11) and its OpenAPI fragment. Patterns: `design-system.md` 3.5 (page header), 6.5 (confirmations), 6.6 to 6.8 (states, toasts), 6.21 (order buttons), 7.1, 7.2, 7.10, 7.12 (figures), 8 (permissions), 9 (errors), 10 (accessibility), 11 (voice).
+Rules: `docs/product/features/custom-dashboard.md` (AC-1 to AC-8b, AC-15, AC-16), `docs/adr/0030-custom-dashboard.md` (accepted 2026-11-26, with its Delta 3 answering the designer's API questions Q-H1, Q-H2, Q-H3, Q-H5 and Q-H6; D2, D6, D7, D11) and its OpenAPI fragment. Patterns: `design-system.md` 3.5 (page header), 6.5 (confirmations), 6.6 to 6.8 (states, toasts), 6.21 (order buttons), 7.1, 7.2, 7.10, 7.12 (figures), 8 (permissions), 9 (errors), 10 (accessibility), 11 (voice).
 
 The files of this folder:
 
@@ -23,10 +23,10 @@ One page where the member sees, on top, what needs attention today ("Avisos", th
 
 | Member | `/` does |
 |---|---|
-| Has at least one card in "Meu painel", or an "Avisos" card they may see | shows this page |
+| Has at least one card in "Meu painel", or an "Avisos" card they may see | shows this page, **on `/` itself, with no redirect** (`/` and `/painel` render the same page component; ADR 0030 D11). The check reads `GET /dashboard` (`cards` length above 0) together with the "Avisos" permissions |
 | Has neither | redirects to the first menu entry, as today (`navigation.md`, Q144); nobody lands on an empty page |
 
-The sidebar entry **"Resumo"** (group "Geral", `LayoutDashboard`) is visible to **every member of every kind** (it was `contract:read` only), because every member has a dashboard and the entry is how a member with no card starts building one. It opens `/painel`, which always renders this page and never redirects (Q-H1). `/` keeps the landing rule above. `alsoActiveFor: ['/']` so the entry is current on both addresses.
+The sidebar entry **"Resumo"** (group "Geral", `LayoutDashboard`) is visible to **every member of every kind** (it was `contract:read` only), because every member has a dashboard and the entry is how a member with no card starts building one. It opens `/painel`, which always renders this page and never redirects (ADR 0030 D11). `/` keeps the landing rule above. `alsoActiveFor: ['/']` so the entry is current on both addresses.
 
 A member who opens "Resumo" with nothing yet sees the empty state of "Meu painel" below, and no "Avisos" section.
 
@@ -127,7 +127,7 @@ Meu painel
 | **Dashboard too heavy** | the API refuses a save or a preview that needs more than 48 source reads with 422 `invalid`. The text is shown in an `Alert` `destructive` at the place of the action (the editor, the layout save): "O painel tem dados demais para calcular de uma vez. Remova alguns cards." with no retry button; the member removes a card |
 | **No permission for a card** | per card, `card.md`. The page itself never shows a "no permission" screen |
 
-Values are read when the page opens and on "Atualizar" only. **No automatic refresh on window focus** (unlike the "Avisos" counters): each evaluation is bounded and capped per member and company (ADR 0030 D7), and a refresh on every focus would spend that budget for no new information. Q-H4 asks the user.
+Values are read when the page opens and on "Atualizar" only. **No automatic refresh on window focus** (unlike the "Avisos" counters): each evaluation is bounded and capped per member and company (ADR 0030 D7), and a refresh on every focus would spend that budget for no new information. Q-H4 is still open for the user.
 
 ## Card menu: edit and remove
 
@@ -212,7 +212,7 @@ flowchart TD
 |---|---|---|
 | Open the page | reads the layout, then the values | `GET /dashboard`, then `GET /dashboard/values` (the values start as soon as the layout has arrived; "Avisos" reads on its own) |
 | Atualizar | reads the values again | `GET /dashboard/values` |
-| Tentar de novo (a card) | evaluates only that card | `POST /dashboard/preview` with the stored card (Q-H3); the answer replaces that card's value only |
+| Tentar de novo (a card) | evaluates only that card | `POST /dashboard/preview` with `{ card_id }` of the stored card (ADR 0030 D6, Delta 3; a `card_id` no longer in the layout is 404, handled as the editor's "not found"); counted in the same caps as any evaluation; the answer replaces that card's value only |
 | Tentar de novo (section) | reads layout and values again | the two reads above |
 | Adicionar card / Editar | goes to the editor | `/painel/novo`, `/painel/{id}` |
 | Remover (confirmed) | removes the card | `PUT /dashboard` (`version`, cards without it) |
@@ -263,4 +263,6 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 
 ## Open points
 
-See the questions in the report and in `texts.md` (marked "approve"): Q-H1 (address of the page and the menu entry), Q-H2 (the editor as a page), Q-H3 (per-card retry through preview), Q-H4 (no refresh on focus).
+Closed by ADR 0030 Delta 3 (2026-11-26): Q-H1 (`/painel` always renders the page; `/` redirects only who has nothing), Q-H2 (the editor is a page), Q-H3 (per-card retry is `POST /dashboard/preview` by `card_id`), Q-H5 (the API applies the card's `format`), Q-H6 (`reason` on `unavailable` and `failed`).
+
+Still open, for the user (see the report): Q-H4 (no automatic refresh on window focus), Q-H7 (the editor keeps what was typed after a conflict, `card-editor.md`), Q-H8 (the precedence rule shown in the readout, `formula-builder.md`). The texts marked "approve" are in `texts.md`.

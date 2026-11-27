@@ -61,7 +61,7 @@ Saldo das contas + A receber em aberto − A pagar em aberto
 | Recebimento e lousa (cerealista) | Capacidade de recebimento · Preço da lousa em vigor |
 
 - Each option shows the name and, in muted text on the right, the **unit** ("R$", "sc", "R$/sc", "quantidade"), so the member knows what they are choosing before they combine units.
-- A farm sees no "Posição da safra" group, no "Recebimento e lousa" group, and "Contratos: a receber" is not offered; "Contratos: a entregar" is (by hand, 2026-11-26).
+- The group headings are only "Posição da safra" and "Recebimento e lousa" (the "(cerealista)" above is a note for the team, not on screen). A farm sees neither group: its "Posição da safra" (#58) is **not a dashboard measure in S1** (U-2), so no position, no average price, no capacity and no lousa. "Contratos: a receber" is not offered to a farm; "Contratos: a entregar" is (by hand, 2026-11-26).
 - The trigger shows the chosen name; empty: "Escolha o número". Required: "Escolha o número que o card mostra."
 - A **stored** metric the member can no longer read is shown in the trigger with its name from the stored id and a `Lock` icon and the muted text "Você não pode ver este dado agora."; it stays editable only by changing it to another measure or removing the row.
 - Changing the measure of a row keeps the fields that the new measure also has (product, harvest, type) and clears the others, with no message.
@@ -121,7 +121,7 @@ A product that is **not grain** (diesel, adubo) has no "Safra" nor "Tipo da safr
 
 A group is a row whose term is a list of rows (the same anatomy, indented). It exists to change the order of the account: "(Saldo das contas + A receber em aberto) ÷ Estoque da companhia". Rules:
 
-- At most **5 levels** (D2's depth: a group inside a group inside a group …). At the limit, "Grupo entre parênteses" is `disabled` in the menu with the line "A conta chegou ao máximo de níveis de grupo."
+- The limit is the **tree's depth, 5** (ADR 0030 D2), not a count of groups: the tree the builder makes (below) spends one or more levels on each group and on each mix of × ÷ and + −. `rowsToFormula` measures the depth of the tree it would send; when one more group would pass 5, "Grupo entre parênteses" is `disabled` in the menu with the line "A conta chegou ao máximo de níveis de grupo." (so the real number of nested groups may be lower than 5; whether the tree's depth counts the leaf is a question for the Architect, the screen counts it conservatively until answered).
 - A group with one row is allowed but pointless; the readout shows it without parentheses. An empty group is invalid: "Fórmula incompleta: o grupo está vazio."
 - The group's header reads "Grupo" with the row buttons of any row; its own "Combinar com…" is at its end.
 
@@ -137,7 +137,8 @@ Validated on each field's blur and on "Salvar card"; **nothing is saved until th
 | Formula without the type of the harvest | "Escolha o tipo de safra para {produto}." | the "Tipo da safra" field |
 | Fixed number | see above | the input |
 | More than 12 numbers | "A conta tem números demais. O máximo é 12." | the builder's footer |
-| Groups deeper than 5 | "A conta tem grupos demais dentro de grupos. O máximo é 5 níveis." | the builder's footer |
+| Tree deeper than 5 (API 422 `cards/{i}/formula`, or the client's own count) | "A conta tem grupos demais dentro de grupos." | the builder's footer |
+| A harvest or type on a product with no harvest (API 422 backup; the fields are not shown for such a product) | "Este produto não tem safra." | the builder's footer |
 | More than 8 terms joined by + (or by ×) at one level | "Não dá para somar mais de 8 números de uma vez. Use um grupo." / "… multiplicar mais de 8 …" | the level's footer |
 | The API's 422 on the formula | its `message` as it comes | the builder's footer |
 | The panel would need more than 48 source reads (422 on `cards`) | "O painel tem dados demais para calcular de uma vez. Remova alguns cards." | `Alert` at the top of the editor (`card-editor.md`) |

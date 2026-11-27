@@ -8,7 +8,7 @@ Rules: `custom-dashboard.md` and ADR 0030 (D2, D3, D6, D7, D11). Patterns: `desi
 
 Create a card or change one, with the live result in front of the member. One job: say what the card shows, in the member's words, and save it. A one-measure card is the common case and takes **two decisions** (pick the measure, confirm its filters) before "Salvar".
 
-**Why a page and not a dialog** (ADR 0030 D11 says "a dialog"): the editor has a title, the formula with its filters (up to 4 or 5 fields per measure, several measures), a size, a format, and a preview. `design-system.md` 6.4 keeps `Dialog` for one short task with at most 4 fields and sends everything else to a page; a dialog would also have pickers (popovers and bottom sheets) open on top of it on a phone, which 6.4 forbids for dialogs. Q-H2 asks the user to confirm.
+**Why a page and not a dialog** (ADR 0030 D11, Delta 3, adopted this: the editor is a page): the editor has a title, the formula with its filters (up to 4 or 5 fields per measure, several measures), a size, a format, and a preview. `design-system.md` 6.4 keeps `Dialog` for one short task with at most 4 fields and sends everything else to a page; a dialog would also have pickers (popovers and bottom sheets) open on top of it on a phone, which 6.4 forbids for dialogs.
 
 ## Layout
 
@@ -64,7 +64,8 @@ Phone (360 px): one column in this order: title, "O que mostrar", **Prévia** (a
 - **Título.** The help line under the field (`FieldDescription`): "Os títulos dos cards entram na exportação dos dados da companhia." (approve; ADR 0030 D4/D8: the titles are in the export and in the change records). Title control characters and line breaks are refused by the field (not typed).
 - **Suggested title (AC-4).** Until the member types in the field, the title follows the card: one measure, "{Medida}" plus the product and the harvest's words when there are some: "Estoque · Soja · Soja 2026/27" (fixed harvest) or "Estoque · Soja" (current harvest; the card's body says which); a formula: the member must write it ("Caixa projetado"), so the field starts empty and the message "Dê um título ao card." appears on "Salvar". A suggestion longer than 60 characters is cut at 60 with "…". Once the member edits the field, the suggestion stops following. The link-style button "Usar o título sugerido" (`Button` `link` `sm`) appears beside the counter only when the field was edited and differs from the suggestion.
 - **Tamanho.** Labels with a drawing of the width, each with words: "Pequeno" (hint "1 de 3 colunas"), "Médio" ("2 de 3 colunas"), "Largo" ("a linha toda"). On a phone every card is one column whatever the choice; the hint under the group says "No celular, todos os cards ocupam a linha toda." (approve).
-- **Formato.** Options: "Automático (pela unidade)", "Número", "Número inteiro", "Porcentagem". The `FieldDescription` of "Porcentagem": "Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade." The "Automático" option is always right for the card's unit; the others are for the member who wants them.
+- **Formato.** Options: "Automático (pela unidade)", "Número", "Número inteiro", "Porcentagem". The `FieldDescription` of "Porcentagem": "Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade." The "Automático" option is always right for the card's unit; the others are for the member who wants them. **The API applies the format** (ADR 0030 D2, D5), so the preview shows what the card will show; the screen never rounds.
+- **"Porcentagem" only on a result with no unit** (ADR 0030 D2): the option is `disabled` while the preview's `unit` is a real unit (R$, sc, kg, t, R$/sc, the product's own), with the description line "Use porcentagem só em uma divisão entre valores da mesma unidade." A result of `none` (a ratio, a mix with the units warning) or `count` accepts it. While the preview has not run (an invalid form) the option stays enabled and the API decides. If the member had chosen "Porcentagem" and then changes the formula to a result with a unit, the field shows that sentence as its error (`aria-invalid`), the preview is requested with "Automático" meanwhile, and "Salvar card" is blocked until the format is changed. The API's 422 on `cards/{i}/format` shows the same sentence at the field.
 
 ## The preview
 
@@ -96,6 +97,7 @@ Pending: "Salvar card" shows `Spinner` + "Salvando…", the form is `disabled`. 
 | Answer | What the member sees |
 |---|---|
 | 422 `invalid` with `field` `cards/{i}/title` | the message of the API under "Título" |
+| 422 `invalid` with `field` `cards/{i}/format` | "Use porcentagem só em uma divisão entre valores da mesma unidade." at "Formato" |
 | 422 `invalid` with `field` `cards/{i}/formula` (limits, a harvest on a product with no harvest, a leaf without type) | the API's message in the builder's error line, and the leaf it names when the message names a product; the client's own validation catches the same cases first |
 | 422 `invalid` with `field` `cards` ("dados demais") | the `Alert` above |
 | 409 `conflict` | **the conflict dialog of this page** (below) |
