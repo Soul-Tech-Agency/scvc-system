@@ -51,6 +51,17 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - The two logged-in endpoints keep different answers for "contact mismatch / no code" and "wrong code (attempt counted)": this only concerns the caller's own pending code. Acceptable?
 - A possible account-existence leak may sit in party's contact-change request (the new contact's uniqueness check), outside #89. Add a Phase 2 item to analyse it?
 
+**PO follow-ups (agent/po-rules 63c10c2b, Phase 0 answers written into the module docs)**
+- #98 Q-F8: only one of moisture/impurity measured: (a) the whole receipt waits "sem taxa definida" (recommended) or (b) lock the measured scale only.
+- #98 Q-F9: a withdrawal consuming a receipt "sem taxa definida": (a) stays Pending until every consumed receipt has a rate (recommended) or (b) priced at once with 0 for that part.
+- #98 AC-5 warning text (veto?): "A safra {safra} está em andamento e não tem tabela de taxa. Os recebimentos ficam sem taxa definida até a tabela ser cadastrada."
+- P-106: only HEIC changes; the rest of the row (MB limits, AVIF/M4A refused, 61 MB tasks body) stands? (recommended: yes)
+- P-016 vs the 2026-10-28 full-access decision: employees' data and the time clock: never sent to the assistant (P-016, consent texts A and C) or sent under full access (decision 2026-10-28, consent text B)? Settle with the P-023 consent text.
+- P-023: the current LGPD consent texts (member read-only, member full access, owner enable dialog) are in the PO report; approve or change.
+- P-085: the farming doc already caps a load at 100 t; the 60 t confirmation is added below it. Keep the 100 t cap? Same limit for scale tickets?
+- NO rows #110, #112, #114, #117, #120 and #104: refusal texts and details settle in their specs (PO, later).
+- Maestro: the finance service-contracts doc says "fora de 0% a 100%"; align it with "está fora de 0 a 100%". ADRs 0004, 0005, 0007 (revoked note), 0010, 0025, 0033, 0034, design screens and scale-app docs still carry provisional markers for rows now decided (Architect, designer).
+
 **Production and external**
 - No production access for agents. (`\dn` answered 2026-11-27: 17 schemas, no upload/dashboard/monitoring; see decisions.md.)
 - Accountant: A1–A5 (Funrural SENAR/CNPJ cases, warehouse notes, inter-company transfer note, NFS-e, sale a fixar note); payroll revenue codes and 13th advance code; fiscal per-profile tax values.
