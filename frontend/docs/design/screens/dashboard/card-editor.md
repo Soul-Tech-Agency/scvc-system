@@ -106,7 +106,7 @@ Pending: "Salvar card" shows `Spinner` + "Salvando…", the form is `disabled`. 
 
 ### Conflict (409) in the editor
 
-Unlike the home, the editor keeps what the member typed (Q-H7):
+Unlike the home, the editor keeps what the member typed (Q-H7, decided by the user):
 
 ```mermaid
 flowchart TD

@@ -127,7 +127,7 @@ Meu painel
 | **Dashboard too heavy** | the API refuses a save or a preview that needs more than 48 source reads with 422 `invalid`. The text is shown in an `Alert` `destructive` at the place of the action (the editor, the layout save): "O painel tem dados demais para calcular de uma vez. Remova alguns cards." with no retry button; the member removes a card |
 | **No permission for a card** | per card, `card.md`. The page itself never shows a "no permission" screen |
 
-Values are read when the page opens and on "Atualizar" only. **No automatic refresh on window focus** (unlike the "Avisos" counters): each evaluation is bounded and capped per member and company (ADR 0030 D7), and a refresh on every focus would spend that budget for no new information. Q-H4 is still open for the user.
+Values are read when the page opens and on "Atualizar" only. **No automatic refresh on window focus** (unlike the "Avisos" counters): each evaluation is bounded and capped per member and company (ADR 0030 D7), and a refresh on every focus would spend that budget for no new information. Decided by the user (Q-H4).
 
 ## Card menu: edit and remove
 
@@ -265,4 +265,4 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 
 Closed by ADR 0030 Delta 3 (2026-11-26): Q-H1 (`/painel` always renders the page; `/` redirects only who has nothing), Q-H2 (the editor is a page), Q-H3 (per-card retry is `POST /dashboard/preview` by `card_id`), Q-H5 (the API applies the card's `format`), Q-H6 (`reason` on `unavailable` and `failed`).
 
-Still open, for the user (see the report): Q-H4 (no automatic refresh on window focus), Q-H7 (the editor keeps what was typed after a conflict, `card-editor.md`), Q-H8 (the precedence rule shown in the readout, `formula-builder.md`). The texts marked "approve" are in `texts.md`.
+Decided by the user: Q-H4 (no automatic refresh on window focus), Q-H7 (the editor keeps what was typed after a conflict, `card-editor.md`), Q-H8 (the readout shows the precedence parentheses, `formula-builder.md`). Open for the Architect: whether the formula tree's depth of 5 counts the leaf (`formula-builder.md`, Groups). The texts marked "approve" are in `texts.md` and are approved later on a review page.
