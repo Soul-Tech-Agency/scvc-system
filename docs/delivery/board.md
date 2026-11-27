@@ -40,7 +40,7 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 **CI (Phase 1)**
 - PRODUCTION_REF set to ed520ad6 (2026-11-27). Production's `deploy/docker-compose.override.yml` is not in the repository: the user sends its content (secrets redacted).
 - Optional: a schema-only pg_dump of production would let the migration gate catch drift between production and its migrations.
-- CI once per commit, docs-only pushes ignored: decided 2026-11-27 (tracker 1.6), DevOps building it.
+- CI once per commit, docs-only pushes ignored (tracker 1.6): integrated into build/first-round e40844bd and main 2026-11-27, approved by Code Reviewer and QA [Security]; watch the first runs.
 - The user handles: Actions "Workflow permissions" read-only, allowed actions, Dependabot. EasyPanel auto-deploy stays OFF.
 
 **Funrural (ADR 0028)**
