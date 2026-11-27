@@ -305,4 +305,4 @@ AC-1 and AC-1a (every file in parts, no extra step), AC-1b (service contract, as
 
 Decided and closed: the deadline is shown and counted from the opening (R-1); the A1 certificate and the spreadsheet import stay single requests (R-2); the single request goes away after 30 days unused (R-3, backend; no screen); the service contract's copies are in S1 (R-4).
 
-Still open, for the user (see the report): whether to show a hint after a reload, a manual "Pausar", and the 100 MB with videos (S2, AC-22).
+Decided by the user: no hint after a reload and no "Pausar" button; T42 as written for failed single requests. Open, marked for S2 (AC-22): the 100 MB in flight per person with videos is decided with the user before S2 ships.
