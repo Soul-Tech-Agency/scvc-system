@@ -52,4 +52,4 @@ A user who lost access to both their e-mail and their phone contacts the platfor
 
 ## Pending (do not implement until defined)
 
-1. **Values of the lock-out protection (R-01):** the rules are decided (see Lock-out protection in `docs/codes-and-security.md`); open, with the PO's proposals in `docs/product/features/login-lockout-protection.md` (at the repository root): the thresholds and the delay curve per account and per IP, how long the IP or device lock lasts, what identifies a device (the IP alone, or the IP and a device cookie), what replaces the cap of 20 codes per user, when the owner's notice is sent and its pt-BR text, and how a user without a proven e-mail is told. Until decided, the per-user caps stay as built. Constant time (SEC-04) is decided and can be built now.
+Nothing for now. The lock-out protection (R-01) and constant time (SEC-04) are decided (see `docs/codes-and-security.md`).

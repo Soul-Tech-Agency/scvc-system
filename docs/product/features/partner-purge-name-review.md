@@ -1,31 +1,42 @@
-# Review of name matches on a partner's purge
+# Review of name matches on a partner's or user's purge
 
-**Status:** specified, blocked by Q-N1 to Q-N4 · **Backlog:** #91 · **Modules:** `party` (`PartnerPurged`), `finance`, `procurement`, `weighing`, `audit`; frontend · **Company kinds:** all
+**Status:** ready (questions answered by the user on 2026-11-27); needs the Architect (where the list lives) · **Backlog:** #91 · **Modules:** `party` (`PartnerPurged`, `UserPurged`), `finance`, `procurement`, `weighing`, `audit`; frontend · **Company kinds:** all
 
-Rules: [finance, Personal data on a partner's purge](../../../backend/crates/finance/CLAUDE.md#personal-data-on-a-partners-purge), [procurement, Typed names](../../../backend/crates/procurement/CLAUDE.md#typed-names), [weighing, Subjects of a `register` record linked later](../../../backend/crates/weighing/CLAUDE.md#subjects-of-a-register-record-linked-later). User decision of 2026-11-27 in `docs/delivery/decisions.md`.
+Rules: [finance, Personal data on a partner's purge](../../../backend/crates/finance/CLAUDE.md#personal-data-on-a-partners-purge), [procurement, Typed names](../../../backend/crates/procurement/CLAUDE.md#typed-names), [weighing, Subjects of a `register` record linked later](../../../backend/crates/weighing/CLAUDE.md#subjects-of-a-register-record-linked-later). User decisions of 2026-11-27 (anonymization, and answer A4) in `docs/delivery/decisions.md`.
 
 ## Problem
 
-Some texts name a partner without his id: manual transactions, accounts, and categories in `finance`; who asked, who bought, and the stores in `procurement`; the names and plates of a ticket's `register` audit record when its aliases were linked only later in `weighing`. A partner's purge (owner only) anonymizes what is linked by id, never these texts. The user decided: records under legal retention (fiscal, financial, payroll) are kept (LGPD art. 16, I), and the texts that match the partner's name exactly are listed for review instead of being anonymized automatically.
+Some texts name a person without his id: manual transactions, accounts, and categories in `finance`; who asked, who bought, and the stores in `procurement`; the names and plates of a ticket's `register` audit record when its aliases were linked only later in `weighing`. A partner's or user's purge anonymizes what is linked by id, never these texts. Records under legal retention (fiscal, financial, payroll) are kept (LGPD art. 16, I).
 
 ## User story
 
-- As a company owner, when I purge a partner, I want to see the records that still carry his name as typed text, so that I can decide what to do with each.
+- As a company owner, when a partner or a user is purged, I want to see the records that still carry his name as typed text, and anonymize or dismiss each, so that I can answer the person's request without breaking what the law makes me keep.
 
-## Acceptance criteria (draft, final after Q-N1 to Q-N4)
+## Rules (decided)
 
-- **AC-1** Given an owner purges partner "João da Silva", when the purge ends, then the owner can open a list of the company's records whose typed texts equal "João da Silva" exactly (comparison per Q-N2), naming the module, the record, the field, and the date; no text is changed by the purge itself.
-- **AC-2** Only the company's owners see the list; the platform admin never does.
-- **AC-3** Records under legal retention keep their texts (what a reviewer may do with the others is Q-N1).
+| Rule | Decision |
+|---|---|
+| Who reviews | the company's owners (purging a partner is owner-only; the platform admin never reads a company's data) |
+| When a list is made | on `PartnerPurged`, in that company; on `UserPurged`, in each company where the user was a member |
+| Match | the typed text equals the purged person's name, ignoring upper and lower case, accents, and repeated or edge spaces; no partial or fuzzy match |
+| Actions per match | "Anonimizar" (the text becomes `[anonymized]`, audited) or "Descartar" (another person with the same name; nothing changes); never on a record under legal retention, whose match shows "Guarda obrigatória por lei" with no action |
+| How long | each match stays until handled or dismissed, at most 90 days from the purge; then it leaves the list and the text stays as it is |
+| Under legal retention | financial records (titles, settlements, manual transactions, accounts, categories), fiscal records, payroll records |
+
+## Acceptance criteria
+
+- **AC-1** Given an owner purges partner "João da Silva", when the purge ends, then the company's owners see a list of the records whose typed texts match "João da Silva" ("joao  da silva" and "JOÃO DA SILVA" included), with the module, the record, the field, and the date; the purge itself changes no text.
+- **AC-2** Given user "Maria Souza" is purged, then each company where she was a member gets its own list for its owners.
+- **AC-3** Given a match in a purchase request (not under legal retention), when an owner chooses "Anonimizar", then that text becomes `[anonymized]` and a change record exists; when he chooses "Descartar", nothing changes and the match leaves the list.
+- **AC-4** Given a match in a manual transaction (financial, under legal retention), then it shows "Guarda obrigatória por lei" and offers no action.
+- **AC-5** Given 90 days have passed since the purge, then the remaining matches leave the list and their texts stay as they are.
+- **AC-6** Only the company's owners see the list; members and the platform admin get 404.
 
 ## Out of scope
 
 - Fuzzy or partial matches.
 - Linking typed texts to partners or employees by id.
 
-## Open questions
+## Note for the Architect
 
-- **Q-N1 What the reviewer may do with a match.** (a) only see the list (information for an LGPD request); (b) anonymize a match one by one, except in records under legal retention (financial, fiscal, payroll), which stay as they are; (c) dismiss matches that are another person with the same name. Recommendation: (b) with (c).
-- **Q-N2 "Exact" match.** (a) byte for byte; (b) ignoring case, accents, and repeated spaces. Recommendation: (b): typed names vary in those details.
-- **Q-N3 How long the list stays.** Recommendation: until each match is handled or dismissed, at most 90 days.
-- **Q-N4 A user's purge.** `procurement`'s typed names can also name a user (who asked, who bought). (a) the same review on `UserPurged`; (b) partners only. Recommendation: (a), shown to the owners of each company where the user was a member.
+The list spans `finance`, `procurement`, and `weighing`'s audit records: where it lives (a query per module behind a port, or `audit`) and how the anonymize action reaches each module is an architecture decision.

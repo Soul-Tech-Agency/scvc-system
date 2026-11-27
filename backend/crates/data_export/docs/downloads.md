@@ -1,5 +1,7 @@
 # data_export: listing and downloading exports, and the requester's purge
 
+> **To change (user, 2026-11-27, not built, backlog #102):** the .zip is downloadable by every owner of the company at the moment the purge was requested (the event's `owner_ids`), not only by the owner who asked, for the same 30 days. `list` and `download` then answer to any of those owners. The other owners' notice changes too (`CompanyPurgedNotice` in `crates/notification/CLAUDE.md` says the file stayed with who asked). Open: what a purged owner's purge does to the others' access (Pending 1 in `CLAUDE.md`). Until built, the table below stays.
+
 ## Usecases
 
 | Usecase | Who can | Rules |

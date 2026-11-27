@@ -60,6 +60,8 @@ A grain merchant's feature on the screens: see `docs/company-kinds.md`.
 
 A producer taking his own grain out of the warehouse. He pays only the drying and cleaning fee.
 
+> **To change (user, 2026-11-27, not built, backlog #98):** the fee becomes variable by grain condition: a table per company and safra by moisture and impurity ranges (versioned, never retroactive, edited with its own permission); the rate is locked at each receipt from the measured moisture and impurity (a per-ticket override needs its own permission and a reason, audited), and the withdrawal is charged with the rates locked at receipt. Grain sold to the cerealista pays no fee. It replaces the hand-edited `fee_per_sack` below and the single `drying_cleaning_fee_per_sack`. Spec and open questions: `docs/product/features/drying-cleaning-fee-table.md` (at the repository root). Until built, the rules below stay.
+
 | Field | Type | Rules |
 |---|---|---|
 | id | `Uuid` | generated in `new` |

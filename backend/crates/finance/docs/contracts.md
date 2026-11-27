@@ -82,12 +82,12 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | `covered` | Coberto | the sum of its links' quantities |
 | `uncovered` | Descoberto (sem destino, for a purchase contract) | its quantity minus `covered` |
 | `average_linked_price` | Preço médio do outro lado | the linked contracts' prices, weighted by each link's quantity |
-| `margin_per_sack` | Margem por saca | the sale price minus the average purchase price |
-| `margin_total` | Margem total | the sum, over the links, of the value of the link's quantity at (sale price minus purchase price), with the money rules in Money, prices, and quantities (the module's `CLAUDE.md`) |
+| `margin_per_sack` | Margem bruta por saca | the sale price minus the average purchase price |
+| `margin_total` | Margem bruta total | the sum, over the links, of the value of the link's quantity at (sale price minus purchase price), with the money rules in Money, prices, and quantities (the module's `CLAUDE.md`) |
 | `margin_partial` | Parcial | true while a side's price isn't known for all of the linked quantity |
 
 - A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
-- The margin is gross: no freight, drying, taxes, commissions, or the cost of the payment terms. The margin after the brokers' commissions is shown beside it (see The margin after the commission in `docs/brokerage.md`).
+- The margin is gross: no freight, drying, taxes, commissions, or the cost of the payment terms. The screens label it "Margem bruta" (user, 2026-11-27), with the help text "Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento." (PO wording, open to the user's veto). The margin after the brokers' commissions is shown beside it (see The margin after the commission in `docs/brokerage.md`).
 - A `margin_total` too large to compute in a 64-bit integer of cents (only with absurd quantities, around 10^17 grams or more) is `null`, with `margin_per_sack` still shown; the quantities themselves are never refused for it.
 
 ### Value objects

@@ -1,6 +1,6 @@
 # Platform admin (área administrativa da plataforma)
 
-**Status:** approved by the user on 2026-11-27 (D13: a minimal role held only by the platform owner, every action audited, its access to people's records limited to account recovery, CNPJ/CPF disputes, and records without a company, no general data access); slice 1 ready for design and architecture (decisions 2026-11-04/05); whether slices 1 and 2 stay in scope is Q-PA1 · **Backlog:** #23 · **Modules:** `party`, `auth`, `audit`, `notification`, `shared_kernel`, `app`; new: a support module (requests and replies) and a platform module (backup status), names left to the architect; `deploy/` (backup services) · **Company kinds:** above companies (no active company)
+**Status:** approved by the user on 2026-11-27 (D13: a minimal role held only by the platform owner, every action audited, its access to people's records limited to account recovery, CNPJ/CPF disputes, and records without a company, no general data access); slices 1 and 2 stay in scope (D14, 2026-11-27); slice 1 ready for design and architecture (decisions 2026-11-04/05) · **Backlog:** #23 · **Modules:** `party`, `auth`, `audit`, `notification`, `shared_kernel`, `app`; new: a support module (requests and replies) and a platform module (backup status), names left to the architect; `deploy/` (backup services) · **Company kinds:** above companies (no active company)
 
 Pending items it resolved on 2026-11-27 (now rules): [party, Document dispute](../../../backend/crates/party/CLAUDE.md#document-dispute), [auth, Account recovery](../../../backend/crates/auth/CLAUDE.md#account-recovery), [audit, Records without a company](../../../backend/crates/audit/CLAUDE.md#records-without-a-company).
 
@@ -50,6 +50,7 @@ Nothing sits above a company: every user acts inside a company, as its owner or 
 | D12 | R2 token of the panel (ADR 0014 Q-2, 2026-11-05) | "Object Read only", scoped to the backup bucket |
 | D6 | Order | Slice 1 = admin sign-in + directory + backup panel + support link; slice 2 = support requests; then account recovery and the document dispute |
 | D13 | Approval and scope (2026-11-27) | Approved as a minimal role **held only by the user** (the platform owner): no other admin is granted, so `grant-admin` is run only for him. Every admin action is audited (AC-8, the Audit section below). Its scope over people's records: account recovery, CNPJ/CPF disputes, and records without a company (slices 3 and 4). No general data access (D3 and "What admins never do" stand). |
+| D14 | Slices 1 and 2 after D13 (Q-PA1, 2026-11-27) | (a): D13's limit restricts only access to personal and business data; the directory of companies and owners, the backup panel, and the support requests stay. Rejected: dropping them |
 
 The options below are kept as the record of what was weighed; the chosen one is marked **Decided**.
 
@@ -275,9 +276,9 @@ Kept as written before, renumbered; the rules (`restore-access`, `UserAccessRest
 - Storing the identity documents sent to support.
 - The "etc" list in topic 4, until the user asks.
 
-## Open question (2026-11-27)
+## Resolved question (2026-11-27)
 
-- **Q-PA1 Slices 1 and 2 after D13.** D13 says the admin's scope is "account recovery, CNPJ/CPF disputes, and records without a company", while D2, D4, D7, D8 (2026-11-04/05) put a directory of companies and owners (with the owners' e-mail and phone), a backup panel, and support requests in slices 1 and 2, and ADR 0014 (accepted, not built) designs slice 1. (a) D13 limits only what the admin may see of people's and companies' records: slices 1 and 2 stay as decided; (b) D13 replaces the earlier scope: the directory, the backup panel, and support requests leave the feature, and the admin area starts with slices 3 and 4 (the admin sign-in with TOTP still needed). Recommendation: (a): the directory and the backup panel hold no business data, and the backup alert protects the whole platform; until answered, slice 1 stays as specified and nothing new is built.
+- **Q-PA1 Slices 1 and 2 after D13:** answered (a) (D14). D13's limit restricts only the admin's access to personal and business data; the directory of companies and owners, the backup panel, and the support requests of slices 1 and 2 stay as decided on 2026-11-04/05. Rejected: (b), dropping them.
 
 ## Later questions (asked when their slice is picked up)
 

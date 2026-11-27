@@ -81,6 +81,8 @@ service_contract:create  service_contract:read  service_contract:update  service
 service_statement:create  service_statement:read  service_statement:delete
 ```
 
+Decided, not built (user, 2026-11-27; names proposed by the PO): `purchase_negative_premium:create` (#97, an adicional below the lousa), `fixation_typed_price:create` (#97, a typed price on a purchase contract's fixação), `drying_fee_table:update` and `drying_fee_override:update` (#98). See `docs/stock-and-pricing.md` and `docs/product/features/drying-cleaning-fee-table.md`.
+
 `service_*` and `contract:*` grant nothing on each other's contracts; `service_statement:delete` is a statement's reverse (see `docs/service-contracts.md`).
 
 `employee_payment:delete` is the cancel of a payment to an employee. `shared_account:use` ("Usar conta de outra companhia") lists the accounts other companies offer (`docs/sharing-links.md`) and, with `settlement:create` or `settlement:delete`, pays with them or reverses such a payment (`docs/intercompany-payments.md`); only an owner grants it (`OWNER_GRANTED_PERMISSIONS`). `partner_contract:*` grants nothing on company contracts, and `contract:*` nothing on partner contracts; a partner contract's remove follows `partner_contract:update` (see `docs/partner-contracts.md`).
@@ -114,7 +116,7 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 Decided by the user on 2026-11-27:
 
 - Financial records are kept on a partner's purge: they are under legal retention (LGPD art. 16, I, a legal obligation), with the partner's id as history (see `docs/integration.md`).
-- Manual transactions, accounts, and categories get no partner reference: their typed texts are not linked by id, so a partner's purge never anonymizes them automatically. Instead, the texts that match the purged partner's name exactly are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data). The list, and what a reviewer may do with a match, are specified in `docs/product/features/partner-purge-name-review.md` (at the repository root), still open there; nothing of it is built until those questions are answered.
+- Manual transactions, accounts, and categories get no partner reference: their typed texts are not linked by id, so a partner's purge never anonymizes them automatically. Instead, the texts that match the purged partner's (or a purged user's) name, ignoring case, accents, and spaces, are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data). Being under legal retention, these matches are shown with no action ("Guarda obrigatória por lei"). The whole review is in `docs/product/features/partner-purge-name-review.md` (at the repository root, decided 2026-11-27).
 
 ## Pending (do not implement until defined)
 

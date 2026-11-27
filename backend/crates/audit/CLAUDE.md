@@ -199,7 +199,7 @@ All tables live in the `audit` schema (see Migrations in `backend/docs/database.
 
 ## Retention
 
-Records are kept forever, for now: nothing archives or deletes them (a purged company's change records keep only who did what and when; see Anonymization). The monthly partitions keep archiving possible later (detaching an old month and moving it out), without changing the tables or the records.
+Records are kept indefinitely. A retention period was not approved (user, 2026-11-27): no job deletes or archives them until a lawyer or the accountant confirms the periods in writing, and then the user decides. Nothing archives or deletes them (a purged company's change records keep only who did what and when; see Anonymization). The monthly partitions keep archiving possible later (detaching an old month and moving it out), without changing the tables or the records.
 
 ## Records without a company
 

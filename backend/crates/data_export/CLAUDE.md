@@ -35,4 +35,4 @@ None: `PERMISSIONS` is empty. Only the user who asked reaches an export, through
 
 ## Pending (do not implement until defined)
 
-Nothing for now.
+1. **Every owner downloads the export (#102, decided 2026-11-27, see `docs/downloads.md`):** open, with the PO's proposals: (a) when one of those owners is purged, only his access ends and the file stays for the others (proposal), instead of the file being deleted as today; (b) the other owners' notice reads "A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela fica disponível para você baixar por 30 dias, até {expires_on}." (proposal).

@@ -89,3 +89,4 @@ Each topic file lists the tables of its subject.
    - Its base (how much grain each producer kept, and for how long) comes from the movements' lines and `occurred_at`, which never change.
    - What keeps the way open: movements stay immutable, with their real dates; `TransferPurpose` values are only ever added; and `finance` changes nothing for a transfer purpose it doesn't handle (step 6 of Applying a movement in `crates/finance/docs/stock-and-pricing.md`).
    - In the backlog: `docs/product/backlog.md` (at the repository root).
+   - The technical loss (quebra técnica) on third parties' grain is deferred and will be decided with the storage fee (user, 2026-11-27).
