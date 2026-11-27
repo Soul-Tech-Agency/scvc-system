@@ -52,6 +52,9 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 **Dependencies (found by QA [Security] on 2026-11-27)**
 - `cargo audit` on the backend reports 10 advisories already in production code (lettre 0.11.23: RUSTSEC-2026-0560..0565; libsqlite3-sys 0.37.0: 0459; rmcp 3.7.0: 0462; url 2.5.8: 0592; zip 9.0.3: 0548) and 2 unmaintained (chrono, chrono-tz). lettre (e-mail) and rmcp (assistant) are on live paths. Add a dependency-update item to Phase 2 (security)? Not changed without your word, since it is outside the directive's list.
 
+**#84 service contracts**
+- Assistant/screen text for a ticket whose moisture can't be read (ADR 0034 Delta 13 (b), agent/adr0034 5b61d583): "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor passa de 100%. Corrija na balança para cobrar a secagem." It doesn't name a negative value (also refused, your decision). Change "passa de 100%" to "está fora de 0 a 100%"?
+
 **#89 constant-time login (Phase 2, parked)**
 - A refused login now waits at least 1 second (a wrong code too). Is 1 s acceptable?
 - Should /auth/contact-changes and /auth/company-purge-confirmations get the same treatment? (They need a login.)
