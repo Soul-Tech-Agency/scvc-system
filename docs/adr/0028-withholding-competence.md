@@ -1,6 +1,6 @@
 # ADR 0028: Withholding competence by NF (Funrural)
 
-**Status:** **accepted** (2026-11-25; the user's answers F-1..F-10 are in Delta 5), with **Deltas 1 to 5** (2026-11-25, end of this file), which answer the reviews of dad5944d, 36f78afb, 07791b59 and 48c28259; Delta 5 records the user's answers. The later text wins: each delta over the ones before it, and all of them over D1–D11. The "pago a mais" model is option (a) of Delta 1 §3 (user F-7); option (b) is rejected. Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
+**Status:** **accepted** (2026-11-25; the user's answers F-1..F-10 are in Delta 5), with **Deltas 1 to 6** (end of this file): Deltas 1 to 4 (2026-11-25) answer the reviews of dad5944d, 36f78afb, 07791b59 and 48c28259; Delta 5 (2026-11-25) records the user's answers; **Delta 6 (2026-11-27)** records the user's L-2 decisions (a paid month is judged by its net withholding; a move never leaves it at 0 or below what was paid; all its leavers are held) and the H-1 fix (a purchase with a `Reverted` withholding never changes month). The later text wins: each delta over the ones before it, and all of them over D1–D11. D4 and D7 were edited in place where Delta 6 made them wrong; each such place says so. The payable model is option (a) of Delta 1 §3 (user F-7), `P = max(W, S)`; option (b) is rejected. Since Delta 6 a move never creates a "pago a mais". Rewritten from scratch. The first ADR 0028 (`docs/arch-withholding-competence` @ eab760ed, with Amendments 1 and 2, A2.2, A2.7 and A2.8), its migration plan and its code (8bf0d96d, every gate approved on 2026-11-19) were never pushed and are lost. The user said on 2026-11-25 to redo it.
 
 **Sources:** only what survived.
 - `docs/delivery/decisions.md`: the user's spec (2026-11-18 ~14:10), his decision (~15:20), and two team decisions that still wait for his confirmation (2026-11-19 ~04:35 and ~07:20).
@@ -102,6 +102,7 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
   - `−a` on `(tax, M)`;
   - `+a` on `(tax, T)`. `T`'s `MonthlyWithholding` and payable are created when missing, as in "The payable to the government", with the tax's current payee and due day.
 - `Reverted` withholdings never move. A purchase with nothing counted (unpriced, or canceled) only updates `competence`; no money moves.
+- **A purchase with a `Reverted` withholding never changes its `competence`** (Delta 6 §3, H-1), in any mode: its tax stays in the month that was paid with it.
 - After a move, `competence = T`, `competence_source` is updated, and `competence_pending` is cleared.
 - **The guards apply only to moves** (user C-3). A new purchase or a pricing still grows a paid month, as today.
 
@@ -113,29 +114,28 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
 
 **Entering guard:** a move into a month whose payable has **any settlement** is held (`held_entering_settled`). This is spec Q-4, default (a).
 
-**Emptying:**
-- A move set that would leave a month whose payable has a settlement with **no counted amount** is `emptying_settled_month`.
-- Without force, it is held like the others. With force, it is refused (D7), even for the owner.
-- This is the team decision of 2026-11-19 ~07:20, spec Q-2. It still waits for the user.
+**Emptying or below what was paid** (rewritten by Delta 6 §1; the user decided F-2/F-8 on 2026-11-25 and L-2 on 2026-11-26/27):
+- A paid month is judged by its **net** withheld total `W` (`Withheld` and `Reverted`), after every admitted move into and out of it.
+- If the net would end **at 0 or below**, every purchase leaving that month is `emptying_settled_month`.
+- If it would end **above 0 but below what was paid** on its payable (`S`), every purchase leaving it is `held_leaving_settled`.
+- Both are held, **forced or not**. A forced apply still applies every other move (F-8).
+- So no move, forced or not, ever leaves a paid month's net below `S`.
 
 **Held (live triggers, user C-2):**
 - The triggering write (link, unlink, fiscal change) is **never refused**.
 - The purchase keeps `M` and stores `competence_pending = T` with its reason, and the audit records it.
 - The pending is cleared when a later resolution gives `M` again, or when the owner route moves it.
 
-**Forced (owner route only, D7):**
-- **Entering:** the payable of `T` grows its last installment. The new part is open, and owed.
-- **Leaving:** `Title::force_shrink(value) -> overpaid` (new; finance's `title.rs`):
-  - It takes `value` off the installments from the last one backward.
-  - An installment with no settlement is removed whole. Only the tail is removed; the first installment is never removed.
-  - An installment with a settlement shrinks down to what was settled on it.
-  - It stops at installments that are fully settled.
-  - It returns the part it could not take off.
-- So **the payable never drops below what was paid on it.** The schema's `settled <= amount` makes that impossible, and this ADR does not relax it. The month's **withheld total** (the sum of its counted and reverted amounts) drops below the payable instead. The difference is the **overpaid** amount ("pago a mais"): `settled − withheld total`, when positive. It is derived and never stored, and it is shown in the dry run and the month's figures. It is left as it is (user Q-3): no refund title, no offset against another month (user C-4).
-- **The reference flow** (log of 2026-11-19, spec AC-20):
-  - After the forced apply, the withheld total of 09/2026 is R$ 25.679,94 with R$ 197,21 overpaid.
-  - The withheld total of 10/2026 is R$ 18.766,60, with nothing held.
-  - Fixtures rebuild these totals with synthetic names.
+**Forced (owner route only, D7; rewritten by Delta 6 §2):**
+- **Entering:** the move into a paid month is applied, and the payable of `T` is set to `max(W, S)` (Delta 4 §2). The new part is open, and owed.
+- **Leaving:** force overrides only the last-installment limit (`can_adjust`) and the leaving pass's ignoring of inflows. It never overrides the net rule above: a forced move still never leaves a paid month's net below `S`.
+  - The payable is set to `max(W, S)`. When the last installment can't take the shrink, `Title::force_shrink` takes it from the open parts of every installment, last to first (Delta 2 §4), or the month's forced leavers are `held_installments`.
+  - Because `W ≥ S` after the move, the open parts always cover the shrink, and the overpaid amount ("pago a mais", `max(0, S − W)`) is never created by a move. The schema's `settled <= amount` is unchanged.
+- **The reference flow** (spec AC-20, rewritten by the PO for L-2):
+  - 09/2026 was paid at R$ 25.877,15, which equals its withheld total. Two purchases resolve to 10/2026 (R$ 114,10 and R$ 83,11).
+  - Before L-2, the forced apply moved both, leaving 09/2026 at R$ 25.679,94 with R$ 197,21 overpaid, and 10/2026 at R$ 18.766,60.
+  - Since L-2, both are `held_leaving_settled` ("Mantida no mês já pago"), pending for 10/2026. 09/2026 stays at R$ 25.877,15 withheld, paid and payable, with nothing overpaid; 10/2026 stays at R$ 18.569,39.
+  - Fixtures rebuild these totals with synthetic names (`competence_tests.rs`, the reference flow test of 2ab71595).
 
 ## D5. Locks and concurrency
 
@@ -215,7 +215,7 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
 - `months[]`, one per `(tax, month)` touched:
   - `withheld_before`, `withheld_after`;
   - `payable_id`, `payable_before`, `payable_after`;
-  - `settled`, `overpaid_after`.
+  - `settled`, `overpaid_after`. Since Delta 6 a move never creates or raises `overpaid_after`; the field stays in the contract.
 - `ignored_keys[{purchase_id, document_id, reason}]`.
 - `link_suggestions: []`. The field is reserved; filling it is a follow-up, as in the lost build.
 - `summary{moves, forced, held, emptying}`.
@@ -223,8 +223,7 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
 **Apply:**
 - It plans again under the locks (D5), checks the digest, and then applies every `move`, plus every `forced_move` when `force`.
 - Held items store or keep their pending.
-- **If the plan holds any `emptying_settled_month` and `force` is true**, the whole call answers 422 `withholding_month_emptied` and writes nothing (spec AC-18). The owner narrows the scope with `purchase_ids`, or settles it with the accountant.
-  - Without `force`, emptying items are only held.
+- **`emptying_settled_month` and `held_leaving_settled` items are held, with or without `force`** (Delta 5 F-8, Delta 6 §1): they store their pending, and every other move still applies. The route no longer answers 422 `withholding_month_emptied`.
 - **In production, apply runs only after the user's "pode aplicar"** on the dry run of the same scope. That is operational, not code.
 
 **Who may call it** (user C-5, spec AC-21):
@@ -239,7 +238,7 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
 | `forbidden` | 403 | (kernel) not the owner, an integration key, or the assistant |
 | `invalid` | 422 | `mode`, `from`/`to` (one without the other, or `from` > `to`), `purchase_ids` (over 500 or repeated), `note`, `plan_digest` |
 | `recompute_too_large` | 422 | "Há compras demais para recalcular de uma vez ({n}). Informe um período menor." |
-| `withholding_month_emptied` | 422 | "O {imposto} de {mm/aaaa} já foi pago e ficaria sem nenhuma retenção. Acerte com o contador antes de mover." |
+| `withholding_month_emptied` | — | No longer answered (Delta 5 F-8). Its text is the proposed one for the `emptying_settled_month` pending: "O {imposto} de {mm/aaaa} já foi pago e ficaria sem nenhuma retenção. Acerte com o contador antes de mover." |
 | `recompute_plan_changed` | 409 | "Os dados mudaram desde a simulação. Simule de novo antes de aplicar." |
 | `conflict` | 409 | (kernel) a lock wait or a concurrent change |
 
@@ -370,6 +369,8 @@ The inputs are plain structs:
 
 ### 3. "Pago a mais": two options, not decided [CR-3, DB-4]
 
+*Later: option (a) chosen (Delta 5 F-7); a forced leaving no longer creates `O` (Delta 6 §2).*
+
 The spec marks D-9 as the user's ("pode deixar a conta abaixo do que foi pago"), and the schema forbids it today (`settled <= amount`). **The model is decided by the user's answer to Q-A2 (F-7 on the user page).** The recommendation stays (a). F1 builds the parts both options share first. The option-specific code (`force_shrink`, or the CHECK change) waits for the answer.
 
 Notation, per `(tax, month)`:
@@ -397,7 +398,7 @@ Rules both options share:
   - A title with no settlement never uses `force_shrink`; it uses `adjust`.
   - Unit tests cover each of these cases (DB-4).
 - **Growth by `a`** (a later pricing, a tax change, an entering move): `W += a`; **the payable grows by `max(0, a − O)`**. So the overpaid amount absorbs the first part, with no double charge.
-- **The reference figures:** 09/2026's payable stays at what was paid, and shows `W` = R$ 25.679,94 and `O` = R$ 197,21. Spec AC-20 must name "o total retido do mês" (PO change).
+- **The reference figures:** 09/2026's payable stays at what was paid, and shows `W` = R$ 25.679,94 and `O` = R$ 197,21. Spec AC-20 must name "o total retido do mês" (PO change). *Superseded by Delta 6 §2: both purchases are held and 09/2026 keeps `W` = R$ 25.877,15, `O` = 0.*
 
 **Option (b): the payable follows the withheld total.**
 - **Invariant:** `P = W` always.
@@ -413,7 +414,7 @@ Rules both options share:
 ### 4. Guards and outcomes, made precise [CR-4, CR-5, CR-6, I-5]
 
 - **Canceled purchases (CR-4):**
-  - Live triggers and the route also resolve a `Canceled` purchase and store its competence and source. No money moves, and it never gets a pending.
+  - Live triggers and the route also resolve a `Canceled` purchase and store its competence and source. No money moves, and it never gets a pending. *Except one with a `Reverted` withholding, whose month never changes (Delta 6 §3).*
   - The outcome is `competence_only`. The route's scope includes canceled purchases.
   - **Cancelling a purchase clears its `competence_pending`** (I-5).
 - **Unknown issue date (CR-5):**
@@ -655,7 +656,7 @@ pub struct WithholdingCompetenceStale {
      - with `settled = 0`: it is **removed**. That is allowed only when no settlement row references it (soft-deleted and reversed ones included) and it is not the title's only installment. Removal may leave a gap in the numbers: the remaining installments keep theirs, so settlement references stay valid.
   3. F1 tests that the title's read, settle, list and export work with a gap. If some consumer needs contiguous numbers, the CR names it, and step 4 applies to gapped titles too.
   4. **When the open parts can't be taken off cleanly** (an installment that would reach 0 cannot be removed), the forced leave of that month is **refused for that month only**. Its items are held with the new outcome and pending reason **`held_installments`**. The owner fixes the installments by hand and runs again. The rest of the apply goes on.
-  5. Whatever is left after the open parts is the new overpaid amount `O`.
+  5. Whatever is left after the open parts is the new overpaid amount `O`. *Since Delta 6 §2 nothing is ever left: a move keeps `W ≥ S`.*
 - **DB-4 tests add:**
   - `[#1 = 100 open, #2 = 100 settled]` shrunk by 100: #1 is removed, and `P = 100 = S`;
   - the same, but #1 has a reversed settlement: `held_installments`;
@@ -844,3 +845,64 @@ The user's answers (`docs/delivery/decisions.md`, 2026-11-25, "Funrural withhold
 | **F-10** | The text for `held_installments` is approved: "As parcelas da conta de {mm/aaaa} não permitem mover sem ajuste. Acerte as parcelas e simule de novo." |
 
 No question remains open.
+
+## Delta 6 (2026-11-27): L-2, the Reverted fix, outcome labels
+
+Sources: `docs/delivery/decisions.md`, "User answers (2026-11-26, America/Sao_Paulo)" item 4 (L-1, L-2) and "User answers (2026-11-27, America/Sao_Paulo), on the morning report's open list" item 5 (hold all, the pt-BR text); `backend/crates/finance/docs/withholdings.md` (Moves, Recompute), which is current. Built on `agent/whf1`: 94fdc83f, 0e533193, e1b85f2c, bfccfe82, c3a68408, 2ab71595.
+
+### 1. A paid month is judged by its net (L-2)
+
+This replaces D4 "Emptying", Delta 1 §4 step 7, and Delta 3 §4 step 4. D4 was edited in place to match.
+
+- **The rule** (user, 2026-11-26): a paid month (any settlement on its payable, F-4) is judged by its **net** withheld total `W`: `Withheld` plus `Reverted`, after every admitted move into and out of it. No competence move, forced or not, may leave it with a net **at 0 or below**, or **below what was paid** on its guide (`S`).
+- **Hold all** (user, 2026-11-27): when the net would break that rule, **every** purchase leaving that month is held, not the fewest that would keep it at `S`, because its tax was already paid on that month's guide. Rejected: a minimal subset.
+- **Outcomes:**
+  - net at 0 or below: `emptying_settled_month` (pending reason of the same name);
+  - net above 0 but below `S`: `held_leaving_settled`. The text users read for it is **"Mantida no mês já pago"** (user, 2026-11-27). The internal identifier stays.
+- **Planner step** (after the force-shrink feasibility, before the digest; extends Delta 3 §4):
+  1. compute each month's net from the admitted moves, inflows included;
+  2. for each paid month that breaks the rule, hold all its admitted leavers, with the outcome above (`emptying_settled_month` wins when a purchase with several taxes breaks the month of more than one);
+  3. a held leaver gives up its entry too, which may break another paid month, so repeat until nothing changes. This terminates: each round only removes admitted moves.
+- **Force** never overrides this step. With F-8, a forced apply still applies every other move, and the held items store their pending.
+- **Unforced runs, as built:** the leaving pass of Delta 1 §4 step 2 still admits leavers in `(purchased_on, purchase id)` order while `W − out ≥ S` and skips the rest. So in a paid month with `W > S`, an unforced run moves the leavers that fit in `W − S` and holds the others; a forced run admits all of them, then step 2 above holds all of them when the net falls below `S`. In that case a forced run moves less than an unforced one. Whether "hold all" should also apply to the unforced pass (all or none per paid month, in both modes) is the user's call: see §5. Until he answers, the built behavior stands.
+
+### 2. Forced moves never create "pago a mais"
+
+This replaces D4 "Forced" (edited in place), and the overpaid parts of Delta 1 §3 option (a) and Delta 2 §4 step 5 (annotated in place).
+
+- Force overrides only the entering guard, the last-installment limit (`can_adjust`), and the leaving pass's ignoring of inflows.
+- The payable is still set to `max(W, S)` (F-7, Delta 4 §2). After any move `W ≥ S` in a paid month, so a shrink is always covered by the open parts (`P − S ≥ W_before − S ≥ shrink`). `force_shrink` either takes it (Delta 2 §4) or the month's forced leavers are `held_installments`.
+- `O = max(0, S − W)` is never created or raised by a move. `months[].overpaid_after` stays in the contract: a month may still show `O > 0` if it already had it (the L-1 query below lists those), and an entering move into such a month lowers it.
+- **The reference flow** (spec AC-20, rewritten by the PO): 09/2026 paid at R$ 25.877,15 equal to its `W`; two purchases (R$ 114,10 and R$ 83,11) resolve to 10/2026. Before: the forced apply moved both, leaving 09/2026 at `W` = R$ 25.679,94 with R$ 197,21 overpaid, and 10/2026 at R$ 18.766,60. Now: both are `held_leaving_settled`, pending for 10/2026; 09/2026 keeps `W` = `S` = `P` = R$ 25.877,15, `O` = 0; 10/2026 stays at R$ 18.569,39. Covered by the database test of 2ab71595.
+- **L-1** (user, 2026-11-26): before the Funrural release, the read-only query `backend/crates/finance/docs/queries/l1-payable-vs-withheld.sql` (bfccfe82) runs in production inside `BEGIN READ ONLY … ROLLBACK` and lists the monthly payables that differ from `max(W, S)`. Its report goes to the user; nothing is written.
+
+### 3. A purchase with a `Reverted` withholding never changes month (H-1)
+
+Amends D4 and Delta 1 §4 (CR-4), annotated in place.
+
+- Its `Reverted` amount stays in the month's `W` and was paid with that month's guide. Changing the purchase's `competence` would show that tax under another month while the money stays in the first one.
+- So the planner leaves such a purchase unchanged in every mode (live, replay, recompute, forced): no outcome, no pending, no `competence_only`. It is not listed in the dry run (0e533193).
+- When its resolved month equals its stored one, its source and warnings are still refreshed, as for any purchase (e1b85f2c).
+
+### 4. Outcome labels: the frontend maps the codes (technical decision)
+
+The recompute answer carries only codes (`outcome`, `competence_pending_reason`, `competence_source`). No outcome or reason has a pt-BR label in the backend. The route is owner only, not offered to the assistant, and has no screen yet.
+
+- **Decision:** the API keeps returning codes only; **the frontend maps each code to its pt-BR text** when the screen is built (for example `held_leaving_settled` → "Mantida no mês já pago", `held_installments` → the F-10 text). No contract change now.
+- **Why:** this is what the codebase already does for codes and statuses. The frontend keeps the pt-BR labels next to its feature (`features/fiscal/lib/labels.ts` `*_LABELS`, `features/finance/lib/withholdings.ts` `WITHHOLDING_TEXTS`, `lib/permissions.ts`), and the design-system decisions say so for catalog codes (Q2, Q16 in `frontend/docs/design/system/decisions-decided-1.md`: "the pt-BR labels stay in the frontend; a code with no label shows as the code"). The backend sends pt-BR only in error `message`s and in entity names, never as a label for a status code. The assistant, the only other client, has no operation for this route.
+- Rejected: (b) a `label` field in the answer. It would be the only status label served by the API, it adds a contract change to a route nobody calls from a screen yet, and it would still not cover `competence_pending_reason` on the purchase reads unless added there too.
+- The screen spec (designer) lists the texts; the PO keeps them in `withholdings.md` and the spec. A code without a text shows as the code.
+
+### 5. Question for the user (pt-BR)
+
+**Q-6.1 "Manter todas" vale também sem forçar?** Hoje, num mês já pago em que o total retido passou do que foi pago (por exemplo, retido R$ 100, pago R$ 80), o recálculo **sem forçar** move as compras que cabem nos R$ 20 de folga e mantém as outras no mês. **Forçando**, mantém todas. Opções:
+- (a) **recomendado:** "manter todas" vale nos dois modos: se nem todas as compras que saem de um mês pago cabem na folga, nenhuma sai. Forçar nunca move menos do que não forçar.
+- (b) manter como está: sem forçar, saem as que cabem na folga; forçando, nenhuma sai quando todas juntas passariam do que foi pago.
+- (c) nos dois modos, saem as que cabem na folga, na ordem da data da compra, e as outras ficam.
+
+### 6. Changes for the PO and the fragment (in addition to the earlier deltas)
+
+1. AC-20 matches §2's reference flow (the user asked for the before and after).
+2. The pt-BR text "Mantida no mês já pago" for `held_leaving_settled`, and the texts of the other outcomes and reasons, are listed for the screen spec (§4).
+3. After Q-6.1, the Leaving bullet of `withholdings.md` ("later, smaller ones may still pass") and its "hold all" bullet must agree.
+4. The fragment (`0028-withholding-competence.openapi.yaml`) still names `withholding_month_emptied` in the route description and keeps its `emptied` example; both are void since F-8. The fragment's owner removes them; the outcome and pending-reason enums need no change.
