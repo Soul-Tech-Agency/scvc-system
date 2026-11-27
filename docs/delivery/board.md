@@ -24,6 +24,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 
 | Module rules 2026-11-27 | Product Owner | written (agent/po-rules 0b9f8743): auth SEC-04/R-01, platform admin, name review, inventory ids, notification, fiscal; specs #98 fee table, #99 FIFO by safra; backlog #89-#105; pre-first-client proposal | agent/po-rules 0b9f8743 | 13 new questions (fee table, FIFO, alerts, texts) and the pre-first-client list wait on the user | user answers |
 | #89 SEC-04 constant-time login | — | QA verified at a630b6c3; parked for Phase 2 (user DEV-1, with #88) | agent/b89 a630b6c3 | two questions to the user (below) | Phase 2 |
+| Funrural guide due date (#26 slice 5, tracker 3.1.a–c) | backend-dev + ux-ui-designer (subagents) | specified (DD-1..DD-11 decided 2026-11-27); backend 5a/5c/5d and screen spec 5b in progress | agent/fdue db736c96 | — | QA, Code Reviewer; read-only list for existing months to the user (DEV-4) |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
 ## Open with the user
