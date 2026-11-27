@@ -506,3 +506,20 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
   Canonical: ADR 0033 D14 (to be updated by the Architect, with the push/PR triggers of 2026-11-26).
 
 - **Correction (2026-11-27, Maestro), #85 S1-G triggers.** The entry above ("with the push/PR triggers of 2026-11-26") and the S1-G brief were wrong: the user never decided a `pull_request` trigger. What stands is ADR 0033 D14 G1 (2026-11-24, "direct push, the gate as an alert after the push", security I4: no `pull_request`) plus 2026-11-26 (a): the gate green on the exact commit is a manual deploy checklist item and the scale installer publishes only when the gate passes; branch protection with PRs was rejected. Fix: the workflow drops `pull_request`; triggers are `push` (to `build/first-round` and `main`, the two names of the production lineage since the main swap) and `workflow_call` from the scale-app release. Found by the Code Reviewer on agent/c85g 80ff10cb.
+
+- **User decisions (2026-11-27), module Pending items, platform admin, archived questions; resume order.**
+  - **Production schemas:** the user runs `\dn` on production and pastes the output; agents get no production access.
+  - **auth SEC-04:** yes, the login confirmation answers in constant time for unknown, capped and wrong-code cases.
+  - **auth R-01:** no 24 h per-account lock. Progressive delay per account and per IP; the lock applies per IP/device; the account owner gets an e-mail on repeated failures. Rejected: the current per-user caps that lock the user out.
+  - **Platform admin:** approved as a minimal role held only by the user; every action audited; scoped to account recovery, CNPJ/CPF disputes and records without a company; no general data access. Canonical: `docs/product/features/platform-admin.md`.
+  - **Anonymization (finance, procurement, weighing):** records under legal retention (fiscal, financial, payroll) are kept (LGPD art. 16, legal obligation). Typed names not linked by id: on a partner's deletion, exact-name matches are listed for admin review instead of being anonymized automatically.
+  - **inventory:** the API hides the other company's internal ids in transfers between companies and shows only the counterparty company's name.
+  - **notification:** when the requester's name can't be found, the notice uses "um usuário da empresa".
+  - **payroll:** DCTFWeb/DARF, FGTS Digital revenue codes and the 13th advance code stay Pending; the user asks the accountant; no code is guessed.
+  - **staff face check:** deferred; no provider now.
+  - **fiscal:** the cerealista is Lucro Real, so CST, not CSOSN; per-profile tax values stay Pending (accountant). Lost SEFAZ cancellation answer: query the NF-e status by key/protocol before any retry. Sale a fixar note and vehicle UF: the PO brings a proposal.
+  - **scale-app:** the provisional decisions stay; the user collects the missing facts from the scale computer.
+  - **Archived lineage questions** (rules review B1–B4, D; accountant C1–C7; FunRural Q1–Q15; tax calculator T1–T9): the PO compares them read-only with the production lineage and brings back only what still applies.
+  - **Resume:** #84 S1-A, the #85 checks, FunRural competence, and the designer on #80/#81/#87.
+  - **GitHub:** the user lets the Maestro push and create branches freely. Branch protection and rulesets are unavailable on the plan (private repo, HTTP 403); `main` is already the default branch.
+  Canonical: module `CLAUDE.md` files and `platform-admin.md` (PO writes).
