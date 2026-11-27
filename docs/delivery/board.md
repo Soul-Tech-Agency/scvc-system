@@ -23,7 +23,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | Switch `main` to `build/first-round` (G3) | Maestro | done 2026-11-26: origin/main = ed520ad6 (force-with-lease; backup/main-antes-troca, archive branch and tag hold 0240a25f) | origin/main ed520ad6 | — | user: default branch and force-push protection on GitHub |
 
 | Module rules 2026-11-27 | Product Owner | written (agent/po-rules 0b9f8743): auth SEC-04/R-01, platform admin, name review, inventory ids, notification, fiscal; specs #98 fee table, #99 FIFO by safra; backlog #89-#105; pre-first-client proposal | agent/po-rules 0b9f8743 | 13 new questions (fee table, FIFO, alerts, texts) and the pre-first-client list wait on the user | user answers |
-| #89 SEC-04 constant-time login | — | implemented (3130f5c7, a630b6c3) | agent/b89 a630b6c3 | — | QA, Code Reviewer, QA [Security] running |
+| #89 SEC-04 constant-time login | — | QA verified at a630b6c3; parked for Phase 2 (user DEV-1, with #88) | agent/b89 a630b6c3 | two questions to the user (below) | Phase 2 |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
 ## Open with the user
