@@ -49,6 +49,10 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - Every push runs the full suites, including docs-only pushes, and build/first-round and main pushed with the same commit run twice. Add `paths-ignore: docs/**` and/or group runs by commit? (Today nothing is skipped, as the directive asks.)
 - GitHub settings only you can change: Actions "Workflow permissions" read-only; allow only selected actions; Dependabot for github-actions and docker; confirm EasyPanel has no auto-deploy-on-push webhook.
 
+**#89 constant-time login (Phase 2, parked)**
+- A refused login now waits at least 1 second (a wrong code too). Is 1 s acceptable?
+- Should /auth/contact-changes and /auth/company-purge-confirmations get the same treatment? (They need a login.)
+
 **Funrural (ADR 0028)**
 - L-1: run the read-only query (SQL to be supplied) before release and paste the result.
 
