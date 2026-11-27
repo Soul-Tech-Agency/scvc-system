@@ -106,11 +106,12 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
 - After a move, `competence = T`, `competence_source` is updated, and `competence_pending` is cleared.
 - **The guards apply only to moves** (user C-3). A new purchase or a pricing still grows a paid month, as today.
 
-**Leaving guard (per month, cumulative; lost Code Review H1, spec AC-19):**
-- For each `(tax, M)`, sum the **net** delta of every move of the run (or of the transaction, for a live trigger).
-- The moves are allowed when `title.can_adjust(net)` holds. This is the existing rule: the last installment stays at or above what was settled on it, or the title empties with no settlement.
-- Otherwise the leaving moves of `M` are taken in order `(purchased_on, purchase id)`. Each passes while the running total still passes. The rest are **held** (`held_leaving_settled`).
-- A held move also gives up its entry into `T`. So the evaluation repeats until nothing changes (a fixed point). It is monotonic, because holding only removes deltas.
+**Leaving guard: all or none per month (rewritten by Delta 6 §1; user Q-6.1, 2026-11-27), in every mode (live, recompute, forced):**
+- For each `(tax, M)`, take **all** the moves out of `M` of the run (or of the transaction, for a live trigger) together, with the admitted moves into `M`.
+- **Paid month:** if the net `W` after all of them would end below what was paid (`S`), **every** move out of `M` is held (`held_leaving_settled`, or `emptying_settled_month` at a net of 0 or below; see below). Otherwise all of them pass. Force never changes this.
+- **The last installment:** without force, if `title.can_adjust` can't take the month's whole outflow, every move out of `M` is held (`held_leaving_settled`). With force, `force_shrink` takes it, or every forced move out of `M` is `held_installments` (Delta 2 §4).
+- The result never depends on the order in which purchases are checked. Example (user): withheld R$ 100, paid R$ 90, leavers R$ 8 and R$ 5: both are held, although R$ 8 alone would fit. Rejected: moving what fits.
+- A held move also gives up its entry into `T`, which may break another month. So the evaluation repeats until nothing changes (a fixed point). It terminates, because holding only removes moves.
 
 **Entering guard:** a move into a month whose payable has **any settlement** is held (`held_entering_settled`). This is spec Q-4, default (a).
 
@@ -128,7 +129,7 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
 
 **Forced (owner route only, D7; rewritten by Delta 6 §2):**
 - **Entering:** the move into a paid month is applied, and the payable of `T` is set to `max(W, S)` (Delta 4 §2). The new part is open, and owed.
-- **Leaving:** force overrides only the last-installment limit (`can_adjust`) and the leaving pass's ignoring of inflows. It never overrides the net rule above: a forced move still never leaves a paid month's net below `S`.
+- **Leaving:** force overrides only the last-installment limit (`can_adjust`). It never overrides the net rule above: a forced move still never leaves a paid month's net below `S`.
   - The payable is set to `max(W, S)`. When the last installment can't take the shrink, `Title::force_shrink` takes it from the open parts of every installment, last to first (Delta 2 §4), or the month's forced leavers are `held_installments`.
   - Because `W ≥ S` after the move, the open parts always cover the shrink, and the overpaid amount ("pago a mais", `max(0, S − W)`) is never created by a move. The schema's `settled <= amount` is unchanged.
 - **The reference flow** (spec AC-20, rewritten by the PO for L-2):
@@ -425,7 +426,7 @@ Rules both options share:
   2. **Leaving, per source month `M`:** take the remaining moves out of `M` in `(purchased_on, purchase id)` order. Keep a running net per tax. A purchase is admitted when, **for every tax**, the running net plus its amount passes:
      - `W_M + net ≥ S_M`;
      - and `can_adjust(net)` on the payable. `can_adjust` checks the **last installment only**, which is today's rule.
-  3. A purchase that fails is `held_leaving_settled` and is **skipped, not a stop**: later, smaller ones may still pass.
+  3. A purchase that fails is `held_leaving_settled` and is **skipped, not a stop**: later, smaller ones may still pass. *Superseded by Delta 6 §1 (user Q-6.1): all or none per month, in every mode; steps 2 to 4 no longer apply.*
   4. **Inflows into `M` from other moves are not counted for `M`'s leaving guard.** This is conservative, and it makes one pass enough.
   5. A held purchase gives up its entry too. That only lowers a target's total, which the guards never use.
   6. **With `force`:** every leaving and entering move is admitted.
@@ -864,13 +865,13 @@ This replaces D4 "Emptying", Delta 1 §4 step 7, and Delta 3 §4 step 4. D4 was 
   2. for each paid month that breaks the rule, hold all its admitted leavers, with the outcome above (`emptying_settled_month` wins when a purchase with several taxes breaks the month of more than one);
   3. a held leaver gives up its entry too, which may break another paid month, so repeat until nothing changes. This terminates: each round only removes admitted moves.
 - **Force** never overrides this step. With F-8, a forced apply still applies every other move, and the held items store their pending.
-- **Unforced runs, as built:** the leaving pass of Delta 1 §4 step 2 still admits leavers in `(purchased_on, purchase id)` order while `W − out ≥ S` and skips the rest. So in a paid month with `W > S`, an unforced run moves the leavers that fit in `W − S` and holds the others; a forced run admits all of them, then step 2 above holds all of them when the net falls below `S`. In that case a forced run moves less than an unforced one. Whether "hold all" should also apply to the unforced pass (all or none per paid month, in both modes) is the user's call: see §5. Until he answers, the built behavior stands.
+- **All or none, in every mode** (user Q-6.1, 2026-11-27; §5): live triggers, unforced and forced runs apply the same rule. The leaving pass of Delta 1 §4 steps 2 to 4 (admit in `(purchased_on, purchase id)` order while `W − out ≥ S`, skip the rest) is removed: a month's leavers are judged together, so the result never depends on the check order. Without force, a month whose last installment can't take the whole outflow holds all its leavers too (`held_leaving_settled`). Example: withheld R$ 100, paid R$ 90, leavers R$ 8 and R$ 5 → both held. Rejected: moving what fits. The code that still runs the ordered pass (as of 2ab71595) is changed by backend-dev to match.
 
 ### 2. Forced moves never create "pago a mais"
 
 This replaces D4 "Forced" (edited in place), and the overpaid parts of Delta 1 §3 option (a) and Delta 2 §4 step 5 (annotated in place).
 
-- Force overrides only the entering guard, the last-installment limit (`can_adjust`), and the leaving pass's ignoring of inflows.
+- Force overrides only the entering guard and the last-installment limit (`can_adjust`).
 - The payable is still set to `max(W, S)` (F-7, Delta 4 §2). After any move `W ≥ S` in a paid month, so a shrink is always covered by the open parts (`P − S ≥ W_before − S ≥ shrink`). `force_shrink` either takes it (Delta 2 §4) or the month's forced leavers are `held_installments`.
 - `O = max(0, S − W)` is never created or raised by a move. `months[].overpaid_after` stays in the contract: a month may still show `O > 0` if it already had it (the L-1 query below lists those), and an entering move into such a month lowers it.
 - **The reference flow** (spec AC-20, rewritten by the PO): 09/2026 paid at R$ 25.877,15 equal to its `W`; two purchases (R$ 114,10 and R$ 83,11) resolve to 10/2026. Before: the forced apply moved both, leaving 09/2026 at `W` = R$ 25.679,94 with R$ 197,21 overpaid, and 10/2026 at R$ 18.766,60. Now: both are `held_leaving_settled`, pending for 10/2026; 09/2026 keeps `W` = `S` = `P` = R$ 25.877,15, `O` = 0; 10/2026 stays at R$ 18.569,39. Covered by the database test of 2ab71595.
@@ -893,16 +894,15 @@ The recompute answer carries only codes (`outcome`, `competence_pending_reason`,
 - Rejected: (b) a `label` field in the answer. It would be the only status label served by the API, it adds a contract change to a route nobody calls from a screen yet, and it would still not cover `competence_pending_reason` on the purchase reads unless added there too.
 - The screen spec (designer) lists the texts; the PO keeps them in `withholdings.md` and the spec. A code without a text shows as the code.
 
-### 5. Question for the user (pt-BR)
+### 5. Q-6.1 decided: all or none, in every mode
 
-**Q-6.1 "Manter todas" vale também sem forçar?** Hoje, num mês já pago em que o total retido passou do que foi pago (por exemplo, retido R$ 100, pago R$ 80), o recálculo **sem forçar** move as compras que cabem nos R$ 20 de folga e mantém as outras no mês. **Forçando**, mantém todas. Opções:
-- (a) **recomendado:** "manter todas" vale nos dois modos: se nem todas as compras que saem de um mês pago cabem na folga, nenhuma sai. Forçar nunca move menos do que não forçar.
-- (b) manter como está: sem forçar, saem as que cabem na folga; forçando, nenhuma sai quando todas juntas passariam do que foi pago.
-- (c) nos dois modos, saem as que cabem na folga, na ordem da data da compra, e as outras ficam.
+Asked as Q-6.1 here and Q-8 in the spec. **The user chose (a) on 2026-11-27** (`docs/delivery/decisions.md`, main @ 523867b7): if not every purchase leaving a paid month fits in its room above what was paid, none leaves, in every mode (live, unforced, forced); the result never depends on the check order. Example: withheld R$ 100, paid R$ 90, leavers R$ 8 and R$ 5 → both held.
+
+Rejected: (b) the built behavior (unforced moves what fits, forced holds all); (c) move what fits, in date order, in both modes. §1 and D4 state the rule.
 
 ### 6. Changes for the PO and the fragment (in addition to the earlier deltas)
 
 1. AC-20 matches §2's reference flow (the user asked for the before and after).
 2. The pt-BR text "Mantida no mês já pago" for `held_leaving_settled`, and the texts of the other outcomes and reasons, are listed for the screen spec (§4).
-3. After Q-6.1, the Leaving bullet of `withholdings.md` ("later, smaller ones may still pass") and its "hold all" bullet must agree.
-4. The fragment (`0028-withholding-competence.openapi.yaml`) still names `withholding_month_emptied` in the route description and keeps its `emptied` example; both are void since F-8. The fragment's owner removes them; the outcome and pending-reason enums need no change.
+3. The Leaving bullet of `withholdings.md` ("later, smaller ones may still pass") is replaced by all or none per month, in every mode (Q-6.1 (a)).
+4. The fragment (`0028-withholding-competence.openapi.yaml`) no longer names `withholding_month_emptied` in the route description nor keeps its `emptied` example (void since F-8). The outcome and pending-reason enums need no change.
