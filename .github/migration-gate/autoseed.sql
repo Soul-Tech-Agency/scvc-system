@@ -46,7 +46,6 @@ LANGUAGE sql STABLE AS $$
     AND (cardinality(con.conkey) = 1) = p_single
 $$;
 
--- Candidate SQL expressions for one column, in the order they are tried.
 CREATE OR REPLACE FUNCTION ci_gate.candidates(p_rel regclass, p_att int2, p_n int, p_salt int) RETURNS text[]
 LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
@@ -156,8 +155,6 @@ BEGIN
 END
 $$;
 
--- Tries to insert row p_n into p_rel. Returns 'seeded', 'waiting' (a parent table is still empty)
--- or 'failed: <reason>'.
 CREATE OR REPLACE FUNCTION ci_gate.seed_row(p_rel regclass, p_n int) RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -291,8 +288,6 @@ BEGIN
 END
 $$;
 
--- A range-partitioned table gets the partition for October 2026, named like the ones the app
--- creates at run time (<table>_YYYY_MM), as production has its monthly partitions.
 DO $$
 DECLARE
   p record;
