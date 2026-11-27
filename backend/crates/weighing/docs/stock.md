@@ -12,7 +12,7 @@ Every ticket with a product and a final weight above 0, except a pesagem avulsa 
 | `product_id` | the `inventory` product linked to the ticket's product alias |
 | `owner_id` | the partner linked to the ticket's `Producer` participant, or `None` (the company's own stock) when that alias is `own_stock` |
 | `counterparty_id` | for an `Outbound` ticket, the partner linked to its `Customer` participant, if any: the buyer, for `finance`; `None` otherwise |
-| `harvest_id` | the ticket's `harvest_id`, if a user chose one; otherwise `None`, and `inventory` picks the harvest by the ticket's date. **To change (user, 2026-11-27, not built, #99):** an outbound ticket never carries a chosen harvest: `inventory` takes the oldest harvest first (FIFO by harvest, see Tickets in `crates/inventory/docs/tickets-and-purchases.md`), and `repost` no longer takes a harvest for an outbound ticket |
+| `harvest_id` | the ticket's `harvest_id`, if a user chose one; otherwise `None`, and `inventory` picks the harvest by the ticket's date. **To change (user directive R5 of 2026-11-26; Phase 3, not built, #99):** an outbound ticket carries no chosen harvest: `inventory` takes the oldest harvest first (FIFO by harvest, see Tickets in `crates/inventory/docs/tickets-and-purchases.md`), and `repost` no longer takes a harvest for an outbound ticket; a harvest is chosen only in a correction, with a permission and a mandatory reason |
 | `quantity_grams` | the final weight in grams: `net_weight_kg × 1000` minus the discounts' grams; the same weight is kept in `stock_weight_grams` |
 | `occurred_at` | `second_weighing_at` |
 
