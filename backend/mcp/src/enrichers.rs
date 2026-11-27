@@ -570,7 +570,7 @@ fn flag_text(code: &str) -> &'static str {
         "ticket_billed" => "já está em outra medição",
         "ticket_without_moisture" => "sem umidade medida",
         "ticket_moisture_ambiguous" => {
-            "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem."
+            "há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem."
         }
         _ => "não pode entrar na medição",
     }

@@ -387,7 +387,7 @@ async fn flagged_tickets_block_the_statement_with_one_line_per_ticket() {
     assert_eq!(item["check"]["message"], REFUSED);
     let lines = lines(&shown);
     assert!(
-        lines.contains(&"Ticket 7002: Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem.".to_owned()),
+        lines.contains(&"Ticket 7002: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem.".to_owned()),
         "{lines:?}"
     );
     assert!(
