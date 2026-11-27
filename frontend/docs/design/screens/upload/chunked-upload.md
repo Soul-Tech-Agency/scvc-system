@@ -16,7 +16,8 @@ Rules that shape every screen below (all decided, none invented here):
 - The sending can be continued for **24 h from the opening** (R-1); the deadline is shown (AC-9). To continue after closing the page, the member **chooses the same file again** (Q-4).
 - At most 100 MB of unfinished files per person, across companies (AC-16).
 - After the last part the screen makes one more call to the record's usual route (AC-5). That call is the **"Anexando…"** moment, still part of the same row.
-- Not covered: the A1 certificate, payroll's spreadsheet import and the NF-e XML preview stay single requests (their screens do not change).
+- Not covered, decided (R-2, AC-1a): the A1 certificate, payroll's spreadsheet import and the NF-e XML preview stay single requests. Their screens do not change, except for the text of a failed single request (T42, below).
+- Everything in the app that is not one of those goes in parts once its route is released: S1 now (contract, partner contract and service contract copies, finance documents, the payroll PDF, `/anexar`), S2 (observations) and S3 (fiscal files) later. Until a route is released its screen keeps today's single request and today's texts.
 
 ## Flow of one file
 
@@ -108,6 +109,7 @@ Two situations, and the screen treats both with the same words.
    The bar starts at 60%, announced once (polite). Only the missing parts go. The same text is used on the first line of the row (it replaces "Conferindo o arquivo…") and stays as the muted info line while the file sends.
 
 - **Same file = same bytes** (AC-11): the screen computes the SHA-256 and the API decides. A file with the same name and other content, or another file, is just a new upload from 0%: no message, nothing to explain.
+- **The open's 200 with nothing received** (`received` empty: the upload was opened, no part arrived, the 1 h is still running): it is a new upload for the screen, no T6 line and no percentage; part 1 goes as always.
 - **After the window** (AC-13): choosing the file starts from zero with no error; the screen cannot tell, so it says nothing.
 - **Only the same member, company and record** resume (AC-12): the screen never offers a resume across them; the API answers as if it were new.
 - **An upload already complete** (the 200 says every part is stored, `state: complete`): the row skips to "Anexando…" with no progress.
@@ -117,7 +119,7 @@ Two situations, and the screen treats both with the same words.
 
 ### The deadline (R-1, AC-9)
 
-- The API's `expires_at` after part 1 is **24 h from the opening**. Before part 1 is accepted it is only 1 h and **is not shown** (it would be wrong to promise 1 h, and untrue to promise 24 h).
+- The API's `expires_at` after part 1 is **24 h from the opening** (ADR 0029 D4: part 1 moves it from the opening plus 1 h to the opening plus 24 h, and it never moves again, so the date shown never changes). Before part 1 is accepted it is only 1 h and **is not shown** (it would be wrong to promise 1 h, and untrue to promise 24 h). On a resume, the open's 200 already carries the 24 h date, and the line shows at once. **The date is from the first opening, not from the resume:** choosing the file again does not give 24 new hours.
 - Muted line `text-xs` under the progress, from the moment part 1 passed, only for a file of **more than one part** (a one-part file ends in about a second): **"Pode ser continuado até 27/11 às 14:30."**
 - In "Envio interrompido" the same date goes inside the sentence (see texts), not as a second line.
 - Format `dd/MM às HH:mm` in `America/Sao_Paulo` (7.4 gets this short form as a documented exception: the deadline is always less than 24 h away, so the year says nothing). If the day is today or tomorrow it still reads as the date, never "hoje" or "amanhã" (one form, no "há").
@@ -142,7 +144,7 @@ Two situations, and the screen treats both with the same words.
 | Page back from the background (phone) | one automatic retry when the page becomes visible again, then the normal rules |
 | Retries run out | row "Envio interrompido em N%" (below): the parts already received stay; nothing is lost |
 | "Tentar de novo" pressed | the counter starts again (3 more tries); focus goes to the row's "Cancelar envio" |
-| The final call to the record's route: 503 `busy` | tried again by itself after 5 s, up to 3 times (the rule already used by the tasks and contract screens), then the row "Não enviada. Muitos arquivos sendo enviados agora. Tente de novo em instantes." with "Tentar de novo" (which only repeats the final call; the parts are already there) |
+| The final call to the record's route: 503 `busy` | tried again by itself after 5 s, up to 3 times (the rule already used by the tasks and contract screens), then the row "Não enviada. Muitos arquivos sendo enviados agora. Tente novamente em instantes." with "Tentar de novo" (which only repeats the final call; the parts are already there) |
 | The final call: a real refusal (permission, record removed, limit reached meanwhile, duplicate) | the host's usual message and controls (AC-6, AC-7); the stored file stays resumable for 24 h but the screen does not mention it |
 
 ## Several files (AC-21)
@@ -151,12 +153,13 @@ Two situations, and the screen treats both with the same words.
 - **One file's failure never stops another's.** The host's usual `Alert` (warning) above the queue says "{n} arquivo(s) não foram enviados. Reenvie ou remova da lista." and also counts interrupted ones: "{n} arquivo(s) com envio interrompido. Tente de novo ou cancele."
 - **100 MB room, kept by the screen so the member rarely meets the error:** the screen sums the declared sizes of its own files that are open and not done, and does **not open** a file whose size would pass 100 MB; it stays "Aguardando os envios anteriores terminarem" and opens when another file of this page completes or is canceled. That is not an error and not a retry. A file alone above 100 MB cannot exist (the largest limit is 60 MB). This matters in S2: two videos of 60 MB are never in flight together, so they go one after the other.
 - **Another tab, device or company** may hold the rest of the 100 MB. That arrives as 429 `upload_budget` (below); the screen cannot see it before.
+- **After "Cancelar envio" or an expiry the server frees the room only when its cleanup runs** (up to about 7 minutes; completing a file frees it at once, ADR 0029 D4 step 6, D7). A waiting file that opens right after a cancel may therefore meet 429 `upload_budget`: it shows T24 and T25 with "Tentar de novo", which is why T25 says the room comes back "em alguns minutos". The screen does not hide this by waiting silently.
 - **Summary:** under the heading, a muted line "{n} de {total} arquivos enviados" (polite status at each file that ends, never at each percent).
 - **Leaving:** the sheet's rules of `contract-signed-copies.md` hold; the interrupted-row exit above is added.
 
 ## Errors
 
-The API stays the authority; the screen shows the API's `message` when the table says "API", and the words below when the OpenAPI marks its text as provisional. Every error is **on the file's row**, never a modal, and never touches another row. "Recusada" = refused at once, nothing to retry; "Não enviada" = can be tried again.
+The API stays the authority; the screen shows the API's `message` when the table says "API", and the words below when the OpenAPI marks its text as provisional (ADR 0029's fragment: "error texts are provisional"). **The provisional ones are replaced by the words below and chosen by `code`, never by the API's text**: `upload_expired` ("O envio expirou. Selecione o arquivo de novo."), `conflict` ("Esta parte já foi recebida com outro conteúdo. Selecione…"), the claim's `not_found`, `invalid` on `upload_id`, and `upload_incomplete`. The API's "Selecione" becomes "Envie" here because the file is still in memory on the page (the member sends again, not chooses), except where the page was closed (then it is "escolha"). Every error is **on the file's row**, never a modal, and never touches another row. "Recusada" = refused at once, nothing to retry; "Não enviada" = can be tried again.
 
 | When | Code | The row says | Controls |
 |---|---|---|---|
@@ -166,13 +169,15 @@ The API stays the authority; the screen shows the API's `message` when the table
 | Open: record refuses (permission, record gone, 10-file limit, reversed settlement) | 403, 404, 422 (consumer's codes) | the host's usual message ("Você não pode anexar arquivos a este contrato.", "Este contrato já tem 10 arquivos.") | the host's controls: "Remover da lista" |
 | Open: 100 MB in flight | 429 `upload_budget` | **"Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo."** and a second muted line "Envios de outras empresas e de outros aparelhos também contam. Depois de cancelar, o espaço volta em alguns minutos." | state **Não enviada**: "Tentar de novo", "Remover da lista". If a file of this same page is still sending, the row instead returns to "Aguardando os envios anteriores terminarem" and tries when it ends (no error shown) |
 | Open: too many opens | 429 `too_many_requests` | "Muitas tentativas. Tente novamente mais tarde." (API) | Não enviada: "Tentar de novo" (disabled for 60 s with the line "Aguarde um minuto.") |
-| Part, after 3 retries: server busy | 503 `busy` | "Envio interrompido em N%." plus the busy sentence "Muitos arquivos sendo enviados agora. Tente de novo em instantes." | Envio interrompido: "Tentar de novo", "Cancelar envio" |
+| Part, after 3 retries: server busy | 503 `busy` | "Envio interrompido em N%." plus the API's busy sentence (the same one the media limiter already sends, so one text in the app) "Muitos arquivos sendo enviados agora. Tente novamente em instantes." | Envio interrompido: "Tentar de novo", "Cancelar envio" |
 | Part, after 3 retries: no network | network error | "Envio interrompido em N%." (below) | the same |
 | Part: the upload is gone or expired (laptop slept past the window, the 1 h with no part) | 410 `upload_expired` | **"O envio expirou. Envie o arquivo de novo."** | Não enviada: **"Enviar de novo"** (from zero, new upload; the `File` is still in memory), "Remover da lista" |
 | Part: session unknown | 404 `not_found` | "Este envio não existe mais. Envie o arquivo de novo." | same as expired |
 | Part: stored with other content / raced | 409 `conflict` | "Não foi possível continuar este envio. Envie o arquivo de novo." | "Enviar de novo" (from zero) |
 | Part: a part before part 1 passed | 409 `part_order` | never shown: a screen bug; the row falls back to "Enviar de novo" and the error is logged | – |
 | "Anexando…": the whole file does not check | 422 `upload_corrupt` | **"Não foi possível conferir o arquivo. Envie de novo."** (API, AC-5) | Não enviada: "Enviar de novo" (from zero), "Remover da lista" |
+| "Anexando…": the route says the file is not finished (parts missing, which the screen does not expect) | 409 `upload_incomplete` | none shown: the row goes back to "Conferindo o arquivo…", opens again (the answer lists the parts received), sends the missing ones and attaches again; if it happens twice, "Envio interrompido em N%." with "Tentar de novo" | the Envio interrompido controls |
+| "Anexando…": the upload is gone or ended (404 or 410 on `upload_id`) | 404 `not_found`, 410 `upload_expired` | T28 or T29 | Não enviada: "Enviar de novo" (from zero), "Remover da lista" |
 | "Anexando…": the upload is not what the route expects (another record) | 422 `invalid`, `upload_id` | "Este envio é de outro arquivo ou registro. Escolha o arquivo de novo." | Não enviada: "Remover da lista" |
 | "Anexando…": the record's usual messages (duplicate, divergence, limit reached meanwhile, 403) | the host's | the host's (AC-6, AC-7) | the host's |
 | 401 on any call | `unauthorized` | the app's session-ended flow (9); the typed data of the form stays as today; the interrupted file can be continued after signing in by choosing it again | – |
@@ -241,7 +246,7 @@ All in one table so they can be approved at once. The ones marked **API** come f
 | T30 | conflict | Não foi possível continuar este envio. Envie o arquivo de novo. |
 | T31 | corrupt (API) | Não foi possível conferir o arquivo. Envie de novo. |
 | T32 | wrong record | Este envio é de outro arquivo ou registro. Escolha o arquivo de novo. |
-| T33 | busy | Muitos arquivos sendo enviados agora. Tente de novo em instantes. |
+| T33 | busy (API, the media limiter's text, ADR 0029 D6) | Muitos arquivos sendo enviados agora. Tente novamente em instantes. |
 | T34 | in use | Este arquivo já está sendo anexado. Aguarde um instante. |
 | T35 | phone, while sending | Mantenha esta tela aberta até terminar. |
 | T36 | wait for the leaving buttons (existing) | Aguarde o envio terminar. |
@@ -250,6 +255,9 @@ All in one table so they can be approved at once. The ones marked **API** come f
 | T39 | polite, back online | Conexão de volta. Continuando o envio. |
 | T40 | polite, ended file | 2 de 5 arquivos enviados. |
 | T41 | alert, interruption (once) | O envio de contrato-004-assinado.pdf foi interrompido em 60%. Você pode tentar de novo. |
+| T42 | a single-request upload fails by network or a cut (the A1 certificate, payroll's spreadsheet import, the NF-e XML preview, and a route not yet released); replaces the existing "Sem conexão com o servidor…" text only on those | O envio foi interrompido. Verifique a conexão e envie o arquivo de novo. |
+
+T42 changes ADR 0029 D8's proposed wording ("…selecione o arquivo de novo para continuar de onde parou"): a single request cannot continue where it stopped, so promising it would be false. It is a failed-upload message in the voice of the others, shown at the place each of those screens already shows its network error; those screens' own specs are not edited here (request to `frontend-dev`: one shared string).
 
 Changes against the spec's proposals, for the user to see: T10/T11 replace AC-9's "...em até 24 horas..." by the **date** (R-1 asks the screen to show the deadline); T25 is added to AC-16's text; "%" has no space before it, as the rows of `screens/tasks/attachments.md` ("42%"), where the spec wrote "60 %".
 
@@ -282,7 +290,7 @@ Phone-specific, because the field user's screen turns off and the browser may pa
 
 | Host | Today | With parts |
 |---|---|---|
-| `screens/finance/contract-signed-copies.md` (contract signed copies; partner contract's notes `partner-contract.md`; service contract's signed copies `service-contract.md`, once #84 S1-F is integrated) | queue of files, "Enviando… 42%", "Reenviar", 503 retry 5 s | `UploadFileRow` replaces its row; "Reenviar" becomes "Tentar de novo" (continues) / "Enviar de novo" (from zero); the "connection dropped" error text ("Não enviada. Sem conexão... nothing was stored") is replaced by the interrupted state, because something **is** stored now; the 503 `busy` rule keeps its 5 s only for the final call |
+| `screens/finance/contract-signed-copies.md` (contract signed copies; partner contract's notes `partner-contract.md`; service contract's signed copies `service-contract.md`, once #84 S1-F is integrated: AC-1b, `service_contract:update`, `GrainMerchant` only, so the add control is never drawn for a farm and the route has nothing to open) | queue of files, "Enviando… 42%", "Reenviar", 503 retry 5 s | `UploadFileRow` replaces its row; "Reenviar" becomes "Tentar de novo" (continues) / "Enviar de novo" (from zero); the "connection dropped" error text ("Não enviada. Sem conexão... nothing was stored") is replaced by the interrupted state, because something **is** stored now; the 503 `busy` rule keeps its 5 s only for the final call |
 | `screens/finance/document-attachments.md` 3.1, 3.7 (`AttachDocumentDialog`, replace) | "Uploading": button "Enviando…", percent in words at every 10%, "Cancelar" aborts | block 1 becomes the row; the 10% sentence goes away (the row shows it); "Cancelar" in the footer still closes only when nothing is sending; "Cancelar envio" on the row cancels. Network failure `Alert` keeps the form and the file, and the row says "Envio interrompido". The leave guard "Descartar o documento?" is unchanged; for an interrupted file the T21 dialog is not shown (the dialog already asks) but its body adds "O envio fica guardado até {data}." |
 | `screens/finance/document-attachments.md` 5 (Dar baixa, Comprovante) | second request, result view "O comprovante não foi enviado." | the result view's `Alert` reads "O envio do comprovante foi interrompido em {n}%. A baixa está salva." and its "Tentar enviar de novo" continues the same upload; Esc and X stay locked while the file sends |
 | `screens/finance/assistant-attach.md` (`/anexar`) | per-file rows | `UploadFileRow` in its list; sticky bar "Anexar {n} arquivo(s)" stays the one confirmation; a reload of this page opens the same link: choosing the same files again continues |
@@ -295,4 +303,6 @@ AC-1 and AC-1a (every file in parts, no extra step), AC-1b (service contract, as
 
 ## Open points
 
-See the report's questions: whether to show a hint after a reload, a manual "Pausar", and the 100 MB with videos (S2).
+Decided and closed: the deadline is shown and counted from the opening (R-1); the A1 certificate and the spreadsheet import stay single requests (R-2); the single request goes away after 30 days unused (R-3, backend; no screen); the service contract's copies are in S1 (R-4).
+
+Still open, for the user (see the report): whether to show a hint after a reload, a manual "Pausar", and the 100 MB with videos (S2, AC-22).
