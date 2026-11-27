@@ -14,12 +14,16 @@
 -- COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date) instead.
 --
 -- Read only: one READ ONLY transaction, rolled back at the end; no writes, no DDL, no
--- temporary tables.
+-- temporary tables. It gives up after 60 s, or after 5 s waiting for a lock.
+--
+-- Do not run it during a deploy or a migration.
 --
 -- How to run (as a user that can read the finance schema):
 --   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f l1-payable-vs-withheld.sql
 
 BEGIN READ ONLY;
+SET LOCAL statement_timeout = '60s';
+SET LOCAL lock_timeout = '5s';
 
 WITH withheld AS (
   SELECT p.company_id,
@@ -44,7 +48,9 @@ payables AS (
    AND t.origin_id = m.id
    AND t.company_id = m.company_id
    AND t.deleted_at IS NULL
-  JOIN finance.installments i ON i.title_id = t.id
+  JOIN finance.installments i
+    ON i.title_id = t.id
+   AND i.company_id = t.company_id
   GROUP BY m.company_id, m.tax_id, m.month
 ),
 months AS (
@@ -69,7 +75,9 @@ SELECT ms.company_id,
        GREATEST(ms.w, ms.s) AS expected,
        ms.payable_total - GREATEST(ms.w, ms.s) AS difference
 FROM months ms
-LEFT JOIN finance.withholding_taxes x ON x.id = ms.tax_id
+LEFT JOIN finance.withholding_taxes x
+  ON x.id = ms.tax_id
+ AND x.company_id = ms.company_id
 WHERE ms.payable_total <> GREATEST(ms.w, ms.s)
 ORDER BY ms.company_id, x.name, ms.month;
 

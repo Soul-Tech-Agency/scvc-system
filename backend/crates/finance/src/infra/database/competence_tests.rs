@@ -331,7 +331,9 @@ async fn a_fiscal_invoice_of_october_moves_a_september_purchase_in_the_same_tran
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_paid_september_holds_the_move_as_pending_and_moves_nothing(pool: PgPool) {
+async fn a_live_link_that_would_empty_a_paid_september_holds_it_as_emptying_settled_month(
+    pool: PgPool,
+) {
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-28").await;
     case.settle_month("2026-09-01", FUNRURAL).await;
@@ -341,9 +343,29 @@ async fn a_paid_september_holds_the_move_as_pending_and_moves_nothing(pool: PgPo
     let stored = case.stored(&purchase).await;
     assert_eq!(stored.competence().month(), month("2026-09-01"));
     let pending = stored.competence().pending().unwrap();
+    assert_eq!(
+        (pending.month(), pending.reason().as_str()),
+        (month("2026-10-01"), "emptying_settled_month")
+    );
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_paid_september_holds_the_move_as_pending_and_moves_nothing(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-05").await;
+    let purchase = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", 2 * FUNRURAL).await;
+
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    let pending = stored.competence().pending().unwrap();
     assert_eq!(pending.month(), month("2026-10-01"));
     assert_eq!(pending.reason().as_str(), "held_leaving_settled");
-    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-09-01").await, 2 * FUNRURAL);
     assert_eq!(case.amount("2026-10-01").await, 0);
 }
 
