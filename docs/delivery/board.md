@@ -49,6 +49,9 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - Every push runs the full suites, including docs-only pushes, and build/first-round and main pushed with the same commit run twice. Add `paths-ignore: docs/**` and/or group runs by commit? (Today nothing is skipped, as the directive asks.)
 - GitHub settings only you can change: Actions "Workflow permissions" read-only; allow only selected actions; Dependabot for github-actions and docker; confirm EasyPanel has no auto-deploy-on-push webhook.
 
+**Dependencies (found by QA [Security] on 2026-11-27)**
+- `cargo audit` on the backend reports 10 advisories already in production code (lettre 0.11.23: RUSTSEC-2026-0560..0565; libsqlite3-sys 0.37.0: 0459; rmcp 3.7.0: 0462; url 2.5.8: 0592; zip 9.0.3: 0548) and 2 unmaintained (chrono, chrono-tz). lettre (e-mail) and rmcp (assistant) are on live paths. Add a dependency-update item to Phase 2 (security)? Not changed without your word, since it is outside the directive's list.
+
 **#89 constant-time login (Phase 2, parked)**
 - A refused login now waits at least 1 second (a wrong code too). Is 1 s acceptable?
 - Should /auth/contact-changes and /auth/company-purge-confirmations get the same treatment? (They need a login.)
