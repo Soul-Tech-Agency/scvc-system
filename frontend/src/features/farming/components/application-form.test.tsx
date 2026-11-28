@@ -236,9 +236,20 @@ describe("ApplicationFormPage", () => {
   });
 
   it("shows a skeleton only in the talhão field while the preset loads", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/plantings/{id}", async ({ response }) => {
+        await gate;
+        return response(200).json({ data: aPlanting() });
+      }),
+    );
     renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}&etapa=1` });
     await screen.findByTestId("planting-preset-skeleton");
     expect(screen.queryByRole("combobox", { name: "Talhão" })).not.toBeInTheDocument();
+    release();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent("Talhão A"));
     expect(screen.queryByTestId("planting-preset-skeleton")).not.toBeInTheDocument();
   });
