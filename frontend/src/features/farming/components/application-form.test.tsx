@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountKeys } from "@/lib/account/keys";
 import { draftKey, writeDraft } from "@/lib/drafts";
 import { notify } from "@/lib/notify";
-import { aUser } from "@/test/factories";
+import { aUser, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { router } from "@/test/navigation";
@@ -241,9 +241,11 @@ describe("ApplicationFormPage", () => {
       release = resolve;
     });
     server.use(
-      http.get("/plantings/{id}", async ({ response }) => {
+      http.get("/plantings/{id}", async ({ params, response }) => {
         await gate;
-        return response(200).json({ data: aPlanting() });
+        return params.id === PLANTING_ID
+          ? response(200).json({ data: aPlanting() })
+          : response(404).json(errorBody("not_found", "Plantio não encontrado."));
       }),
     );
     renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}&etapa=1` });
