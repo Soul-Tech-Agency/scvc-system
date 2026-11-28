@@ -17,7 +17,7 @@ export default defineConfig({
       TZ: "UTC",
     },
     testTimeout: isCI ? 30_000 : 15_000,
-    ...(isCI ? { pool: "forks" as const, maxWorkers: 4, isolate: true } : {}),
+    ...(isCI ? { pool: "forks" as const, maxWorkers: 2, isolate: true } : {}),
     restoreMocks: true,
     unstubGlobals: true,
   },

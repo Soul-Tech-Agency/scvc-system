@@ -104,15 +104,15 @@ jobs:
         run: pnpm typecheck
 
   vitest:
-    name: Unit and integration tests (Vitest, shard ${{ matrix.shard }}/4)
+    name: Unit and integration tests (Vitest, shard ${{ matrix.shard }}/8)
     needs: dedupe
     if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Check out
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -148,7 +148,7 @@ jobs:
       - name: Vitest (this shard)
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm test --shard="$SHARD/4"
+        run: pnpm test --shard="$SHARD/8"
 
   e2e-smoke:
     name: Playwright smoke (*-screens specs, desktop)
