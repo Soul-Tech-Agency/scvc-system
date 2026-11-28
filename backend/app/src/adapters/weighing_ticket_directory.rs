@@ -73,6 +73,66 @@ impl finance::TicketDirectory for WeighingTicketDirectory {
         })
         .collect())
     }
+
+    async fn service_tickets(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<finance::ServiceTicketInfo>, UseCaseError> {
+        weighing::find_service_tickets(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(service_ticket)
+            .collect()
+    }
+
+    async fn search_service_tickets(
+        &self,
+        company_id: Uuid,
+        search: finance::ServiceTicketSearch,
+    ) -> Result<Vec<finance::ServiceTicketInfo>, UseCaseError> {
+        let search = weighing::ServiceTicketSearch {
+            owner_id: search.owner_id,
+            product_id: search.product_id,
+            from: search.from,
+            until: search.until,
+            after: search.after.map(|cursor| weighing::ServiceTicketCursor {
+                second_weighing_at: cursor.second_weighing_at,
+                id: cursor.id,
+            }),
+            limit: search.limit,
+        };
+        weighing::search_service_tickets(&self.pool, company_id, search)
+            .await?
+            .into_iter()
+            .map(service_ticket)
+            .collect()
+    }
+}
+
+fn stock_status(text: &str) -> finance::TicketStockStatus {
+    match text {
+        "posted" => finance::TicketStockStatus::Posted,
+        _ => finance::TicketStockStatus::Other,
+    }
+}
+
+fn service_ticket(
+    ticket: weighing::ServiceTicketSummary,
+) -> Result<finance::ServiceTicketInfo, UseCaseError> {
+    Ok(finance::ServiceTicketInfo {
+        id: ticket.id,
+        direction: direction(&ticket.direction)?,
+        stock_status: stock_status(&ticket.stock_status),
+        scale_code: ticket.scale_code,
+        third_party: ticket.third_party,
+        net_weight_kg: ticket.net_weight_kg,
+        final_weight_grams: ticket.final_weight_grams,
+        owner_id: ticket.owner_id,
+        product_id: ticket.product_id,
+        moisture_values: ticket.moisture_values,
+        second_weighing_at: ticket.second_weighing_at,
+    })
 }
 
 #[async_trait]
@@ -430,6 +490,242 @@ mod tests {
                 second_weighing_at: "2026-03-01T12:00:00-03:00".parse().unwrap(),
             }]
         );
+    }
+
+    struct ServiceSeed {
+        ticket_id: Uuid,
+        partner_id: Uuid,
+        product_id: Uuid,
+    }
+
+    async fn posted_service_ticket(
+        pool: &PgPool,
+        company_id: Uuid,
+        stock_status: &str,
+    ) -> ServiceSeed {
+        let scale_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(scale_id)
+        .bind(company_id)
+        .bind(format!("Balança {scale_id}"))
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        let product_id = Uuid::now_v7();
+        let product_alias = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.product_aliases
+               (id, company_id, scale_id, external_id, normalized_name, product_id, created_at)
+             VALUES ($1, $2, $3, $1::text, '', $4, now())",
+        )
+        .bind(product_alias)
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(product_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let partner_id = Uuid::now_v7();
+        let producer_alias = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.participant_aliases
+               (id, company_id, scale_id, partner_type, external_id, normalized_name, partner_id,
+                created_at)
+             VALUES ($1, $2, $3, 'producer', $1::text, '', $4, now())",
+        )
+        .bind(producer_alias)
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(partner_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let moisture_alias = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.discount_aliases
+               (id, company_id, scale_id, external_id, normalized_name, moisture, created_at)
+             VALUES ($1, $2, $3, $1::text, 'umidade', true, now())",
+        )
+        .bind(moisture_alias)
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let ticket_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.tickets
+               (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+                gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
+                sent_fingerprint, created_at)
+             VALUES ($1, $2, $3, $1::text, '7001', 'inbound', 15000, 45000, 600000,
+                     '2026-03-02T09:00:00-03:00', '2026-03-02T10:00:00-03:00', 'f', now())",
+        )
+        .bind(ticket_id)
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO weighing.ticket_products (ticket_id, alias_id) VALUES ($1, $2)")
+            .bind(ticket_id)
+            .bind(product_alias)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO weighing.ticket_participants (ticket_id, partner_type, alias_id)
+             VALUES ($1, 'producer', $2)",
+        )
+        .bind(ticket_id)
+        .bind(producer_alias)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO weighing.ticket_discounts
+               (ticket_id, alias_id, position, measured_value, weight_grams)
+             VALUES ($1, $2, 0, 14.5, 600000)",
+        )
+        .bind(ticket_id)
+        .bind(moisture_alias)
+        .execute(pool)
+        .await
+        .unwrap();
+        let movement_id = (stock_status == "posted").then(Uuid::now_v7);
+        sqlx::query(
+            "INSERT INTO weighing.ticket_stock (ticket_id, stock_status, stock_movement_id)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(ticket_id)
+        .bind(stock_status)
+        .bind(movement_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        ServiceSeed {
+            ticket_id,
+            partner_id,
+            product_id,
+        }
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_the_service_tickets_of_the_company_with_its_own_stock_status(
+        pool: PgPool,
+    ) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let posted = posted_service_ticket(&pool, company_id, "posted").await;
+        let skipped = posted_service_ticket(&pool, company_id, "skipped").await;
+        let other = posted_service_ticket(&pool, Uuid::now_v7(), "posted").await;
+        let directory = WeighingTicketDirectory::new(pool);
+
+        let mut tickets = finance::TicketDirectory::service_tickets(
+            &directory,
+            company_id,
+            &[posted.ticket_id, skipped.ticket_id, other.ticket_id],
+        )
+        .await
+        .unwrap();
+        tickets.sort_by_key(|ticket| ticket.id);
+
+        assert_eq!(tickets.len(), 2);
+        let first = &tickets[0];
+        assert_eq!(first.id, posted.ticket_id);
+        assert_eq!(first.scale_code, "7001");
+        assert_eq!(first.direction, finance::TicketDirection::Inbound);
+        assert!(!first.third_party);
+        assert_eq!(first.net_weight_kg, 30000);
+        assert_eq!(first.final_weight_grams, Some(29_400_000));
+        assert_eq!(first.owner_id, Some(posted.partner_id));
+        assert_eq!(first.product_id, Some(posted.product_id));
+        assert_eq!(first.stock_status, finance::TicketStockStatus::Posted);
+        assert_eq!(
+            first
+                .moisture_values
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            ["14.500"]
+        );
+        assert_eq!(
+            first.second_weighing_at,
+            "2026-03-02T10:00:00-03:00"
+                .parse::<DateTime<Utc>>()
+                .unwrap()
+        );
+        assert_eq!(tickets[1].id, skipped.ticket_id);
+        assert_eq!(tickets[1].stock_status, finance::TicketStockStatus::Other);
+    }
+
+    #[sqlx::test]
+    async fn finance_searches_the_service_tickets_of_the_company_after_its_cursor(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let ours = posted_service_ticket(&pool, company_id, "posted").await;
+        let directory = WeighingTicketDirectory::new(pool);
+        let search = |after| finance::ServiceTicketSearch {
+            owner_id: ours.partner_id,
+            product_id: ours.product_id,
+            from: NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            until: NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
+            after,
+            limit: 10,
+        };
+
+        let found =
+            finance::TicketDirectory::search_service_tickets(&directory, company_id, search(None))
+                .await
+                .unwrap();
+        let of_another_company = finance::TicketDirectory::search_service_tickets(
+            &directory,
+            Uuid::now_v7(),
+            search(None),
+        )
+        .await
+        .unwrap();
+        let after_it = finance::TicketDirectory::search_service_tickets(
+            &directory,
+            company_id,
+            search(Some(finance::ServiceTicketCursor {
+                second_weighing_at: found[0].second_weighing_at,
+                id: found[0].id,
+            })),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            found.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+            [ours.ticket_id]
+        );
+        assert_eq!(found[0].stock_status, finance::TicketStockStatus::Posted);
+        assert!(of_another_company.is_empty());
+        assert!(after_it.is_empty());
+    }
+
+    #[test]
+    fn a_stock_status_other_than_posted_is_other_for_finance() {
+        assert_eq!(stock_status("posted"), finance::TicketStockStatus::Posted);
+        for text in [
+            "skipped",
+            "awaiting_links",
+            "requested",
+            "rejected",
+            "reversal_requested",
+            "reverted",
+        ] {
+            assert_eq!(
+                stock_status(text),
+                finance::TicketStockStatus::Other,
+                "{text}"
+            );
+        }
     }
 
     #[test]

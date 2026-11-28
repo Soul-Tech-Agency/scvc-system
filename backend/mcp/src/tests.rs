@@ -24,6 +24,7 @@ mod qa_inline_depth;
 mod qa_partner_incomplete;
 mod salary_settlements;
 mod salary_settlements_qa;
+mod service_contracts;
 mod writes;
 
 const SECRET: &str = "introspection-secret";
@@ -304,6 +305,7 @@ async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
             "API_INTERNAL_URL" => format!("http://{api}"),
             "API_PUBLIC_URL" => "https://api.example.com".to_owned(),
             "MCP_INTROSPECTION_SECRET" => SECRET.to_owned(),
+            "FEATURE_SERVICE_CONTRACTS" => "true".to_owned(),
             _ => return None,
         })
     })
@@ -1188,4 +1190,65 @@ async fn a_read_answers_when_an_employee_name_has_no_letters() {
         )
         .await;
     assert!(!text.is_empty());
+}
+
+fn state_with_service_contracts(flag: Option<&str>) -> crate::tools::State {
+    let config = Config::from_lookup(|name| {
+        Some(match name {
+            "BIND_ADDRESS" => "127.0.0.1:0".to_owned(),
+            "MCP_PUBLIC_URL" => "https://mcp.example.com/mcp".to_owned(),
+            "API_INTERNAL_URL" => "http://127.0.0.1:1".to_owned(),
+            "API_PUBLIC_URL" => "https://api.example.com".to_owned(),
+            "MCP_INTROSPECTION_SECRET" => SECRET.to_owned(),
+            "FEATURE_SERVICE_CONTRACTS" => flag?.to_owned(),
+            _ => return None,
+        })
+    })
+    .unwrap();
+    crate::state(&config).unwrap()
+}
+
+fn service_contract_operations(state: &crate::tools::State) -> Vec<String> {
+    state
+        .catalog
+        .operations()
+        .filter(|operation| {
+            operation.id.starts_with("finance_service_") || operation.path.starts_with("/service-")
+        })
+        .map(|operation| operation.id.clone())
+        .collect()
+}
+
+#[test]
+fn the_assistant_offers_no_service_contract_operation_while_the_flag_is_off() {
+    for flag in [None, Some("false")] {
+        let state = state_with_service_contracts(flag);
+        assert_eq!(
+            service_contract_operations(&state),
+            Vec::<String>::new(),
+            "{flag:?}"
+        );
+        for scope in ["read", "full"] {
+            assert!(
+                state.catalog.read_at("/service-contracts", scope).is_none(),
+                "{scope}"
+            );
+        }
+        assert!(state.catalog.get("finance_title_list").is_some());
+    }
+}
+
+#[test]
+fn the_assistant_offers_the_service_contract_operations_while_the_flag_is_on() {
+    let state = state_with_service_contracts(Some("true"));
+
+    let operations = service_contract_operations(&state);
+
+    assert_eq!(operations.len(), 17, "{operations:?}");
+    assert!(
+        state
+            .catalog
+            .read_at("/service-contracts", "read")
+            .is_some()
+    );
 }

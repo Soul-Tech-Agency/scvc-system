@@ -9,6 +9,7 @@ pub struct Config {
     pub api_internal_url: Url,
     pub authorization_server: Url,
     pub introspection_secret: String,
+    pub service_contracts_enabled: bool,
 }
 
 impl Config {
@@ -39,6 +40,16 @@ impl Config {
             api_internal_url: url("API_INTERNAL_URL")?,
             authorization_server: url("API_PUBLIC_URL")?,
             introspection_secret: get("MCP_INTROSPECTION_SECRET")?,
+            service_contracts_enabled: match lookup("FEATURE_SERVICE_CONTRACTS")
+                .map(|value| value.trim().to_ascii_lowercase())
+                .as_deref()
+            {
+                None | Some("" | "false") => false,
+                Some("true") => true,
+                Some(_) => {
+                    return Err("FEATURE_SERVICE_CONTRACTS: expected true or false".to_owned());
+                }
+            },
         })
     }
 
@@ -69,7 +80,14 @@ mod tests {
     use super::*;
 
     fn load(public_url: &str) -> Result<Config, String> {
+        load_with(public_url, None)
+    }
+
+    fn load_with(public_url: &str, service_contracts: Option<&str>) -> Result<Config, String> {
         Config::from_lookup(|name| {
+            if name == "FEATURE_SERVICE_CONTRACTS" {
+                return service_contracts.map(str::to_owned);
+            }
             Some(
                 match name {
                     "BIND_ADDRESS" => "127.0.0.1:8081",
@@ -97,5 +115,19 @@ mod tests {
     #[test]
     fn rejects_a_public_url_with_a_query() {
         assert!(load("https://mcp.example.com/mcp?x=1").is_err());
+    }
+
+    #[test]
+    fn the_service_contracts_flag_is_off_unless_set_to_true() {
+        let enabled = |value: Option<&str>| {
+            load_with("https://mcp.example.com/mcp", value)
+                .map(|config| config.service_contracts_enabled)
+        };
+
+        assert_eq!(enabled(None), Ok(false));
+        assert_eq!(enabled(Some("")), Ok(false));
+        assert_eq!(enabled(Some("false")), Ok(false));
+        assert_eq!(enabled(Some(" TRUE ")), Ok(true));
+        assert!(enabled(Some("yes")).is_err());
     }
 }

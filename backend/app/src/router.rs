@@ -235,12 +235,30 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .collect()
 }
 
+const SERVICE_CONTRACT_PERMISSIONS: [&str; 2] = ["service_contract:", "service_statement:"];
+
+pub(crate) fn served_permission_catalog(service_contracts_enabled: bool) -> Arc<[&'static str]> {
+    let catalog = permission_catalog();
+    if service_contracts_enabled {
+        return catalog;
+    }
+    catalog
+        .iter()
+        .filter(|permission| {
+            !SERVICE_CONTRACT_PERMISSIONS
+                .iter()
+                .any(|prefix| permission.starts_with(prefix))
+        })
+        .copied()
+        .collect()
+}
+
 fn api_routes(
     pool: PgPool,
     config: &Config,
     gateways: &Gateways,
 ) -> Result<Router, crate::BoxError> {
-    let catalog = permission_catalog();
+    let catalog = served_permission_catalog(config.service_contracts_enabled);
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
     let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
@@ -368,7 +386,7 @@ fn api_routes(
                 pool.clone(),
                 Arc::new(FinanceCostDirectory::new(pool.clone())),
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                products,
+                products.clone(),
                 memberships.clone(),
             ),
             drying::COMPANY_KINDS,
@@ -377,7 +395,7 @@ fn api_routes(
             farming::router(
                 pool.clone(),
                 farming::Ports {
-                    harvests,
+                    harvests: harvests.clone(),
                     finance: Arc::new(FinancePlantingExpenses::new(pool.clone())),
                     products: Arc::new(InventoryProductCatalog::new(pool.clone())),
                     stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
@@ -404,6 +422,25 @@ fn api_routes(
             pool.clone(),
             gateways.file_storage.clone(),
         ));
+
+    let routes = if config.service_contracts_enabled {
+        routes.merge(company_kind::serving(
+            finance::service_contracts_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+            ),
+            finance::SERVICE_COMPANY_KINDS,
+        ))
+    } else {
+        routes
+    };
 
     let routes = match &config.assistant {
         Some(settings) => routes
@@ -498,6 +535,7 @@ mod tests {
     mod qa_fix_invoice_detail;
     mod qa_partner_incomplete;
     mod qa_s2_small_upload;
+    mod service_contracts_flag;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -537,6 +575,7 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
+            service_contracts_enabled: true,
         }
     }
 
@@ -5092,6 +5131,57 @@ mod tests {
         assert_eq!(requests_of_merchant, StatusCode::OK);
         assert_eq!(requests_of_farm, StatusCode::OK);
         assert_eq!(requests_of_anonymous, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn service_contracts_and_statements_exist_only_for_grain_merchants(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+
+        for path in [
+            "/service-contracts",
+            "/service-contracts/next-number",
+            "/service-statements",
+        ] {
+            let (of_merchant, _, merchant_body) = api
+                .call("GET", path, Some(&token), Some(&grain_merchant), None)
+                .await;
+            let (of_farm, _, farm_body) =
+                api.call("GET", path, Some(&token), Some(&farm), None).await;
+            let (of_anonymous, _, _) = api.call("GET", path, None, None, None).await;
+
+            assert_eq!(of_merchant, StatusCode::OK, "{path}: {merchant_body}");
+            assert_eq!(of_farm, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(farm_body["error"]["code"], "not_found", "{path}");
+            assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED, "{path}");
+        }
+
+        let (write_of_farm, _, _) = api
+            .call(
+                "POST",
+                "/service-statements/preview",
+                Some(&token),
+                Some(&farm),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test]

@@ -172,6 +172,21 @@ pub struct Operations {
 }
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+const SERVICE_CONTRACT_PATHS: [&str; 2] = ["/service-contracts", "/service-statements"];
+
+pub fn is_service_contract_path(path: &str) -> bool {
+    SERVICE_CONTRACT_PATHS.iter().any(|prefix| {
+        path.strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+pub fn without_service_contracts(mut spec: Value) -> Value {
+    if let Some(paths) = spec["paths"].as_object_mut() {
+        paths.retain(|path, _| !is_service_contract_path(path));
+    }
+    spec
+}
 
 fn segments_of(template: &str) -> Vec<Segment> {
     template
@@ -346,7 +361,8 @@ mod tests {
         "register may cancel an automatic salary (ADR 0015 C1-S1b): its enricher must state AC-35's consequence (ADR 0015 Delta A.6 preview contract, assistant-texts.md 15.4) before it leaves WAITING_FOR_AN_ENRICHER",
     )];
 
-    const READ_BY_POST: [&str; 3] = [
+    const READ_BY_POST: [&str; 4] = [
+        "finance_service_statement_preview",
         "fiscal_invoice_issue_preview",
         "fiscal_invoice_retry_preview",
         "inventory_movement_batch_preview",
@@ -591,6 +607,8 @@ mod tests {
                 "finance_contract_attachment_remove",
                 "finance_contract_link_remove",
                 "finance_fixation_remove",
+                "finance_service_contract_attachment_remove",
+                "finance_service_ticket_link_remove",
                 "fiscal_partner_tax_profile_update",
                 "party_company_link_remove",
                 "procurement_purchase_request_undo_buy",

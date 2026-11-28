@@ -19,6 +19,9 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
+const SERVICE_CONTRACT_REGISTER: &str = "finance_service_contract_register";
+const SERVICE_CONTRACT_UPDATE: &str = "finance_service_contract_update";
+const SERVICE_STATEMENT_REGISTER: &str = "finance_service_statement_register";
 const GRAMS_PER_SACA: u64 = 60_000;
 
 pub const ENRICHED: [&str; 18] = [
@@ -44,7 +47,8 @@ pub const ENRICHED: [&str; 18] = [
 
 /// Read by an enricher only, never a tool: a `full_read` that is a `POST`.
 #[cfg(test)]
-pub const PREVIEW_ONLY: [&str; 3] = [
+pub const PREVIEW_ONLY: [&str; 4] = [
+    "finance_service_statement_preview",
     "fiscal_invoice_issue_preview",
     "fiscal_invoice_retry_preview",
     "inventory_movement_batch_preview",
@@ -72,6 +76,9 @@ const NO_PRODUCTION: &str =
     "O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário.";
 const SET_ENVIRONMENT: &str = "fiscal_profile_set_environment";
 const NOT_AUTHORIZED: &str = "Só uma nota autorizada pela SEFAZ pode ser cancelada.";
+pub const STATEMENT_TICKETS_REFUSED: &str =
+    "Há tickets que não podem entrar na medição. Tire-os da lista e faça a prévia de novo.";
+const STATEMENT_PREVIEW_PATH: &str = "/service-statements/preview";
 
 pub fn has(operation_id: &str) -> bool {
     ENRICHED.contains(&operation_id)
@@ -521,6 +528,115 @@ pub struct Enriched {
     pub pinned: Option<usize>,
 }
 
+pub fn waiver_line(body: &Value, before: Option<&Value>) -> Option<String> {
+    let field = |name: &str| match body.get(name) {
+        Some(value) => Some(value),
+        None => before.map(|before| &before[name]),
+    };
+    let on = field("waives_withdrawal_fee").and_then(Value::as_bool) == Some(true);
+    let until = field("waives_withdrawal_fee_until").cloned();
+    let was = before.map(|before| {
+        (
+            before["waives_withdrawal_fee"].as_bool() == Some(true),
+            before["waives_withdrawal_fee_until"].clone(),
+        )
+    });
+    match (on, was) {
+        (true, None) => Some(format!(
+            "Isenta da taxa de retirada até {}",
+            date(until.as_ref().unwrap_or(&Value::Null))
+        )),
+        (true, Some((was_on, was_until))) => {
+            let until = until.unwrap_or(Value::Null);
+            let line = format!("Isenta da taxa de retirada até {}", date(&until));
+            Some(match was_on {
+                false => format!("{line} (antes: sem isenção)"),
+                true if was_until != until => format!("{line} (antes: {})", date(&was_until)),
+                true => line,
+            })
+        }
+        (false, Some((true, was_until))) => Some(format!(
+            "Isenção da taxa de retirada encerrada (antes: isenta até {})",
+            date(&was_until)
+        )),
+        (false, _) => None,
+    }
+}
+
+fn flag_text(code: &str) -> &'static str {
+    match code {
+        "ticket_not_linkable" => "não pode entrar neste contrato",
+        "ticket_not_linked" => "não está vinculado a este contrato",
+        "ticket_billed" => "já está em outra medição",
+        "ticket_without_moisture" => "sem umidade medida",
+        "ticket_moisture_ambiguous" => {
+            "há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem."
+        }
+        _ => "não pode entrar na medição",
+    }
+}
+
+pub fn statement_refusal(preview: &Value, asked: &Value) -> Option<Enriched> {
+    let flagged = preview["flagged"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let ids = |value: &Value| -> Vec<String> {
+        let mut ids: Vec<String> = value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.as_str().map(str::to_ascii_lowercase))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    };
+    if flagged.is_empty() && ids(&preview["billable_ticket_ids"]) == ids(asked) {
+        return None;
+    }
+    let code = flagged
+        .first()
+        .and_then(|flag| flag["code"].as_str())
+        .unwrap_or("invalid");
+    let lines = flagged
+        .iter()
+        .map(|flag| {
+            let ticket = flag["scale_code"]
+                .as_str()
+                .or_else(|| flag["ticket_id"].as_str())
+                .unwrap_or("?");
+            format!(
+                "Ticket {ticket}: {}",
+                flag_text(flag["code"].as_str().unwrap_or_default())
+            )
+        })
+        .collect();
+    Some(Enriched {
+        lines,
+        blocked: Some(json!({
+            "code": code,
+            "message": STATEMENT_TICKETS_REFUSED,
+            "hint": null,
+        })),
+        ..Enriched::default()
+    })
+}
+
+pub fn statement_lines(contract: &Value, tickets: usize, total: i64) -> Vec<String> {
+    vec![
+        format!("Contrato nº {}", text(&contract["number"])),
+        format!(
+            "Cliente: {}",
+            contract["partner_name"]
+                .as_str()
+                .unwrap_or("não encontrado")
+        ),
+        format!("Tickets: {tickets}"),
+        format!("Total: {}", brl(total)),
+    ]
+}
+
 pub fn brl(cents: i64) -> String {
     let sign = if cents < 0 { "-" } else { "" };
     let cents = cents.unsigned_abs();
@@ -642,6 +758,15 @@ impl Assistant {
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
             PURCHASE_REGISTER => Ok(self.purchase_balance(identity, body, batch).await),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
+            SERVICE_CONTRACT_REGISTER => Ok(Enriched {
+                lines: waiver_line(body, None).into_iter().collect(),
+                ..Enriched::default()
+            }),
+            SERVICE_CONTRACT_UPDATE => Ok(Enriched {
+                lines: waiver_line(body, before).into_iter().collect(),
+                ..Enriched::default()
+            }),
+            SERVICE_STATEMENT_REGISTER => self.statement_register(identity, body).await,
             _ => Ok(Enriched::default()),
         }
     }
@@ -828,6 +953,67 @@ impl Assistant {
             lines,
             pinned: Some(total),
             detail: data,
+            body: Some(Value::Object(sent)),
+            ..Enriched::default()
+        })
+    }
+
+    /// ADR 0034 D9.1: the statement is previewed with the assistant's contract and tickets only,
+    /// and its `contract_version` and `total` go into the body that is confirmed.
+    async fn statement_register(
+        &self,
+        identity: &Identity,
+        body: &Value,
+    ) -> Result<Enriched, ToolFailure> {
+        let asked = json!({
+            "service_contract_id": body["service_contract_id"],
+            "ticket_ids": body["ticket_ids"],
+        });
+        let response = self
+            .state
+            .api
+            .post(identity, STATEMENT_PREVIEW_PATH, &asked)
+            .await?;
+        if response.status == StatusCode::UNPROCESSABLE_ENTITY {
+            let (code, message) = response.error();
+            let message = message.unwrap_or_else(|| "A medição não pode ser montada.".to_owned());
+            return Ok(Enriched {
+                lines: vec![message.clone()],
+                blocked: Some(json!({
+                    "code": code.as_deref().unwrap_or("invalid"),
+                    "message": message,
+                    "hint": null,
+                })),
+                ..Enriched::default()
+            });
+        }
+        let preview = response.json()?["data"].take();
+        if let Some(refusal) = statement_refusal(&preview, &body["ticket_ids"]) {
+            return Ok(refusal);
+        }
+        let (Some(version), Some(total)) = (
+            preview["contract_version"].as_i64(),
+            preview["total"].as_i64(),
+        ) else {
+            return Err(ToolFailure::new("O sistema respondeu algo inesperado."));
+        };
+        let contract = self
+            .record(
+                identity,
+                &record_path("service-contracts", &body["service_contract_id"])?,
+            )
+            .await?;
+        let tickets = preview["billable_ticket_ids"]
+            .as_array()
+            .map_or(0, Vec::len);
+        let mut sent = match body {
+            Value::Object(fields) => fields.clone(),
+            _ => Map::new(),
+        };
+        sent.insert("contract_version".to_owned(), json!(version));
+        sent.insert("total".to_owned(), json!(total));
+        Ok(Enriched {
+            lines: statement_lines(&contract, tickets, total),
             body: Some(Value::Object(sent)),
             ..Enriched::default()
         })

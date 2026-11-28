@@ -96,6 +96,12 @@ impl PurgeCompanyFinanceUseCase {
             "sharing_links": counts.sharing_links,
             "account_offers": counts.account_offers,
             "intercompany_payments": counts.intercompany_payments,
+            "service_contracts": counts.service_contracts,
+            "service_lines": counts.service_lines,
+            "service_ticket_links": counts.service_ticket_links,
+            "service_statements": counts.service_statements,
+            "service_statement_items": counts.service_statement_items,
+            "service_contract_attachments": counts.service_contract_attachments,
         }));
         let purged = self
             .company_data

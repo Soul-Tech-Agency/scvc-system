@@ -30,6 +30,8 @@ pub mod purchase_withholding;
 pub mod quality_standard;
 pub mod receiving_capacity;
 pub mod sale;
+pub mod service_contract;
+pub mod service_statement;
 pub mod settings;
 pub mod settlement;
 pub mod sharing;
@@ -76,6 +78,7 @@ use crate::application::repositories::traits::purchase_repository::PurchaseRepos
 use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
 use crate::application::repositories::traits::quality_standard_repository::QualityStandardRepository;
 use crate::application::repositories::traits::sale_repository::SaleRepository;
+use crate::application::repositories::traits::service_contract_repository::ServiceContractRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::application::repositories::traits::settlement_repository::SettlementRepository;
 use crate::application::repositories::traits::sharing_repository::{
@@ -126,6 +129,8 @@ pub struct Repositories {
     pub quality_standards: Arc<dyn QualityStandardRepository>,
     pub harvest_closings: Arc<dyn HarvestClosingRepository>,
     pub partner_contracts: Arc<dyn PartnerContractRepository>,
+    pub service_contracts: Arc<dyn ServiceContractRepository>,
+    pub service_contract_attachments: Arc<dyn ContractAttachmentRepository>,
     pub documents: Arc<dyn DocumentRepository>,
     pub expense_report: Arc<dyn ExpenseReportRepository>,
     pub sharing: Arc<dyn SharingRepository>,
@@ -413,6 +418,7 @@ pub struct Labels {
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
     partner_contracts: HashMap<Uuid, String>,
+    service_contracts: HashMap<Uuid, String>,
     open_pairs: Option<std::collections::HashSet<(Uuid, Uuid)>>,
 }
 
@@ -469,6 +475,10 @@ impl Labels {
         self.board_prices.get(&id)
     }
 
+    pub fn service_contract_number(&self, id: Uuid) -> Option<&str> {
+        self.service_contracts.get(&id).map(String::as_str)
+    }
+
     pub fn title_of(&self, origin_id: Uuid) -> Option<&Title> {
         self.titles.get(&origin_id)
     }
@@ -521,6 +531,7 @@ pub struct LabelIds {
     pub members: Vec<Uuid>,
     pub documents: Vec<Uuid>,
     pub partner_contracts: Vec<Uuid>,
+    pub service_contracts: Vec<Uuid>,
     /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
     /// `None` when it is not asked.
     pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
@@ -563,6 +574,13 @@ pub async fn load_labels(
         labels.partner_contracts = repositories
             .partner_contracts
             .numbers(company_id, &partner_contract_ids)
+            .await?;
+    }
+    let service_contract_ids = unique(ids.service_contracts);
+    if !service_contract_ids.is_empty() {
+        labels.service_contracts = repositories
+            .service_contracts
+            .numbers(company_id, &service_contract_ids)
             .await?;
     }
     if let Some(mut pairs) = ids.linkable_pairs {
