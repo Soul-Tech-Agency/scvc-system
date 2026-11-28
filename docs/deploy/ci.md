@@ -1,11 +1,11 @@
 # CI (GitHub Actions)
 
-Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runners (private repository: 2 vCPU, 7 GB RAM), pin every action by commit SHA, and cache Cargo (`Swatinem/rust-cache`), pnpm (`actions/setup-node`), Playwright browsers, the Next.js build cache and sqlx-cli.
+Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runners (private repository: 2 vCPU, 7 GB RAM), pin every action by commit SHA, and cache Cargo (`Swatinem/rust-cache`), pnpm (`actions/setup-node`), Playwright browsers, the Next.js build cache, the Vitest transform cache and sqlx-cli.
 
 | Workflow | Triggers | Jobs |
 |---|---|---|
 | `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test`, `migration-gate` |
-| `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest`, `e2e-smoke` |
+| `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest` (4 shards), `e2e-smoke` |
 | `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards) |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
@@ -57,8 +57,15 @@ The script was exercised locally against Postgres 16 with a psql stand-in for sq
 | Job | Runs |
 |---|---|
 | `lint-typecheck` | `pnpm lint`, `pnpm typecheck` (`next typegen && tsc --noEmit`) |
-| `vitest` | `pnpm test` (`vitest run`) |
+| `vitest` | `pnpm test --shard=<i>/4` (`vitest run`), a matrix of 4 jobs, one per shard |
 | `e2e-smoke` | `pnpm build`, then Playwright with `playwright.qa.config.ts`, project `desktop`, only the `*-screens.spec.ts` specs (10 files, about 110 tests) |
+
+Vitest in CI:
+
+- **Sharded.** The suite (about 675 files) is split by file into 4 jobs (`--shard=1/4` to `4/4`) that run in parallel. Every shard runs on every push; `fail-fast: false` lets each shard finish, so every failure shows. The commit is green only when all 4 shards are green: no shard has `continue-on-error`, and a failed or cancelled shard fails the `Frontend` run.
+- **Workers.** `vitest.config.mts` switches on `CI` (GitHub sets `CI=true`): `pool: "forks"`, `maxWorkers: 4`, `isolate: true`. Locally, without `CI`, Vitest keeps its defaults (one worker per CPU).
+- **Caches.** The pnpm store (`actions/setup-node`, keyed by `pnpm-lock.yaml`), and per shard the Vitest transform cache (`node_modules/.vitest-cache`, the `fsModuleCache`) and results cache (`node_modules/.vite`). The Vitest key is `pnpm-lock.yaml` hash + shard + SHA, restored from the newest entry with the same lockfile hash and shard (then any shard), so each run saves a fresh cache and a lockfile change starts cold. Most of a cold file's 20 to 45 s is transform; a warm cache skips it.
+- **Timeout.** `testTimeout` is 30 s in CI and 15 s locally. The 30 s is a safety net for slow, shared runners, not a fix: a test that needs more than 15 s locally is a defect to fix in the test.
 
 The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no backend runs.
 

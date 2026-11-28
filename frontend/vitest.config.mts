@@ -1,6 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+const isCI = Boolean(process.env.CI) && process.env.CI !== "false";
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -14,7 +16,8 @@ export default defineConfig({
       NEXT_PUBLIC_API_URL: "http://api.test",
       TZ: "UTC",
     },
-    testTimeout: 15_000,
+    testTimeout: isCI ? 30_000 : 15_000,
+    ...(isCI ? { pool: "forks" as const, maxWorkers: 4, isolate: true } : {}),
     restoreMocks: true,
     unstubGlobals: true,
   },
