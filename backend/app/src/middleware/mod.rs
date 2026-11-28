@@ -273,6 +273,40 @@ mod tests {
         assert!(off.of_path("GET", "/partners").is_some());
     }
 
+    #[test]
+    fn the_assistant_offers_no_service_contract_and_no_camera_operation_with_both_flags_off() {
+        let off = assistant_operations(false, false);
+        let on = assistant_operations(true, true);
+        let contract = "/service-contracts/0196f0a0-0000-7000-8000-000000000000";
+        let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
+
+        for (method, path) in [
+            ("GET", "/service-contracts".to_string()),
+            ("POST", "/service-contracts".to_string()),
+            ("GET", "/service-contracts/next-number".to_string()),
+            ("GET", contract.to_string()),
+            ("PATCH", contract.to_string()),
+            ("DELETE", contract.to_string()),
+            ("POST", format!("{contract}/close")),
+            ("POST", format!("{contract}/reopen")),
+            ("POST", format!("{contract}/tickets")),
+            ("POST", format!("{contract}/attachments")),
+            ("GET", "/service-statements".to_string()),
+            ("POST", "/service-statements".to_string()),
+            ("GET", "/cameras".to_string()),
+            ("POST", "/cameras".to_string()),
+            ("GET", camera.to_string()),
+            ("PATCH", camera.to_string()),
+            ("DELETE", camera.to_string()),
+            ("POST", format!("{camera}/rotate-key")),
+            ("POST", format!("{camera}/viewer-tokens")),
+        ] {
+            assert!(off.of_path(method, &path).is_none(), "{method} {path}");
+            assert!(on.of_path(method, &path).is_some(), "{method} {path}");
+        }
+        assert!(off.of_path("GET", "/partners").is_some());
+    }
+
     async fn caller_kind(caller: Caller) -> String {
         match caller.kind() {
             CallerKind::Anonymous => "anonymous".to_string(),

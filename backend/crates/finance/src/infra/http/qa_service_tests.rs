@@ -654,7 +654,7 @@ async fn a_statement_422_carries_ticket_id_only_for_a_ticket_and_field_only_for_
         .await;
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(code(&refused), "ticket_not_linked", "{refused}");
+    assert_eq!(code(&refused), "ticket_not_linkable", "{refused}");
     assert_eq!(refused["error"]["ticket_id"], json!(missing));
     assert!(refused["error"].get("field").is_none(), "{refused}");
     assert_eq!(
