@@ -439,3 +439,39 @@ async fn the_e5_query_lists_the_months_to_correct_split_and_ever_settled_apart(p
         ]
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_month_lookups_of_a_tax_never_cross_companies(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-10").await;
+    case.purchase("2026-10-10").await;
+    let september = case.month("2026-09-01").await.unwrap();
+    let october = case.month("2026-10-01").await.unwrap();
+    case.docs.settle(&september, 1_000, 0, 0).await;
+    let months = &case.docs.repositories.monthly_withholdings;
+    let company_id = case.docs.company_id();
+    let other_company = Uuid::now_v7();
+    let titles = [september.id(), october.id()];
+
+    let own = months.of_tax(company_id, case.funrural.id()).await.unwrap();
+    let foreign = months
+        .of_tax(other_company, case.funrural.id())
+        .await
+        .unwrap();
+    let settled_own = months
+        .titles_ever_settled(company_id, &titles)
+        .await
+        .unwrap();
+    let settled_foreign = months
+        .titles_ever_settled(other_company, &titles)
+        .await
+        .unwrap();
+    let settled_none = months.titles_ever_settled(company_id, &[]).await.unwrap();
+
+    assert_eq!(own.len(), 2);
+    assert!(foreign.is_empty());
+    assert_eq!(settled_own.len(), 1);
+    assert!(settled_own.contains(&september.id()));
+    assert!(settled_foreign.is_empty());
+    assert!(settled_none.is_empty());
+}
