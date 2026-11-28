@@ -4,10 +4,14 @@ use uuid::Uuid;
 
 use super::{NAME_IN_USE, label_ids, withholding_tax_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::title::title_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, load_labels, require_partner,
 };
+use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
 #[derive(Default)]
@@ -19,11 +23,20 @@ pub struct UpdateWithholdingTaxRequest {
     pub active: Option<bool>,
     pub payee_id: Option<Uuid>,
     pub due_day: Option<i16>,
+    pub due_day_adjustment: Option<String>,
 }
 
 pub struct UpdateWithholdingTaxResponse {
     pub data: WithholdingTax,
     pub labels: Labels,
+    pub months_recalculated: usize,
+    pub months_kept: usize,
+}
+
+#[derive(Default)]
+struct Recalculation {
+    recalculated: usize,
+    kept: usize,
 }
 
 pub struct UpdateWithholdingTaxUseCase {
@@ -68,10 +81,14 @@ impl UpdateWithholdingTaxUseCase {
         if let Some(due_day) = request.due_day {
             tax.set_due_day(due_day)?;
         }
+        if let Some(adjustment) = &request.due_day_adjustment {
+            tax.set_due_day_adjustment(adjustment.parse::<DueDayAdjustment>()?);
+        }
         if let Some(payee_id) = request.payee_id {
             tax.set_payee(payee_id);
         }
 
+        let mut recalculation = Recalculation::default();
         if tax != stored {
             if tax.payee_id() != stored.payee_id() {
                 require_partner(&self.ports, actor.company_id(), tax.payee_id()).await?;
@@ -99,7 +116,12 @@ impl UpdateWithholdingTaxUseCase {
             .subject_ids(subjects);
             let mut changes = Changes::audited(action);
             changes.withholding_taxes.push(Stored::Changed(tax.clone()));
-            if tax.payee_id() != stored.payee_id() || tax.due_day() != stored.due_day() {
+            let setting_changed = tax.due_day() != stored.due_day()
+                || tax.due_day_adjustment() != stored.due_day_adjustment();
+            if setting_changed {
+                recalculation = self.recalculate(actor, &tax, &mut changes).await?;
+            }
+            if tax.payee_id() != stored.payee_id() || setting_changed {
                 changes
                     .events
                     .push(self.payment_changed(actor, &stored, &tax).await?);
@@ -114,7 +136,85 @@ impl UpdateWithholdingTaxUseCase {
             label_ids(std::iter::once(&tax)),
         )
         .await?;
-        Ok(UpdateWithholdingTaxResponse { data: tax, labels })
+        Ok(UpdateWithholdingTaxResponse {
+            data: tax,
+            labels,
+            months_recalculated: recalculation.recalculated,
+            months_kept: recalculation.kept,
+        })
+    }
+
+    async fn recalculate(
+        &self,
+        actor: &Actor,
+        tax: &WithholdingTax,
+        changes: &mut Changes,
+    ) -> Result<Recalculation, UseCaseError> {
+        let company_id = actor.company_id();
+        let months = self
+            .repositories
+            .monthly_withholdings
+            .of_tax(company_id, tax.id())
+            .await?;
+        let mut recalculation = Recalculation::default();
+        if months.is_empty() {
+            return Ok(recalculation);
+        }
+        let origins: Vec<TitleOrigin> = months
+            .iter()
+            .map(|month| TitleOrigin::MonthlyWithholding(month.id()))
+            .collect();
+        let titles = self
+            .repositories
+            .titles
+            .by_origins(company_id, &origins)
+            .await?;
+        let title_ids: Vec<Uuid> = titles.iter().map(Title::id).collect();
+        let ever_settled = self
+            .repositories
+            .monthly_withholdings
+            .titles_ever_settled(company_id, &title_ids)
+            .await?;
+        for mut month in months {
+            let origin = TitleOrigin::MonthlyWithholding(month.id());
+            let Some(title) = titles.iter().find(|title| title.origin() == origin) else {
+                continue;
+            };
+            let [installment] = title.installments() else {
+                recalculation.kept += 1;
+                continue;
+            };
+            if ever_settled.contains(&title.id()) || title.has_settlements() {
+                recalculation.kept += 1;
+                continue;
+            }
+            let due_on = month.due_on_for(tax);
+            if month.due_on() == due_on && installment.due_on() == due_on {
+                continue;
+            }
+            let mut changed = title.clone();
+            changed.replace_installments(vec![InstallmentDraft {
+                due_on,
+                amount: installment.amount(),
+            }])?;
+            let mut after = title_json(&changed);
+            after["cause"] = serde_json::json!({
+                "action": "finance.withholding_tax.update",
+                "withholding_tax_id": tax.id(),
+            });
+            changes.actions.push(
+                ActionPerformed::new(actor, "finance.title.update", "title", changed.id())
+                    .before(title_json(title))
+                    .after(after)
+                    .personal_fields(["/description"])
+                    .subject_ids(changed.partner_id()),
+            );
+            changes.titles.push(Stored::Changed(changed));
+            month.set_due_on(due_on);
+            changes.month_due_dates.push(month);
+            recalculation.recalculated += 1;
+        }
+        Ok(recalculation)
     }
 
     async fn payment_changed(
@@ -141,6 +241,8 @@ impl UpdateWithholdingTaxUseCase {
                 previous_due_day: stored.due_day(),
                 due_day: tax.due_day(),
                 changed_by: actor.user_id(),
+                previous_due_day_adjustment: Some(stored.due_day_adjustment().as_str().to_string()),
+                due_day_adjustment: Some(tax.due_day_adjustment().as_str().to_string()),
             },
         ))
     }
@@ -350,6 +452,8 @@ mod tests {
                 previous_due_day: 20,
                 due_day: 20,
                 changed_by: actor.user_id(),
+                previous_due_day_adjustment: Some("previous_business_day".to_string()),
+                due_day_adjustment: Some("previous_business_day".to_string()),
             }]
         );
         assert_eq!(kit.store.commits(), 1);
@@ -426,6 +530,7 @@ mod tests {
                     active: Some(false),
                     payee_id: Some(kit.government),
                     due_day: Some(20),
+                    due_day_adjustment: Some("previous_business_day".to_string()),
                 },
             )
             .await
@@ -506,5 +611,357 @@ mod tests {
         assert!(matches!(result, Err(UseCaseError::NotFound("partner"))));
         assert!(kit.store.events().is_empty());
         assert_eq!(kit.store.commits(), 0);
+    }
+
+    mod setting_change {
+        use chrono::NaiveDate;
+
+        use super::*;
+        use crate::application::usecases::fixtures::date;
+        use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+        use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
+        use crate::enterprise::entities::title::TitleDraft;
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+
+        fn month(
+            kit: &Kit,
+            tax: &WithholdingTax,
+            competence: &str,
+            installments: &[(&str, i64)],
+        ) -> Title {
+            let mut month = MonthlyWithholding::new(tax, date(competence));
+            month.set_due_on(date(installments[0].0));
+            let title = Title::new(TitleDraft {
+                company_id: kit.company_id,
+                kind: TitleKind::Payable,
+                partner_id: Some(month.payee_id()),
+                description: "Funrural retido",
+                category_id: kit.expense().id(),
+                origin: TitleOrigin::MonthlyWithholding(month.id()),
+                installments: installments
+                    .iter()
+                    .map(|(due_on, amount)| InstallmentDraft {
+                        due_on: date(due_on),
+                        amount: *amount,
+                    })
+                    .collect(),
+            })
+            .unwrap();
+            kit.store.seed(|state| {
+                state.monthly_withholdings.push(month);
+                state.titles.push(title.clone());
+            });
+            title
+        }
+
+        fn settle(kit: &Kit, title: &Title, amount: i64, reversed: bool) {
+            let mut settlement = Settlement::new(SettlementDraft {
+                company_id: kit.company_id,
+                title_id: title.id(),
+                installment_number: 1,
+                account_id: Uuid::now_v7(),
+                amount,
+                interest: 0,
+                discount: 0,
+                settled_on: date("2026-10-15"),
+            })
+            .unwrap();
+            if reversed {
+                settlement.remove();
+            } else {
+                kit.pay(title, amount);
+            }
+            kit.store.seed(|state| state.settlements.push(settlement));
+        }
+
+        fn dates(kit: &Kit, title: &Title) -> (NaiveDate, Vec<NaiveDate>, i64, Option<Uuid>) {
+            let state = kit.store.state();
+            let stored = state
+                .titles
+                .iter()
+                .find(|stored| stored.id() == title.id())
+                .unwrap();
+            let TitleOrigin::MonthlyWithholding(month_id) = stored.origin() else {
+                panic!("not a month payable");
+            };
+            let month = state
+                .monthly_withholdings
+                .iter()
+                .find(|month| month.id() == month_id)
+                .unwrap();
+            (
+                month.due_on(),
+                stored
+                    .installments()
+                    .iter()
+                    .map(|installment| installment.due_on())
+                    .collect(),
+                stored.amount(),
+                stored.partner_id(),
+            )
+        }
+
+        async fn change(
+            kit: &Kit,
+            request: UpdateWithholdingTaxRequest,
+        ) -> UpdateWithholdingTaxResponse {
+            UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request)
+                .await
+                .unwrap()
+        }
+
+        fn to_none(tax: &WithholdingTax) -> UpdateWithholdingTaxRequest {
+            UpdateWithholdingTaxRequest {
+                id: tax.id(),
+                due_day_adjustment: Some("none".to_string()),
+                ..UpdateWithholdingTaxRequest::default()
+            }
+        }
+
+        #[tokio::test]
+        async fn a_due_day_adjustment_change_tells_the_owners() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let actor = kit.member(&["withholding_tax:update"]);
+
+            UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&actor, to_none(&tax))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                payment_changes(&kit),
+                [WithholdingTaxPaymentChanged {
+                    company_id: kit.company_id,
+                    tax_id: tax.id(),
+                    tax_name: "Funrural".to_string(),
+                    previous_payee_id: kit.government,
+                    previous_payee_name: Some("Receita Federal".to_string()),
+                    payee_id: kit.government,
+                    payee_name: Some("Receita Federal".to_string()),
+                    previous_due_day: 20,
+                    due_day: 20,
+                    changed_by: actor.user_id(),
+                    previous_due_day_adjustment: Some("previous_business_day".to_string()),
+                    due_day_adjustment: Some("none".to_string()),
+                }]
+            );
+            assert_eq!(kit.store.commits(), 1);
+            assert_eq!(
+                kit.store.state().withholding_taxes[0].due_day_adjustment(),
+                DueDayAdjustment::None
+            );
+        }
+
+        #[tokio::test]
+        async fn an_unknown_due_day_adjustment_is_invalid_and_nothing_is_written() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+
+            let result =
+                UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        UpdateWithholdingTaxRequest {
+                            id: tax.id(),
+                            due_day_adjustment: Some("next_business_day".to_string()),
+                            ..UpdateWithholdingTaxRequest::default()
+                        },
+                    )
+                    .await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "due_day_adjustment",
+                    ..
+                }))
+            ));
+            assert_eq!(kit.store.commits(), 0);
+        }
+
+        #[tokio::test]
+        async fn a_due_day_adjustment_change_recalculates_the_tax_months_never_settled() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let october = month(&kit, &tax, "2026-10-01", &[("2026-11-19", 48_900)]);
+            let november = month(&kit, &tax, "2026-11-01", &[("2026-12-18", 97_800)]);
+
+            let response = change(&kit, to_none(&tax)).await;
+
+            assert_eq!(
+                dates(&kit, &october),
+                (
+                    date("2026-11-20"),
+                    vec![date("2026-11-20")],
+                    48_900,
+                    Some(kit.government)
+                )
+            );
+            assert_eq!(
+                dates(&kit, &november),
+                (
+                    date("2026-12-20"),
+                    vec![date("2026-12-20")],
+                    97_800,
+                    Some(kit.government)
+                )
+            );
+            assert_eq!((response.months_recalculated, response.months_kept), (2, 0));
+            assert_eq!(kit.store.commits(), 1);
+            assert_eq!(
+                MonthlyWithholding::new(&response.data, date("2026-11-01")).due_on(),
+                date("2026-12-20")
+            );
+        }
+
+        #[tokio::test]
+        async fn a_due_day_change_recalculates_the_tax_months_never_settled() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let october = month(&kit, &tax, "2026-10-01", &[("2026-11-19", 48_900)]);
+            let november = month(&kit, &tax, "2026-11-01", &[("2026-12-18", 97_800)]);
+
+            let response = change(
+                &kit,
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    due_day: Some(15),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await;
+
+            assert_eq!(dates(&kit, &october).1, [date("2026-11-13")]);
+            assert_eq!(dates(&kit, &october).0, date("2026-11-13"));
+            assert_eq!(dates(&kit, &november).1, [date("2026-12-15")]);
+            assert_eq!(dates(&kit, &november).0, date("2026-12-15"));
+            assert_eq!(response.months_recalculated, 2);
+        }
+
+        #[tokio::test]
+        async fn a_tax_setting_change_overwrites_a_due_date_moved_by_hand_while_never_settled() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let november = month(&kit, &tax, "2026-11-01", &[("2026-12-10", 97_800)]);
+
+            change(&kit, to_none(&tax)).await;
+
+            assert_eq!(
+                dates(&kit, &november),
+                (
+                    date("2026-12-20"),
+                    vec![date("2026-12-20")],
+                    97_800,
+                    Some(kit.government)
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn a_tax_setting_change_keeps_the_dates_of_a_month_that_ever_had_a_settlement() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let paid = month(&kit, &tax, "2026-09-01", &[("2026-10-20", 48_900)]);
+            settle(&kit, &paid, 1_000, false);
+            let reversed = month(&kit, &tax, "2026-08-01", &[("2026-09-18", 30_000)]);
+            settle(&kit, &reversed, 30_000, true);
+
+            let response = change(&kit, to_none(&tax)).await;
+
+            assert_eq!(dates(&kit, &paid).0, date("2026-10-20"));
+            assert_eq!(dates(&kit, &paid).1, [date("2026-10-20")]);
+            assert_eq!(dates(&kit, &reversed).0, date("2026-09-18"));
+            assert_eq!(dates(&kit, &reversed).1, [date("2026-09-18")]);
+            assert_eq!((response.months_recalculated, response.months_kept), (0, 2));
+        }
+
+        #[tokio::test]
+        async fn a_tax_setting_change_keeps_the_dates_of_a_month_split_into_installments() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let split = month(
+                &kit,
+                &tax,
+                "2026-11-01",
+                &[("2026-12-10", 50_000), ("2026-12-18", 47_800)],
+            );
+
+            let response = change(&kit, to_none(&tax)).await;
+
+            assert_eq!(
+                dates(&kit, &split),
+                (
+                    date("2026-12-10"),
+                    vec![date("2026-12-10"), date("2026-12-18")],
+                    97_800,
+                    Some(kit.government)
+                )
+            );
+            assert_eq!((response.months_recalculated, response.months_kept), (0, 1));
+        }
+
+        #[tokio::test]
+        async fn a_payee_change_reaches_only_months_created_after_it() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let november = month(&kit, &tax, "2026-11-01", &[("2026-12-10", 97_800)]);
+
+            let payee_only = change(
+                &kit,
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    payee_id: Some(kit.supplier),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await;
+
+            assert_eq!(
+                dates(&kit, &november),
+                (
+                    date("2026-12-10"),
+                    vec![date("2026-12-10")],
+                    97_800,
+                    Some(kit.government)
+                )
+            );
+            assert_eq!(
+                (payee_only.months_recalculated, payee_only.months_kept),
+                (0, 0)
+            );
+            assert_eq!(
+                MonthlyWithholding::new(&payee_only.data, date("2026-12-01")).payee_id(),
+                kit.supplier
+            );
+            assert!(
+                kit.store
+                    .actions()
+                    .iter()
+                    .all(|action| action.action != "finance.title.update")
+            );
+
+            change(&kit, to_none(&tax)).await;
+
+            let audits: Vec<_> = kit
+                .store
+                .actions()
+                .into_iter()
+                .filter(|action| action.action == "finance.title.update")
+                .collect();
+            assert_eq!(audits.len(), 1);
+            assert_eq!(audits[0].entity_id, november.id());
+            assert_eq!(audits[0].subject_ids, [kit.government]);
+            assert_eq!(
+                audits[0].after.as_ref().unwrap()["cause"],
+                serde_json::json!({
+                    "action": "finance.withholding_tax.update",
+                    "withholding_tax_id": tax.id(),
+                })
+            );
+            assert_eq!(dates(&kit, &november).3, Some(kit.government));
+            assert_eq!(dates(&kit, &november).1, [date("2026-12-20")]);
+        }
     }
 }

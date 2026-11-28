@@ -3,7 +3,7 @@ use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::value_objects::competence::CompetenceSource;
+use crate::enterprise::value_objects::competence::{CompetenceSource, PendingReason};
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
@@ -35,6 +35,8 @@ pub struct WithheldEntry {
     pub competence: NaiveDate,
     pub competence_source: CompetenceSource,
     pub competence_pending: Option<NaiveDate>,
+    pub competence_pending_reason: Option<PendingReason>,
+    pub due_on: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -642,6 +642,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.producer_withholdings.is_empty()
             || !changes.cleared_producer_withholdings.is_empty()
             || !changes.monthly_withholdings.is_empty()
+            || !changes.month_due_dates.is_empty()
             || !changes.quality_standards.is_empty()
             || !changes.contract_qualities.is_empty()
             || !changes.accounts.is_empty()
@@ -719,6 +720,7 @@ impl UnitOfWork for FakeFinance {
             producer_withholdings,
             cleared_producer_withholdings,
             monthly_withholdings: _,
+            month_due_dates,
             brokerages,
             deleted_brokerages,
             commissions,
@@ -758,6 +760,13 @@ impl UnitOfWork for FakeFinance {
         }
         state.producer_withholdings.extend(producer_withholdings);
         state.monthly_withholdings.extend(new_months);
+        for month in month_due_dates {
+            if let Some(stored) = state.monthly_withholdings.iter_mut().find(|stored| {
+                stored.id() == month.id() && stored.company_id() == month.company_id()
+            }) {
+                *stored = month;
+            }
+        }
 
         for change in sharing_links {
             let link = *change.entity();

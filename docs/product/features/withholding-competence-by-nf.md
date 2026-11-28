@@ -30,7 +30,7 @@ The financial clerk pays the Funrural withheld on grain purchases once a month (
 | D-6 | Third source | the finance documents (a nota fiscal attached to the payable) are a source | U (C-1) |
 | D-7 | A link that would move a paid month | the link is never refused: the move is held and the competence shows as pending | U (C-2) |
 | D-8 | Guards | paid months are guarded both ways (a withholding leaving or entering a paid month), only on competence moves; a new purchase or a pricing still grows a paid month as today (purchase-tax-withholding AC-23) | U (spec ~14:10, C-3) |
-| D-9 | Paid month | a month is paid when its payable has any settlement | U2 (F-4) |
+| D-9 | Paid month | a month is paid when its payable has a settled sum above 0, net of reversals (a month whose settlements were all reversed is not paid; funrural-due-date.md DD-9) | U2 (F-4) |
 | D-10 | Forced move | only the owner, with a note kept in the audit; a forced move never leaves a paid month's net withheld total (reversals included) at 0 or below what was paid for it (see D-13) | U (spec, Q-3, C-4); U (2026-11-26) |
 | D-11 | The payable after a forced move | the month's payable keeps the amount paid; the screens show the month's withheld total and the "pago a mais" beside it. Since D-13, a move never leaves a paid month below what was paid, so a move's "pago a mais" is always R$ 0,00 | U2 (F-7 a); U (2026-11-26) |
 | D-12 | Overpaid | a competence move, forced or not, never creates one (D-13) | U (C-4); U (2026-11-26) |

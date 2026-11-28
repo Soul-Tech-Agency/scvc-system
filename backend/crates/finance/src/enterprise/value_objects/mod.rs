@@ -75,6 +75,7 @@ pub mod contract_kind;
 pub mod contract_number;
 pub mod doc_type;
 pub mod document_media;
+pub mod due_day_adjustment;
 pub mod employee_payment_kind;
 pub mod employee_payment_origin_kind;
 pub mod employee_payment_status;

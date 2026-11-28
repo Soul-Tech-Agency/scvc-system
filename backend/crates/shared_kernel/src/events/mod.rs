@@ -784,6 +784,8 @@ mod tests {
                 previous_due_day: 20,
                 due_day: 25,
                 changed_by: None,
+                previous_due_day_adjustment: Some("previous_business_day".to_string()),
+                due_day_adjustment: Some("none".to_string()),
             },
             "WithholdingTaxPaymentChanged",
             false,
@@ -798,6 +800,8 @@ mod tests {
                 "previous_due_day",
                 "due_day",
                 "changed_by",
+                "previous_due_day_adjustment",
+                "due_day_adjustment",
             ],
         );
         assert_event(

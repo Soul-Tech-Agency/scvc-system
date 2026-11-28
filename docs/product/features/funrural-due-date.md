@@ -1,6 +1,6 @@
 # Funrural guide due date, #26 slice 5
 
-**Status:** ready (rules decided by the user on 2026-11-27; DD-1 to DD-10 answered the same day; one edge, DD-11, keeps its safe default) · **Modules:** `finance` (writes), `shared_kernel` (reads `calendar::banking_holidays`; `WithholdingTaxPaymentChanged` gains the old and new adjustment, additive), `notification` (the owners' message names the adjustment) · **Company kinds:** as #26 · **Parent:** [purchase-tax-withholding](purchase-tax-withholding.md), [withholding-competence-by-nf](withholding-competence-by-nf.md) · **Tracker:** 3.1.a to 3.1.c (`docs/delivery/directive-tracker.md`)
+**Status:** ready (rules decided by the user on 2026-11-27; DD-1 to DD-11 answered the same day) · **Modules:** `finance` (writes), `shared_kernel` (reads `calendar::banking_holidays`; `WithholdingTaxPaymentChanged` gains the old and new adjustment, additive), `notification` (the owners' message names the adjustment) · **Company kinds:** as #26 · **Parent:** [purchase-tax-withholding](purchase-tax-withholding.md), [withholding-competence-by-nf](withholding-competence-by-nf.md) · **Tracker:** 3.1.a to 3.1.c (`docs/delivery/directive-tracker.md`)
 
 Rules: [The due date](../../../backend/crates/finance/docs/withholdings.md#the-due-date), [Changing the setting](../../../backend/crates/finance/docs/withholdings.md#changing-the-setting), [Existing months](../../../backend/crates/finance/docs/withholdings.md#existing-months-operational-2026-11-27), [The owners are told](../../../backend/crates/finance/docs/withholdings.md#the-owners-are-told), [WithholdingTax](../../../backend/crates/finance/docs/withholdings.md#withholdingtax), [MonthlyWithholding](../../../backend/crates/finance/docs/withholdings.md#monthlywithholding), [Moves](../../../backend/crates/finance/docs/withholdings.md#moves), [Routes](../../../backend/crates/finance/docs/withholdings.md#routes), [production data](../../../backend/docs/production-data.md).
 
@@ -30,6 +30,7 @@ The financial clerk pays each month's Funrural guide (DARF) on the 20th of the f
 | DD-8 | (a) The withheld list shows the payable's own date: the earliest open installment, or the last one when all are settled. |
 | DD-9 | (b) The guard uses the settled sum (a month whose settlements were all reversed is not paid); a recalculation skips any month that ever had a settlement row and lists it apart. |
 | DD-10 | (a) The banking calendar stays as is: no 31/12, no state or local holidays, unless the accountant asks. |
+| DD-11 | (a) When a tax's due day or adjustment changes, an existing month never settled whose payable is split into several installments keeps its dates, as DD-3 does for existing months (rejected: move every installment by the same number of days; move only the last). |
 
 ## Slices
 
@@ -86,7 +87,7 @@ R-D = [The due date](../../../backend/crates/finance/docs/withholdings.md#the-du
 - **AC-19** (DD-5) Given the same months with `previous_business_day`, when the `due_day` changes from 20 to 15, then they become 13/11/2026 (15/11/2026 is a Sunday and a holiday) and 15/12/2026 (R-C). Test: `a_due_day_change_recalculates_the_tax_months_never_settled`.
 - **AC-20** (DD-2, DD-5) Given month 11/2026 whose installment the clerk moved by hand to 10/12/2026, when the setting changes, then the hand-moved date is overwritten by the computed one (R-C). Test: `a_tax_setting_change_overwrites_a_due_date_moved_by_hand_while_never_settled`.
 - **AC-21** (DD-9, DD-5) Given month 09/2026 whose payable has a settlement, or had one that was reversed, when the setting changes, then its `due_on` and installment dates stay (R-C). Test: `a_tax_setting_change_keeps_the_dates_of_a_month_that_ever_had_a_settlement`.
-- **AC-22** (DD-11 default) Given month 11/2026 never settled whose payable is split into two installments, when the setting changes, then its dates stay until DD-11 is answered (R-C). Test: `a_tax_setting_change_keeps_the_dates_of_a_month_split_into_installments`.
+- **AC-22** (DD-11) Given month 11/2026 never settled whose payable is split into two installments, when the setting changes, then its dates stay (R-C). Test: `a_tax_setting_change_keeps_the_dates_of_a_month_split_into_installments`.
 - **AC-23** (existing rule) Given a change of the tax's payee only, then no existing month changes (only new months take the new payee); each month recalculated by AC-18 to AC-20 gets its audit record, with the tax update as cause (R-C). Test: `a_payee_change_reaches_only_months_created_after_it`.
 
 ### Slice 5e: existing months at the release (operational, DEV-4)
@@ -104,6 +105,4 @@ R-D = [The due date](../../../backend/crates/finance/docs/withholdings.md#the-du
 
 ## Open questions
 
-| # | Question | Options | Recommendation | Blocks |
-|---|---|---|---|---|
-| DD-11 | When a tax's due day or adjustment changes (DD-5), an existing month never settled whose payable is split into several installments. | (a) keep its dates (as DD-3 does for existing months); (b) move every installment by the same number of days; (c) move only the last | (a): a split is the clerk's deliberate choice; built as (a) until answered | AC-22 only |
+None.

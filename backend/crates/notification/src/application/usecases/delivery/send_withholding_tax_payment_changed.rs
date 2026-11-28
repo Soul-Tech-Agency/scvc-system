@@ -18,6 +18,8 @@ pub struct SendWithholdingTaxPaymentChangedRequest {
     pub previous_due_day: i16,
     pub due_day: i16,
     pub changed_by: Option<Uuid>,
+    pub previous_due_day_adjustment: Option<String>,
+    pub due_day_adjustment: Option<String>,
     pub inbox: InboxEntry,
 }
 
@@ -69,6 +71,8 @@ impl SendWithholdingTaxPaymentChangedUseCase {
             payee_name: request.payee_name,
             previous_due_day: request.previous_due_day,
             due_day: request.due_day,
+            previous_due_day_adjustment: request.previous_due_day_adjustment,
+            due_day_adjustment: request.due_day_adjustment,
         };
         let outgoing = owners(&members)
             .flat_map(|owner| Outgoing::by_email_and_whatsapp(owner, content.clone()))
@@ -132,6 +136,8 @@ mod tests {
             previous_due_day: 20,
             due_day: 25,
             changed_by,
+            previous_due_day_adjustment: None,
+            due_day_adjustment: None,
             inbox: inbox("notification.WithholdingTaxPaymentChanged"),
         }
     }

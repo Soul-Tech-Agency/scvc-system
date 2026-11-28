@@ -364,6 +364,8 @@ impl Kit {
             active: true,
             payee_id: self.government,
             due_day: 20,
+            due_day_adjustment:
+                crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment::default(),
         })
         .unwrap();
         self.store_tax(&tax);

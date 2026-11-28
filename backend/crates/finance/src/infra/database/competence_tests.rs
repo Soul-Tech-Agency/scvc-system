@@ -62,6 +62,8 @@ impl Case {
             active: true,
             payee_id: docs.kit.government,
             due_day: 20,
+            due_day_adjustment:
+                crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment::None,
         })
         .unwrap();
         let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
@@ -1198,3 +1200,6 @@ async fn the_l1_query_lists_only_the_months_whose_payable_differs_from_max_of_wi
 
 #[path = "qa_competence_tests.rs"]
 mod qa;
+
+#[path = "due_date_tests.rs"]
+mod due_date;

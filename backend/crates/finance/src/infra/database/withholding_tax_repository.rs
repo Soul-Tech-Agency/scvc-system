@@ -14,7 +14,7 @@ use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 macro_rules! select_taxes {
     () => {
         "SELECT t.id, t.company_id, t.name, t.rate, t.withheld_by_default, t.active, t.payee_id,
-                t.due_day, t.created_at, t.deleted_at
+                t.due_day, t.created_at, t.deleted_at, t.due_day_adjustment
          FROM finance.withholding_taxes t"
     };
 }
@@ -31,6 +31,7 @@ struct TaxRow {
     due_day: i16,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    due_day_adjustment: String,
 }
 
 impl TaxRow {
@@ -44,6 +45,7 @@ impl TaxRow {
             active: self.active,
             payee_id: self.payee_id,
             due_day: self.due_day,
+            due_day_adjustment: self.due_day_adjustment.parse().map_err(corrupt)?,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })
@@ -176,7 +178,8 @@ impl WithholdingTaxRepository for PgWithholdingTaxRepository {
     ) -> Result<Vec<ProducerTax>, RepositoryError> {
         sqlx::query_as::<_, ProducerTaxRow>(
             "SELECT t.id, t.company_id, t.name, t.rate, t.withheld_by_default, t.active,
-                    t.payee_id, t.due_day, t.created_at, t.deleted_at, s.withheld AS setting
+                    t.payee_id, t.due_day, t.created_at, t.deleted_at, t.due_day_adjustment,
+                    s.withheld AS setting
              FROM finance.withholding_taxes t
              LEFT JOIN finance.producer_withholdings s
                ON s.tax_id = t.id AND s.company_id = t.company_id AND s.producer_id = $2

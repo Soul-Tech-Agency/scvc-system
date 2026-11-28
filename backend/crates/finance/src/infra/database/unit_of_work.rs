@@ -1124,8 +1124,8 @@ async fn write_withholding_tax(
             sqlx::query(
                 "INSERT INTO finance.withholding_taxes
                    (id, company_id, name, rate, withheld_by_default, active, payee_id, due_day,
-                    created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    created_at, deleted_at, due_day_adjustment)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
             )
             .bind(tax.id())
             .bind(tax.company_id())
@@ -1137,6 +1137,7 @@ async fn write_withholding_tax(
             .bind(tax.due_day())
             .bind(tax.created_at())
             .bind(tax.deleted_at())
+            .bind(tax.due_day_adjustment().as_str())
             .execute(&mut *conn)
             .await?;
         }
@@ -1165,7 +1166,7 @@ async fn write_withholding_tax(
             let updated = sqlx::query(
                 "UPDATE finance.withholding_taxes
                  SET name = $3, rate = $4, withheld_by_default = $5, active = $6, payee_id = $7,
-                     due_day = $8, deleted_at = $9
+                     due_day = $8, deleted_at = $9, due_day_adjustment = $10
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(tax.id())
@@ -1177,6 +1178,7 @@ async fn write_withholding_tax(
             .bind(tax.payee_id())
             .bind(tax.due_day())
             .bind(tax.deleted_at())
+            .bind(tax.due_day_adjustment().as_str())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "withholding_taxes")?;
@@ -1384,6 +1386,33 @@ pub(super) async fn apply_months(
             }
         };
         write_title(conn, &change).await?;
+    }
+    Ok(())
+}
+
+async fn write_month_due_dates(
+    conn: &mut PgConnection,
+    months: &[MonthlyWithholding],
+) -> Result<(), RepositoryError> {
+    let Some(first) = months.first() else {
+        return Ok(());
+    };
+    let ids: Vec<Uuid> = months.iter().map(MonthlyWithholding::id).collect();
+    let due_dates: Vec<NaiveDate> = months.iter().map(MonthlyWithholding::due_on).collect();
+    let updated = sqlx::query(
+        "UPDATE finance.monthly_withholdings m
+         SET due_on = k.due_on
+         FROM unnest($2::uuid[], $3::date[]) AS k (id, due_on)
+         WHERE m.id = k.id AND m.company_id = $1",
+    )
+    .bind(first.company_id())
+    .bind(&ids)
+    .bind(&due_dates)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    if updated.rows_affected() != months.len() as u64 {
+        return Err(conflict("monthly_withholdings"));
     }
     Ok(())
 }
@@ -2114,6 +2143,7 @@ impl PgUnitOfWork {
             write_title(&mut tx, change).await?;
         }
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
+        write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
         for title in &changes.purged_titles {
             purge_title(&mut tx, title, &changes.purged_title_links).await?;
         }

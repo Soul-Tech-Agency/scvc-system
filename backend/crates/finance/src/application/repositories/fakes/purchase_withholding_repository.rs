@@ -100,6 +100,15 @@ impl PurchaseWithholdingRepository for FakeFinance {
                         .competence()
                         .pending()
                         .map(|pending| pending.month()),
+                    competence_pending_reason: purchase
+                        .competence()
+                        .pending()
+                        .map(|pending| pending.reason()),
+                    due_on: title.and_then(|title| {
+                        title
+                            .next_due_on()
+                            .or_else(|| title.installments().last().map(|last| last.due_on()))
+                    }),
                 });
             }
         }

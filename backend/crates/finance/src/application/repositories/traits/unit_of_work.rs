@@ -176,6 +176,7 @@ pub struct Changes {
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub cleared_producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholdingChange>,
+    pub month_due_dates: Vec<MonthlyWithholding>,
     pub brokerages: Vec<Stored<Brokerage>>,
     pub deleted_brokerages: Vec<Brokerage>,
     pub commissions: Vec<Stored<Commission>>,

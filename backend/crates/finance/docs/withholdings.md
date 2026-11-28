@@ -182,10 +182,11 @@ The guide of a competence month is due in the following month (user, 2026-11-27;
 
 A tax `update` that changes `due_day` or `due_day_adjustment` also recalculates, in the same transaction, every existing month of that tax that can take it (user, 2026-11-27, DD-5):
 
-- **Which months:** those whose payable never had a settlement row, reversed ones included (DD-9), and has a single installment. Months past their due date count too.
+- **Which months:** those whose live payable never had a settlement row, reversed ones included (DD-9), and has a single installment. Months past their due date count too.
 - **What changes:** the month's `due_on` and its installment's due date both become the date The due date gives with the new setting, overwriting a date the clerk moved by hand (DD-2). Nothing else changes: not the amount, the installments, the payee, or any other month.
-- A month whose payable ever had a settlement row keeps its date. A month whose payable has several installments, and no settlement row: Pending (spec DD-11).
-- A month payable is a title like any other: each recalculated title gets its audit record (see Audit in `docs/integration.md`), with the tax update as its cause.
+- A month whose payable ever had a settlement row keeps its date. A month whose payable has several installments keeps its dates too (user, 2026-11-27, DD-11; rejected: shift every installment, move only the last). A month whose payable was removed is left as it is.
+- A month payable is a title like any other: each recalculated title gets its audit record (`finance.title.update`, the title before and after, with `after.cause` = `{ action: "finance.withholding_tax.update", withholding_tax_id }`; see Audit in `docs/integration.md`).
+- The update answers, in `meta`, `months_recalculated` (the months whose dates it rewrote) and `months_kept` (the months it left because their payable ever had a settlement row or has several installments); a month already on the computed date counts in neither.
 - A payee change reaches only new months (above).
 
 ### Existing months (operational, 2026-11-27)
@@ -198,7 +199,7 @@ At the release, the existing months whose due date differs from The due date (ea
 | several installments | no settlement row, more than one installment (DD-3) | decides by hand; listed apart |
 | ever settled | a settlement row exists, reversed or not (DD-9) | nothing by default; listed apart |
 
-Each row: company, tax, competence, the installment's current date, the computed date; never a producer's data. The query applies the same calendar (the banking holidays of the years it covers). The clerk's corrections start only after the user's "pode aplicar" on the list.
+Each row: company, tax, competence, the installment's current date, the computed date; never a producer's data. The query applies the same calendar (the banking holidays of the years it covers); it lives in `docs/queries/e5-month-payables-due-date.sql`, with how to run it. The clerk's corrections start only after the user's "pode aplicar" on the list.
 
 ### The owners are told
 
@@ -229,7 +230,7 @@ Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) a
 - `POST /purchase-withholdings/recompute-competence`: the dry run, the apply, and the forced apply (`force: true` with `note`); body and answer in ADR 0028.
 - Export: `financeiro/compras.csv` adds the columns "Competência", "Origem da competência" and "Competência pendente".
 - A tax carries `payee_name` (`PartnerDirectory.names`) and `due_day_adjustment`; `register` takes it optionally (default `previous_business_day`), `update` optionally.
-- Each row of `GET /purchase-withholdings` adds `due_on`, its month's payable's own date (see The due date: the earliest open installment, or the last one when all are settled; `null` while the month has none). The screen `/financeiro/impostos-retidos` shows each row's month as "Competência {mm/aaaa} · vence {dd/mm/aaaa}" (user, 2026-11-27), from `competence` and `due_on`, instead of the purchase's month.
+- Each row of `GET /purchase-withholdings` adds `competence_pending_reason` (the code, next to `competence_pending`; the screen maps the label, ADR 0028 Delta 6 §4) and `due_on`, its month's payable's own date (see The due date: the earliest open installment, or the last one when all are settled; `null` while the month has none). The screen `/financeiro/impostos-retidos` shows each row's month as "Competência {mm/aaaa} · vence {dd/mm/aaaa}" (user, 2026-11-27), from `competence` and `due_on`, instead of the purchase's month.
 
 ## Errors
 
