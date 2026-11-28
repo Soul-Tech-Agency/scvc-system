@@ -88,8 +88,8 @@ On push, `frontend.yml` and `backend.yml` run only the tests the change can affe
 
 ## Nightly, full suites (`tests-nightly.yml`)
 
-- **The full Vitest suite** in 8 shards and **the whole backend workspace** (`cargo test --workspace --locked --no-fail-fast`, Postgres 16), every day at 05:00 UTC, on `main` (GitHub runs `schedule` on the default branch, at its latest commit).
-- A scheduled run starts with a `dedupe` job (`actions: read`): when a run of `tests-nightly.yml` already succeeded for the same SHA, it skips the other jobs and says so in a notice. A failed, cancelled or missing run, or an API error, does not count: the suites run. `workflow_dispatch` always runs, on any branch.
+- **The full Vitest suite** in 8 shards and **the whole backend workspace** (`cargo test --workspace --locked --no-fail-fast`, Postgres 16), every day at 05:00 UTC. A scheduled run tests the production lineage, `build/first-round`, like `e2e-nightly.yml`: the `dedupe` job reads the branch's current SHA from the API and every job checks out that SHA. `workflow_dispatch` (any branch) and `workflow_call` test their own SHA. GitHub starts `schedule` only from the default branch, so the schedule works once this file is on `main`.
+- A scheduled run is skipped when that `build/first-round` SHA already went green: the last job, `Full suites green at <sha>`, runs only when every shard and the backend tests passed, and `dedupe` (`actions: read`) looks for a job with that name and conclusion `success` in the last 30 successful runs of `tests-nightly.yml`. It skips with a notice when one exists. A failed, cancelled or missing run, or an API error, does not count: the suites run. `workflow_dispatch` always runs.
 - Directive row 1.3 ("do not skip the full suites silently") is met by this nightly run plus the selection logs above.
 
 ## Nightly only (`e2e-nightly.yml`)
