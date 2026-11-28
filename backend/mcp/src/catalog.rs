@@ -32,7 +32,6 @@ fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
 const GRAIN_MERCHANT_ONLY: &[&str] = &["drying", "weighing"];
 
-// shortcut: copied from finance's SERVICE_COMPANY_KINDS (the service contracts serve only grain merchants); update when it changes.
 const SERVICE_CONTRACT_PATHS: &[&str] = &["/service-contracts", "/service-statements"];
 
 pub fn is_service_contract_path(path: &str) -> bool {
