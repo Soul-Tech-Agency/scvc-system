@@ -87,6 +87,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         farming::ApiDoc::openapi(),
         payroll::ApiDoc::openapi(),
         data_export::ApiDoc::openapi(),
+        monitoring::ApiDoc::openapi(),
     ]
 }
 
@@ -633,6 +634,7 @@ mod tests {
                 "finance",
                 "fiscal",
                 "inventory",
+                "monitoring",
                 "party",
                 "payroll",
                 "procurement",

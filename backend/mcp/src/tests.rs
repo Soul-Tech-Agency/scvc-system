@@ -1192,7 +1192,7 @@ async fn a_read_answers_when_an_employee_name_has_no_letters() {
     assert!(!text.is_empty());
 }
 
-fn state_with_service_contracts(flag: Option<&str>) -> crate::tools::State {
+fn state_with(flag: &str, value: Option<&str>) -> crate::tools::State {
     let config = Config::from_lookup(|name| {
         Some(match name {
             "BIND_ADDRESS" => "127.0.0.1:0".to_owned(),
@@ -1200,12 +1200,20 @@ fn state_with_service_contracts(flag: Option<&str>) -> crate::tools::State {
             "API_INTERNAL_URL" => "http://127.0.0.1:1".to_owned(),
             "API_PUBLIC_URL" => "https://api.example.com".to_owned(),
             "MCP_INTROSPECTION_SECRET" => SECRET.to_owned(),
-            "FEATURE_SERVICE_CONTRACTS" => flag?.to_owned(),
+            name if name == flag => value?.to_owned(),
             _ => return None,
         })
     })
     .unwrap();
     crate::state(&config).unwrap()
+}
+
+fn state_with_service_contracts(flag: Option<&str>) -> crate::tools::State {
+    state_with("FEATURE_SERVICE_CONTRACTS", flag)
+}
+
+fn state_with_cameras(cameras: Option<&str>) -> crate::tools::State {
+    state_with("FEATURE_CAMERAS", cameras)
 }
 
 fn service_contract_operations(state: &crate::tools::State) -> Vec<String> {
@@ -1251,4 +1259,102 @@ fn the_assistant_offers_the_service_contract_operations_while_the_flag_is_on() {
             .read_at("/service-contracts", "read")
             .is_some()
     );
+}
+
+fn camera_operations(state: &crate::tools::State) -> Vec<String> {
+    state
+        .catalog
+        .operations()
+        .filter(|operation| {
+            operation.module == "monitoring" || operation.path.starts_with("/cameras")
+        })
+        .map(|operation| operation.id.clone())
+        .collect()
+}
+
+#[test]
+fn the_assistant_offers_no_camera_operation_while_the_cameras_flag_is_off() {
+    for cameras in [None, Some("false")] {
+        let state = state_with_cameras(cameras);
+        assert_eq!(
+            camera_operations(&state),
+            Vec::<String>::new(),
+            "{cameras:?}"
+        );
+        for scope in ["read", "full"] {
+            assert!(
+                state.catalog.read_at("/cameras", scope).is_none(),
+                "{scope}"
+            );
+        }
+        assert!(state.catalog.get("party_partner_list").is_some());
+    }
+}
+
+#[test]
+fn the_assistant_offers_the_camera_reads_while_the_cameras_flag_is_on() {
+    let state = state_with_cameras(Some("true"));
+
+    let operations = camera_operations(&state);
+
+    assert!(
+        operations.contains(&"monitoring_camera_list".to_owned()),
+        "{operations:?}"
+    );
+    assert!(
+        operations.contains(&"monitoring_camera_get".to_owned()),
+        "{operations:?}"
+    );
+    assert!(state.catalog.read_at("/cameras", "read").is_some());
+}
+
+#[tokio::test]
+async fn no_tool_lists_describes_or_reads_a_camera_operation_while_the_cameras_flag_is_off() {
+    let server = server().await;
+
+    let (is_error, listed) = server.call("list_read_operations", json!({})).await;
+    assert!(!is_error, "{listed}");
+    assert!(!listed.contains("monitoring_camera"), "{listed}");
+    let (is_error, listed) = server.call("list_operations", json!({})).await;
+    assert!(!is_error, "{listed}");
+    assert!(!listed.contains("monitoring_camera"), "{listed}");
+
+    for tool in ["describe_operation", "read"] {
+        for operation_id in ["monitoring_camera_list", "monitoring_camera_get"] {
+            let (is_error, text) = server
+                .call(tool, json!({ "operation_id": operation_id }))
+                .await;
+            assert!(is_error, "{tool} {operation_id}");
+            assert_eq!(
+                text, "Operação não disponível para o assistente.",
+                "{tool} {operation_id}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_camera_write_route_is_offered_while_the_cameras_flag_is_off() {
+    let off = state_with_cameras(None);
+    let on = state_with_cameras(Some("true"));
+    let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
+
+    for scope in ["read", "full"] {
+        for (method, path) in [
+            ("POST", "/cameras".to_string()),
+            ("PATCH", camera.to_string()),
+            ("DELETE", camera.to_string()),
+            ("POST", format!("{camera}/rotate-key")),
+            ("POST", format!("{camera}/viewer-tokens")),
+        ] {
+            assert!(
+                !off.catalog.write_route(method, &path, scope),
+                "{scope} {method} {path}"
+            );
+            assert!(
+                !on.catalog.write_route(method, &path, scope),
+                "{scope} {method} {path}"
+            );
+        }
+    }
 }

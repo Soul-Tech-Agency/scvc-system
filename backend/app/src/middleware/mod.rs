@@ -8,9 +8,11 @@ mod client_ip;
 pub mod company_kind;
 mod cors;
 mod csrf;
+mod media_auth_rate;
 mod rate_limit;
 mod request_id;
 mod response_headers;
+mod service_auth;
 mod timeout;
 mod upload_limit;
 mod user_rate_limit;
@@ -18,15 +20,19 @@ mod user_rate_limit;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::middleware::{from_fn, from_fn_with_state};
 use sqlx::PgPool;
 
 use crate::assistant_operations::Operations;
-use crate::config::{Config, Environment};
+use crate::config::{Config, Environment, MediaConfig};
+use crate::gateways::MediaAlert;
 
 pub use assistant_confirmation::employee_partner_ids;
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
+#[cfg(test)]
+pub use audit::VIEW_START_ROUTE;
 pub use caller::ConnectionCompanies;
 pub use timeout::is_upload;
 
@@ -40,7 +46,10 @@ fn apply_with(
     pool: &PgPool,
     timeouts: timeout::Timeouts,
 ) -> Router {
-    let operations = Arc::new(assistant_operations(config.service_contracts_enabled));
+    let operations = Arc::new(assistant_operations(
+        config.service_contracts_enabled,
+        config.cameras_enabled,
+    ));
     router
         .layer(from_fn_with_state(
             assistant_confirmation::ConfirmationGate::new(
@@ -105,13 +114,50 @@ fn apply_with(
         .layer(from_fn(request_id::assign))
 }
 
-fn assistant_operations(service_contracts_enabled: bool) -> Operations {
+const INTERNAL_BODY_LIMIT: usize = 16 * 1024;
+
+pub fn apply_internal(
+    router: Router,
+    pool: &PgPool,
+    media: &MediaConfig,
+    alert: Option<MediaAlert>,
+) -> Router {
+    router
+        .layer(from_fn_with_state(
+            service_auth::ServiceAuth::new(service_auth::MEDIA_USER, &media.auth_secret),
+            service_auth::require,
+        ))
+        .layer(DefaultBodyLimit::max(INTERNAL_BODY_LIMIT))
+        .layer(from_fn_with_state(
+            timeout::Timeouts::internal(),
+            timeout::limit,
+        ))
+        .layer(from_fn_with_state(
+            media_auth_rate::MediaAuthRate::new(media.auth_alert_per_minute, alert),
+            media_auth_rate::count,
+        ))
+        .layer(catch_panic::layer())
+        .layer(from_fn_with_state(
+            audit::Audit::new(pool.clone()),
+            audit::record,
+        ))
+        .layer(from_fn(request_id::assign))
+}
+
+fn assistant_operations(service_contracts_enabled: bool, cameras_enabled: bool) -> Operations {
     let built = serde_json::to_value(crate::openapi::spec())
         .map(|spec| {
             if service_contracts_enabled {
                 spec
             } else {
                 crate::assistant_operations::without_service_contracts(spec)
+            }
+        })
+        .map(|spec| {
+            if cameras_enabled {
+                spec
+            } else {
+                crate::assistant_operations::without_cameras(spec)
             }
         })
         .map_err(|error| error.to_string())
@@ -145,8 +191,8 @@ mod tests {
 
     #[test]
     fn the_assistant_offers_no_service_contract_operation_while_the_flag_is_off() {
-        let off = assistant_operations(false);
-        let on = assistant_operations(true);
+        let off = assistant_operations(false, true);
+        let on = assistant_operations(true, true);
         let contract = "/service-contracts/0196f0a0-0000-7000-8000-000000000000";
         let statement = "/service-statements/0196f0a0-0000-7000-8000-000000000000";
 
@@ -201,7 +247,30 @@ mod tests {
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
             service_contracts_enabled: true,
+            cameras_enabled: false,
+            media: None,
         }
+    }
+
+    #[test]
+    fn the_assistant_offers_no_camera_operation_while_the_cameras_flag_is_off() {
+        let off = assistant_operations(true, false);
+        let on = assistant_operations(true, true);
+        let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
+
+        for (method, path) in [
+            ("GET", "/cameras".to_string()),
+            ("POST", "/cameras".to_string()),
+            ("GET", camera.to_string()),
+            ("PATCH", camera.to_string()),
+            ("DELETE", camera.to_string()),
+            ("POST", format!("{camera}/rotate-key")),
+            ("POST", format!("{camera}/viewer-tokens")),
+        ] {
+            assert!(off.of_path(method, &path).is_none(), "{method} {path}");
+            assert!(on.of_path(method, &path).is_some(), "{method} {path}");
+        }
+        assert!(off.of_path("GET", "/partners").is_some());
     }
 
     async fn caller_kind(caller: Caller) -> String {
@@ -2723,6 +2792,39 @@ mod tests {
         assert_eq!(change.status(), StatusCode::OK);
     }
 
+    #[sqlx::test]
+    async fn a_view_start_is_refused_when_its_record_cannot_be_written(pool: PgPool) {
+        let router = apply(
+            Router::new().route(
+                audit::VIEW_START_ROUTE,
+                post(|| async { "viewer-token-value" }),
+            ),
+            &config(),
+            &pool,
+        );
+        let view_start = || {
+            Request::post("/cameras/0196f0a0-0000-7000-8000-000000000000/viewer-tokens")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        let recorded = send(&router, view_start()).await;
+        assert_eq!(recorded.status(), StatusCode::OK);
+        let records = request_records(&pool).await;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["route"], audit::VIEW_START_ROUTE);
+
+        sqlx::query("DROP TABLE outbox.events")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let unrecorded = send(&router, view_start()).await;
+
+        assert_eq!(unrecorded.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(unrecorded.into_body(), usize::MAX).await.unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("viewer-token-value"));
+    }
+
     mod logs {
         use std::io;
         use std::sync::{Arc, Mutex};
@@ -2871,6 +2973,67 @@ mod tests {
 
         let records = request_records(&pool).await;
 
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0]["request_id"], request_id.as_str());
+        assert_eq!(records[0]["route"], "/panics");
+        assert_eq!(records[0]["status"], 500);
+        assert!(!records[0].to_string().contains(PANIC_MESSAGE));
+    }
+
+    #[sqlx::test]
+    async fn a_panic_on_the_internal_listener_answers_500_and_is_recorded_with_status_500(
+        pool: PgPool,
+    ) {
+        use base64::Engine;
+        use base64::engine::general_purpose::STANDARD;
+
+        let secret = "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4";
+        let media = MediaConfig {
+            internal_bind_address: "127.0.0.1:0".parse().unwrap(),
+            auth_secret: secret.to_string(),
+            settings: monitoring::MediaSettings::new(
+                "https://media.example.com",
+                "rtmp://media.example.com:1935",
+                &"c".repeat(64),
+                &"b".repeat(64),
+                false,
+                None,
+            )
+            .unwrap(),
+            api_url: "http://100.64.0.1:9997".to_string(),
+            proxy_url: None,
+            alert_url: None,
+            auth_alert_per_minute: 600,
+        };
+        let internal = apply_internal(
+            Router::new().route("/panics", post(panics)),
+            &pool,
+            &media,
+            None,
+        );
+        let authorization = format!(
+            "Basic {}",
+            STANDARD.encode(format!("{}:{secret}", service_auth::MEDIA_USER))
+        );
+
+        let response = send(
+            &internal,
+            Request::post("/panics")
+                .header("authorization", authorization)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        let request_id = response.headers()[request_id::HEADER]
+            .to_str()
+            .unwrap()
+            .to_string();
+        let status = response.status();
+        let body = body_of(response).await;
+        let records = request_records(&pool).await;
+
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!body.to_string().contains(PANIC_MESSAGE));
         assert_eq!(records.len(), 1, "{records:?}");
         assert_eq!(records[0]["request_id"], request_id.as_str());
         assert_eq!(records[0]["route"], "/panics");

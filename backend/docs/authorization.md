@@ -2,8 +2,8 @@
 
 ## Authorization
 
-- Permissions are `resource:action`: the resource is the entity in snake_case (`partner`), and the action is `create` (`register`), `read` (`get` and `list`), `update` (`update`), or `delete` (`remove`); one permission uses the action `use` (`shared_account:use`, finance, ADR 0025: paying with another company's account). `purge` has no permission: only the company owner runs it. The module's `CLAUDE.md` gives the permission of any other usecase.
-- Each module exports its permissions in `pub const PERMISSIONS: &[&str]`. `shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS` lists the permissions only an owner grants (today `shared_account:use`): `party` refuses a non-owner who adds one to a member, and `auth` refuses them on integration keys.
+- Permissions are `resource:action`: the resource is the entity in snake_case (`partner`), and the action is `create` (`register`), `read` (`get` and `list`), `update` (`update`), or `delete` (`remove`); one permission uses the action `use` (`shared_account:use`, finance, ADR 0025: paying with another company's account), and one the action `watch` (`camera:watch`, monitoring, ADR 0033: opening a camera's live video). `purge` has no permission: only the company owner runs it. The module's `CLAUDE.md` gives the permission of any other usecase.
+- Each module exports its permissions in `pub const PERMISSIONS: &[&str]`. `shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS` lists the permissions only an owner grants (today `shared_account:use`): `party` refuses a non-owner who adds one to a member, and `auth` refuses them on integration keys. `shared_kernel::value_objects::KEY_FORBIDDEN_PERMISSION_PREFIXES` lists the prefixes an integration key may never carry (today `camera:` and `camera_recording:`, ADR 0033 and rule B11 in `crates/auth/docs/integration-keys.md`): `auth` refuses them on a key's `register` and `update`, so no key reaches a camera.
 - `Owner` has every permission; `Restricted` only those granted to it. Integration keys (programs such as the scale automation) carry a fixed list and are never owners. `System` (subscribers and jobs) passes every check.
 - A usecase on a company's data starts with `actor.require("partner:create")?`, or `actor.require_owner()?` when only the owner can run it. A usecase with a `&Caller` that needs a logged-in user starts with `let user_id = caller.require_user()?;`.
 - Every table with a company's data has a `company_id`. Usecases always filter by `actor.company_id()`, never by a company id received in the `Request`.
@@ -17,7 +17,7 @@ Each company has a kind (`CompanyKind`, from `shared_kernel`), and each module s
 
 | Module | `COMPANY_KINDS` |
 |---|---|
-| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export`, `tasks`, `staff`, `procurement`, `payroll` | `Farm`, `GrainMerchant` |
+| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export`, `tasks`, `staff`, `procurement`, `payroll`, `monitoring` | `Farm`, `GrainMerchant` |
 | `weighing`, `drying` | `GrainMerchant` |
 | `farming` | `Farm` |
 

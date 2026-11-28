@@ -21,7 +21,7 @@ use crate::adapters::{
     PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
     StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
-use crate::config::{Config, Environment};
+use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
 use crate::middleware;
 use crate::middleware::company_kind;
@@ -214,7 +214,12 @@ async fn method_not_allowed() -> Response {
     )
 }
 
-pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
+pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
+    let cameras: &[&'static str] = if cameras_enabled {
+        monitoring::PERMISSIONS
+    } else {
+        &[]
+    };
     party::PERMISSIONS
         .iter()
         .chain(auth::PERMISSIONS)
@@ -231,14 +236,18 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(farming::PERMISSIONS)
         .chain(payroll::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
+        .chain(cameras)
         .copied()
         .collect()
 }
 
 const SERVICE_CONTRACT_PERMISSIONS: [&str; 2] = ["service_contract:", "service_statement:"];
 
-pub(crate) fn served_permission_catalog(service_contracts_enabled: bool) -> Arc<[&'static str]> {
-    let catalog = permission_catalog();
+pub(crate) fn served_permission_catalog(
+    service_contracts_enabled: bool,
+    cameras_enabled: bool,
+) -> Arc<[&'static str]> {
+    let catalog = permission_catalog(cameras_enabled);
     if service_contracts_enabled {
         return catalog;
     }
@@ -258,7 +267,8 @@ fn api_routes(
     config: &Config,
     gateways: &Gateways,
 ) -> Result<Router, crate::BoxError> {
-    let catalog = served_permission_catalog(config.service_contracts_enabled);
+    let catalog =
+        served_permission_catalog(config.service_contracts_enabled, config.cameras_enabled);
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
     let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
@@ -462,6 +472,14 @@ fn api_routes(
         None => routes,
     };
 
+    let routes = match (config.cameras(), &gateways.media_server) {
+        (Some(media), Some(media_server)) => routes.merge(company_kind::serving(
+            monitoring::router(pool.clone(), media.settings.clone(), media_server.clone()),
+            monitoring::COMPANY_KINDS,
+        )),
+        _ => routes,
+    };
+
     Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
             fiscal::router(
@@ -520,8 +538,23 @@ pub fn build(
     ))
 }
 
+pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate::BoxError> {
+    let alert = media
+        .alert_url
+        .as_deref()
+        .map(crate::gateways::MediaAlert::new)
+        .transpose()?;
+    Ok(middleware::apply_internal(
+        monitoring::internal_router(pool.clone(), media.settings.clone()),
+        &pool,
+        media,
+        alert,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
+    mod cameras_wiring;
     mod documents_app_integration;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
@@ -531,6 +564,7 @@ mod tests {
     mod qa_74_s3_join;
     mod qa_78_s1a;
     mod qa_78_s1b;
+    mod qa_85_s1a;
     mod qa_documents_app;
     mod qa_fix_invoice_detail;
     mod qa_partner_incomplete;
@@ -576,6 +610,8 @@ mod tests {
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
             service_contracts_enabled: true,
+            cameras_enabled: false,
+            media: None,
         }
     }
 
@@ -585,6 +621,7 @@ mod tests {
             fiscal: None,
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+            media_server: None,
         }
     }
 
@@ -1105,7 +1142,7 @@ mod tests {
 
     #[test]
     fn the_permission_catalog_holds_every_modules_permissions() {
-        let catalog = permission_catalog();
+        let catalog = permission_catalog(true);
 
         assert_eq!(
             catalog.len(),
@@ -1124,6 +1161,7 @@ mod tests {
                 + farming::PERMISSIONS.len()
                 + payroll::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
+                + monitoring::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
@@ -1141,11 +1179,20 @@ mod tests {
         assert!(catalog.contains(&"purchase_approval:create"));
         assert!(catalog.contains(&"drying_shift:create"));
         assert!(catalog.contains(&"field_cost:read"));
+        assert!(catalog.contains(&"camera:read"));
+        assert!(catalog.contains(&"camera:watch"));
+    }
+
+    #[test]
+    fn camera_watch_is_a_valid_permission_of_the_catalog() {
+        let catalog = permission_catalog(true);
+
+        assert!(shared_kernel::value_objects::Permission::new("camera:watch", &catalog).is_ok());
     }
 
     #[test]
     fn the_permission_catalog_has_no_duplicates_and_only_valid_permissions() {
-        let catalog = permission_catalog();
+        let catalog = permission_catalog(true);
 
         let unique: std::collections::BTreeSet<&str> = catalog.iter().copied().collect();
         assert_eq!(unique.len(), catalog.len());
@@ -1159,7 +1206,7 @@ mod tests {
 
     #[test]
     fn the_salary_permissions_staff_checks_are_finance_permissions() {
-        let catalog = permission_catalog();
+        let catalog = permission_catalog(true);
 
         assert!(!staff::FINANCE_PERMISSIONS.is_empty());
         for permission in staff::FINANCE_PERMISSIONS {
@@ -1215,6 +1262,7 @@ mod tests {
             farming::migrate(&pool).await.unwrap();
             payroll::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
+            monitoring::migrate(&pool).await.unwrap();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),
@@ -2471,7 +2519,7 @@ mod tests {
         let catalog: Vec<String> = serde_json::from_value(body["data"].clone()).unwrap();
         assert_eq!(
             catalog,
-            permission_catalog()
+            permission_catalog(false)
                 .iter()
                 .map(|p| p.to_string())
                 .collect::<Vec<_>>()
@@ -10259,7 +10307,7 @@ mod tests {
             .into_iter()
             .flat_map(|(_, permissions)| permissions.iter().copied())
             .collect();
-        for permission in permission_catalog()
+        for permission in permission_catalog(true)
             .iter()
             .filter(|permission| permission.ends_with(":read"))
         {
