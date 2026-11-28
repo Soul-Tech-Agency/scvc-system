@@ -28,7 +28,7 @@ single='{"shard":[1]}'
 module='\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json)$'
 
 disk_tests() {
-  git grep -l -E "node:fs|readFileSync|readdirSync" "$head" -- 'frontend/src/*.test.ts' 'frontend/src/*.test.tsx' | sed "s|^$head:||"
+  git grep -l -E 'node:fs|readFileSync|readdirSync|from ["'"'"'](node:)?fs(/promises)?["'"'"']|import\.meta\.glob|\?raw["'"'"']|new URL\([^)]*import\.meta\.url' "$head" -- 'frontend/src/*.test.ts' 'frontend/src/*.test.tsx' | sed "s|^$head:||"
 }
 
 if [ "$related_inputs" = true ]; then
