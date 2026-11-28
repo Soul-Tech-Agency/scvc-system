@@ -352,6 +352,9 @@ pub fn service_contracts_router(
             plantings,
         },
         file_storage,
+        competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
+            pool.clone(),
+        )),
     };
     Router::new()
         .route(
