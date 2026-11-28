@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Chooses which backend crates a push tests: "full" (cargo test --workspace), "crates" (the crates
-# with files changed since BASE plus every workspace crate that depends on them, directly or not) or
+# Chooses which backend crates a push tests, comparing HEAD with BASE (the head SHA of the last
+# successful run of backend.yml on the branch, read by its dedupe job; empty for a called or
+# dispatched run): "full" (cargo test --workspace), "crates" (the crates with files changed since
+# BASE plus every workspace crate that depends on them, directly or not) or
 # "none" (nothing that cargo test reads changed). Prints the choice, the reason and the crates, and
 # writes mode, reason and packages (cargo -p arguments) to $GITHUB_OUTPUT when it is set.
-# Run from the repository root with cargo on PATH. Usage: select-crates.sh <base-sha-or-empty> [head, default HEAD]
+# Needs cargo on PATH; runs from the repository root. Usage: select-crates.sh <base-sha-or-empty> [head, default HEAD]
 set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
 
 base="${1:-}"
 head="${2:-HEAD}"
@@ -29,15 +32,15 @@ emit() {
 }
 
 if [ -z "$base" ] || [ "$base" = "$zero" ]; then
-  emit full "no previous push to compare with (first push of the branch, a called run or workflow_dispatch): the whole workspace is tested"
+  emit full "no base to compare with (no earlier successful run of backend.yml on this branch, a called run, or workflow_dispatch): the whole workspace is tested"
 fi
-if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-  emit full "the previous push $base is not in the history (force push or shallow clone): the whole workspace is tested"
+if ! git cat-file -e "$base^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$base" "$head"; then
+  emit full "the base $base is not an ancestor of this commit (force push or missing history): the whole workspace is tested"
 fi
 
-changed="$(git diff --name-only "$base" "$head")"
+changed="$(git -c core.quotePath=false diff --name-only "$base" "$head")"
 echo "Files changed since $base:"
-if [ -n "$changed" ]; then printf '  %s\n' $changed; else echo "  (none)"; fi
+if [ -n "$changed" ]; then printf '%s\n' "$changed" | sed 's/^/  /'; else echo "  (none)"; fi
 
 backend="$(printf '%s\n' "$changed" | grep '^backend/' || true)"
 workflow="$(printf '%s\n' "$changed" | grep -E '^\.github/(workflows/backend\.yml|scripts/(select-crates|start-postgres)\.sh)$' || true)"

@@ -13,6 +13,11 @@ on:
       - "docs/**"
   workflow_call:
     inputs:
+      called-run:
+        description: "Leave true: marks a called run, which turns per-commit selection off so every test runs"
+        type: boolean
+        required: false
+        default: true
       migration-base-ref:
         description: "Revision the migration gate upgrades from (defaults to vars.PRODUCTION_REF, then the previous push)"
         type: string
@@ -56,6 +61,7 @@ jobs:
       contents: read
     outputs:
       run: ${{ steps.check.outputs.run }}
+      base: ${{ steps.base.outputs.base }}
     steps:
       - name: Run unless this is a push to main of a SHA whose build/first-round push run succeeded
         id: check
@@ -81,6 +87,31 @@ jobs:
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Choose the selection base (head SHA of the last successful backend.yml run on this branch)
+        id: base
+        if: steps.check.outputs.run == 'true'
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          CALLED: ${{ inputs.called-run && 'true' || 'false' }}
+          BRANCH: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          WORKFLOW_FILE: backend.yml
+        run: |
+          base=""
+          if [ "$EVENT_NAME" != push ] || [ "$CALLED" = true ]; then
+            echo "No selection base: this is a $EVENT_NAME run$([ "$CALLED" = true ] && echo " called by another workflow"), so every test runs."
+          elif base="$(gh api "repos/$REPO/actions/workflows/$WORKFLOW_FILE/runs?branch=$BRANCH&status=success&per_page=30" \
+              --jq '[.workflow_runs[] | select(.head_branch == env.BRANCH and .status == "completed" and .conclusion == "success" and (.path | sub("@.*$"; "")) == (".github/workflows/" + env.WORKFLOW_FILE))][0].head_sha // ""')" \
+              && [ -n "$base" ]; then
+            echo "Selection base: $base, the head SHA of the last successful $WORKFLOW_FILE run on $BRANCH."
+          else
+            base=""
+            echo "No successful $WORKFLOW_FILE run on $BRANCH among the last 30 (or the API could not be read): every test runs."
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
 
   fmt:
     name: Format (cargo fmt --check)
@@ -170,7 +201,7 @@ jobs:
       - name: Select the crates (full, crates or none)
         id: select
         env:
-          BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+          BASE: ${{ needs.dedupe.outputs.base }}
         run: bash .github/scripts/select-crates.sh "$BASE"
 
       - name: Free disk space
