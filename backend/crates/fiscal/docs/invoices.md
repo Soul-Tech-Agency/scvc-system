@@ -81,7 +81,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 
 | Table | Description |
 |---|---|
-| `fiscal.invoices` | the fields every note has; unique `(company_id, access_key)` among those not removed; unique `(company_id, series, number)` for `issued`; `version BIGINT NOT NULL DEFAULT 0` (ADR 0016/0018: bumped on every write that publishes `FiscalNoteChanged`, once the fiscal slices publish it; nothing writes it yet) |
+| `fiscal.invoices` | the fields every note has; unique `(company_id, access_key)` among those not removed; unique `(company_id, series, number)` for `issued`; `version BIGINT NOT NULL DEFAULT 0` (ADR 0016/0018: bumped on every write that publishes `FiscalNoteChanged`, including the startup snapshot job `publish_fiscal_note_snapshots`, whose events carry `replay: true`; ADR 0028 D6) |
 | `fiscal.invoice_operations` | the operation of each invoice linked to one, 1:1 (primary key `invoice_id`): `operation` and `operation_id`; index on `(operation, operation_id)` |
 | `fiscal.issued_invoices` | the issue data of each issued note, 1:1 (primary key `invoice_id`): `sale_id` (the note's sale, also in `invoice_operations`, kept here for the index below), `status`, `environment`, `tax_rule_id`, `processing_since`, and `additional_info` (the user's text, its only nullable column); unique `sale_id` among the notes `processing` or `authorized` |
 | `fiscal.sefaz_answers` | every answer SEFAZ gave about an issued note, in order; primary key `(invoice_id, answered_at)`; `reference` is the only nullable column |

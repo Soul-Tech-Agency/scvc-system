@@ -2042,6 +2042,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/reopen")
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
+                && !path.ends_with("/recompute-competence")
             {
                 "201"
             } else if method == "delete"
@@ -2128,7 +2129,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 153);
+    assert_eq!(total, 154);
 }
 
 impl Api {

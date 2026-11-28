@@ -47,7 +47,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 
 - `expand_invoice_import_zips`: opens staged zips under the Amendment 1 M4 caps, one per run, fewest failed attempts first (`expand_attempts`), so a failing zip never blocks other zips of any company. A failed expansion releases every object it stored, counts an attempt and tries the next candidate (up to 3 per run); after 5 attempts the zip is refused `zip_invalid` and its object released (SEC-M2).
 - `expire_invoice_imports` (hourly): releases tombstoned objects; **stops revoked keys' batches first** (G-4): `IntegrationKeyDirectory::is_active` false → the batch is discarded and a `confirming` batch's remaining rows end `refused` / `key_revoked`; a key that cannot be checked leaves its batch untouched and unresumed. Every open/confirming key batch is checked (keyset pages of 50 by id), and a stalled key confirm is checked again right before its resume (SEC-L1). Then resumes stalled confirms and expires open batches past their day.
-- `move_invoice_files`, `publish_fiscal_note_snapshots`: the E2/B move and the `FiscalNoteChanged` snapshots.
+- `move_invoice_files`, `publish_fiscal_note_snapshots`: the E2/B move and the `FiscalNoteChanged` snapshots. Each snapshot bumps the note's `version` and carries `replay: true` and the note's `issued_on`; every other write publishes `replay: false` (ADR 0028 D6).
 - `purge_expired_fiscal_notes`: retention purge, **off** (`RETENTION_PURGE_DEFAULT = false`) until the accountant confirms U-1 in writing; `app` does not register it while off.
 
 ## Ports wired in `app`

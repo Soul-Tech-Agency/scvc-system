@@ -39,6 +39,7 @@ pub mod title;
 pub mod transaction;
 pub mod withdrawal;
 pub mod withholding;
+pub mod withholding_competence;
 pub mod withholding_tax;
 
 use std::collections::HashMap;
@@ -134,6 +135,8 @@ pub struct Repositories {
     pub documents: Arc<dyn DocumentRepository>,
     pub expense_report: Arc<dyn ExpenseReportRepository>,
     pub sharing: Arc<dyn SharingRepository>,
+    pub competence:
+        Arc<dyn crate::application::repositories::traits::competence_reader::CompetenceReader>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 

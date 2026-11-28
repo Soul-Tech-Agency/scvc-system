@@ -69,6 +69,8 @@ pub mod commercial_status;
 pub mod commission_origin;
 pub mod commission_rate;
 pub mod commission_status;
+pub mod competence;
+pub mod competence_plan;
 pub mod contract_attachment_kind;
 pub mod contract_kind;
 pub mod contract_number;

@@ -4,6 +4,8 @@ pub mod brokerage_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod competence_mover;
+pub mod competence_reader;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
