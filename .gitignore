@@ -17,3 +17,5 @@ frontend/next-env.d.ts
 .idea/
 
 .claude/settings.local.json
+
+inbox/
