@@ -1,8 +1,9 @@
 name: Backend
 
 # Runs on every push to the production lineage (build/first-round) and to main, except pushes that touch only docs/**
-# and a push to main of a SHA whose build/first-round push run succeeded (dedupe job), and can be called by another workflow. Nothing here
-# runs only nightly: the whole backend suite runs on each push.
+# and a push to main of a SHA whose build/first-round push run succeeded (dedupe job), and can be called by another workflow. On push,
+# cargo test runs only the changed crates and the crates that depend on them (whole workspace on the fallbacks of
+# .github/scripts/select-crates.sh); the whole workspace is tested nightly in tests-nightly.yml.
 # What each job covers, and its known gaps, is in docs/deploy/ci.md.
 
 on:
@@ -147,7 +148,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
-    name: Tests (cargo test, Postgres 16)
+    name: Tests (cargo test of the changed crates and their dependents, Postgres 16)
     needs: dedupe
     if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
@@ -155,35 +156,58 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
     steps:
-      - name: Check out
+      - name: Check out (full history, for the previous push)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
-      - name: Start Postgres
-        run: bash .github/scripts/start-postgres.sh scvc-ci-test 5432
+          fetch-depth: 0
 
       - name: Install Rust
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
 
+      - name: Select the crates (full, crates or none)
+        id: select
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: bash .github/scripts/select-crates.sh "$BASE"
+
+      - name: Free disk space
+        if: steps.select.outputs.mode != 'none'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Start Postgres
+        if: steps.select.outputs.mode != 'none'
+        run: bash .github/scripts/start-postgres.sh scvc-ci-test 5432
+
       - name: Cache Cargo
+        if: steps.select.outputs.mode != 'none'
         uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
         with:
           workspaces: backend
           cache-on-failure: true
 
       - name: Build the tests
+        if: steps.select.outputs.mode != 'none'
         working-directory: backend
-        run: cargo test --workspace --locked --no-run
+        env:
+          MODE: ${{ steps.select.outputs.mode }}
+          PACKAGES: ${{ steps.select.outputs.packages }}
+        run: |
+          if [ "$MODE" = full ]; then targets=(--workspace); else read -ra targets <<< "$PACKAGES"; fi
+          cargo test "${targets[@]}" --locked --no-run
 
       - name: Test
+        if: steps.select.outputs.mode != 'none'
         working-directory: backend
-        run: cargo test --workspace --locked
+        env:
+          MODE: ${{ steps.select.outputs.mode }}
+          PACKAGES: ${{ steps.select.outputs.packages }}
+        run: |
+          if [ "$MODE" = full ]; then targets=(--workspace); else read -ra targets <<< "$PACKAGES"; fi
+          echo "cargo test ${targets[*]} --locked --no-fail-fast"
+          cargo test "${targets[@]}" --locked --no-fail-fast
 
   migration-gate:
     name: Migration gate (upgrade a seeded database from the base revision)

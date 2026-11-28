@@ -2,7 +2,9 @@ name: Frontend
 
 # Runs on every push to the production lineage (build/first-round) and to main, except pushes that touch only docs/**
 # and a push to main of a SHA whose build/first-round push run succeeded (dedupe job), and can be called
-# by another workflow. On push, Playwright runs only the smoke subset (the *-screens specs, desktop
+# by another workflow. On push, Vitest runs only the tests related to the change (full suite on the
+# fallbacks of .github/scripts/select-vitest.sh); the full Vitest suite runs nightly in
+# tests-nightly.yml. On push, Playwright runs only the smoke subset (the *-screens specs, desktop
 # project). The full Playwright suite (every spec, all four projects) runs ONLY NIGHTLY, in
 # e2e-nightly.yml. The real-backend specs (e2e/real-backend*.spec.ts) skip themselves without
 # E2E_BACKEND_LOG and run in neither. See docs/deploy/ci.md.
@@ -103,21 +105,45 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-  vitest:
-    name: Unit and integration tests (Vitest, shard ${{ matrix.shard }}/8)
+  vitest-select:
+    name: Choose the Vitest tests for this push
     needs: dedupe
     if: needs.dedupe.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      base: ${{ steps.select.outputs.base }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Check out (full history, for the previous push)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select (full, changed or none)
+        id: select
+        working-directory: ${{ github.workspace }}
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: bash .github/scripts/select-vitest.sh "$BASE"
+
+  vitest:
+    name: Unit and integration tests (Vitest ${{ needs.vitest-select.outputs.mode }}, shard ${{ matrix.shard }}/${{ needs.vitest-select.outputs.mode == 'full' && '8' || '1' }})
+    needs: [dedupe, vitest-select]
+    if: needs.dedupe.outputs.run == 'true' && needs.vitest-select.outputs.mode != 'none'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+      matrix: ${{ fromJSON(needs.vitest-select.outputs.matrix) }}
     steps:
-      - name: Check out
+      - name: Check out (full history, for vitest --changed)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up pnpm
         uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
@@ -145,10 +171,20 @@ jobs:
             vitest-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-shard${{ matrix.shard }}-
             vitest-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-
 
-      - name: Vitest (this shard)
+      - name: Vitest (the selected tests)
         env:
+          MODE: ${{ needs.vitest-select.outputs.mode }}
+          BASE: ${{ needs.vitest-select.outputs.base }}
           SHARD: ${{ matrix.shard }}
-        run: pnpm test --shard="$SHARD/8"
+        run: |
+          if [ "$MODE" = full ]; then
+            echo "Running the full suite, shard $SHARD/8."
+            pnpm test --shard="$SHARD/8"
+          else
+            echo "Running the test files related to these frontend/src files changed since $BASE (each file run is listed below):"
+            git diff --name-only "$BASE" HEAD -- src | sed 's/^/  /'
+            pnpm test --changed "$BASE" --passWithNoTests
+          fi
 
   e2e-smoke:
     name: Playwright smoke (*-screens specs, desktop)

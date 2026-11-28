@@ -1,0 +1,156 @@
+name: Tests nightly
+
+# NIGHTLY: the full Vitest suite (8 shards) and the whole backend workspace (cargo test --workspace
+# --no-fail-fast), on the default branch (main). On push, frontend.yml and backend.yml run only the
+# tests related to the change. A scheduled run is skipped when a run of this workflow already
+# succeeded for the same SHA (dedupe job); workflow_dispatch always runs. See docs/deploy/ci.md.
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "10.26.1"
+  NEXT_PUBLIC_API_URL: http://localhost:8080
+  NEXT_TELEMETRY_DISABLED: "1"
+  RUST_TOOLCHAIN: "1.99.1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dedupe:
+    name: Skip a SHA whose full run is already green
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Run unless this scheduled SHA already had a successful run of this workflow
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          WORKFLOW_FILE: tests-nightly.yml
+        run: |
+          run=true
+          if [ "$EVENT_NAME" = schedule ]; then
+            if green="$(gh api "repos/$REPO/actions/workflows/$WORKFLOW_FILE/runs?head_sha=$SHA&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.head_sha == env.SHA and .status == "completed" and .conclusion == "success" and (.path | sub("@.*$"; "")) == (".github/workflows/" + env.WORKFLOW_FILE))] | length')" \
+                && [ "$green" -gt 0 ] 2>/dev/null; then
+              run=false
+              echo "::notice::A successful run of $WORKFLOW_FILE already covers $SHA: skipped. Read that run's result."
+            else
+              echo "No successful run of $WORKFLOW_FILE for $SHA (or the API could not be read): running everything."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  vitest:
+    name: Vitest full (shard ${{ matrix.shard }}/8)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache the Vitest transform and results caches
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            frontend/node_modules/.vitest-cache
+            frontend/node_modules/.vite
+          key: vitest-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-shard${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: |
+            vitest-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-shard${{ matrix.shard }}-
+            vitest-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-
+
+      - name: Vitest (all files, this shard)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test --shard="$SHARD/8"
+
+  backend-test:
+    name: Backend tests (cargo test --workspace, Postgres 16)
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Start Postgres
+        run: bash .github/scripts/start-postgres.sh scvc-ci-test 5432
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+        with:
+          workspaces: backend
+          cache-on-failure: true
+
+      - name: Build the tests
+        working-directory: backend
+        run: cargo test --workspace --locked --no-run
+
+      - name: Test
+        working-directory: backend
+        run: cargo test --workspace --locked --no-fail-fast
