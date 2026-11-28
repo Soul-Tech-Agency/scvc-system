@@ -76,6 +76,9 @@ export function aWithheld(overrides: Partial<WithheldAmountData> = {}): Withheld
     status: "withheld",
     title_id: MONTH_TITLE_ID,
     title_status: "open",
+    competence: `${(overrides.purchased_on ?? "2026-03-10").slice(0, 7)}-01`,
+    competence_pending: null,
+    competence_source: "purchased_on",
     ...overrides,
   };
 }
