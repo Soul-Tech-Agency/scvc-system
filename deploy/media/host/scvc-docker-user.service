@@ -1,0 +1,12 @@
+[Unit]
+Description=SCVC: DOCKER-USER rules of the media stack (1935 limit, 9996/9997 only from tailscale0)
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/scvc-docker-user.sh
+
+[Install]
+WantedBy=docker.service

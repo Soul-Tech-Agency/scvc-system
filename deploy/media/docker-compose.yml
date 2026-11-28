@@ -1,0 +1,96 @@
+# SCVC media stack for the media VPS (ADR 0033 D1, D2, D15). Run with the values of deploy/media/.env (copy of env.example,
+# filled on the VPS, never committed): docker compose up -d --build. Guide: docs/deploy/media.md.
+# Published on IPv4 only: 80 and 443 (Caddy), 1935/tcp and 8189/udp (WebRTC); 9997 (Control API) bound to the host's
+# Tailscale address only. 8888 and 8889 stay on the media network (Caddy is the only way in from the browser), and RTSP
+# listens on mediamtx's loopback only. Logs go to the host's journald (retention in deploy/media/host/).
+# Only mediamtx and caddy are on the media network. Before any other service joins it, ADR 0033 D4 ("What the exclusion
+# risks") is done first.
+# Caddy is built here from caddy/Dockerfile (the rate_limit module); a Caddyfile change is applied with
+# docker compose up -d --force-recreate caddy, never caddy reload (the admin endpoint is off).
+name: scvc-media
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,noexec,nosuid,nodev
+
+x-logging: &logging
+  logging:
+    driver: journald
+    options:
+      tag: "{{.Name}}"
+
+services:
+  mediamtx:
+    <<: [*restart, *hardening, *logging]
+    container_name: scvc-mediamtx
+    image: bluenviron/mediamtx:1.21.4-ffmpeg@sha256:1fa0abbefb6f181bf0da075c65a75505ee43bb9996e4a4b5fd30a4ab7dea01e6
+    pids_limit: ${MEDIA_MTX_PIDS_LIMIT:-1024}
+    mem_limit: ${MEDIA_MTX_MEM_LIMIT:-6g}
+    environment:
+      MTX_AUTHHTTPADDRESS: http://mediamtx:${MEDIA_AUTH_SECRET:?set MEDIA_AUTH_SECRET (the same value as in EasyPanel)}@${MEDIA_API_AUTH_HOST:?set MEDIA_API_AUTH_HOST (the sidecar's Tailscale IPv4, 100.x.y.z (`tailscale ip -4` in the sidecar container); the FQDN only if it resolves inside mediamtx)}:8082/internal/media/auth
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIA_PUBLIC_IP:?set MEDIA_PUBLIC_IP (the media VPS's public IPv4)}
+      MTX_HLSALLOWORIGINS: ${WEB_PUBLIC_URL:?set WEB_PUBLIC_URL (https://app.<domain>)}
+      MTX_WEBRTCALLOWORIGINS: ${WEB_PUBLIC_URL}
+      MEDIA_REMUX_SECRET: ${MEDIA_REMUX_SECRET:?set MEDIA_REMUX_SECRET (the same value as in EasyPanel)}
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      - "0.0.0.0:1935:1935"
+      - "0.0.0.0:8189:8189/udp"
+      - "${MEDIA_TAILSCALE_IP:?set MEDIA_TAILSCALE_IP (the media VPS's Tailscale address, 100.x.y.z)}:9997:9997"
+    networks:
+      - media
+    stop_grace_period: 15s
+
+  caddy:
+    <<: [*restart, *hardening, *logging]
+    container_name: scvc-media-caddy
+    build:
+      context: ./caddy
+    image: scvc-media-caddy:2.11.9-ratelimit
+    pull_policy: build
+    cap_add:
+      - NET_BIND_SERVICE
+    pids_limit: 256
+    mem_limit: 512m
+    depends_on:
+      - mediamtx
+    environment:
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?set MEDIA_DOMAIN (media.<domain>, DNS A record to this VPS, no AAAA)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    networks:
+      - media
+    stop_grace_period: 15s
+
+  # Slot for the future detector (ADR 0033 D13). It stays commented until that ADR's preconditions are met: the Control API
+  # closed to it first (D4), never network_mode: service:mediamtx, and the user's approval of its model and licenses.
+  # detector:
+  #   <<: [*restart, *hardening, *logging]
+  #   image: <pinned by digest>
+  #   networks:
+  #     - media
+
+networks:
+  media:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+volumes:
+  caddydata:
+  caddyconfig:
