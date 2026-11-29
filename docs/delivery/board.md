@@ -42,7 +42,7 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - The user handles: Actions "Workflow permissions" read-only, allowed actions, Dependabot. EasyPanel auto-deploy stays OFF.
 
 **Funrural (ADR 0028)**
-- L-1: the read-only query (agent/whf1 bfccfe82) is under review by Code Reviewer and QA [Security] before it is handed to the user.
+- L-1: the read-only query is on main (backend/crates/finance/docs/queries/l1-payable-vs-withheld.sql; reviewed by Code Reviewer and QA [Security] with whf1 24d994df). The user runs it on production before deploying the Funrural competence (now on main and build/first-round) and sends the report; writes nothing.
 - AC-20 before/after (the R$ 197,21 case under L-2): being produced, then shown to the user.
 
 **#89 (Phase 2, parked at agent/b89 a630b6c3)**
