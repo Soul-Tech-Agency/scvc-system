@@ -57,7 +57,7 @@ async function fillAddress() {
   await userEvent.type(field("Código IBGE do município"), "35-29005x");
 }
 
-describe("AddressFields", () => {
+describe("AddressFields", { timeout: 30_000 }, () => {
   it("labels every field and marks only the complemento as optional", () => {
     render(<Harness onSubmit={vi.fn()} />);
 

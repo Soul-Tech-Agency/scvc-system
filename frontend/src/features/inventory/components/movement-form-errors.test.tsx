@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, delay } from "msw";
+import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -317,11 +317,15 @@ describe("MovementFormPage API errors", () => {
   });
 
   it("submits once while the request runs and says it is registering", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let calls = 0;
     server.use(
       http.post("/movements", async ({ response }) => {
         calls += 1;
-        await delay(400);
+        await hold;
         return response(201).json({ negative_balances: [], data: aMovement() });
       }),
     );
@@ -332,6 +336,7 @@ describe("MovementFormPage API errors", () => {
     await userEvent.dblClick(screen.getByRole("button", { name: "Registrar saída" }));
 
     expect(await screen.findByRole("button", { name: "Registrando…" })).toBeDisabled();
+    release();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/estoque/movimentos"));
     expect(calls).toBe(1);
   });

@@ -129,10 +129,14 @@ describe("ScalesPage states", () => {
   });
 
   it("confirms the removal with the spec's words and shows 'Removendo…' while it runs", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     serveScales([matriz]);
     server.use(
       http.delete("/scales/{id}", async ({ response }) => {
-        await delay(300);
+        await hold;
         return response(200).json({ data: { ...matriz, deleted_at: "2026-10-15T10:00:00Z" } });
       }),
     );
@@ -148,6 +152,7 @@ describe("ScalesPage states", () => {
 
     expect(await within(dialog).findByRole("button", { name: "Removendo…" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    release();
   });
 
   it("toasts 'Balança removida.' and puts the focus on the page heading after a removal", async () => {
