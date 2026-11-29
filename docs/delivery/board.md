@@ -10,7 +10,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 |---|---|---|---|---|---|
 | #84 S1-C receiving capacity (AC-6a) | — | specified (ADR 0034 D14) | — | code slot | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
-| Phase 1 1.F-9 + 1.F-11 backend load flakes | backend-dev | in progress (second code slot, freed by cif2) | agent/cif3 from main 2d459618 | — | fix, local runs at high thread counts, Code Reviewer (light gate), merge |
+| Phase 1 1.F-9 + 1.F-11 backend load flakes | backend-dev | implemented at b45324c8 (tests/config only: RUST_TEST_THREADS=4 in backend/.cargo/config.toml for the sqlx 20-connection test pool, weighing backlog test imports 4 at a time, paused clock on 4 timeout tests; app 983 and weighing 583 green) | agent/cif3 b45324c8 | — | merging main 6ab3a259 + full workspace run on 1.99.1; Code Reviewer in parallel; then merge |
 | #85 S1-F web, UX | — | specified (ADR 0033) | — | UX status to confirm | after S1-A/S1-I |
 | #85 S1-G licence gate | — | integrated in port branch (d8cdc9a0): Code Reviewer approved fada2a33, QA [Security] lows closed, script tests 87/87 | port d8cdc9a0 | watch the first push run after it reaches build/first-round | — |
 | Chunked upload (ADR 0029) and custom dashboard (ADR 0030), rebuilt | ux-ui-designer | ADRs and specs approved by the user (2026-11-26 night); designs reconciled and decisions recorded (agent/ux80 4d82e355, agent/ux81 c67fa1b6) | agent/w190, agent/w198, agent/ux80, agent/ux81 | screen texts on the review page (artifact JUL3xTKVT8F32g67xp2jZT); formula depth (Architect) | backend after texts |
