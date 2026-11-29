@@ -15,6 +15,7 @@ mod attach;
 mod companies;
 mod corrections;
 mod generic;
+mod int84_flags;
 mod invoices;
 mod manual_reversal;
 mod negative_balance;

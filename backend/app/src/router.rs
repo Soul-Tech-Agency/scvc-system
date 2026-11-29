@@ -558,6 +558,7 @@ mod tests {
     mod documents_app_integration;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
+    mod int84_flags;
     mod partner_incomplete;
     mod qa_74_s1_salary_guard;
     mod qa_74_s2_staff;

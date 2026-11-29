@@ -307,6 +307,31 @@ mod tests {
         assert!(off.of_path("GET", "/partners").is_some());
     }
 
+    #[test]
+    fn each_assistant_flag_offers_only_its_own_operations() {
+        let service_only = assistant_operations(true, false);
+        let cameras_only = assistant_operations(false, true);
+        let contract = "/service-contracts/0196f0a0-0000-7000-8000-000000000000";
+        let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
+
+        assert!(service_only.of_path("GET", "/service-contracts").is_some());
+        assert!(
+            service_only
+                .of_path("POST", &format!("{contract}/close"))
+                .is_some()
+        );
+        assert!(service_only.of_path("GET", "/cameras").is_none());
+        assert!(service_only.of_path("GET", camera).is_none());
+        assert!(cameras_only.of_path("GET", "/cameras").is_some());
+        assert!(
+            cameras_only
+                .of_path("POST", &format!("{camera}/rotate-key"))
+                .is_some()
+        );
+        assert!(cameras_only.of_path("GET", "/service-contracts").is_none());
+        assert!(cameras_only.of_path("GET", "/service-statements").is_none());
+    }
+
     async fn caller_kind(caller: Caller) -> String {
         match caller.kind() {
             CallerKind::Anonymous => "anonymous".to_string(),
