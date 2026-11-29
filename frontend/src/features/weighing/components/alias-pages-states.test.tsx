@@ -365,13 +365,17 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("shows 'Vinculando…' and disables the dialog while the link is saved", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     serveParticipantAliases([marco]);
     server.use(
       http.get("/partners", ({ response }) =>
         response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
       http.patch("/participant-aliases/{id}", async ({ response }) => {
-        await delay(300);
+        await hold;
         return response(200).json({ data: { ...marco, partner_id: "p7", partner_name: "Pedro Transportes" } });
       }),
     );
@@ -385,6 +389,7 @@ describe("ParticipantAliasesPage states", () => {
 
     expect(await within(dialog).findByRole("button", { name: "Vinculando…" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    release();
   });
 
   it("shows a network failure inside the link dialog and keeps the choice", async () => {
