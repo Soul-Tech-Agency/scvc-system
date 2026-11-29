@@ -127,26 +127,61 @@ async fn serve() -> Result<(), BoxError> {
         )
         .run(shutdown.clone()),
     );
-    let jobs = jobs::start(
-        pool.clone(),
-        jobs::all(
-            &gateways,
-            config.awaiting_alert_mode,
-            config.fiscal_retention_purge_enabled,
-        ),
-        shutdown.clone(),
+    let mut all_jobs = jobs::all(
+        &gateways,
+        config.awaiting_alert_mode,
+        config.fiscal_retention_purge_enabled,
+        config.cameras_enabled,
     );
+    all_jobs.extend(jobs::camera_stream_watch(&pool, &config, &gateways));
+    let internal = match (config.cameras(), &gateways.media_server) {
+        (Some(media), Some(_)) => {
+            let router = router::build_internal(pool.clone(), media)?;
+            let listener = TcpListener::bind(media.internal_bind_address).await?;
+            tracing::info!(address = %media.internal_bind_address, "media authorization listening");
+            Some((listener, router))
+        }
+        _ if !config.cameras_enabled => {
+            tracing::info!("FEATURE_CAMERAS is off: the cameras are off");
+            None
+        }
+        _ => {
+            tracing::info!("MEDIA_* are not set: the cameras are off");
+            None
+        }
+    };
+    let jobs = jobs::start(pool.clone(), all_jobs, shutdown.clone());
 
     let listener = TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "listening");
-    server::serve(
+    let stop = CancellationToken::new();
+    let signal = {
+        let stop = stop.clone();
+        async move {
+            shutdown_signal().await;
+            stop.cancel();
+        }
+    };
+    let public = server::serve(
         listener,
         router,
         server::HEADER_READ_TIMEOUT,
         server::SHUTDOWN_DEADLINE,
-        shutdown_signal(),
-    )
-    .await;
+        stop.clone().cancelled_owned(),
+    );
+    let internal = async {
+        if let Some((listener, router)) = internal {
+            server::serve(
+                listener,
+                router,
+                server::HEADER_READ_TIMEOUT,
+                server::SHUTDOWN_DEADLINE,
+                stop.clone().cancelled_owned(),
+            )
+            .await;
+        }
+    };
+    tokio::join!(signal, public, internal);
 
     tracing::info!("requests finished: stopping the dispatcher and the jobs");
     shutdown.cancel();
@@ -184,6 +219,7 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     farming::migrate(pool).await?;
     payroll::migrate(pool).await?;
     data_export::migrate(pool).await?;
+    monitoring::migrate(pool).await?;
     Ok(())
 }
 
@@ -243,6 +279,10 @@ fn subscribers(
     subscribers.extend(data_export::subscribers(
         pool.clone(),
         gateways.file_storage.clone(),
+    ));
+    subscribers.extend(monitoring::subscribers(
+        pool.clone(),
+        gateways.media_server.clone(),
     ));
     subscribers
 }
@@ -471,6 +511,7 @@ mod tests {
             fiscal: None,
             client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+            media_server: None,
         };
         let pool = PgPool::connect_lazy(&config.database_url).unwrap();
 
@@ -521,6 +562,7 @@ mod tests {
                 fiscal: None,
                 client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
                 scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+                media_server: None,
             };
             let pool = PgPool::connect_lazy(&config.database_url).unwrap();
             subscribers(

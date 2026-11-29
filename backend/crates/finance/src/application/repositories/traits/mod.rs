@@ -24,6 +24,7 @@ pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 pub mod quality_standard_repository;
 pub mod sale_repository;
+pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
 pub mod sharing_repository;

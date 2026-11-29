@@ -309,6 +309,47 @@ mod tests {
         assert!(repository.actions().is_empty());
     }
 
+    #[tokio::test]
+    async fn rejects_a_camera_permission_and_keeps_the_stored_key() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "ERP", &["partner:read"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+        let catalog: Arc<[&'static str]> = [
+            "partner:read",
+            "camera:read",
+            "camera:watch",
+            "camera_recording:read",
+        ]
+        .as_slice()
+        .into();
+        let usecase = UpdateIntegrationKeyUseCase::new(repository.clone(), catalog);
+
+        for permission in ["camera:read", "camera:watch", "camera_recording:read"] {
+            let result = usecase
+                .handle(
+                    &owner(company_id),
+                    UpdateIntegrationKeyRequest {
+                        id: stored.id(),
+                        name: None,
+                        permissions: Some(strings(&["partner:read", permission])),
+                    },
+                )
+                .await;
+            assert!(
+                matches!(
+                    result,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "permissions",
+                        ..
+                    }))
+                ),
+                "{permission}"
+            );
+        }
+        assert_eq!(repository.stored(stored.id()), Some(stored));
+        assert!(repository.actions().is_empty());
+    }
+
     fn holding_a_payment_account_write(company_id: Uuid) -> IntegrationKey {
         let base = key(company_id, "ERP", &["partner:read"]);
         IntegrationKey::restore(IntegrationKeyRecord {

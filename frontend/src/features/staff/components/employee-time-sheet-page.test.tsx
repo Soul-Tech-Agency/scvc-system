@@ -64,9 +64,8 @@ describe("EmployeeTimeSheetPage", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(31 + 2);
     expect(within(table).getByText("07:58 → 11:30 · 13:00 → 17:32")).toBeInTheDocument();
     expect(within(table).getByText("3 dias com marcação")).toBeInTheDocument();
-    expect(await seriousAxeViolations(document.body)).toEqual([]);
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await user.click(screen.getByRole("button", { name: "Fechar o mês de outubro de 2026" }));
     const dialog = await screen.findByRole("dialog", { name: "Fechar o mês de outubro de 2026" });
     const date = within(dialog).getByLabelText("Data da assinatura");
@@ -75,6 +74,13 @@ describe("EmployeeTimeSheetPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
     await waitFor(() => expect(closes).toEqual([{ month: "2026-10", signed_on: "2026-11-03" }]));
     expect(notify.success).toHaveBeenCalledWith("Mês fechado.");
+  });
+
+  it("has no serious accessibility violations on an ended open month", async () => {
+    serveSheet(october, NOVEMBER);
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    await screen.findByRole("table", { name: "Ponto de outubro de 2026" });
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
   it("refuses closing twice with the API's message and offers to close the dialog", async () => {

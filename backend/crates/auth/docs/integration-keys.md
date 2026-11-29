@@ -25,6 +25,7 @@ Rules for a key's permissions:
 - A key can never carry `integration_key:*` permissions, so a program can't manage keys.
 - A key can never carry `partner_payment_account:create`, `:update`, or `:delete`, so a program can't change where the company sends a partner's money; `partner_payment_account:read` is allowed. A `register` or an `update` of the permissions with one of them is `invalid` on `permissions` ("Uma chave de integração não pode cadastrar, alterar nem remover contas para pagamento dos parceiros."), for the owner too. The rule is checked when permissions are given, not when a stored key is read: a key that already had one keeps it, and changing that key's permissions requires leaving it out.
 - A key can never carry a permission of `OWNER_GRANTED_PERMISSIONS` (`shared_account:use`, ADR 0025 D1.2): `invalid` on `permissions`, "Chaves de integração não usam conta de outra companhia.", checked like the rule above.
+- A key can never carry a permission starting with a prefix of `KEY_FORBIDDEN_PERMISSION_PREFIXES` (`camera:`, `camera_recording:`; ADR 0033 D8.1, #85 B11): `invalid` on `permissions`, "Chaves de integração não acessam câmeras nem gravações." (provisional text, pending the user's approval), checked like the rule above: on `register` and on an `update` of the permissions; a stored key is read back unchanged.
 - A `Restricted` member can only create or update a key whose permissions are all among their own. The owner has no such limit.
 - Owner-only operations can't be given to a key, because they aren't permissions.
 

@@ -80,6 +80,7 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::EmployeePayment => "Pagamento a funcionário",
         TitleOriginKind::IntercompanyReceivable => "Acerto entre companhias (a receber)",
         TitleOriginKind::IntercompanyPayable => "Acerto entre companhias (a pagar)",
+        TitleOriginKind::ServiceStatement => "Medição de contrato de serviço",
     }
 }
 
@@ -317,7 +318,8 @@ mod tests {
                 "Imposto retido no mês",
                 "Pagamento a funcionário",
                 "Acerto entre companhias (a receber)",
-                "Acerto entre companhias (a pagar)"
+                "Acerto entre companhias (a pagar)",
+                "Medição de contrato de serviço"
             ]
         );
     }

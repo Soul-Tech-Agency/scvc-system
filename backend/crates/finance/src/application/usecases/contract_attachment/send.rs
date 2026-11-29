@@ -9,6 +9,10 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::get_file::{AttachmentView, attachment_view};
+use super::parent::{
+    AttachmentParent, ParentAttachmentAdded, SendAttachmentRequest, SendAttachmentUseCase,
+    ensure_room,
+};
 use super::preview::preview;
 use super::{Meter, attachment_state, system_name};
 use crate::application::repositories::traits::contract_attachment_repository::{
@@ -17,7 +21,7 @@ use crate::application::repositories::traits::contract_attachment_repository::{
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::{
-    ContractAttachmentUpload, LIMIT, POLICY, limit_reached,
+    ContractAttachment, ContractAttachmentUpload, POLICY,
 };
 
 const SNIFF_BYTES: usize = 64;
@@ -194,6 +198,76 @@ pub(crate) async fn sniff(body: ByteStream) -> Result<(MediaType, ByteStream), U
     Ok((media, single(head.freeze()).chain(body).boxed()))
 }
 
+struct ContractParent<'a> {
+    contract: &'a Contract,
+    attachments: &'a Arc<dyn ContractAttachmentRepository>,
+}
+
+#[async_trait]
+impl AttachmentParent for ContractParent<'_> {
+    type Attachment = ContractAttachment;
+
+    fn id(&self) -> Uuid {
+        self.contract.id()
+    }
+
+    fn not_found(&self) -> UseCaseError {
+        UseCaseError::NotFound("contract")
+    }
+
+    fn probe(&self) -> Arc<dyn SavedProbe> {
+        Arc::new(ContractProbe(self.attachments.clone()))
+    }
+
+    fn is_removed(attachment: &ContractAttachment) -> bool {
+        attachment.is_removed()
+    }
+
+    fn attachment(&self, file: ContractAttachment) -> ContractAttachment {
+        file
+    }
+
+    async fn attachments(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<ContractAttachment>, RepositoryError> {
+        self.attachments
+            .of_contracts(company_id, &[self.contract.id()])
+            .await
+    }
+
+    fn created(
+        &self,
+        actor: &Actor,
+        all: &[ContractAttachment],
+        attachment: &ContractAttachment,
+    ) -> ActionPerformed {
+        let file_name = system_name(self.contract, all, attachment);
+        ActionPerformed::new(
+            actor,
+            "finance.contract_attachment.create",
+            "contract_attachment",
+            attachment.id(),
+        )
+        .after(attachment_state(attachment, &file_name))
+        .personal_fields(["/original_name"])
+        .subject_ids([self.contract.partner_id()])
+    }
+
+    async fn add(
+        &self,
+        attachment: &ContractAttachment,
+        action: ActionPerformed,
+    ) -> Result<ParentAttachmentAdded<ContractAttachment>, RepositoryError> {
+        Ok(match self.attachments.add(attachment, action).await? {
+            AttachmentAdded::Added => ParentAttachmentAdded::Added,
+            AttachmentAdded::Existing(existing) => ParentAttachmentAdded::Existing(existing),
+            AttachmentAdded::LimitReached => ParentAttachmentAdded::LimitReached,
+            AttachmentAdded::ContractGone => ParentAttachmentAdded::ParentGone,
+        })
+    }
+}
+
 impl SendContractAttachmentUseCase {
     pub fn new(
         repositories: Repositories,
@@ -207,15 +281,11 @@ impl SendContractAttachmentUseCase {
         }
     }
 
-    async fn kept(&self, company_id: Uuid, contract_id: Uuid) -> Result<usize, UseCaseError> {
-        Ok(self
-            .repositories
-            .contract_attachments
-            .of_contracts(company_id, &[contract_id])
-            .await?
-            .iter()
-            .filter(|attachment| !attachment.is_removed())
-            .count())
+    fn parent<'a>(&'a self, contract: &'a Contract) -> ContractParent<'a> {
+        ContractParent {
+            contract,
+            attachments: &self.repositories.contract_attachments,
+        }
     }
 
     pub async fn authorize(
@@ -231,22 +301,11 @@ impl SendContractAttachmentUseCase {
             .find(actor.company_id(), contract_id)
             .await?
             .ok_or(UseCaseError::NotFound("contract"))?;
-        if self.kept(actor.company_id(), contract.id()).await? >= LIMIT {
-            return Err(limit_reached().into());
-        }
+        ensure_room(&self.parent(&contract), actor.company_id()).await?;
         Ok(SendPermit {
             contract,
             uploaded_by,
         })
-    }
-
-    async fn store(
-        &self,
-        upload: &ContractAttachmentUpload,
-        meter: &Meter,
-        body: ByteStream,
-    ) -> Result<(), UseCaseError> {
-        store_upload(&*self.file_storage, upload, meter, body).await
     }
 
     pub async fn handle(
@@ -258,95 +317,28 @@ impl SendContractAttachmentUseCase {
             contract,
             uploaded_by,
         } = request.permit;
-        let (media, body) = sniff(request.body).await?;
-        let upload =
-            ContractAttachmentUpload::new(actor.company_id(), contract.id(), media, uploaded_by)?;
-
-        let unsaved = Unsaved::new(
-            self.file_storage.clone(),
-            Arc::new(ContractProbe(
-                self.repositories.contract_attachments.clone(),
-            )),
-            contract.id(),
-            &upload,
-        );
-        let meter = Meter::new(media);
-        if let Err(error) = self.store(&upload, &meter, body).await {
-            unsaved.discard().await;
-            return Err(error);
-        }
-        let (size_bytes, sha256) = meter.finish();
-        let original_name = request
-            .original_name
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let attachment = match upload.stored(size_bytes, sha256) {
-            Ok(attachment) => attachment.named(original_name),
-            Err(error) => {
-                unsaved.discard().await;
-                return Err(error.into());
-            }
-        };
-        let mut all = match self
-            .repositories
-            .contract_attachments
-            .of_contracts(actor.company_id(), &[contract.id()])
-            .await
-        {
-            Ok(all) => all,
-            Err(error) => {
-                unsaved.discard().await;
-                return Err(error.into());
-            }
-        };
-        all.push(attachment.clone());
-        let file_name = system_name(&contract, &all, &attachment);
-        let action = ActionPerformed::new(
-            actor,
-            "finance.contract_attachment.create",
-            "contract_attachment",
-            attachment.id(),
-        )
-        .after(attachment_state(&attachment, &file_name))
-        .personal_fields(["/original_name"])
-        .subject_ids([contract.partner_id()]);
-        let (saved, created) = match self
-            .repositories
-            .contract_attachments
-            .add(&attachment, action)
-            .await
-        {
-            Ok(AttachmentAdded::Added) => {
-                unsaved.saved();
-                (attachment, true)
-            }
-            Ok(AttachmentAdded::Existing(existing)) => {
-                unsaved.discard().await;
-                (existing, false)
-            }
-            Ok(AttachmentAdded::LimitReached) => {
-                unsaved.discard().await;
-                return Err(limit_reached().into());
-            }
-            Ok(AttachmentAdded::ContractGone) => {
-                unsaved.discard().await;
-                return Err(UseCaseError::NotFound("contract"));
-            }
-            Err(error) => {
-                unsaved.discard().await;
-                return Err(error.into());
-            }
-        };
-
+        let sent = SendAttachmentUseCase::new(self.file_storage.clone())
+            .handle(
+                actor,
+                SendAttachmentRequest {
+                    parent: &self.parent(&contract),
+                    uploaded_by,
+                    body: request.body,
+                    original_name: Some(request.original_name),
+                },
+            )
+            .await?;
         let data = attachment_view(
             &self.repositories,
             &self.ports,
             actor.company_id(),
             &contract,
-            saved,
+            sent.data,
         )
         .await?;
-        Ok(SendContractAttachmentResponse { data, created })
+        Ok(SendContractAttachmentResponse {
+            data,
+            created: sent.created,
+        })
     }
 }

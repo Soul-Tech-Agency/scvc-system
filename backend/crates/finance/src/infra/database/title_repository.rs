@@ -412,6 +412,10 @@ impl TitleRepository for PgTitleRepository {
                 TitleOriginKind::InputPurchase,
                 "SELECT id, status FROM finance.input_purchases WHERE company_id = $1 AND id = ANY($2)",
             ),
+            (
+                TitleOriginKind::ServiceStatement,
+                "SELECT id, status FROM finance.service_statements WHERE company_id = $1 AND id = ANY($2)",
+            ),
         ] {
             let ids = ids_of(kind);
             if ids.is_empty() {

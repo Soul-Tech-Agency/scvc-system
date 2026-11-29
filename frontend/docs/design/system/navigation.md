@@ -60,7 +60,7 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 
 | Group | Label | Route | Icon | Visible when | Kinds |
 |---|---|---|---|---|---|
-| Comercial | Contratos | `/comercial/contratos` | `FileSignature` | `contract:read` | both (a farm: sale contracts only, `screens/finance/contracts.md`) |
+| Comercial | Contratos | `/comercial/contratos` (opens the first of the tabs "Compra e venda" and "Prestação de serviço" that the member may read; see "The entry Contratos" below) | `FileSignature` | any of `contract:read`, `service_contract:read` | both (a farm: sale contracts only, `screens/finance/contracts.md`; the service tab is `grain_merchant` only) |
 | Comercial | Contratos de sócios | `/comercial/contratos-de-socios` | `FileUser` | `partner_contract:read` | `grain_merchant` only (`screens/finance/partner-contracts.md`) |
 | Comercial | Lousa | `/comercial/lousa` | `TrendingUp` | `board_price:read` | `grain_merchant` only |
 | Comercial | Compras | `/comercial/compras` (opens the first of the tabs "Grão (produtores)" and "Pedidos de compra" that the member may read, as Códigos da balança does; see "The entry Compras" below) | `ShoppingCart` | any of `purchase:read`, `purchase_request:read` | both (a farm: purchase requests only, see "The entry Compras") |
@@ -101,6 +101,15 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 | Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos" and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
 
 **The order inside Comercial** is: Contratos, Contratos de sócios, Lousa, Capacidade de recebimento, Compras, Vendas, Retiradas, Posição da safra, Padrões de classificação. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Resumo por categoria, Relatório de gastos, Configurações.
+
+**The entry Contratos has two tabs on a cerealista** (backlog #84, `screens/finance/service-contracts.md`; designed 2026-11-24, **provisional until the user approves**, Q157). The Comercial entry "Contratos" holds two lists as two tabs, with no new group, drawn with `SectionNav` under the `PageHeader` of each page (the same pattern as Compras, below; `Tabs` is for panels of one page, 5.1):
+
+| Tab | Route | Shown to |
+|---|---|---|
+| **Compra e venda** (first) | `/comercial/contratos` (with `/novo`, `/{id}`, `/{id}/editar`) | owner or `contract:read`; both kinds |
+| **Prestação de serviço** | `/comercial/contratos/servico` (with `/novo`, `/{id}`, `/{id}/editar`, `/{id}/sugerir-tickets`, `/{id}/medicoes/nova`, `/{id}/medicoes/{medicao}`) | owner or `service_contract:read`; `grain_merchant` only |
+
+The bar is drawn only when the member may read both; a farm never has it (the service routes by address show `NotAvailableState` without an API call), and a member who reads only one list sees that page with no bar, the entry opening it. The static segment `servico` comes before `{id}` in the router; an id is a UUID, so the two never meet. The entry is active for `/comercial/contratos` and every route below it (a segment match: `/comercial/contratos-de-socios` is its own entry). The pages keep their own `h1`: "Contratos" and "Contratos de prestação de serviço".
 
 **The entry Compras is one screen with two tabs** (`screens/finance/purchases.md` and `screens/procurement/purchase-requests.md`; decided by the user, Q143). The Comercial entry "Compras" holds two lists as two tabs, with no new group. The tabs are links to sibling routes drawn with `SectionNav` (not `Tabs`: 5.1), under the `PageHeader` of each page:
 

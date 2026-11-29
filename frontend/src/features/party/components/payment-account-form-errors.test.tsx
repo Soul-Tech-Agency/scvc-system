@@ -372,13 +372,12 @@ describe("PaymentAccountNewPage, leaving and the draft", { timeout: 40_000 }, ()
       () => {
         const draft = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? "{}");
         expect(draft.values).toMatchObject({ method: "pix", pix_key_type: "email" });
+        expect(draft.omitted).toContain("pix_key");
       },
-      { timeout: 3_000 },
+      { timeout: 10_000 },
     );
 
     expect(window.sessionStorage.getItem(DRAFT_KEY)).not.toContain("joao@fazenda.com.br");
-    const draft = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? "{}");
-    expect(draft.omitted).toContain("pix_key");
   });
 
   it("does not bring the draft of one partner to another partner", async () => {

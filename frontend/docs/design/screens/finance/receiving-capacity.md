@@ -156,6 +156,7 @@ The page is a vertical stack of independent blocks, each a `section` with its ow
 | 3 | A conta | the table of the calculation, with its parts | `accounts`, `cash`, `receivable_titles`, `contracts_to_deliver`, `receivable`, `producer_payables`, `third_party`, `capacity` | always |
 | 4 | Prazos de pagamento | the dates and the folga (slice 2) | `terms` | always (the text of "not set" when `terms` is `null`) |
 | 5 | Quem é da casa | the sócios, whose grain is not third parties' | `shareholders` | always |
+| 5a | Grão de clientes de serviço (não conta) | the service clients' grain left out of the third-party figure, per product and client | `service_clients` | when `service_clients` is not empty |
 | (later) | new blocks | e.g. the freights and supplies still to pay, the taxes withheld, the silos' free space; each with its own heading and its own source | | |
 | last | O que esta conta não considera | a `Collapsible`, closed | none (static text) | always |
 
@@ -210,6 +211,7 @@ A `Table` with the hidden caption "Cálculo da capacidade de recebimento", two c
 - **"A pagar a produtores" shows its two parts** (the module answers both), so a purchase without a price, which counts at today's lousa, is seen as such and not mistaken for a conta already registered. Both parts are always written, "R$ 0,00" included.
 - **Money appears once** (the module's rule, shown to the person in one sentence under the table): "Cada real aparece uma vez: no contrato de venda até a entrega, na conta a receber até o pagamento, depois no caixa. O grão de um produtor é dele até a compra; depois, conta a pagar; depois, sai do caixa."
 - **The grain of third parties counts every harvest and also grain without a harvest**, at the one lousa of the product (AC-9); the label under the third-party rows says "De todas as safras e sem safra." Deliveries posted since "Stock by the final weight" count at their final weight, as in the sheet; those posted before count at their net weight until reverted and reposted (AC-17): the line "As entregas lançadas antes da regra do peso final contam pelo peso líquido até serem desfeitas e lançadas de novo." appears in the collapsible "O que esta conta não considera", not here, because it is a difference of origin and not a figure.
+- **Grain of service clients is left out** (#84 Q-3 and Q-3.1, AC-6a of `service-contracts.md`, AC-18 of `receiving-capacity-panel.md`): the balance of a client who has an open service contract of that product is not in "Grão de terceiros", because it is service grain and not grain the company can buy. It is listed in its own block (5a, below), not by a note. Closing or removing the contract counts the grain again; reopening leaves it out again, with no stored value.
 - **A product whose lousa is missing** (AC-8; the module's answer: its `third_party` entry keeps the `quantity` and has `board_price_id`, `price_per_sack`, and `value` `null`, and it has no `per_product` entry): the row shows the quantity and "sem lousa" in place of the price and the value; the total of "Grão de terceiros" reads "—" with the hidden text "não calculado". `capacity`, `per_product`, and `no_cash` are `null`, and so are `pending_purchases_value` and `producer_payables` when that product has a purchase without a price: those two read "—" the same way, and "Contas a pagar de compras" is still written. What the module always answers stays on the page: the caixa and each account, "A receber" and its two parts, "Contas a pagar de compras", the sócios, the other products' rows, and the terms (so the risk `Alert` can show even when the capacity cannot be computed).
 - **Links** (only to those who may read the target; the person at the scale usually has none): "Caixa" and each account to `/financeiro/contas` (`account:read`); "Vendas a receber" to `/financeiro/contas-a-receber` (`title:read`); "Contratos de venda a entregar" to `/comercial/contratos?tipo=sale&situacao=open` (`contract:read`); "A pagar a produtores" to `/financeiro/contas-a-pagar` (`title:read`); each third-party row to `/estoque/saldos?produto={product_id}` (`stock_balance:read`); the lousa to `/comercial/lousa` (`board_price:read`).
 
@@ -240,6 +242,22 @@ O grão deles e o da companhia não contam como de terceiros.   Mudar os sócios
 - **No sócio** (`shareholders` is empty, which is every company's state until the owner fills it): an `Alert` `info`, `role="status"`: title "Nenhum sócio informado", text "Todo o grão guardado para outras pessoas conta como de terceiros. Se há sócios que guardam grão aqui, informe quem são para o grão deles não entrar na conta como dívida.", and the owner's button "Informar os sócios". This is the first thing a company sees after the release, and it explains an alarm that comes only from sócios counted as third parties (AC-2).
 - A sócio whose partner no longer exists (`partner_name` is `null`) reads "Parceiro removido" in `text-muted-foreground`. (Opening this page needs `receiving_capacity:read`, which always lets the API fill the names, so a `null` here always means a removed partner.)
 
+## 5a. Grão de clientes de serviço (não conta)
+
+```
+Grão de clientes de serviço (não conta)
+Grão de clientes com contrato de serviço aberto. Não entra em "Grão de terceiros".
+  Soja    Porto Cereais        1.200,00 sc
+  Soja    Granosul               300,00 sc
+  Milho   Porto Cereais          800,00 sc
+```
+
+- Provisional label (needs the user's approval): h2 "Grão de clientes de serviço (não conta)"; the one-line description above is provisional too.
+- Source `service_clients` [{`partner_id`, `partner_name`, `product_id`, `product_name`, `quantity` (grams)}] (ADR 0034 Delta 8 D14). One row per client and product, **sorted by product, then client** (the API's order), like the sócios block. Columns: product, client (`partner_name`; `null` reads "Parceiro removido" in `text-muted-foreground`), `Quantity` in "sc" right-aligned `tabular-nums` (kilos in the `title`). A small `Table` with the hidden caption "Grão de clientes de serviço, que não entra na conta"; on phones each row is two lines (product and quantity; client under it).
+- Client name links to `/parceiros/{partner_id}` with `partner:read`; the quantity to `/estoque/saldos?produto={product_id}` with `stock_balance:read`.
+- **Empty** (`service_clients` is empty): the block is **not drawn**, since most companies have no service client; no placeholder. It never changes the figure or the alarm.
+- Sits in the right column after "Quem é da casa" (below 1024 px, in the same order). It replaces the former note under the third-party rows.
+
 ## 6. O que esta conta não considera
 
 A `Collapsible` (closed), trigger "O que esta conta não considera" (`ChevronDown`), with a short list:
@@ -260,7 +278,7 @@ The list is also the place where later blocks take an item out when they start t
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | on a farm: `NotAvailableState`, no call. On a cerealista, reads the capacity | `GET /finance/reports/receiving-capacity` (`finance_receiving_capacity_get`): `accounts` (`account_id`, `account_name`, `balance`), `cash`, `receivable_titles`, `contracts_to_deliver`, `receivable`, `producer_payable_titles`, `pending_purchases_value`, `producer_payables`, `shareholders` (`partner_id`, `partner_name`), `third_party` (`product_id`, `product_name`, `quantity`, and `board_price_id`, `price_per_sack`, `value`, which are `null` without a lousa), `capacity`, `per_product` (`product_id`, `product_name`, `price_per_sack`, `quantity`), `no_cash`, `missing_board_prices` (`product_id`, `product_name`), `terms`; money in cents, quantities in grams; `capacity`, `per_product`, and `no_cash` are `null` while a lousa is missing; owner or `receiving_capacity:read` |
+| Open the page | on a farm: `NotAvailableState`, no call. On a cerealista, reads the capacity | `GET /finance/reports/receiving-capacity` (`finance_receiving_capacity_get`): `accounts` (`account_id`, `account_name`, `balance`), `cash`, `receivable_titles`, `contracts_to_deliver`, `receivable`, `producer_payable_titles`, `pending_purchases_value`, `producer_payables`, `shareholders` (`partner_id`, `partner_name`), `service_clients` (`partner_id`, `partner_name`, `product_id`, `product_name`, `quantity` in grams), `third_party` (`product_id`, `product_name`, `quantity`, and `board_price_id`, `price_per_sack`, `value`, which are `null` without a lousa), `capacity`, `per_product` (`product_id`, `product_name`, `price_per_sack`, `quantity`), `no_cash`, `missing_board_prices` (`product_id`, `product_name`), `terms`; money in cents, quantities in grams; `capacity`, `per_product`, and `no_cash` are `null` while a lousa is missing; owner or `receiving_capacity:read` |
 | Atualizar | reads the capacity again; the button shows `Spinner` and "Atualizando…" and the old figures stay at `opacity-60` | the same call |
 | Refresh by itself | while the tab is visible the page reads the capacity again every 60 seconds and when the window regains focus; it stops while the tab is hidden. A figure that is a minute old is never presented as current without its time | the same call |
 | Lançar lousa (missing lousa) | goes to the lousa page | none; navigates to `/comercial/lousa` |
@@ -325,6 +343,7 @@ From `docs/product/features/receiving-capacity-panel.md`:
 | AC-15 (a farm does not see the panel) | the menu rule (not shown) and `NotAvailableState` for a direct link |
 | AC-16 (opening writes nothing) | the page has no write call |
 | AC-17 (deliveries posted before the final-weight release count at the net weight) | the item in "O que esta conta não considera" |
+| AC-18 (service clients' grain left out, listed) | block 5a; with `service-contracts.md` AC-6a |
 
 ## Open points
 

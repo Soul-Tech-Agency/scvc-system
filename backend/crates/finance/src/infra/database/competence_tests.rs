@@ -333,7 +333,9 @@ async fn a_fiscal_invoice_of_october_moves_a_september_purchase_in_the_same_tran
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_paid_september_holds_the_move_as_pending_and_moves_nothing(pool: PgPool) {
+async fn a_live_link_that_would_empty_a_paid_september_holds_it_as_emptying_settled_month(
+    pool: PgPool,
+) {
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-28").await;
     case.settle_month("2026-09-01", FUNRURAL).await;
@@ -343,9 +345,29 @@ async fn a_paid_september_holds_the_move_as_pending_and_moves_nothing(pool: PgPo
     let stored = case.stored(&purchase).await;
     assert_eq!(stored.competence().month(), month("2026-09-01"));
     let pending = stored.competence().pending().unwrap();
+    assert_eq!(
+        (pending.month(), pending.reason().as_str()),
+        (month("2026-10-01"), "emptying_settled_month")
+    );
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_paid_september_holds_the_move_as_pending_and_moves_nothing(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-05").await;
+    let purchase = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", 2 * FUNRURAL).await;
+
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    let pending = stored.competence().pending().unwrap();
     assert_eq!(pending.month(), month("2026-10-01"));
     assert_eq!(pending.reason().as_str(), "held_leaving_settled");
-    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-09-01").await, 2 * FUNRURAL);
     assert_eq!(case.amount("2026-10-01").await, 0);
 }
 
@@ -1196,6 +1218,99 @@ async fn the_l1_query_lists_only_the_months_whose_payable_differs_from_max_of_wi
             ),
         ]
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_service_contract_waiver_and_a_funrural_competence_move_do_not_interfere(pool: PgPool) {
+    use crate::application::usecases::movement::apply::{
+        ApplyMovementRequest, ApplyMovementUseCase,
+    };
+    use crate::application::usecases::service_contract::fixtures::{request, ticket};
+    use crate::application::usecases::service_contract::link_register::{
+        RegisterServiceTicketLinksRequest, RegisterServiceTicketLinksUseCase,
+    };
+    use crate::application::usecases::service_contract::register::RegisterServiceContractUseCase;
+
+    let case = Case::new(&pool).await;
+    let kit = &case.docs.kit;
+    let mut waiving = request(kit);
+    waiving.waives_withdrawal_fee = true;
+    waiving.waives_withdrawal_fee_until = Some(date("2026-12-20"));
+    let contract =
+        RegisterServiceContractUseCase::new(case.docs.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), waiving)
+            .await
+            .unwrap()
+            .data
+            .contract;
+    let linked = ticket(kit);
+    RegisterServiceTicketLinksUseCase::new(case.docs.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RegisterServiceTicketLinksRequest {
+                service_contract_id: contract.id(),
+                ticket_ids: vec![linked.id],
+            },
+        )
+        .await
+        .unwrap();
+    let purchase = case.purchase("2026-09-28").await;
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+
+    let exit = shared_kernel::events::MovementRegistered {
+        movement_id: Uuid::now_v7(),
+        company_id: case.docs.company_id(),
+        product_id: kit.soybean.id,
+        category: "grain".to_string(),
+        kind: shared_kernel::value_objects::MovementKind::Exit,
+        transfer_purpose: None,
+        counterparty_id: None,
+        source_ticket_id: None,
+        input_purchase_id: None,
+        purchase_id: None,
+        reverses_id: None,
+        occurred_at: "2026-12-15T15:00:00Z".parse().unwrap(),
+        changes: vec![shared_kernel::events::BalanceChange {
+            company_id: case.docs.company_id(),
+            product_id: kit.soybean.id,
+            owner_id: Some(kit.producer),
+            harvest_id: Some(kit.harvest.id),
+            delta: -60_000_000,
+        }],
+    };
+    ApplyMovementUseCase::new(case.docs.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.system(),
+            ApplyMovementRequest {
+                movement: exit,
+                inbox: inbox("finance.MovementRegistered"),
+            },
+        )
+        .await
+        .unwrap();
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let waived_by: Option<Uuid> = sqlx::query_scalar(
+        "SELECT waived_by_service_contract_id FROM finance.withdrawals WHERE company_id = $1",
+    )
+    .bind(case.docs.company_id())
+    .fetch_one(case.pool())
+    .await
+    .unwrap();
+    assert_eq!(waived_by, Some(contract.id()));
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-10-01"));
+    assert_eq!(stored.competence().source().as_str(), "fiscal_invoice");
+    assert!(case.month("2026-09-01").await.is_none());
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+    let titles: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.titles WHERE company_id = $1 AND origin = 'withdrawal'",
+    )
+    .bind(case.docs.company_id())
+    .fetch_one(case.pool())
+    .await
+    .unwrap();
+    assert_eq!(titles, 0);
 }
 
 #[path = "qa_competence_tests.rs"]

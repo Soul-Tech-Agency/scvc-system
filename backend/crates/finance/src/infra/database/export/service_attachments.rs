@@ -1,0 +1,216 @@
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, Utc};
+use shared_kernel::RepositoryError;
+use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::enterprise::entities::contract_attachment::{
+    ContractAttachment, ContractAttachmentRecord, Removal, position_of,
+};
+use crate::enterprise::value_objects::contract_attachment_kind::ContractAttachmentKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::infra::database::corrupt;
+
+const CSV: &str = "financeiro/anexos_dos_contratos_de_servico.csv";
+const FOLDER: &str = "financeiro/contratos-assinados/servico";
+
+#[derive(sqlx::FromRow)]
+struct AttachmentRow {
+    id: Uuid,
+    company_id: Uuid,
+    contract_id: Uuid,
+    kind: String,
+    content_type: String,
+    size_bytes: i64,
+    sha256: String,
+    uploaded_by: Uuid,
+    uploaded_at: DateTime<Utc>,
+    removed_by: Option<Uuid>,
+    removed_at: Option<DateTime<Utc>>,
+    original_name: Option<String>,
+    contract_number: Option<String>,
+    contract_removed: bool,
+}
+
+pub struct ExportedServiceAttachment {
+    attachment: ContractAttachment,
+    contract_number: Option<String>,
+    path: Option<String>,
+}
+
+fn attachment_label(kind: ContractAttachmentKind) -> &'static str {
+    match kind {
+        ContractAttachmentKind::Document => "PDF",
+        ContractAttachmentKind::Photo => "Foto",
+    }
+}
+
+pub async fn attachments(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Vec<ExportedServiceAttachment>, RepositoryError> {
+    let rows: Vec<AttachmentRow> = sqlx::query_as(
+        "SELECT a.id, a.company_id, a.service_contract_id AS contract_id, a.kind, a.content_type, a.size_bytes,
+                a.sha256, a.uploaded_by, a.uploaded_at, a.removed_by, a.removed_at, a.original_name,
+                c.number AS contract_number, c.deleted_at IS NOT NULL AS contract_removed
+         FROM finance.service_contract_attachments a
+         JOIN finance.service_contracts c ON c.id = a.service_contract_id
+         WHERE a.company_id = $1 AND c.company_id = $1
+         ORDER BY a.uploaded_at, a.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut exported = Vec::with_capacity(rows.len());
+    let mut kept = Vec::new();
+    for row in rows {
+        let attachment = ContractAttachment::restore(ContractAttachmentRecord {
+            id: row.id,
+            company_id: row.company_id,
+            contract_id: row.contract_id,
+            kind: row.kind.parse().map_err(corrupt)?,
+            content_type: row.content_type,
+            size_bytes: row.size_bytes,
+            sha256: row.sha256,
+            uploaded_by: row.uploaded_by,
+            uploaded_at: row.uploaded_at,
+            removal: row
+                .removed_by
+                .zip(row.removed_at)
+                .map(|(removed_by, removed_at)| Removal {
+                    removed_by,
+                    removed_at,
+                }),
+            original_name: row.original_name,
+        })
+        .map_err(corrupt)?;
+        if !attachment.is_removed() && !row.contract_removed {
+            kept.push(exported.len());
+        }
+        exported.push(ExportedServiceAttachment {
+            attachment,
+            contract_number: row.contract_number,
+            path: None,
+        });
+    }
+    let paths = paths(&exported, &kept);
+    for (index, path) in kept.into_iter().zip(paths) {
+        exported[index].path = Some(path);
+    }
+    Ok(exported)
+}
+
+fn paths(exported: &[ExportedServiceAttachment], kept: &[usize]) -> Vec<String> {
+    let mut of_contract: HashMap<Uuid, Vec<ContractAttachment>> = HashMap::new();
+    for item in exported {
+        of_contract
+            .entry(item.attachment.contract_id())
+            .or_default()
+            .push(item.attachment.clone());
+    }
+    let named: Vec<(String, &ExportedServiceAttachment)> = kept
+        .iter()
+        .map(|index| {
+            let item = &exported[*index];
+            let number = item
+                .contract_number
+                .as_deref()
+                .and_then(|number| ContractNumber::new(number).ok());
+            let siblings = of_contract
+                .get(&item.attachment.contract_id())
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let name = item
+                .attachment
+                .file_name(number.as_ref(), position_of(siblings, item.attachment.id()));
+            (format!("{FOLDER}/{name}"), item)
+        })
+        .collect();
+    let mut owners: HashMap<String, HashSet<Uuid>> = HashMap::new();
+    for (path, item) in &named {
+        owners
+            .entry(path.to_lowercase())
+            .or_default()
+            .insert(item.attachment.contract_id());
+    }
+    named
+        .into_iter()
+        .map(|(path, item)| {
+            if owners
+                .get(&path.to_lowercase())
+                .is_some_and(|ids| ids.len() > 1)
+            {
+                let (stem, extension) = path.rsplit_once('.').unwrap_or((path.as_str(), ""));
+                format!("{stem}-{}.{extension}", item.attachment.contract_id())
+            } else {
+                path
+            }
+        })
+        .collect()
+}
+
+pub fn csv(exported: &[ExportedServiceAttachment]) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do contrato de serviço",
+        "Número do contrato",
+        "Caminho no arquivo",
+        "Tipo",
+        "Formato",
+        "Tamanho em bytes",
+        "SHA-256",
+        "Enviado por",
+        "Enviado em",
+        "Removido por",
+        "Removido em",
+        "Nome original",
+    ]);
+    for item in exported {
+        let attachment = &item.attachment;
+        let removal = attachment.removal();
+        csv.row([
+            CsvField::uuid(attachment.id()),
+            CsvField::uuid(attachment.contract_id()),
+            item.contract_number
+                .as_deref()
+                .map(CsvField::text)
+                .unwrap_or_default(),
+            item.path.as_deref().map(CsvField::text).unwrap_or_default(),
+            CsvField::text(attachment_label(attachment.kind())),
+            CsvField::text(attachment.content_type()),
+            CsvField::integer(attachment.size_bytes()),
+            CsvField::text(attachment.sha256()),
+            CsvField::uuid(attachment.uploaded_by()),
+            CsvField::date_time(attachment.uploaded_at()),
+            removal
+                .map(|removal| CsvField::uuid(removal.removed_by))
+                .unwrap_or_default(),
+            removal
+                .map(|removal| CsvField::date_time(removal.removed_at))
+                .unwrap_or_default(),
+            attachment
+                .original_name()
+                .map(|name| CsvField::text(name.as_str()))
+                .unwrap_or_default(),
+        ]);
+    }
+    csv.finish(CSV).map_err(corrupt)
+}
+
+/// The stored files: `(path, key)` for every attachment kept.
+pub fn files(exported: &[ExportedServiceAttachment]) -> Vec<(String, String)> {
+    exported
+        .iter()
+        .filter_map(|item| {
+            item.path
+                .as_deref()
+                .map(|path| (path.to_string(), item.attachment.key()))
+        })
+        .collect()
+}
+
+pub fn has_files(exported: &[ExportedServiceAttachment]) -> bool {
+    exported.iter().any(|item| item.path.is_some())
+}

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Build context: backend/   (docker build -f Dockerfile --target api|mcp backend)
-FROM rust:1.99-bookworm AS builder
+FROM rust:1.99.1-bookworm AS builder
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

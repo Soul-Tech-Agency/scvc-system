@@ -2,27 +2,30 @@
 //!
 //! `deploy/docker-compose.yml` lists the `api` service's environment explicitly, so a variable
 //! missing there never reaches the container, whatever the operator sets in EasyPanel. These tests
-//! take the names from the source of `config.rs` (its non-test part: every upper-case string
+//! take the names from the source of `config.rs` and `config/media.rs` (their non-test part: every upper-case string
 //! literal is a variable name) plus the ones `main.rs` reads outside it, and check each against
 //! the compose file and the variables table of `backend/app/CLAUDE.md`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const CONFIG_SOURCE: &str = include_str!("config.rs");
+const CONFIG_SOURCES: [&str; 2] = [include_str!("config.rs"), include_str!("config/media.rs")];
 
 /// Read in `main.rs`, not through `config.rs`: `EnvFilter::try_from_default_env` reads it.
 const READ_OUTSIDE_CONFIG: [&str; 1] = ["RUST_LOG"];
 
 fn variables_read_by_the_api() -> BTreeSet<String> {
-    let production = CONFIG_SOURCE
-        .split("#[cfg(test)]")
-        .next()
-        .unwrap_or_default();
-    let mut names: BTreeSet<String> = production
-        .split('"')
-        .skip(1)
-        .step_by(2)
+    let mut names: BTreeSet<String> = CONFIG_SOURCES
+        .iter()
+        .flat_map(|source| {
+            source
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap_or_default()
+                .split('"')
+                .skip(1)
+                .step_by(2)
+        })
         .filter(|literal| is_variable_name(literal))
         .map(str::to_string)
         .collect();
@@ -85,6 +88,7 @@ fn the_api_reads_the_variables_this_test_expects() {
         "APP_ENV",
         "SCALE_APP_DOWNLOAD_BASE_URL",
         "S3_ENDPOINT",
+        "MEDIA_AUTH_SECRET",
         "RUST_LOG",
     ] {
         assert!(

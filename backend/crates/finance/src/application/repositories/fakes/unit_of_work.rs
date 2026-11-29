@@ -1,12 +1,16 @@
 use async_trait::async_trait;
 use chrono::Utc;
 use shared_kernel::RepositoryError;
-use shared_kernel::events::EventEnvelope;
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
 
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::registered_salaries;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
+use super::service_contract_repository::highest_service_sequence;
 use super::{FakeFinance, State};
+use crate::application::repositories::traits::service_contract_repository::{
+    CONTRACT_VERSION, LINKS_CHANGED, NUMBER_KEY, NUMBER_SEQUENCE, ServiceChanges,
+};
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
@@ -309,6 +313,211 @@ fn check_intercompany(state: &State, changes: &Changes) -> Result<(), Repository
     Ok(())
 }
 
+fn service_conflict(name: &str) -> RepositoryError {
+    RepositoryError::Conflict(name.to_string())
+}
+
+fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    let service = &changes.service;
+    for change in &service.contracts {
+        let contract = change.entity();
+        if let Stored::Changed(contract) = change {
+            let current = state
+                .service_contracts
+                .iter()
+                .find(|stored| stored.id() == contract.id());
+            if current.is_none_or(|current| {
+                current.version() != contract.version() || current.is_removed()
+            }) {
+                return Err(service_conflict(CONTRACT_VERSION));
+            }
+        }
+        if !contract.is_removed()
+            && state.service_contracts.iter().any(|stored| {
+                stored.id() != contract.id()
+                    && stored.company_id() == contract.company_id()
+                    && !stored.is_removed()
+                    && stored.number().as_str().to_lowercase()
+                        == contract.number().as_str().to_lowercase()
+            })
+        {
+            return Err(service_conflict(NUMBER_KEY));
+        }
+        if service.suggested_numbers.contains(&contract.id()) {
+            let year = contract.registered_year();
+            let highest =
+                highest_service_sequence(&state.service_contracts, contract.company_id(), year);
+            if ContractNumber::following(highest, year) != *contract.number() {
+                return Err(service_conflict(NUMBER_SEQUENCE));
+            }
+        }
+        if contract.is_removed()
+            && (state
+                .service_links
+                .iter()
+                .any(|link| link.service_contract_id() == contract.id())
+                || state
+                    .service_statements
+                    .iter()
+                    .any(|statement| statement.service_contract_id() == contract.id()))
+        {
+            return Err(service_conflict("finance.service_contracts_in_use"));
+        }
+        if contract.is_removed()
+            && state.service_contract_attachments.iter().any(|attachment| {
+                attachment.contract_id() == contract.id()
+                    && !attachment.is_removed()
+                    && !service
+                        .removed_attachments
+                        .iter()
+                        .any(|removed| removed.id() == attachment.id())
+            })
+        {
+            return Err(conflict("service_contract_attachments"));
+        }
+    }
+    for touch in &service.touched {
+        let current = state
+            .service_contracts
+            .iter()
+            .find(|stored| stored.id() == touch.id && stored.company_id() == touch.company_id);
+        if current.is_none_or(|current| {
+            current.version() != touch.version
+                || current.is_removed()
+                || (touch.open_only && !current.is_open())
+        }) {
+            return Err(service_conflict(CONTRACT_VERSION));
+        }
+    }
+    for link in &service.links {
+        if state
+            .service_links
+            .iter()
+            .any(|stored| stored.ticket_id() == link.ticket_id())
+        {
+            return Err(service_conflict("service_ticket_links_ticket_key"));
+        }
+    }
+    for link in &service.unlinked {
+        if !state
+            .service_links
+            .iter()
+            .any(|stored| stored.id() == link.id() && stored.statement_id().is_none())
+        {
+            return Err(service_conflict(LINKS_CHANGED));
+        }
+    }
+    for change in &service.statements {
+        match change {
+            Stored::New(statement) => {
+                for ticket_id in statement.ticket_ids() {
+                    let free = state.service_links.iter().any(|link| {
+                        link.company_id() == statement.company_id()
+                            && link.service_contract_id() == statement.service_contract_id()
+                            && link.ticket_id() == ticket_id
+                            && link.statement_id().is_none()
+                    });
+                    if !free {
+                        return Err(service_conflict(LINKS_CHANGED));
+                    }
+                }
+            }
+            Stored::Changed(statement) => {
+                if !state
+                    .service_statements
+                    .iter()
+                    .any(|stored| stored.id() == statement.id() && stored.is_confirmed())
+                {
+                    return Err(conflict("service_statements"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<ActionPerformed>) {
+    let ServiceChanges {
+        contracts,
+        suggested_numbers: _,
+        seeded_categories,
+        touched,
+        links,
+        unlinked,
+        statements,
+        removed_attachments,
+    } = service;
+    for seeded in seeded_categories {
+        let company_id = seeded.category.company_id();
+        let first_contract = !state
+            .service_contracts
+            .iter()
+            .any(|contract| contract.company_id() == company_id);
+        let missing = !state.categories.iter().any(|category| {
+            category.company_id() == company_id
+                && !category.is_removed()
+                && category.name() == seeded.category.name()
+        });
+        if first_contract && missing {
+            state.categories.push(seeded.category);
+            actions.push(seeded.action);
+        }
+    }
+    apply_versioned!(state.service_contracts, contracts);
+    for touch in touched {
+        if let Some(slot) = state
+            .service_contracts
+            .iter_mut()
+            .find(|stored| stored.id() == touch.id)
+        {
+            *slot = slot.clone().next_version();
+        }
+    }
+    state.service_links.extend(links);
+    state
+        .service_links
+        .retain(|stored| !unlinked.iter().any(|gone| gone.id() == stored.id()));
+    for change in statements {
+        match change {
+            Stored::New(statement) => {
+                let tickets = statement.ticket_ids();
+                for link in state.service_links.iter_mut().filter(|link| {
+                    link.service_contract_id() == statement.service_contract_id()
+                        && tickets.contains(&link.ticket_id())
+                }) {
+                    link.bill(statement.id());
+                }
+                state.service_statements.push(statement);
+            }
+            Stored::Changed(statement) => {
+                for link in state
+                    .service_links
+                    .iter_mut()
+                    .filter(|link| link.statement_id() == Some(statement.id()))
+                {
+                    link.free();
+                }
+                if let Some(slot) = state
+                    .service_statements
+                    .iter_mut()
+                    .find(|stored| stored.id() == statement.id())
+                {
+                    *slot = statement;
+                }
+            }
+        }
+    }
+    for removed in removed_attachments {
+        if let Some(stored) = state
+            .service_contract_attachments
+            .iter_mut()
+            .find(|stored| stored.id() == removed.id())
+        {
+            *stored = removed;
+        }
+    }
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
@@ -332,6 +541,7 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         "partner_contracts"
     );
     check_partner_contracts(state, changes)?;
+    check_service(state, changes)?;
     check_versions!(state.purchases, &changes.purchases, "purchases");
     check_versions!(state.sales, &changes.sales, "sales");
     check_versions!(state.withdrawals, &changes.withdrawals, "withdrawals");
@@ -630,6 +840,15 @@ impl UnitOfWork for FakeFinance {
             return Ok(false);
         }
         changes.check_salary_month_disjoint()?;
+        if changes
+            .service
+            .contracts
+            .iter()
+            .any(|change| matches!(change, Stored::New(_)))
+        {
+            let raced = std::mem::take(&mut state.service_contract_race);
+            state.service_contracts.extend(raced);
+        }
         if let Some(guard) = &changes.salary_month {
             check_salary_month(&mut state, guard, &changes)?;
         }
@@ -675,6 +894,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.deleted_commissions.is_empty()
             || !changes.harvest_closings.is_empty()
             || !changes.partner_contracts.is_empty()
+            || !changes.service.is_empty()
             || !changes.events.is_empty();
         assert!(
             !writes || !changes.actions.is_empty(),
@@ -730,7 +950,8 @@ impl UnitOfWork for FakeFinance {
             harvest_closings,
             partner_contracts,
             suggested_partner_numbers: _,
-            actions,
+            service,
+            mut actions,
             events,
             inbox,
             salary_month: _,
@@ -947,6 +1168,7 @@ impl UnitOfWork for FakeFinance {
                 *stored = removed;
             }
         }
+        apply_service(&mut state, service, &mut actions);
         let settled_events = match &derived {
             Some(derived) => settled_salary_events(&state, derived, &settled),
             None => Vec::new(),

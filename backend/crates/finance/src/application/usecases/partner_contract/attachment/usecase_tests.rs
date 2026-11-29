@@ -532,3 +532,116 @@ async fn removing_the_contract_removes_its_attachments_and_their_files() {
         2
     );
 }
+
+#[tokio::test]
+async fn a_pdf_above_20_mb_is_aborted_and_nothing_is_saved() {
+    let kit = ready();
+    let contract = registered(&kit).await;
+    let mut big = pdf("big");
+    big.resize(20 * 1024 * 1024 + 1, b' ');
+
+    let result = send(&kit, &kit.member(&[UPDATE]), contract.id(), &big).await;
+
+    assert!(matches!(
+        result.err().unwrap(),
+        UseCaseError::Domain(DomainError::Invalid { field: "file", .. })
+    ));
+    assert!(kit.storage.keys().is_empty());
+    assert_eq!(kit.storage.aborted().len(), 1);
+    assert!(stored(&kit).is_empty());
+    assert_eq!(
+        actions(&kit, "finance.partner_contract_attachment.create"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn the_limit_reached_meanwhile_deletes_the_stored_objects() {
+    let kit = ready();
+    let contract = registered(&kit).await;
+    for number in 0..9 {
+        sent(&kit, &contract, &pdf(&number.to_string())).await;
+    }
+    let usecase = sender(&kit);
+    let actor = kit.member(&[UPDATE]);
+    let permit = usecase.authorize(&actor, contract.id()).await.unwrap();
+    sent(&kit, &contract, &pdf("tenth")).await;
+    let keys = kit.storage.keys();
+
+    let result = usecase
+        .handle(
+            &actor,
+            SendPartnerAttachmentRequest {
+                permit,
+                body: chunks(&pdf("eleventh")),
+            },
+        )
+        .await;
+
+    assert!(matches!(
+        result.err().unwrap(),
+        UseCaseError::Domain(DomainError::Rule {
+            code: "attachment_limit",
+            ..
+        })
+    ));
+    assert_eq!(kit.storage.keys(), keys);
+    assert_eq!(stored(&kit).len(), 10);
+    assert_eq!(
+        actions(&kit, "finance.partner_contract_attachment.create"),
+        10
+    );
+}
+
+#[tokio::test]
+async fn a_contract_removed_while_sending_deletes_the_stored_objects_and_answers_partner_contract_not_found()
+ {
+    let kit = ready();
+    let contract = registered(&kit).await;
+    let usecase = sender(&kit);
+    let actor = kit.member(&[UPDATE]);
+    let permit = usecase.authorize(&actor, contract.id()).await.unwrap();
+    kit.store.seed(|state| {
+        for stored in state.partner_contracts.iter_mut() {
+            stored.remove(Uuid::now_v7());
+        }
+    });
+
+    let result = usecase
+        .handle(
+            &actor,
+            SendPartnerAttachmentRequest {
+                permit,
+                body: chunks(&pdf("late")),
+            },
+        )
+        .await;
+
+    assert!(matches!(
+        result.err().unwrap(),
+        UseCaseError::NotFound("partner_contract")
+    ));
+    assert!(kit.storage.keys().is_empty());
+    assert!(stored(&kit).is_empty());
+    assert_eq!(
+        actions(&kit, "finance.partner_contract_attachment.create"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_failed_put_deletes_nothing_stored_and_saves_no_attachment() {
+    let kit = ready();
+    let contract = registered(&kit).await;
+    kit.storage.fail_puts(true);
+
+    let result = send(&kit, &kit.member(&[UPDATE]), contract.id(), &pdf("fail")).await;
+
+    assert!(result.is_err());
+    assert!(kit.storage.keys().is_empty());
+    assert!(stored(&kit).is_empty());
+    assert_eq!(
+        actions(&kit, "finance.partner_contract_attachment.create"),
+        0
+    );
+}

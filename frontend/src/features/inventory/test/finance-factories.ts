@@ -62,6 +62,11 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     withheld_value: 0,
     net_value: 21_960_000,
     withholdings: [],
+    competence: `${(overrides.purchased_on ?? "2026-10-14").slice(0, 7)}-01`,
+    competence_pending: null,
+    competence_source: "purchased_on",
+    competence_pending_reason: null,
+    competence_warnings: [],
     ...overrides,
   };
 }

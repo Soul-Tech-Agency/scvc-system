@@ -1,0 +1,127 @@
+# A card of "Meu painel"
+
+**Not a route.** The unit of the grid in `home.md`, also shown as the **preview** in `card-editor.md` (the same component, so what the member sees while building is what the home shows). **Users:** any member. **Backlog:** #80 S1 (AC-4 to AC-8b, AC-11, AC-12, AC-14, AC-16).
+
+Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET /dashboard/values` (`state`, `value`, `unit`, `warnings`, `harvests`, `lines`). The catalog (`GET /dashboard/catalog`) gives the names of products, accounts, and harvests that the card's filters mention in words.
+
+## Anatomy
+
+```
++------------------------------------------+
+| Estoque · Soja                         ⋯ |   title (h3, the member's own words) and the menu
+|                                          |
+| 3.000,00 sc                              |   the value: large, tabular, unit after the number
+| Safra atual: Soja 2026/27                |   the filters, in words (muted)
+| Do estoque da companhia                  |
+| [!] Atenção: este card combina ...       |   only when there is a warning
++------------------------------------------+
+```
+
+- `Card` with `CardHeader` (the title, `h3`, `text-sm font-medium`, up to two lines, and the ⋯ `DropdownMenu`) and `CardContent`. No card inside a card, no shadow, a border (`design-system.md` 1).
+- **The value** is `text-3xl font-semibold tabular-nums`, left-aligned in the card (as the counter card of "Avisos"), unit written after the number (7.2) or before it for R$ (7.1). A long value shrinks one step (`text-2xl`) from 12 characters on a 1-column card, never wraps in the middle of a number.
+- **The filters in words** (`text-sm text-muted-foreground`, one to three short lines, from the stored formula and the catalog's names), the member's reminder of what the number is:
+
+| Filter | Words |
+|---|---|
+| account all / one | "Todas as contas" / "Conta: Banco do Brasil" |
+| `due_until` | "Vencimento até 31/12/2026" / none: "Sem data limite" |
+| product, harvest current + type | "Safra atual: Soja 2026/27" (the harvest the answer's `harvests` names) |
+| harvest current, no type, with lines | no line of words; the lines name the harvests |
+| harvest fixed | "Safra: Soja 2025/26" |
+| `owner` | "Do estoque da companhia" / "Estoque de terceiros" |
+| `unit` kg or t | "Em quilos" / "Em toneladas" (sc is the default and says nothing) |
+| capacity with a product | "Capacidade de Soja, em sacas" / without: "Total em reais" |
+| formula (two or more terms) | the readout of the formula, e.g. "Saldo das contas + A receber em aberto − A pagar em aberto" (`formula-builder.md`, "The readout"), up to three lines, then "…" with the full text in the `title` |
+
+- **Safra atual says which harvest it used (AC-8):** the single line "Safra atual: Soja 2026/27". A formula that used several lists every harvest: "Safras usadas: Soja 2026/27 · Milho safrinha 2027".
+- **Width:** `1`, `2`, `3` columns (`home.md`, the grid). The card's content does not change with the width; a wider card only has room for longer lines.
+
+## Value formats (AC-7, ADR 0030 D5)
+
+The API sends the value as a decimal string already rounded by the unit; the screen never rounds again and never uses a float (the digits are shifted and grouped as text).
+
+| `unit` | Shown as | Example |
+|---|---|---|
+| `brl` | `Money`: "R$ 1.234.567,89"; negative "−R$ 1.234,56" with `text-destructive` | R$ 182.340,55 |
+| `sc` | "3.000,00 sc" | 3.000,00 sc |
+| `kg` | no decimals: "12.000 kg" | 12.000 kg |
+| `t` | two decimals: "12,50 t" | 12,50 t |
+| `product_unit` | two decimals and the product's `unit_label`: "480,00 L" | 480,00 L |
+| `count` | no decimals, **no unit, no color**: "12" | 12 |
+| `brl_per_sc` / `brl_per_kg` / `brl_per_t` | "R$ 128,50/sc" | R$ 128,50/sc |
+| `none` (a ratio, or a mix of units) | the API's decimals, comma: "0,2534" | 0,2534 |
+
+Card `format`: `auto` is the table above; `number` shows the number with the grouping and no unit; `integer` shows no decimals; `percent` shows the value × 100 with two decimals and "%" ("25,34 %"; `A ÷ B`, a ratio with 4 decimals, so the shift is exact). Q-H5 asks who applies `integer` and `percent` (the screen only shifts and groups the string; rounding must come from the API).
+
+A value above what the browser keeps exact is "Valor muito grande" (7.12), the same component.
+
+**"Saldos negativos (quantidade)"** is **informational** (decided 2026-11-26): a plain number like any `count` card, with no alert color, icon, badge, or warning words; nothing in the card says "problema" or "atenção". Its title is the member's (suggested "Saldos negativos (quantidade)").
+
+## One line per harvest in progress (AC-8a, Q-E)
+
+When the answer has `lines` (a one-measure card on a grain product, "Safra atual", with no type chosen), the value area is a list of lines instead of one number:
+
+```
++------------------------------------------------+
+| Estoque · Milho                              ⋯ |
+| Milho 2026/27                    1.200,00 sc   |
+| Milho safrinha 2027                800,00 sc   |
+| Do estoque da companhia                        |
++------------------------------------------------+
+```
+
+- A `ul`; each `li` is the harvest's name on the left (`text-sm`) and its value on the right, `tabular-nums`, `font-medium`, right-aligned, the unit after the number. Lines are in the API's order (start date, then name). **A harvest with no type is its own line**, named by the harvest's name (e.g. "Milho 2026/27" beside "Milho safrinha 2027").
+- Separators are `border-b` hairlines, not boxes. No total row: summing the harvests is not what the card says (a total is a formula, which needs a type per term).
+- On a phone the line is a block when the name and the value do not fit together: the name on top, the value below, right-aligned.
+- A crop with no harvest in progress has **no line at all**, and the card is in `no_current_harvest` (below), never a line with "0".
+- `Quantity`'s `title` shows kilos for sacas (7.2) as elsewhere.
+
+## States (D6)
+
+Every state keeps the title and the ⋯ menu (Editar, Remover), so a card that cannot be read is never stuck. The body is an icon (`aria-hidden`), a sentence, and, where noted, a button. Texts are in pt-BR and "approve" marks the ones the user has not seen yet (`texts.md`).
+
+| `state` | Icon | Body | Notes |
+|---|---|---|---|
+| Loading (not a state of the API) | none | `Skeleton` of the value's size (one line; for a card with lines, two lines) | the title is real |
+| `ok` | none | the value or the lines | |
+| `no_permission` | `Lock` | one measure: "Sem permissão para ver este dado." · a formula (two or more terms): "Sem permissão para ver um dos dados deste card." | no value, no partial value (AC-14); **no button**: nothing the member does fixes it except asking an owner. A second line, muted, "Peça a um dono da companhia para liberar o acesso." (approve). The card comes back on its own when the permission returns (AC-16) |
+| `unavailable` | `Ban` | "Este dado não está disponível agora." and, muted, "O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card." (approve) | the API says only `unavailable` (the texts "Produto ou safra não encontrado." and "Falta a lousa de {produto}." of ADR 0030 D3/D4 need a reason, Q-H6). Button "Editar card" (`outline` `sm`) |
+| `no_current_harvest` | `CalendarOff` | "Nenhuma safra em andamento" with no value | never shows another harvest (AC-8a). Muted: "Quando uma safra começar, o valor aparece aqui." (approve). No button: nothing to fix |
+| `failed` | `TriangleAlert` | "Não foi possível calcular." | button "Tentar de novo" (`outline` `sm`) that reevaluates **this card only**; while it runs the button shows "Tentando…" and the card is `aria-busy` |
+| `division_by_zero` | none | the value "—" (large) and "Divisão por zero." under it | never an error page; the other cards still show (AC-12). The "—" has the hidden text "sem valor" |
+| `too_large` | `TriangleAlert` | "Valor grande demais para mostrar." | the arithmetic overflow of the formula, not the "dados demais" error of the whole panel |
+| `busy` (503 of the whole read) | — | not a card state: the section handles it (`home.md`) | |
+
+The state's text is the **card's own** text; a formula's state is decided by the API in the order of D6 (permission, unavailable, failed, no harvest in progress, arithmetic), so the card never shows a partial value.
+
+## The units warning (AC-11)
+
+When `warnings` has `mixed_units`, the card shows, under the value and the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-builder.md`). It is a warning, not an error: the card still saves and still shows its value.
+
+## Card menu
+
+⋯ `DropdownMenu`, `Button` `ghost` `icon` 36 px (44 px on a phone), `aria-label` "Ações do card {título}":
+
+| Item | Does |
+|---|---|
+| Editar | goes to `/painel/{id}` |
+| Remover | the `ConfirmDialog` of `home.md` |
+
+No "duplicar" in S1 (not asked); if the user wants it, it is one more item that opens the editor with a copy.
+
+## Components
+
+`Card`, `DropdownMenu`, `Button`, `Skeleton`, `Tooltip` (only to show a cut text, never as the only place), `Money`, `Quantity`, the "Valor muito grande" form of 7.12. Feature-local: `DashboardCard`, `CardValue` (the format table above, one place), `CardLines`, `CardStateBody`, `CardFilterWords`, `UnitsWarning`. If another module needs the `unit` enum display (R$/sc, kg, t, count), `CardValue` is the one to promote to `components/shared` as `FigureValue` (request in the report).
+
+## Accessibility
+
+- The card is a `section` with `aria-labelledby` its `h3`. A screen reader reads the title, then the value and its unit in one phrase ("3.000,00 sc"), then the filter words, then the warning; with lines, the list ("lista, 2 itens: Milho 2026/27, 1.200,00 sc; …").
+- States are words plus an icon; the icons are `aria-hidden`; "—" has the hidden text "sem valor".
+- The retry button has the name "Tentar de novo: {título}" (the visible text stays "Tentar de novo").
+- A refresh does not move focus and does not announce each card (the page's polite status does, once).
+- Touch targets 44 px on phones, including the menu and the retry button.
+- Contrast: the large value is `foreground`; muted lines are 4.5:1; the warning line uses the `warning` text token.
+
+## Acceptance criteria covered
+
+AC-4 (the card shows the value, its unit and the filters in words), AC-6 (a failing card alone), AC-7 (formats), AC-8, AC-8a, AC-8b (the harvest it used; lines; "Nenhuma safra em andamento"), AC-11 (the warning), AC-12 (division by zero), AC-14 and AC-16 (no permission, no partial value, the card stays), AC-2 item 9 (informational "Saldos negativos").

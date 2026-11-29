@@ -1708,7 +1708,26 @@ const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor
                                   Id do produto;Quantidade (kg);Data da retirada;Id da safra;\
                                   Taxa por saca;Valor da taxa;Situação;Criada em;\
                                   Id do contrato de sócio;Ligada ao contrato de sócio em;\
-                                  Ligada ao contrato de sócio por";
+                                  Ligada ao contrato de sócio por;\
+                                  Isenta pelo contrato de serviço";
+const SERVICE_CONTRACTS_HEADER: &str = "Id;Número;Id do cliente;Id do produto;Id da safra;\
+                                        Quantidade estimada (kg);Base de cobrança;Pagamento;\
+                                        Dias de prazo;Vencimento;Período de;Período até;\
+                                        Isenta taxa de retirada;Observações;Encerrado em;\
+                                        Criado em;Removido em;Isenta até";
+const SERVICE_LINES_HEADER: &str =
+    "Id do contrato de serviço;Serviço;Cobrança;Preço;Umidade base (%)";
+const SERVICE_LINKS_HEADER: &str =
+    "Id;Id do contrato de serviço;Id do ticket;Id da medição;Vinculado em";
+const SERVICE_STATEMENTS_HEADER: &str = "Id;Id do contrato de serviço;Data;Id da categoria;\
+                                         Total;Situação;Estornada em;Criada em";
+const SERVICE_ITEMS_HEADER: &str = "Id da medição;Id do ticket;Ticket;Pesagem em;Serviço;\
+                                    Cobrança;Preço;Umidade base (%);Peso cobrado (kg);\
+                                    Umidade medida (%);Pontos de umidade;Valor";
+const SERVICE_ATTACHMENTS_HEADER: &str = "Id;Id do contrato de serviço;Número do contrato;\
+                                          Caminho no arquivo;Tipo;Formato;Tamanho em bytes;\
+                                          SHA-256;Enviado por;Enviado em;Removido por;\
+                                          Removido em;Nome original";
 const INPUT_PURCHASES_HEADER: &str =
     "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Criada em";
 const INPUT_PURCHASE_ITEMS_HEADER: &str =
@@ -1765,7 +1784,7 @@ const DOCUMENTS_HEADER: &str = "Id;Tipo;Nome do arquivo;Nome original;Foto tirad
 const DOCUMENT_LINKS_HEADER: &str = "Id;Id do documento;Destino;Id da conta;Id da baixa;Baixa estornada;Vinculado por;Vinculado em;Desvinculado por;Desvinculado em";
 const DOCUMENT_VERSIONS_HEADER: &str = "Id;Id do documento;Número;Atual;Tipo de arquivo;Formato;Tamanho em bytes;SHA-256;Nome original;Foto tirada em;Enviado por;Enviado em;Substituído em;Eliminado em;Caminho no arquivo";
 
-fn headers() -> [(&'static str, &'static str); 41] {
+fn headers() -> [(&'static str, &'static str); 47] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1840,12 +1859,30 @@ fn headers() -> [(&'static str, &'static str); 41] {
             PARTNER_CONTRACTS_HEADER,
         ),
         (
+            "financeiro/contratos_de_servico.csv",
+            SERVICE_CONTRACTS_HEADER,
+        ),
+        (
+            "financeiro/linhas_dos_contratos_de_servico.csv",
+            SERVICE_LINES_HEADER,
+        ),
+        (
+            "financeiro/tickets_dos_contratos_de_servico.csv",
+            SERVICE_LINKS_HEADER,
+        ),
+        ("financeiro/medicoes.csv", SERVICE_STATEMENTS_HEADER),
+        ("financeiro/itens_das_medicoes.csv", SERVICE_ITEMS_HEADER),
+        (
             "financeiro/anexos_dos_contratos.csv",
             CONTRACT_ATTACHMENTS_HEADER,
         ),
         (
             "financeiro/anexos_dos_contratos_de_socios.csv",
             PARTNER_ATTACHMENTS_HEADER,
+        ),
+        (
+            "financeiro/anexos_dos_contratos_de_servico.csv",
+            SERVICE_ATTACHMENTS_HEADER,
         ),
         ("financeiro/documentos.csv", DOCUMENTS_HEADER),
         ("financeiro/documentos_vinculos.csv", DOCUMENT_LINKS_HEADER),
@@ -1863,7 +1900,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 41] = [
+    let rows: [Vec<String>; 47] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2039,7 +2076,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{}",
+                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};",
                 s.charged,
                 s.withdrawal_movement,
                 s.withdrawal_ticket,
@@ -2050,7 +2087,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.partner_member
             ),
             format!(
-                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;",
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;",
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],
@@ -2225,6 +2262,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

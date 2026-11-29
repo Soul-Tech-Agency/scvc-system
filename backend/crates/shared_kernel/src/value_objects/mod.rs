@@ -93,7 +93,10 @@ pub use login_code_purpose::LoginCodePurpose;
 pub use money::{MONEY_CAP_CENTS, capped_money};
 pub use movement_kind::MovementKind;
 pub use partner_type::PartnerType;
-pub use permission::{OWNER_GRANTED_PERMISSIONS, PAYROLL_READ, PAYROLL_SUMMARY_READ, Permission};
+pub use permission::{
+    KEY_FORBIDDEN_PERMISSION_PREFIXES, OWNER_GRANTED_PERMISSIONS, PAYROLL_READ,
+    PAYROLL_SUMMARY_READ, Permission,
+};
 pub use phone::Phone;
 pub use ticket_stock_kind::TicketStockKind;
 pub use transfer_purpose::TransferPurpose;

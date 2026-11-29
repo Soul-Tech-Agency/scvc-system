@@ -27,6 +27,13 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Retirada (o produtor tira o grão dele do armazém) | `Withdrawal` |
 | Taxa de secagem e limpeza (cobrada por saca na retirada) | `drying_cleaning_fee_per_sack` |
 | Acréscimo na compra para retirada (R$ 10,00 por saca) | `withdrawal_markup_per_sack` |
+| Contrato de prestação de serviço (limpeza, secagem) | `ServiceContract` (`docs/service-contracts.md`) |
+| Linha de serviço / tipo de serviço | `ServiceLine` / `ServiceType` (`Cleaning` / `Drying`) |
+| Ticket vinculado ao contrato de serviço | `ServiceTicketLink` |
+| Medição (fechamento de serviço) / estorno da medição | `ServiceStatement` / `reverse` |
+| Base de cobrança: peso líquido / peso final | `BillingBasis::NetBeforeDiscounts` / `FinalAfterDiscounts` |
+| Isenta taxa de retirada / Isenta até | `ServiceContract.waives_withdrawal_fee` / `waives_withdrawal_fee_until` |
+| Reabrir contrato (de serviço) | `ReopenServiceContractUseCase` |
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |
 | Pedido de compra (de `procurement`) / despesa do pedido | `purchase_request_id` on an input purchase or a manual payable |

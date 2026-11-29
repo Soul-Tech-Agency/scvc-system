@@ -30,6 +30,8 @@ mod qa_payroll_queries_tests;
 pub mod quality_standard_repository;
 pub mod queries;
 pub mod sale_repository;
+pub mod service_contract_attachment_repository;
+pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
 pub mod sharing_repository;
@@ -113,6 +115,14 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         partner_contracts: Arc::new(
             partner_contract_repository::PgPartnerContractRepository::new(pool.clone()),
         ),
+        service_contracts: Arc::new(
+            service_contract_repository::PgServiceContractRepository::new(pool.clone()),
+        ),
+        service_contract_attachments: Arc::new(
+            service_contract_attachment_repository::PgServiceContractAttachmentRepository::new(
+                pool.clone(),
+            ),
+        ),
         documents: Arc::new(document_repository::PgDocumentRepository::new(pool.clone())),
         expense_report: Arc::new(expense_report_repository::PgExpenseReportRepository::new(
             pool.clone(),
@@ -176,6 +186,8 @@ mod salary_month_tests;
 mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
 mod scheduled_salary_settled_tests;
+#[cfg(test)]
+mod service_contract_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]

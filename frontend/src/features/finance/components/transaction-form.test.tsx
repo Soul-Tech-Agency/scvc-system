@@ -1,5 +1,5 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import baseUserEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -29,6 +29,13 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
+
+const userEvent = {
+  click: (...args: Parameters<ReturnType<typeof baseUserEvent.setup>["click"]>) =>
+    baseUserEvent.setup({ delay: null }).click(...args),
+  type: (...args: Parameters<ReturnType<typeof baseUserEvent.setup>["type"]>) =>
+    baseUserEvent.setup({ delay: null }).type(...args),
+};
 
 const energy = aCategory();
 const otherIncome = aCategory({ id: INCOME_ID, name: "Outras receitas", kind: "income" });

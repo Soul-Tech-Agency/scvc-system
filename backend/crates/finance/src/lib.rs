@@ -22,7 +22,10 @@ pub use application::ports::partner_directory::{
 pub use application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
-pub use application::ports::ticket_directory::{RefusedExit, TicketDirectory, TicketInfo};
+pub use application::ports::ticket_directory::{
+    MAX_SERVICE_TICKET_PAGE, RefusedExit, ServiceTicketCursor, ServiceTicketInfo,
+    ServiceTicketSearch, TicketDirectory, TicketInfo, TicketStockStatus,
+};
 pub use application::queries::category::{CategoryExpense, CategorySummary};
 pub use application::queries::fiscal_note::{
     FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
@@ -57,7 +60,8 @@ pub use infra::database::queries::{
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
-    ApiDoc, DocumentsApiDoc, attach_targets_router, documents_router, router, sharing_router,
+    ApiDoc, DocumentsApiDoc, attach_targets_router, documents_router, router,
+    service_contracts_router, sharing_router,
 };
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`
@@ -143,6 +147,13 @@ pub const PERMISSIONS: &[&str] = &[
     "partner_contract:create",
     "partner_contract:update",
     "shared_account:use",
+    "service_contract:create",
+    "service_contract:read",
+    "service_contract:update",
+    "service_contract:delete",
+    "service_statement:create",
+    "service_statement:read",
+    "service_statement:delete",
 ];
 
 /// ADR 0025 D1.2: only an owner grants these (party's member register and update; integration
@@ -150,6 +161,9 @@ pub const PERMISSIONS: &[&str] = &[
 pub use shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS;
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+/// ADR 0034 D2: the service contracts' router serves grain merchants only.
+pub const SERVICE_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -232,6 +246,13 @@ mod tests {
                 "partner_contract:create",
                 "partner_contract:update",
                 "shared_account:use",
+                "service_contract:create",
+                "service_contract:read",
+                "service_contract:update",
+                "service_contract:delete",
+                "service_statement:create",
+                "service_statement:read",
+                "service_statement:delete",
             ]
         );
     }
@@ -260,6 +281,11 @@ mod tests {
             COMPANY_KINDS,
             [CompanyKind::Farm, CompanyKind::GrainMerchant]
         );
+    }
+
+    #[test]
+    fn the_service_contracts_serve_grain_merchants_only() {
+        assert_eq!(SERVICE_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

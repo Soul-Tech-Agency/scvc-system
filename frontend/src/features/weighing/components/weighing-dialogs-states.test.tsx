@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay, http as rawHttp, HttpResponse } from "msw";
+import { http as rawHttp, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -109,9 +109,13 @@ describe("ThirdPartyDialog states", () => {
   });
 
   it("shows 'Salvando…', disables the field and both buttons, and does not close until the API answers", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       http.patch("/tickets/{id}", async ({ response }) => {
-        await delay(300);
+        await hold;
         return response(200).json({ data: aTicket({ stock_status: "skipped", third_party: true }) });
       }),
     );
@@ -126,6 +130,7 @@ describe("ThirdPartyDialog states", () => {
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
     expect(within(dialog).queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
     expect(props.onOpenChange).not.toHaveBeenCalled();
+    release();
     await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
   });
 

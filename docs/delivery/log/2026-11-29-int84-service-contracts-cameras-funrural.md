@@ -1,0 +1,14 @@
+# 2026-11-29 #84 service contracts, #85 cameras groundwork, Funrural competence (agent/int84)
+
+- Scope:
+  - #84 service contracts (cleaning and drying of a client's grain), backend: S1-W weighing (moisture alias mark, ticket links), S1-K finance refactor, S1-F finance (contracts, lines, ticket links, statements billed as receivables, reversal, reopen, own number sequence, signed copy, withdrawal-fee waiver until a date, kept out of trading figures), S1-A app (routes, permissions, assistant/MCP tools, U-3 flag). AC-1..AC-13 and the rest of [service-contracts.md](../../product/features/service-contracts.md) except AC-6a (S1-C receiving capacity, not built) and the screens (not built).
+  - #85 live cameras slice 1 groundwork: S1-A app (camera register, push key shown once and rotated, media auth check, online/offline, short-lived viewer tokens), S1-I deploy (media server compose, docs/deploy/media.md), monitoring migrations. Flag FEATURE_CAMERAS off in production; no screens (S1-F waits for Phase 1, user 2026-11-29).
+  - Funrural withholding competence (ADR 0028, slices K + F1): the withholding month follows the producer's NF issue date, owner recompute, L-2/Q-8 all-or-nothing holds on paid months, unpaid-month held installments.
+- Revision: agent/int84 5b70373b (main 2d459618 merged).
+- Gates: Code Reviewer APPROVED (224d4b7b; test delta cd164b70), QA [Security] APPROVED (224d4b7b: 0 critical/high/medium, 2 info), QA Backend APPROVED cd164b70 (migration chain from main seeded: fill 11/11, downs revert), QA Frontend APPROVED. Earlier per-slice verdicts on s84f 018ce40a, c84a 78239ea8/ab6b92c3, c85a 411c4bd8, c85i b6c48989, whf1 24d994df.
+- Full run (local, GitHub Actions unavailable: billing, user decision 2026-11-29): backend workspace on rustc 1.99.1 at 5bb8856b, 11 108 passed, 0 failed, 3 ignored (3h33m, load 6–19), fmt/check/clippy clean; no backend change after it. Frontend at 5b70373b: lint and typecheck clean, Vitest full suite CI=true 4 workers 7 899/7 899 green (5 825 s, load 17–27).
+- Migrations: additive (new tables and columns, a fill that copies each purchase's current month into `competence`, validated constraints); the only DROP is the replaced `titles_origin_check_old` constraint (widened check). Reviewed at cd164b70.
+- Known limitations: no screens for #84 or #85; AC-6a (receiving capacity) not built; QA [Security] INFO-1 (FEATURE_CAMERAS on without MEDIA_* offers camera permissions whose routes are not mounted) in the #85 S1-F backlog.
+- Before deploying (user): run the approved read-only L-1 production query (Funrural months whose payable differs) and review its report; keep FEATURE_CAMERAS and the U-3 flag as decided. Deploy stays manual.
+- Accepted risks: none.
+- Approval: user "pode aplicar" 2026-11-28 (int84 under gate conditions); proof by local runs per the user's 2026-11-29 decision.
