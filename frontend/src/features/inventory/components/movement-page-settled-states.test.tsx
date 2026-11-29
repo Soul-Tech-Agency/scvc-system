@@ -447,7 +447,7 @@ describe("MovementPage estorno, the warning about a baixa, while it loads", () =
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Saldo insuficiente.");
-    expect(await within(dialog).findByRole("note")).toHaveTextContent(WITH_AMOUNT);
+    await waitFor(() => expect(within(dialog).getByRole("note")).toHaveTextContent(WITH_AMOUNT));
     expect(within(dialog).getByRole("button", { name: "Estornar" })).toBeEnabled();
   });
 

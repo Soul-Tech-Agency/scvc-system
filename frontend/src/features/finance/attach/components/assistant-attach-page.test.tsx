@@ -394,8 +394,8 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     await screen.findByRole("heading", { name: "Anexar documento" });
     await chooseFiles(pdf("a.pdf"), pdf("b.pdf"));
     await attach("Anexar 2 arquivos");
-    expect(await screen.findByText("Esta nota já está anexada em outra conta.")).toBeInTheDocument();
-    expect(await screen.findAllByText("Anexado")).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText("Esta nota já está anexada em outra conta.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText("Anexado")).toHaveLength(1));
   });
 
   it("replaces the page with the blocking state when a send answers 403, listing what stayed", async () => {
