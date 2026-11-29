@@ -53,11 +53,25 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
             &config.api_internal_url,
             config.introspection_secret.clone(),
         )?,
-        catalog: Catalog::embedded()?,
+        catalog: catalog(config)?,
         limiter: Limiter::new(CALLS_PER_MINUTE, Duration::from_secs(60)),
         writes: Limiter::new(writes::WRITES_PER_HOUR, Duration::from_secs(3600)),
         rejected: Rejected::default(),
         directory: Directory::default(),
+    })
+}
+
+fn catalog(config: &Config) -> Result<Catalog, Box<dyn std::error::Error + Send + Sync>> {
+    let catalog = Catalog::embedded()?;
+    let catalog = if config.service_contracts_enabled {
+        catalog
+    } else {
+        catalog.without_service_contracts()
+    };
+    Ok(if config.cameras_enabled {
+        catalog
+    } else {
+        catalog.without_cameras()
     })
 }
 

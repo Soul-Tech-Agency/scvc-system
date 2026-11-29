@@ -4,6 +4,7 @@ pub mod brokerage_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod competence;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
@@ -29,6 +30,8 @@ mod qa_payroll_queries_tests;
 pub mod quality_standard_repository;
 pub mod queries;
 pub mod sale_repository;
+pub mod service_contract_attachment_repository;
+pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
 pub mod sharing_repository;
@@ -112,11 +115,20 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         partner_contracts: Arc::new(
             partner_contract_repository::PgPartnerContractRepository::new(pool.clone()),
         ),
+        service_contracts: Arc::new(
+            service_contract_repository::PgServiceContractRepository::new(pool.clone()),
+        ),
+        service_contract_attachments: Arc::new(
+            service_contract_attachment_repository::PgServiceContractAttachmentRepository::new(
+                pool.clone(),
+            ),
+        ),
         documents: Arc::new(document_repository::PgDocumentRepository::new(pool.clone())),
         expense_report: Arc::new(expense_report_repository::PgExpenseReportRepository::new(
             pool.clone(),
         )),
         sharing: Arc::new(sharing_repository::PgSharingRepository::new(pool.clone())),
+        competence: Arc::new(competence::PgCompetence::new(pool.clone())),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }
@@ -142,6 +154,8 @@ fn conflict(table: &str) -> RepositoryError {
 mod account_opening_tests;
 #[cfg(test)]
 mod card_account_migration_tests;
+#[cfg(test)]
+mod competence_tests;
 #[cfg(test)]
 mod contract_attachment_tests;
 #[cfg(test)]
@@ -172,6 +186,8 @@ mod salary_month_tests;
 mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
 mod scheduled_salary_settled_tests;
+#[cfg(test)]
+mod service_contract_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]

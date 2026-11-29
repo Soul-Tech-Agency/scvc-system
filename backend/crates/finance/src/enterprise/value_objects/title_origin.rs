@@ -15,6 +15,7 @@ pub enum TitleOriginKind {
     EmployeePayment,
     IntercompanyReceivable,
     IntercompanyPayable,
+    ServiceStatement,
 }
 
 text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
@@ -30,6 +31,7 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     EmployeePayment => "employee_payment",
     IntercompanyReceivable => "intercompany_receivable",
     IntercompanyPayable => "intercompany_payable",
+    ServiceStatement => "service_statement",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,6 +50,7 @@ pub enum TitleOrigin {
     IntercompanyReceivable(Uuid),
     /// ADR 0025: the paying company's debt to the account's company; the id is the payment's.
     IntercompanyPayable(Uuid),
+    ServiceStatement(Uuid),
 }
 
 impl TitleOrigin {
@@ -77,6 +80,7 @@ impl TitleOrigin {
             (TitleOriginKind::IntercompanyPayable, Some(id)) => {
                 Ok(TitleOrigin::IntercompanyPayable(id))
             }
+            (TitleOriginKind::ServiceStatement, Some(id)) => Ok(TitleOrigin::ServiceStatement(id)),
         }
     }
 
@@ -94,6 +98,7 @@ impl TitleOrigin {
             TitleOrigin::EmployeePayment(_) => TitleOriginKind::EmployeePayment,
             TitleOrigin::IntercompanyReceivable(_) => TitleOriginKind::IntercompanyReceivable,
             TitleOrigin::IntercompanyPayable(_) => TitleOriginKind::IntercompanyPayable,
+            TitleOrigin::ServiceStatement(_) => TitleOriginKind::ServiceStatement,
         }
     }
 
@@ -110,7 +115,8 @@ impl TitleOrigin {
             | TitleOrigin::MonthlyWithholding(id)
             | TitleOrigin::EmployeePayment(id)
             | TitleOrigin::IntercompanyReceivable(id)
-            | TitleOrigin::IntercompanyPayable(id) => Some(*id),
+            | TitleOrigin::IntercompanyPayable(id)
+            | TitleOrigin::ServiceStatement(id) => Some(*id),
         }
     }
 
@@ -155,6 +161,7 @@ mod tests {
             TitleOrigin::EmployeePayment(id),
             TitleOrigin::IntercompanyReceivable(id),
             TitleOrigin::IntercompanyPayable(id),
+            TitleOrigin::ServiceStatement(id),
         ] {
             assert_eq!(
                 TitleOrigin::new(origin.kind(), origin.id()).unwrap(),

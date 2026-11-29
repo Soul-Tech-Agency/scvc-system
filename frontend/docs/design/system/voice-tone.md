@@ -67,6 +67,13 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Margem | lucro | gross: no freight, drying, taxes, or cost of the terms |
 | Retirada | saída do produtor | the producer taking his own grain out of the warehouse |
 | Taxa de secagem e limpeza; acréscimo da retirada | | the fee per saca of a withdrawal; what a producer pays over the lousa for grain he buys to withdraw |
+| Contrato de serviço; "Contratos de prestação de serviço" (titles and the tab) | contrato de limpeza, contrato de secagem, contrato de armazenagem | #84 (provisional): what the company bills a client for cleaning and drying grain that is not its own. It is never a "Compra" nor a "Venda", and it is named "Contrato de serviço 001/2026 · Porto Cereais" with the badge **Serviço** |
+| Medição; gerar medição; estornar a medição; confirmada, estornada | fatura, nota, boleto, fechamento; faturar | the bill of a set of tickets of a service contract, frozen when confirmed; each one makes a conta a receber. It is never a "nota" (that is the fiscal one) |
+| Cobrar, cobrado, não cobrado; volume cobrado, valor cobrado, "A receber" (the open amount of a service contract) | faturado; "Em aberto" for that amount | "Aberto" is the situation of the contract, so its open amount is "A receber" |
+| Cliente (of a service contract); vincular, desvincular, "Sugerir tickets" | tomador, contratante; associar, importar | the partner whose grain is cleaned and dried; "vincular" is the module's word for linking a ticket |
+| Peso usado na cobrança: "Peso líquido, antes dos descontos" and "Peso final, depois dos descontos" | base de cálculo, peso base | which weight of the ticket a service contract bills |
+| Por saca, por tonelada, por ponto de umidade; umidade base; pontos | tabela de umidade, faixa de umidade | how each service is charged; the points are the moisture above the base, proportional (18,5% over 14% is 4,5 pontos) |
+| Isenta taxa de retirada; "Isenta até" (#84 Q-6, decided); "Reabrir contrato"; "Não cobrável" (a ticket whose moisture the system cannot bill) | sem taxa, desconto na retirada | the option that makes the client's withdrawals of the contract's product leave without the drying and cleaning fee |
 | Compra de insumos; nota; conta a pagar (as the two kinds of expense) | compra de material; despesa de estoque | supplies bought from a supplier, from its nota. An input purchase enters the stock (gasoline into the farm's tank); a plain conta a pagar does not (gasoline into a car) |
 | Frete, CIF, FOB | | the freight of a trip; who pays it |
 | Categoria, despesa, receita | setor, centro de custo | what a conta or a lançamento is for |

@@ -14,6 +14,7 @@ farming.workspace = true
 finance.workspace = true
 fiscal.workspace = true
 inventory.workspace = true
+monitoring.workspace = true
 notification.workspace = true
 party.workspace = true
 payroll.workspace = true

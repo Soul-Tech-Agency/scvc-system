@@ -1,0 +1,304 @@
+# OpenAPI 3.1 fragment for ADR 0033 (live cameras, slice 1), for the backend, MSW and the assistant catalog.
+# The camera routes are new, on the public listener, mounted only when the media settings are set (ADR 0033 D9; 404 otherwise),
+# behind the company-kind check (Farm, GrainMerchant). /internal/media/auth is on the internal listener only (MEDIA_INTERNAL_BIND_ADDRESS,
+# 172.31.255.2:8082 on media-link, reached through the Tailscale sidecar); it is NOT in openapi.json nor in assistant-operations.txt.
+# Synthetic ids and secrets. Every date-time is UTC with a Z suffix (code review CR-13).
+openapi: 3.1.0
+info: { title: ADR 0033 live cameras (fragment), version: 0.1.0 }
+tags:
+  - { name: monitoring, description: Câmeras }
+  - { name: internal, description: "Internal listener only; not in the public spec" }
+paths:
+  /cameras:
+    post:
+      operationId: monitoring_camera_register
+      tags: [monitoring]
+      description: >-
+        Registers a camera of the active company and generates its publish secret, returned this once only in `publish`
+        (both URL forms, ADR 0033 D3). Requires camera:create. Assistant: closed (Q-P3, decided 2026-11-25).
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterCameraBody' }
+            example: { name: Portaria, location: Silo 2, retention_days: 7 }
+      responses:
+        "201":
+          description: The camera, and its publish URLs (the only response besides rotate-key that carries the secret).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CameraWithPublishBody' }
+        "400": { description: "bad_request (malformed body, unknown field) or company_required" }
+        "401": { description: unauthenticated }
+        "403": { description: "Missing `camera:create` (`forbidden`); an integration key never holds it" }
+        "409":
+          description: camera_name_in_use (another camera of the company, not removed, has the name); a race gets conflict
+          content:
+            application/json:
+              example: { error: { code: camera_name_in_use, message: "Já existe uma câmera com este nome nesta companhia." } }
+        "422":
+          description: invalid on name, location or retention_days
+          content:
+            application/json:
+              examples:
+                name_blank: { value: { error: { code: invalid, field: name, message: "Informe o nome da câmera." } } }
+                name_long: { value: { error: { code: invalid, field: name, message: "O nome pode ter até 100 caracteres." } } }
+                location_long: { value: { error: { code: invalid, field: location, message: "O local pode ter até 100 caracteres." } } }
+                retention: { value: { error: { code: invalid, field: retention_days, message: "A retenção deve ser de 1 a 30 dias." } } }
+    get:
+      operationId: monitoring_camera_list
+      tags: [monitoring]
+      description: "The company's cameras not removed, ordered by created_at DESC, id DESC. Requires camera:read. Assistant read, with the member's camera:read (Q-P3, decided 2026-11-25)."
+      parameters:
+        - { $ref: '#/components/parameters/XCompanyId' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: A page of cameras.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Camera' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        "401": { description: unauthenticated }
+        "403": { description: "Missing `camera:read` (`forbidden`)" }
+        "422": { description: invalid (pagination) }
+  /cameras/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/XCompanyId' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: monitoring_camera_get
+      tags: [monitoring]
+      description: "One camera of the company, not removed. Requires camera:read. Assistant read (Q-P3)."
+      responses:
+        "200": { description: The camera., content: { application/json: { schema: { $ref: '#/components/schemas/CameraBody' } } } }
+        "401": { description: unauthenticated }
+        "403": { description: "Missing `camera:read` (`forbidden`)" }
+        "404": { description: "not_found (no camera in the company, or removed)" }
+    patch:
+      operationId: monitoring_camera_update
+      tags: [monitoring]
+      description: >-
+        Changes only the fields sent; location null clears it. A change of nothing writes nothing. Requires camera:update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateCameraBody' }
+            example: { location: null, retention_days: 14 }
+      responses:
+        "200": { description: The camera as saved., content: { application/json: { schema: { $ref: '#/components/schemas/CameraBody' } } } }
+        "400": { description: "bad_request (malformed body, unknown field)" }
+        "401": { description: unauthenticated }
+        "403": { description: "Missing `camera:update` (`forbidden`)" }
+        "404": { description: not_found }
+        "409": { description: camera_name_in_use }
+        "422": { description: invalid on name, location or retention_days (messages as POST /cameras) }
+    delete:
+      operationId: monitoring_camera_remove
+      tags: [monitoring]
+      description: >-
+        Soft delete: the publish secret stops working at once and the camera's live publish is cut (best effort, the watcher
+        as backstop). Requires camera:delete.
+      responses:
+        "200": { description: The camera with deleted_at., content: { application/json: { schema: { $ref: '#/components/schemas/CameraBody' } } } }
+        "401": { description: unauthenticated }
+        "403": { description: "Missing `camera:delete` (`forbidden`)" }
+        "404": { description: not_found }
+  /cameras/{id}/rotate-key:
+    post:
+      operationId: monitoring_camera_rotate_key
+      tags: [monitoring]
+      description: >-
+        Generates a new publish secret; the old one stops working at once for new connections and the live publish is cut
+        (best effort). Returns the new URLs this once only. No body. Requires camera:update.
+      parameters:
+        - { $ref: '#/components/parameters/XCompanyId' }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: The camera and its new publish URLs., content: { application/json: { schema: { $ref: '#/components/schemas/CameraWithPublishBody' } } } }
+        "401": { description: unauthenticated }
+        "403": { description: "Missing `camera:update` (`forbidden`)" }
+        "404": { description: not_found }
+  /cameras/{id}/viewer-tokens:
+    post:
+      operationId: monitoring_camera_issue_viewer_token
+      tags: [monitoring]
+      description: >-
+        Issues a 60 s viewer token for the camera; the media server asks the API on every read (ADR 0033 D4 row 8) and closes
+        the session 15 min later; the player asks a new token before then. Issued for an offline camera too. The request record
+        of this route is written before the response (ADR 0033 D5, Q3): if it can't be written, 500 and no token. Requires
+        camera:watch and a user: an integration key gets 403. Assistant: closed. Slice 2 adds action playback with start.
+      parameters:
+        - { $ref: '#/components/parameters/XCompanyId' }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ViewerTokenBody' }
+            example: { action: read }
+      responses:
+        "200":
+          description: The token and where to use it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/ViewerToken' } }
+              example:
+                data:
+                  token: "v1.eyJjYW0iOiIwYTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEifQ.c2lnbmF0dXJl"
+                  expires_at: "2026-11-24T13:01:00Z"
+                  session_seconds: 900
+                  whep_url: "https://media.exemplo.com.br/cam/0a000000-0000-4000-8000-000000000001/whep"
+                  hls_url: "https://media.exemplo.com.br/cam/0a000000-0000-4000-8000-000000000001/index.m3u8"
+                  status: { state: online, since: "2026-11-24T12:40:00Z", codec: H265 }
+        "400": { description: "bad_request (malformed body, unknown field, action missing or not a string)" }
+        "401": { description: unauthenticated }
+        "403": { description: "Missing `camera:watch` (`forbidden`), or the caller is an integration key" }
+        "404": { description: not_found }
+        "422":
+          description: "invalid on action: any value but read in slice 1 (action is validated by the usecase, not by the body type; code review CR-13)"
+          content:
+            application/json:
+              example: { error: { code: invalid, field: action, message: "Ação inválida." } }
+        "500": { description: "internal (the view start could not be recorded; no token was issued)" }
+  /internal/media/auth:
+    post:
+      operationId: internal_media_auth
+      tags: [internal]
+      description: >-
+        Internal listener only (172.31.255.2:8082 on media-link, through the Tailscale sidecar), never on the public router (404 there) nor in
+        openapi.json. Called by MediaMTX (authMethod http) for every publish, read and playback; HTTP Basic user mediamtx with
+        MEDIA_AUTH_SECRET, else 401 with no body. Applies the decision table of ADR 0033 D4. Request record: actor Anonymous,
+        no company (Q4). Never logs or Debug-prints password, token, query or path. Unknown fields are ignored, missing ones are empty.
+      security: [ { mediamtxBasic: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MediaAuthRequest' }
+            examples:
+              viewer_read: { value: { user: "", password: "", token: "v1.x.y", ip: "203.0.113.7", action: read, path: "cam/0a000000-0000-4000-8000-000000000001", protocol: webrtc, id: "", query: "", userAgent: "Mozilla/5.0" } }
+              camera_publish: { value: { user: scvc, password: "<43 base64url characters>", token: "", ip: "198.51.100.20", action: publish, path: "in/0a000000-0000-4000-8000-000000000001", protocol: rtmp, id: "", query: "user=scvc&pass=<redacted>", userAgent: "" } }
+      responses:
+        "200":
+          description: Allowed. A read gets expireAt (now + 15 min); a publish gets {}.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { expireAt: { type: string, format: date-time } }
+              examples:
+                read: { value: { expireAt: "2026-11-24T10:15:00Z" } }
+                publish: { value: {} }
+        "401": { description: "No body. Wrong or missing Basic credential, or the MediaMTX request carried no credential at all (user, password, token or vt)" }
+        "403": { description: "No body. Every other denial (deny by default)" }
+components:
+  parameters:
+    XCompanyId: { name: X-Company-Id, in: header, required: true, schema: { type: string, format: uuid } }
+  securitySchemes:
+    mediamtxBasic: { type: http, scheme: basic, description: "user mediamtx, password MEDIA_AUTH_SECRET" }
+  schemas:
+    PageMeta:
+      type: object
+      required: [page, per_page, total]
+      properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer } }
+    RegisterCameraBody:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: trimmed; unique in the company among cameras not removed }
+        location: { type: [string, "null"], maxLength: 100, description: trimmed; blank becomes null }
+        retention_days: { type: integer, minimum: 1, maximum: 30, default: 7, description: used from slice 2 }
+    UpdateCameraBody:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        location: { type: [string, "null"], maxLength: 100 }
+        retention_days: { type: integer, minimum: 1, maximum: 30 }
+    CameraStatus:
+      type: object
+      required: [state, since, codec]
+      properties:
+        state: { type: string, enum: [online, offline] }
+        since: { type: [string, "null"], format: date-time, description: "online: occurred_at of the latest publish_started; offline: of the latest publish_stopped; null for a camera that never connected. Rejections never change it (ADR 0033 D6)" }
+        codec: { type: [string, "null"], description: "video codec of the latest publish_started, as MediaMTX names it (H264, H265); null if none" }
+    LastRejection:
+      type: object
+      required: [reason, codec, occurred_at]
+      properties:
+        reason: { type: string, enum: [invalid_credential, camera_removed, codec_not_supported] }
+        codec: { type: [string, "null"] }
+        occurred_at: { type: string, format: date-time }
+    Camera:
+      type: object
+      description: Never carries publish_secret_hash nor any remote IP.
+      required: [id, name, location, retention_days, status, last_rejection, audio_detected, created_at, deleted_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        location: { type: [string, "null"] }
+        retention_days: { type: integer }
+        status: { $ref: '#/components/schemas/CameraStatus' }
+        last_rejection: { oneOf: [ { $ref: '#/components/schemas/LastRejection' }, { type: "null" } ], description: the latest publish_rejected after the latest publish_started }
+        audio_detected: { type: boolean, description: "online and the latest publish_started carried audio (discarded); false offline; drives the microphone warning (ADR 0033 D6, code review CR-3)" }
+        created_at: { type: string, format: date-time }
+        deleted_at: { type: [string, "null"], format: date-time }
+    PublishUrls:
+      type: object
+      description: Shown once (register and rotate-key); the frontend never stores it. The query form is the default.
+      required: [url, path_form_url]
+      properties:
+        url: { type: string, example: "rtmp://media.exemplo.com.br:1935/in/0a000000-0000-4000-8000-000000000001?user=scvc&pass=<secret>" }
+        path_form_url: { type: string, example: "rtmp://media.exemplo.com.br:1935/in/0a000000-0000-4000-8000-000000000001/<secret>" }
+    CameraBody:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/Camera' } }
+    CameraWithPublishBody:
+      type: object
+      required: [data, publish]
+      properties:
+        data: { $ref: '#/components/schemas/Camera' }
+        publish: { $ref: '#/components/schemas/PublishUrls' }
+    ViewerTokenBody:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: { type: string, description: "read (slice 1). A string, not an enum: another value is 422 invalid, not 400 (code review CR-13). Slice 2 adds playback (with start)" }
+    ViewerToken:
+      type: object
+      required: [token, expires_at, session_seconds, whep_url, hls_url, status]
+      properties:
+        token: { type: string, description: "v1.<payload>.<hmac>; sent as Authorization Bearer (WHEP, hls.js) or ?vt= (Safari native HLS)" }
+        expires_at: { type: string, format: date-time, description: "iat + 60 s: start a session before this" }
+        session_seconds: { type: integer, const: 900, description: "the media server ends the session 15 min after it starts (Q2)" }
+        whep_url: { type: string }
+        hls_url: { type: string }
+        status: { $ref: '#/components/schemas/CameraStatus' }
+    MediaAuthRequest:
+      type: object
+      description: As MediaMTX v1.21.4 sends it. Its Debug redacts password, token, query and path.
+      properties:
+        user: { type: string }
+        password: { type: string }
+        token: { type: string }
+        ip: { type: string }
+        action: { type: string, description: "publish, read, playback, api, metrics, pprof" }
+        path: { type: string, description: "cam/<id>, in/<id> or in/<id>/<secret>" }
+        protocol: { type: string, description: "rtmp, rtsp, webrtc, hls, srt" }
+        id: { type: string }
+        query: { type: string }
+        userAgent: { type: string }

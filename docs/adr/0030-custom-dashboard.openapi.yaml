@@ -1,0 +1,370 @@
+# OpenAPI 3.1 fragment for ADR 0030 (custom home dashboard, #80), for the backend, MSW and the frontend.
+# Every route is the calling member's own dashboard in the X-Company-Id company; no route takes a user id. Integration keys
+# get 403; every route is closed to the assistant until the assistant slice. Values are decimal strings already rounded by
+# unit (ADR 0030 D5). Synthetic ids. Names and error texts are provisional (ux-ui-designer).
+openapi: 3.1.0
+info: { title: ADR 0030 custom dashboard (fragment), version: 0.1.0 }
+tags:
+  - { name: dashboard, description: Meu painel }
+paths:
+  /dashboard:
+    get:
+      operationId: dashboard_get
+      tags: [dashboard]
+      description: The member's layout and version. Without a row, version 0 and no cards. After a reset, the stored (new) version.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        '200':
+          description: The layout.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardData' }
+              example:
+                data:
+                  version: 3
+                  cards:
+                    - id: "0d000000-0000-4000-8000-000000000001"
+                      kind: number
+                      title: "Caixa menos contas a pagar"
+                      width: 1
+                      format: auto
+                      formula: { op: sub, args: [ { metric: finance.account_balance }, { metric: finance.payable_open } ] }
+        '403': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: dashboard_put
+      tags: [dashboard]
+      description: >-
+        Replaces the layout. version is the one read (0 for the first save); stale is 409 conflict. Validates ADR 0030 D2:
+        at most 24 cards, titles 1..60 characters, formula depth 5 and 12 leaves, body 32 KB. A metric the member cannot
+        read is accepted (the card shows no_permission). Audited with titles as personal fields.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DashboardInput' }
+      responses:
+        '200':
+          description: Saved; the new version.
+          content: { application/json: { schema: { $ref: '#/components/schemas/DashboardData' } } }
+        '409':
+          description: Stale version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: conflict, message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual." } }
+        '422':
+          description: Invalid layout; field is the JSON path. Also a layout needing more than 48 distinct source calls (field cards).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "A conta tem números demais.", field: cards/3/formula } }
+    delete:
+      operationId: dashboard_reset
+      tags: [dashboard]
+      description: >-
+        Empties the layout, keeping the row with a new version (200 with it). version is the one read, checked as in PUT
+        (stale is 409 conflict). Without a row, version 0 answers 200 with version 0.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [version], properties: { version: { type: integer, minimum: 0 } } }
+      responses:
+        '200':
+          description: Reset.
+          content: { application/json: { schema: { $ref: '#/components/schemas/DashboardData' } } }
+        '409':
+          description: Stale version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: conflict, message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual." } }
+  /dashboard/suggestions:
+    post:
+      operationId: dashboard_suggest
+      tags: [dashboard]
+      description: >-
+        Fills an empty dashboard with the AC-2 suggestions, in order, whose metric the member can read and the company's
+        kind and modules have (a farm gets no contracts to deliver or receive, no receiving capacity and no average price).
+        Suggestions 5 to 8 expand to one card per grain product (ADR 0030 D6); no card is added that would have no value
+        today. At most 24 cards; meta.truncated tells whether some did not fit. version is checked as in PUT (stale is
+        409 conflict); a dashboard with cards is 409 dashboard_not_empty.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [version], properties: { version: { type: integer, minimum: 0 } } }
+      responses:
+        '200':
+          description: The new layout.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/DashboardData/properties/data' }
+                  meta: { type: object, required: [truncated], properties: { truncated: { type: boolean } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /dashboard/catalog:
+    get:
+      operationId: dashboard_catalog
+      tags: [dashboard]
+      description: >-
+        The metrics the member may read in this company, with the accounts (only with account:read), products (only with
+        product:read; crop null for a non-grain product) and harvests (only with harvest:read; season null for an untyped
+        harvest) to choose from (ids and names only); a list the member may not read is empty.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        '200':
+          description: The catalog.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogData' }
+              example:
+                data:
+                  metrics:
+                    - { id: finance.account_balance, name: "Saldo das contas", unit: brl, params: [account_id] }
+                    - { id: inventory.stock, name: "Estoque", unit: quantity, params: [product_id, harvest, season, owner, unit] }
+                    - { id: inventory.negative_count, name: "Saldos negativos (quantidade)", unit: count, params: [] }
+                  accounts: [ { id: "0d000000-0000-4000-8000-000000000030", name: "Banco do Brasil" } ]
+                  products:
+                    - { id: "0d000000-0000-4000-8000-000000000010", name: "Soja", grain: true, crop: soja, unit_label: sc }
+                    - { id: "0d000000-0000-4000-8000-000000000011", name: "Diesel S10", grain: false, crop: null, unit_label: L }
+                  harvests:
+                    - { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja, season: null, starts_on: "2026-09-01", ends_on: "2027-08-31", current: true }
+  /dashboard/values:
+    get:
+      operationId: dashboard_values
+      tags: [dashboard]
+      description: >-
+        Evaluates every stored card, live, on one read-only snapshot. At most min(4, pool/4) evaluations at once on the
+        server and 2 per member and per company; waits up to 3 s for a slot, then 503 busy. A card whose leaf the member
+        cannot read is no_permission and carries no value. A failing source, or a source not reached within the
+        evaluation's 20 s deadline, makes only its cards failed; the answer is still 200. The current harvest is per crop of the leaf's product.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      responses:
+        '200':
+          description: The values.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValuesData' }
+              example:
+                data:
+                  version: 3
+                  evaluated_at: "2026-11-26T17:32:00Z"
+                  cards:
+                    - { id: "0d000000-0000-4000-8000-000000000001", state: ok, value: "182340.55", unit: brl, warnings: [], harvests: [], lines: null }
+                    - { id: "0d000000-0000-4000-8000-000000000002", state: no_permission, value: null, unit: null, warnings: [], harvests: [], lines: null }
+        '503':
+          description: Busy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: busy, message: "O painel está ocupado. Tente de novo em instantes." } }
+  /dashboard/preview:
+    post:
+      operationId: dashboard_preview
+      tags: [dashboard]
+      description: >-
+        Evaluates one card - an unsaved card from the editor, or a stored card by card_id (the card's "Tentar de novo",
+        ADR 0030 Delta 3); exactly one of the two (else 422 invalid); a card_id not in the member's layout is 404. Stores
+        nothing; same caps as values.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                card: { $ref: '#/components/schemas/Card' }
+                card_id: { type: string, format: uuid, description: A stored card of the member's layout. }
+              oneOf: [ { required: [card] }, { required: [card_id] } ]
+      responses:
+        '200':
+          description: The card's value.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/CardValue' } } }
+              example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja } ], lines: null } }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    XCompanyId: { name: X-Company-Id, in: header, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error body.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+  schemas:
+    Unit:
+      type: string
+      enum: [brl, kg, sc, t, product_unit, count, brl_per_sc, brl_per_kg, brl_per_t, none]
+      description: product_unit is a non-grain product's own unit; its label comes with the catalog's product.
+    Formula:
+      description: A leaf (metric or const) or a node (op with args). Depth at most 5, at most 12 leaves; add and mul take 2..8 args, sub and div exactly 2.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [metric]
+          properties:
+            metric: { type: string, examples: [finance.account_balance, inventory.stock] }
+            params:
+              type: object
+              additionalProperties: false
+              properties:
+                account_id: { type: string, format: uuid }
+                due_until: { type: string, format: date }
+                owner: { type: string, enum: [company, third_parties] }
+                product_id: { type: string, format: uuid }
+                harvest: { type: string, description: "current (per crop and type of the product), or a harvest id. Grain products only (else 422)." }
+                season:
+                  type: string
+                  enum: [first, second, third, none]
+                  description: >-
+                    The harvest's type (spec Q-E); with harvest current, the harvest of that crop and type; 'none' is the
+                    untyped harvest (U-1 (a)). Grain products only. A current-harvest leaf in a formula always names it
+                    (422 invalid without it).
+                unit: { type: string, enum: [kg, sc, t] }
+        - type: object
+          additionalProperties: false
+          required: [const]
+          properties:
+            const: { type: string, pattern: '^-?[0-9]{1,13}(\.[0-9]{1,6})?$' }
+        - type: object
+          additionalProperties: false
+          required: [op, args]
+          properties:
+            op: { type: string, enum: [add, mul] }
+            args: { type: array, minItems: 2, maxItems: 8, items: { $ref: '#/components/schemas/Formula' } }
+        - type: object
+          additionalProperties: false
+          required: [op, args]
+          properties:
+            op: { type: string, enum: [sub, div] }
+            args: { type: array, minItems: 2, maxItems: 2, items: { $ref: '#/components/schemas/Formula' } }
+    Card:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, width, format, formula]
+      description: formula is required for kind number (the only kind in S1); a chart kind (S2) will carry series instead.
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [number], description: "Charts come with S2 (spec S2)." }
+        title: { type: string, minLength: 1, maxLength: 60 }
+        width: { type: integer, enum: [1, 2, 3] }
+        format: { type: string, enum: [auto, number, percent, integer], description: "auto - per unit, with the unit; number - as auto, without the unit; integer - 0 decimals, with the unit; percent - x 100, 2 decimals, '%', only on a unitless result (else 422 invalid, field cards/n/format)." }
+        formula: { $ref: '#/components/schemas/Formula' }
+    DashboardInput:
+      type: object
+      additionalProperties: false
+      required: [version, cards]
+      properties:
+        version: { type: integer, minimum: 0 }
+        cards: { type: array, maxItems: 24, items: { $ref: '#/components/schemas/Card' } }
+    DashboardData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [version, cards]
+          properties:
+            version: { type: integer, minimum: 0 }
+            cards: { type: array, items: { $ref: '#/components/schemas/Card' } }
+    CatalogData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [metrics, accounts, products, harvests]
+          properties:
+            metrics:
+              type: array
+              items:
+                type: object
+                required: [id, name, unit, params]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  unit: { type: string, enum: [brl, quantity, count, brl_per_sc, brl_or_quantity] }
+                  params: { type: array, items: { type: string, enum: [account_id, due_until, product_id, harvest, season, owner, unit] } }
+            accounts: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
+            products: { type: array, items: { type: object, required: [id, name, grain, crop, unit_label], properties: { id: { type: string, format: uuid }, name: { type: string }, grain: { type: boolean }, crop: { type: [string, 'null'] }, unit_label: { type: string } } } }
+            harvests: { type: array, items: { type: object, required: [id, name, crop, season, starts_on, ends_on, current], properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string }, season: { type: [string, 'null'], enum: [first, second, third, null], description: "null for a harvest with no type (most of production's); its own line on a card" }, starts_on: { type: string, format: date }, ends_on: { type: string, format: date }, current: { type: boolean, description: "its period contains today (Brasília); per crop, several may be current" } } } }
+    CardValue:
+      type: object
+      required: [id, state, value, unit, warnings, harvests, lines]
+      properties:
+        id: { type: string, format: uuid }
+        state:
+          type: string
+          enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, failed]
+          description: >-
+            From the leaves in this order - no_permission, unavailable, failed, no_current_harvest (any leaf, a formula
+            included), then division_by_zero or too_large, else ok. With lines, state is ok.
+        value: { type: [string, 'null'], description: "Decimal string already in the card's format (auto and number per unit, integer 0 decimals, percent the value x 100 with 2 decimals), rounded once by the API; the client only groups digits, uses the decimal comma and adds the unit or %. Present only with ok and no lines (with lines, null)." }
+        reason:
+          description: >-
+            Only with unavailable or failed (else null), from the first leaf that gave the state. unavailable - not_found
+            (no id ever), no_board_price (with the leaf's product_id), not_served; failed - source_failed, deadline.
+          oneOf:
+            - type: object
+              required: [code]
+              properties:
+                code: { type: string, enum: [not_found, no_board_price, not_served, source_failed, deadline] }
+                product_id: { type: string, format: uuid, description: Only with no_board_price. }
+            - type: 'null'
+        unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code, units]
+            properties:
+              code: { type: string, enum: [mixed_units] }
+              units: { type: array, items: { $ref: '#/components/schemas/Unit' } }
+        harvests: { type: array, items: { $ref: '#/components/schemas/HarvestRef' } }
+        lines:
+          description: >-
+            Only for a one-leaf card with harvest current and no season, in state ok - one line per harvest in progress of
+            the crop, an untyped harvest as its own line, by starts_on then name (spec Q-E); each value is shown with the
+            card's format; the card's unit is the lines' unit. Otherwise null.
+          oneOf:
+            - type: array
+              minItems: 1
+              items: { type: object, required: [harvest, value, unit], properties: { harvest: { $ref: '#/components/schemas/HarvestRef' }, value: { type: string }, unit: { $ref: '#/components/schemas/Unit' } } }
+            - type: 'null'
+    HarvestRef:
+      type: object
+      required: [id, name, crop]
+      properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string } }
+    ValuesData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [version, evaluated_at, cards]
+          properties:
+            version: { type: integer }
+            evaluated_at: { type: string, format: date-time }
+            cards: { type: array, items: { $ref: '#/components/schemas/CardValue' } }
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            field: { type: string }

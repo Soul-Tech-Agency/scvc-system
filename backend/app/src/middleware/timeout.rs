@@ -10,6 +10,7 @@ const DEFAULT: Duration = Duration::from_secs(30);
 const UPLOAD: Duration = Duration::from_secs(5 * 60);
 const SEFAZ: Duration = Duration::from_secs(3 * 60);
 const MEDIA_UPLOAD: Duration = Duration::from_secs(10 * 60);
+const INTERNAL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
 pub struct Timeouts {
@@ -26,6 +27,15 @@ impl Timeouts {
             upload: UPLOAD,
             media_upload: MEDIA_UPLOAD,
             sefaz: SEFAZ,
+        }
+    }
+
+    pub fn internal() -> Self {
+        Self {
+            default: INTERNAL,
+            upload: INTERNAL,
+            media_upload: INTERNAL,
+            sefaz: INTERNAL,
         }
     }
 
@@ -89,6 +99,7 @@ fn is_attachment_upload(path: &str) -> bool {
         "/observations/",
         "/contracts/",
         "/partner-contracts/",
+        "/service-contracts/",
         "/invoice-imports/",
     ]
     .iter()
@@ -311,6 +322,8 @@ mod tests {
             "/contracts/{id}/attachments".to_string(),
             format!("/partner-contracts/{id}/attachments"),
             "/partner-contracts/{id}/attachments".to_string(),
+            format!("/service-contracts/{id}/attachments"),
+            "/service-contracts/{id}/attachments".to_string(),
             format!("/invoice-imports/{id}/files"),
             "/invoice-imports/{id}/files".to_string(),
         ] {
@@ -343,6 +356,20 @@ mod tests {
             (Method::DELETE, format!("/contracts/{id}/attachments/{id}")),
             (Method::POST, "/contracts//attachments".to_string()),
             (Method::POST, format!("/contracts/{id}/close")),
+            (
+                Method::GET,
+                format!("/service-contracts/{id}/attachments/{id}"),
+            ),
+            (
+                Method::DELETE,
+                format!("/service-contracts/{id}/attachments/{id}"),
+            ),
+            (Method::POST, "/service-contracts//attachments".to_string()),
+            (
+                Method::POST,
+                format!("/service-contracts/{id}/x/attachments"),
+            ),
+            (Method::POST, format!("/service-contracts/{id}/tickets")),
             (Method::GET, format!("/invoice-imports/{id}/files")),
             (Method::POST, "/invoice-imports//files".to_string()),
             (Method::POST, format!("/invoice-imports/{id}/x/files")),

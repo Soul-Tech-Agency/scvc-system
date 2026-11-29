@@ -6,6 +6,8 @@ Rules: `backend/crates/finance/docs/contracts.md` (Contract, Fixation, ContractL
 
 > **Totals block (#70):** between the filter bar and the table the page shows "Totais dos contratos" **as one 44 px summary line with "Ver totais" (collapsed by default, user decision 2026-11-05; the table sits right under the filters)** ("Ver totais" opens the block: sale, purchase, and the situation per safra and product; a farm sees sale only). It follows the filters of this list; its layout, states, and 360 px version are in `contracts-totals.md`, and it is not the coverage bar ("Coberto/Descoberto" here, "Mais venda/Mais compra" there).
 
+> **Tabs (#84, provisional):** on a cerealista the page is the first tab, "Compra e venda", of a `SectionNav` under the `PageHeader` whose second tab is "Prestação de serviço" (`service-contracts.md`; `system/navigation.md`, "The entry Contratos"). The bar is drawn only when the member may read both lists; a farm and a member with only `contract:read` see the page as drawn below, with no bar.
+
 ## Purpose
 
 The company buys grain from producers and sells it to buyers, and part of it is agreed ahead, in a contract, for one harvest (safra): "Produtor A traz 500 sacas de Soja 2025/26 a R$ 60,00" and "Empresa B compra 10.000 sacas de Soja 2025/26 a R$ 65,00". The list shows each contract with the three things people ask: how much was delivered, how much of it is covered by the other side, and what the margin is.

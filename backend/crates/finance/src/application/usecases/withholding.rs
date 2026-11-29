@@ -74,11 +74,11 @@ async fn month_payable(
     repositories: &Repositories,
     company_id: Uuid,
     tax_id: Uuid,
-    purchased_on: NaiveDate,
+    month: NaiveDate,
 ) -> Result<Option<Title>, UseCaseError> {
     let Some(month) = repositories
         .monthly_withholdings
-        .find(company_id, tax_id, first_of_month(purchased_on))
+        .find(company_id, tax_id, first_of_month(month))
         .await?
     else {
         return Ok(None);
@@ -95,14 +95,12 @@ async fn can_take_off(
     repositories: &Repositories,
     company_id: Uuid,
     tax_id: Uuid,
-    purchased_on: NaiveDate,
+    month: NaiveDate,
     amount: i64,
 ) -> Result<bool, UseCaseError> {
-    Ok(
-        month_payable(repositories, company_id, tax_id, purchased_on)
-            .await?
-            .is_some_and(|title| title.can_adjust(-amount)),
-    )
+    Ok(month_payable(repositories, company_id, tax_id, month)
+        .await?
+        .is_some_and(|title| title.can_adjust(-amount)))
 }
 
 pub async fn changed(
@@ -125,7 +123,7 @@ pub async fn changed(
                 repositories,
                 after.company_id(),
                 *tax_id,
-                after.purchased_on(),
+                after.competence().month(),
                 -delta,
             )
             .await?
@@ -141,7 +139,7 @@ pub async fn changed(
             "withholding_month_settled",
             &format!(
                 "O {name} de {} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra.",
-                format_month(after.purchased_on())
+                format_month(after.competence().month())
             ),
         ));
     }
@@ -166,7 +164,7 @@ pub async fn cancel(
             repositories,
             purchase.company_id(),
             tax_id,
-            purchase.purchased_on(),
+            purchase.competence().month(),
             amount,
         )
         .await?
@@ -177,13 +175,13 @@ pub async fn cancel(
         }
     }
     purchase.cancel_withholdings(&reverted);
-    month_changes(repositories, actor, purchase.purchased_on(), &deltas).await
+    month_changes(repositories, actor, purchase.competence().month(), &deltas).await
 }
 
 pub async fn month_changes(
     repositories: &Repositories,
     actor: &Actor,
-    purchased_on: NaiveDate,
+    month: NaiveDate,
     deltas: &[(Uuid, i64)],
 ) -> Result<Vec<MonthlyWithholdingChange>, UseCaseError> {
     let deltas: Vec<(Uuid, i64)> = deltas
@@ -205,7 +203,7 @@ pub async fn month_changes(
     } else {
         None
     };
-    let month_date = first_of_month(purchased_on);
+    let month_date = first_of_month(month);
     let mut changes = Vec::new();
     for (tax_id, delta) in deltas {
         let tax = taxes
@@ -216,7 +214,7 @@ pub async fn month_changes(
             .monthly_withholdings
             .find(company_id, tax_id, month_date)
             .await?
-            .unwrap_or_else(|| MonthlyWithholding::new(tax, purchased_on));
+            .unwrap_or_else(|| MonthlyWithholding::new(tax, month_date));
         changes.push(MonthlyWithholdingChange {
             month,
             delta,

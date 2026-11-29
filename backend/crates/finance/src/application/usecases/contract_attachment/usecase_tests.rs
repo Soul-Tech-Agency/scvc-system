@@ -9,7 +9,8 @@ use super::get_file::{GetContractAttachmentFileRequest, GetContractAttachmentFil
 use super::preview::tests::photo;
 use super::remove::{RemoveContractAttachmentRequest, RemoveContractAttachmentUseCase};
 use super::send::{
-    SendContractAttachmentRequest, SendContractAttachmentResponse, SendContractAttachmentUseCase,
+    FileNameCell, SendContractAttachmentRequest, SendContractAttachmentResponse,
+    SendContractAttachmentUseCase,
 };
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -799,4 +800,56 @@ async fn a_file_shorter_than_the_sniffed_head_is_stored_whole() {
         .attachment;
 
     assert_eq!(kit.storage.object(&attachment.key()).unwrap(), tiny);
+}
+
+#[tokio::test]
+async fn the_original_name_captured_during_the_upload_is_stored_and_audited_as_personal() {
+    let kit = Kit::new();
+    let contract = contract(&kit);
+    let owner = kit.owner();
+    let usecase = sender(&kit);
+    let permit = usecase.authorize(&owner, contract.id()).await.unwrap();
+    let cell = FileNameCell::default();
+    *cell.lock().unwrap() = shared_kernel::storage::OriginalName::new("assinado.pdf");
+
+    let response = usecase
+        .handle(
+            &owner,
+            SendContractAttachmentRequest {
+                permit,
+                original_name: cell,
+                body: chunks(&pdf("named")),
+            },
+        )
+        .await
+        .unwrap();
+
+    let attachment = response.data.attachment;
+    assert_eq!(
+        attachment.original_name().map(|name| name.as_str()),
+        Some("assinado.pdf")
+    );
+    let actions = kit.store.actions();
+    let action = actions.last().unwrap();
+    assert_eq!(action.action, "finance.contract_attachment.create");
+    assert_eq!(
+        action.after.as_ref().unwrap()["original_name"],
+        "assinado.pdf"
+    );
+    assert_eq!(action.personal_fields, ["/original_name"]);
+    assert_eq!(action.subject_ids, [contract.partner_id()]);
+}
+
+#[tokio::test]
+async fn a_failed_put_deletes_nothing_stored_and_saves_no_attachment() {
+    let kit = Kit::new();
+    let contract = contract(&kit);
+    kit.storage.fail_puts(true);
+
+    let result = send(&kit, &kit.owner(), contract.id(), &pdf("fail")).await;
+
+    assert!(result.is_err());
+    assert!(kit.storage.keys().is_empty());
+    assert!(stored(&kit).is_empty());
+    assert!(kit.store.actions().is_empty());
 }

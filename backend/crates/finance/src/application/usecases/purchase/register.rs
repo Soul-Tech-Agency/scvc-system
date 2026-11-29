@@ -174,7 +174,7 @@ impl RegisterPurchaseUseCase {
         let months = month_changes(
             &self.repositories,
             actor,
-            purchase.purchased_on(),
+            purchase.competence().month(),
             &added(&purchase),
         )
         .await?;

@@ -3,6 +3,7 @@ use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::competence::CompetenceSource;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
@@ -11,6 +12,7 @@ use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PurchaseWithholdingFilter {
     pub period: DatePeriod,
+    pub by_competence: bool,
     pub tax_id: Option<Uuid>,
     pub producer_id: Option<Uuid>,
     pub status: Option<WithholdingStatus>,
@@ -30,6 +32,9 @@ pub struct WithheldEntry {
     pub status: WithholdingStatus,
     pub title_id: Option<Uuid>,
     pub title_status: Option<InstallmentStatus>,
+    pub competence: NaiveDate,
+    pub competence_source: CompetenceSource,
+    pub competence_pending: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,0 +1,147 @@
+# ADR 0035: text runs of the reference PDFs (pdfjs-dist 4.10 text content), 2026-11-26.
+# Page A4 595.28 x 841.89 pt, origin bottom-left. Columns: x,y (pt) | height (pt) | font | text.
+# Fonts: f2 = DejaVuSans-Bold, f3 = DejaVuSans, f4 = DejaVuSans-Oblique (embedded subsets).
+# Colors (RGB 0-255): green 31,107,58 | band fill 241,247,242 | body 17,17,17 | caption 85,85,85 | grid 122,122,122 | light 176,176,176 | ink (filled values) 26,58,138.
+
+## ficha-aplicacao-talhao-a.pdf (filled)
+pages 1 {"PDFFormatVersion":"1.4","Language":null,"EncryptFilterName":null,"IsLinearized":false,"IsAcroFormPresent":false,"IsXFAPresent":false,"IsCollectionPresent":false,"IsSignaturesPresent":false,"Author":"anonymous","CreationDate":"D:20261125191142-03'00'","Creator":"anonymous","Keywords":"","ModDate":"D:20261125191142-03'00'","Producer":"ReportLab PDF Library - (opensource)","Subject":"unspecified","Title":"Ficha de Aplicação - Tratorista","Trapped":{"name":"False"}}
+343.4,779.9 h18.0 bold "FICHA DE APLICAÇÃO"
+297.1,765.9 h8.0 regular "Preencher no campo · entregar no escritório ao terminar o talhão"
+36.0,713.9 h10.5 bold "TALHÃO:"
+36.0,704.9 h6.5 regular "nome do talhão"
+100.0,714.9 h11.0 regular "A"
+36.0,687.9 h10.5 bold "TRATORISTA:"
+36.0,678.9 h6.5 regular "nome de quem aplicou"
+126.5,688.9 h11.0 regular "Jeferson"
+307.6,687.9 h10.5 bold "Q/BOMBA:"
+307.6,678.9 h6.5 regular "alqueires por bomba"
+380.1,688.9 h11.0 regular "10 alq"
+36.0,661.9 h10.5 bold "D.i:"
+36.0,652.9 h6.5 regular "data de início"
+307.6,661.9 h10.5 bold "HORA INÍCIO:"
+307.6,652.9 h6.5 regular "hora que começou a aplicar"
+36.0,635.9 h10.5 bold "D.f:"
+36.0,626.9 h6.5 regular "data de fim"
+307.6,635.9 h10.5 bold "HORA TÉRMINO:"
+307.6,626.9 h6.5 regular "hora que terminou"
+36.0,605.9 h10.5 bold "HORÁRIOS BONS PARA APLICAR"
+287.5,605.9 h7.0 oblique "Ideal: temp. abaixo de 30 °C · umidade acima de 55% · vento de 3 a 10 km/h"
+36.0,589.9 h10.5 bold "MANHÃ:"
+36.0,569.9 h9.5 regular "das"
+70.3,570.9 h11.0 regular "06:00"
+119.6,569.9 h9.5 regular "às"
+149.9,570.9 h11.0 regular "10:00"
+217.1,589.9 h10.5 bold "TARDE:"
+217.1,569.9 h9.5 regular "das"
+251.4,570.9 h11.0 regular "15:00"
+300.7,569.9 h9.5 regular "às"
+331.0,570.9 h11.0 regular "19:00"
+398.2,589.9 h10.5 bold "NOITE:"
+398.2,569.9 h9.5 regular "das"
+446.4,569.9 h10.0 bold ":"
+481.7,569.9 h9.5 regular "às"
+525.9,569.9 h10.0 bold ":"
+36.0,543.9 h10.5 bold "PRODUTOS"
+42.0,521.9 h9.5 bold "PRODUTO"
+369.4,524.9 h9.5 bold "L. ALQ"
+358.1,515.9 h6.5 regular "dose por alqueire"
+475.5,524.9 h9.5 bold "L. BOMBA"
+467.0,515.9 h6.5 regular "quanto vai na bomba"
+44.0,496.4 h10.5 regular "Disperse"
+368.3,496.4 h10.5 regular "100 ml"
+493.8,496.4 h10.5 regular "1 L"
+44.0,473.4 h10.5 regular "Ubifol Zn + Multimicros"
+371.6,473.4 h10.5 regular "600 g"
+490.3,473.4 h10.5 regular "6 kg"
+44.0,450.4 h10.5 regular "Galil"
+378.7,450.4 h10.5 regular "1 L"
+490.4,450.4 h10.5 regular "10 L"
+44.0,427.4 h10.5 regular "Match"
+368.3,427.4 h10.5 regular "500 ml"
+493.8,427.4 h10.5 regular "5 L"
+44.0,404.4 h10.5 regular "Miravis Pro"
+373.7,404.4 h10.5 regular "1,7 L"
+490.4,404.4 h10.5 regular "17 L"
+44.0,381.4 h10.5 regular "Abamectina"
+368.3,381.4 h10.5 regular "200 ml"
+493.8,381.4 h10.5 regular "2 L"
+44.0,358.4 h10.5 regular "Aureo"
+368.3,358.4 h10.5 regular "400 ml"
+493.8,358.4 h10.5 regular "4 L"
+36.0,202.9 h7.0 oblique "Exemplo: Off Road 6 L/alq × 10 alq por bomba = 60 L na bomba."
+42.0,163.9 h9.5 bold "OBS:"
+45.6,64.9 h8.5 bold "ASSINATURA DO TRATORISTA"
+92.8,55.9 h7.0 regular "quem aplicou"
+210.6,64.9 h8.5 bold "ASSINATURA DE QUEM FEZ A FOLHA"
+236.6,55.9 h7.0 regular "quem preencheu produtos e doses"
+422.5,64.9 h8.5 bold "RECEBIDO NA ENTREGA"
+448.2,55.9 h7.0 regular "assinatura e data"
+  'setFillRGBColor {"0":31,"1":107,"2":58}': 4,
+  'setFillRGBColor {"0":85,"1":85,"2":85}': 13,
+  'setStrokeRGBColor {"0":31,"1":107,"2":58}': 1,
+  'setFillRGBColor {"0":17,"1":17,"2":17}': 17,
+  'setStrokeRGBColor {"0":122,"1":122,"2":122}': 12,
+  'setFillRGBColor {"0":26,"1":58,"2":138}': 8,
+  'setFillRGBColor {"0":176,"1":176,"2":176}': 2,
+  'setFillRGBColor {"0":255,"1":255,"2":255}': 3,
+  'setFillRGBColor {"0":241,"1":247,"2":242}': 6,
+  'setStrokeRGBColor {"0":17,"1":17,"2":17}': 1
+
+## ficha-aplicacao-tratorista.pdf (blank)
+pages 1 {"PDFFormatVersion":"1.4","Language":null,"EncryptFilterName":null,"IsLinearized":false,"IsAcroFormPresent":false,"IsXFAPresent":false,"IsCollectionPresent":false,"IsSignaturesPresent":false,"Author":"anonymous","CreationDate":"D:20261125191142-03'00'","Creator":"anonymous","Keywords":"","ModDate":"D:20261125191142-03'00'","Producer":"ReportLab PDF Library - (opensource)","Subject":"unspecified","Title":"Ficha de Aplicação - Tratorista","Trapped":{"name":"False"}}
+343.4,779.9 h18.0 bold "FICHA DE APLICAÇÃO"
+297.1,765.9 h8.0 regular "Preencher no campo · entregar no escritório ao terminar o talhão"
+36.0,713.9 h10.5 bold "TALHÃO:"
+36.0,704.9 h6.5 regular "nome do talhão"
+36.0,687.9 h10.5 bold "TRATORISTA:"
+36.0,678.9 h6.5 regular "nome de quem aplicou"
+307.6,687.9 h10.5 bold "Q/BOMBA:"
+307.6,678.9 h6.5 regular "alqueires por bomba"
+36.0,661.9 h10.5 bold "D.i:"
+36.0,652.9 h6.5 regular "data de início"
+307.6,661.9 h10.5 bold "HORA INÍCIO:"
+307.6,652.9 h6.5 regular "hora que começou a aplicar"
+36.0,635.9 h10.5 bold "D.f:"
+36.0,626.9 h6.5 regular "data de fim"
+307.6,635.9 h10.5 bold "HORA TÉRMINO:"
+307.6,626.9 h6.5 regular "hora que terminou"
+36.0,605.9 h10.5 bold "HORÁRIOS BONS PARA APLICAR"
+287.5,605.9 h7.0 oblique "Ideal: temp. abaixo de 30 °C · umidade acima de 55% · vento de 3 a 10 km/h"
+36.0,589.9 h10.5 bold "MANHÃ:"
+36.0,569.9 h9.5 regular "das"
+84.2,569.9 h10.0 bold ":"
+119.6,569.9 h9.5 regular "às"
+163.7,569.9 h10.0 bold ":"
+217.1,589.9 h10.5 bold "TARDE:"
+217.1,569.9 h9.5 regular "das"
+265.3,569.9 h10.0 bold ":"
+300.7,569.9 h9.5 regular "às"
+344.8,569.9 h10.0 bold ":"
+398.2,589.9 h10.5 bold "NOITE:"
+398.2,569.9 h9.5 regular "das"
+446.4,569.9 h10.0 bold ":"
+481.7,569.9 h9.5 regular "às"
+525.9,569.9 h10.0 bold ":"
+36.0,543.9 h10.5 bold "PRODUTOS"
+42.0,521.9 h9.5 bold "PRODUTO"
+369.4,524.9 h9.5 bold "L. ALQ"
+358.1,515.9 h6.5 regular "dose por alqueire"
+475.5,524.9 h9.5 bold "L. BOMBA"
+467.0,515.9 h6.5 regular "quanto vai na bomba"
+36.0,202.9 h7.0 oblique "Exemplo: Off Road 6 L/alq × 10 alq por bomba = 60 L na bomba."
+42.0,163.9 h9.5 bold "OBS:"
+45.6,64.9 h8.5 bold "ASSINATURA DO TRATORISTA"
+92.8,55.9 h7.0 regular "quem aplicou"
+210.6,64.9 h8.5 bold "ASSINATURA DE QUEM FEZ A FOLHA"
+236.6,55.9 h7.0 regular "quem preencheu produtos e doses"
+422.5,64.9 h8.5 bold "RECEBIDO NA ENTREGA"
+448.2,55.9 h7.0 regular "assinatura e data"
+  'setFillRGBColor {"0":31,"1":107,"2":58}': 4,
+  'setFillRGBColor {"0":85,"1":85,"2":85}': 13,
+  'setStrokeRGBColor {"0":31,"1":107,"2":58}': 1,
+  'setFillRGBColor {"0":17,"1":17,"2":17}': 17,
+  'setStrokeRGBColor {"0":122,"1":122,"2":122}': 12,
+  'setFillRGBColor {"0":176,"1":176,"2":176}': 6,
+  'setFillRGBColor {"0":255,"1":255,"2":255}': 3,
+  'setFillRGBColor {"0":241,"1":247,"2":242}': 6,
+  'setStrokeRGBColor {"0":17,"1":17,"2":17}': 1
