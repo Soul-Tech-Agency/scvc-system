@@ -1,4 +1,4 @@
-import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,18 +86,25 @@ async function chooseFiles(...files: File[]) {
 
 const pdf = (name = "pix-rk-0310.pdf") => new File(["%PDF-1.4"], name, { type: "application/pdf" });
 
+async function attach(name: string | RegExp) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+}
+
 type Posted = { form: ParsedForm; key: string | null; company: string | null };
 
-function servePost(reply: (index: number) => Response): Posted[] {
+function servePost(reply: (index: number, form: ParsedForm) => Response): Posted[] {
   const posted: Posted[] = [];
   server.use(
     rawHttp.post(URL_OF("/documents"), async ({ request }) => {
+      const form = parseMultipart(await request.text(), request.headers.get("Content-Type") ?? "");
       posted.push({
-        form: parseMultipart(await request.text(), request.headers.get("Content-Type") ?? ""),
+        form,
         key: request.headers.get("Idempotency-Key"),
         company: request.headers.get("X-Company-Id"),
       });
-      return reply(posted.length);
+      return reply(posted.length, form);
     }),
   );
   return posted;
@@ -241,7 +248,7 @@ describe("AssistantAttachPage: preview (AC-6)", () => {
     serve(() => HttpResponse.json(body([settlement(A, 2)])));
     const posted = servePost(created);
     open(`empresa=${COMPANY}&alvo=baixa&ids=${A}`);
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar" }));
+    await attach("Anexar");
     expect(await screen.findByText("Escolha o tipo do documento.")).toBeInTheDocument();
     expect(screen.getByText("Escolha pelo menos um arquivo.")).toBeInTheDocument();
     expect(posted).toEqual([]);
@@ -255,7 +262,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(`empresa=${COMPANY}&alvo=baixa&ids=${A},${B}&tipo=comprovante`);
     await screen.findByText("Cada arquivo fica ligado às 2 baixas.");
     await chooseFiles(pdf("a.pdf"), pdf("b.pdf"));
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 2 arquivos" }));
+    await attach("Anexar 2 arquivos");
     expect(await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toHaveFocus();
     expect(posted).toHaveLength(2);
     for (const { form, key, company: sentCompany } of posted) {
@@ -306,7 +313,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Divergência de valor")).toBeInTheDocument();
     expect(document.body.textContent?.replace(NBSP, " ")).toContain("O comprovante diz R$ 48.000,00; a baixa pagou R$ 50.000,00.");
   });
@@ -328,7 +335,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     const notice = await screen.findByRole("group", { name: "Possível duplicidade" });
     expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
     expect(posted).toEqual([]);
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(posted).toHaveLength(1);
   });
@@ -343,7 +350,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(screen.queryByRole("button", { name: "Vincular o mesmo documento" })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Anexar mesmo assim" }));
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
@@ -357,7 +364,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     expect(screen.getByText("1 arquivo não foi anexado. Toque em Tentar de novo ou remova da lista.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo os 1" }));
@@ -371,7 +378,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Tipo do documento" }));
     await userEvent.click(await screen.findByRole("option", { name: /Recibo/ }));
@@ -383,13 +390,40 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
 
   it("refuses a file with the API message (note already attached) and keeps the others (AC-7)", async () => {
     serve(() => HttpResponse.json(body([settlement(A, 2)])));
-    servePost((index) => (index === 1 ? HttpResponse.json(errorBody("note_already_attached", "Esta nota já está anexada em outra conta."), { status: 409 }) : created()));
+    servePost((_index, form) =>
+      form.file()?.name === "a.pdf"
+        ? HttpResponse.json(errorBody("note_already_attached", "Esta nota já está anexada em outra conta."), { status: 409 })
+        : created(),
+    );
     open(`empresa=${COMPANY}&alvo=baixa&ids=${A}&tipo=outro`);
     await screen.findByRole("heading", { name: "Anexar documento" });
     await chooseFiles(pdf("a.pdf"), pdf("b.pdf"));
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 2 arquivos" }));
-    expect(await screen.findByText("Esta nota já está anexada em outra conta.")).toBeInTheDocument();
-    expect(await screen.findAllByText("Anexado")).toHaveLength(1);
+    await attach("Anexar 2 arquivos");
+    expect(await screen.findByText("1 de 2 arquivos anexados.")).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "a.pdf: Recusado" })).toHaveTextContent("Esta nota já está anexada em outra conta.");
+    expect(screen.getByRole("listitem", { name: "b.pdf: Anexado" })).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).not.toBeInTheDocument();
+    expect(screen.getByText("Esta nota já está anexada em outra conta.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remover a.pdf" }));
+    expect(await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toBeInTheDocument();
+  });
+
+  it("does not keep a file refused on the device, so the others still end in success", async () => {
+    serve(() => HttpResponse.json(body([settlement(A, 2)])));
+    const posted = servePost(() => created());
+    open(`empresa=${COMPANY}&alvo=baixa&ids=${A}&tipo=outro`);
+    await screen.findByRole("heading", { name: "Anexar documento" });
+    await chooseFiles(new File(["not a photo"], "foto.jpg", { type: "image/jpeg" }), pdf("b.pdf"));
+    expect(await screen.findByRole("listitem", { name: "foto.jpg: Recusado" })).toHaveTextContent(
+      "O arquivo não é do tipo que parece. Envie um PDF, JPG, PNG, HEIC ou XML.",
+    );
+    await attach(/^Anexar \d arquivos?$/);
+    expect(await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Arquivos anexados" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["b.pdf"]);
+    expect(posted).toHaveLength(1);
   });
 
   it("replaces the page with the blocking state when a send answers 403, listing what stayed", async () => {
@@ -398,7 +432,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Você não tem permissão para anexar arquivos nesta baixa.")).toBeInTheDocument();
   });
 
@@ -449,7 +483,7 @@ describe("AssistantAttachPage: contract (AC-14)", () => {
     expect(screen.getByText("3 de 10")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Tipo do documento" })).not.toBeInTheDocument();
     await chooseFiles(pdf("contrato.pdf"));
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(seen).toEqual([COMPANY]);
   });
