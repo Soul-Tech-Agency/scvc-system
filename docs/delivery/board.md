@@ -26,12 +26,15 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | #89 SEC-04 constant-time login | — | QA verified at a630b6c3; parked for Phase 2 (user DEV-1, with #88) | agent/b89 a630b6c3 | two questions to the user (below) | Phase 2 |
 | Funrural guide due date (#26 slice 5, tracker 3.1.a–c) | FROZEN (WIP limit, 2026-11-28) | specified (DD-1..DD-11 decided); screen spec 5b designed (b8532564); backend 5a/5c/5d implemented (finance 2184, notification 286, shared_kernel 607 green; additive migration; read-only query for DD-4) | agent/fdue ee022643 | — | QA [Security] approved (4 info), Code Reviewer approved (2 low: kept-counter vs doc, tax-row lock on month creation); QA Backend running; then the lows + I-4 delta, frontend 5b; read-only list for existing months to the user (DEV-4) |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
+| Phase 1 1.F-12 Vitest flakes on main CI | frontend-dev | tests only; Code Reviewer approved at cc77e76c (strict amount reads, file-scoped MSW unhandled-request failure, per-test held delays, failure dumps finance query states); root cause unproven (likely delayed MSW handler leaking across tests); no product defect found | agent/cif2 cc77e76c | GitHub Actions blocked by billing since 2026-11-29 (jobs not started: failed payment or spending limit) | user fixes billing, then full frontend CI on agent/cif2, then merge into main and build/first-round |
 
 ## Open with the user
 
 Single list (user directive R-2). Directive compliance: [directive-tracker.md](directive-tracker.md). The answers of the 2026-11-27 morning are in [decisions.md](decisions.md).
 
 **Deviations from the directive** (tracker, Deviations table): DEV-8 accepted with conditions (CI merged while red). None open.
+
+**GitHub Actions billing (2026-11-29)**: no CI job starts (account payment failed or spending limit reached). Blocks 1.F-12, int84 full-run proof and the nightly run. Asked the user.
 
 **Phase 0**
 - Answered 2026-11-27 (decisions.md, "Phase 0 review answers"): PO questions, branch proposals, the 121 provisional rows (11 NO rows are now tracker items 4.9..4.19).
