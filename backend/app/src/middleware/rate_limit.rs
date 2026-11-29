@@ -529,8 +529,11 @@ mod tests {
     async fn a_shared_limiter_prunes_in_the_background_without_a_request() {
         let limiter: Arc<RateLimiter<IpAddr>> = RateLimiter::shared(1, Duration::from_millis(50));
         limiter.allow(ip("203.0.113.7"), Instant::now());
+        let deadline = Instant::now() + Duration::from_secs(30);
 
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        while !limiter.state.lock().unwrap().by_key.is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
 
         assert!(limiter.state.lock().unwrap().by_key.is_empty());
     }

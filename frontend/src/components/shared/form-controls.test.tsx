@@ -150,14 +150,15 @@ describe("masked fields in a form: what the API receives", () => {
   it("sends the document, the phone, the CEP, and the date in the API's form", async () => {
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} />);
+    const user = userEvent.setup({ delay: null });
 
-    await userEvent.type(field("CPF ou CNPJ"), "12abc34501de35");
-    await userEvent.type(field("Telefone"), "14999999999");
-    await userEvent.type(field("CEP"), "17500000");
-    await userEvent.type(field("Vencimento"), "14102026");
-    await userEvent.type(field("Preço"), "12100");
-    await userEvent.type(field("Quantidade"), "12,5");
-    await userEvent.type(field("Código de 6 dígitos"), "123456");
+    await user.type(field("CPF ou CNPJ"), "12abc34501de35");
+    await user.type(field("Telefone"), "14999999999");
+    await user.type(field("CEP"), "17500000");
+    await user.type(field("Vencimento"), "14102026");
+    await user.type(field("Preço"), "12100");
+    await user.type(field("Quantidade"), "12,5");
+    await user.type(field("Código de 6 dígitos"), "123456");
     await submit();
 
     expect(onSubmit).toHaveBeenCalledWith({

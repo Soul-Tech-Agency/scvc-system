@@ -347,6 +347,27 @@ async fn mr_ac9_ac10_a_second_reversal_and_the_reversal_of_a_reversal_say_why(po
     assert_eq!(world.balance_of(None).await, 3_000);
 }
 
+async fn waiting_on_a_lock(pool: &PgPool, backends: i64) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_catalog.pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting >= backends {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{waiting} of {backends} reversals reached the write"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 #[sqlx::test]
 async fn mr_ac11_two_reversals_at_once_write_one_and_the_other_is_a_conflict(pool: PgPool) {
     let api = Running::start(pool).await;
@@ -358,9 +379,19 @@ async fn mr_ac11_two_reversals_at_once_write_one_and_the_other_is_a_conflict(poo
         .moved(json!({ "kind": "exit", "lines": [{ "product_id": world.soy, "harvest_id": world.harvest, "quantity": 1_000 }] }))
         .await;
 
-    let ((first, a), (second, b)) = tokio::join!(
+    let mut gate = api.pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE inventory.movements IN SHARE MODE")
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+
+    let ((first, a), (second, b), ()) = tokio::join!(
         world.reverse_by_id(&exit, None),
-        world.reverse_by_id(&exit, None)
+        world.reverse_by_id(&exit, None),
+        async {
+            waiting_on_a_lock(&api.pool, 2).await;
+            gate.rollback().await.unwrap();
+        }
     );
 
     let mut statuses = [first, second];

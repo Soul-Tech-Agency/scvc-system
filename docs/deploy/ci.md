@@ -1,11 +1,12 @@
 # CI (GitHub Actions)
 
-Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runners (private repository: 2 vCPU, 7 GB RAM), pin every action by commit SHA, and cache Cargo (`Swatinem/rust-cache`), pnpm (`actions/setup-node`), Playwright browsers, the Next.js build cache and sqlx-cli.
+Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runners (private repository: 2 vCPU, 7 GB RAM), pin every action by commit SHA, and cache Cargo (`Swatinem/rust-cache`), pnpm (`actions/setup-node`), Playwright browsers, the Next.js build cache, the Vitest transform cache and sqlx-cli.
 
 | Workflow | Triggers | Jobs |
 |---|---|---|
 | `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test`, `migration-gate` |
-| `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest`, `e2e-smoke` |
+| `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest-select`, `vitest` (the tests related to the change; 8 shards on a fallback), `e2e-smoke` |
+| `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test` (whole workspace) |
 | `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards) |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
@@ -16,7 +17,7 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 |---|---|---|
 | `fmt` | `cargo fmt --all --check` | |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` with `SQLX_OFFLINE=true` and no `DATABASE_URL` | This is the "sqlx offline check" (below). |
-| `test` | `cargo test --workspace --locked` against Postgres 16.16 (`postgres:16-bookworm`, the production image, pinned by digest in `backend.yml`; `DATABASE_URL`, each `#[sqlx::test]` creates its own database) | Postgres runs with `fsync=off` (data lives only for the job). |
+| `test` | On push, `cargo test -p <crate>... --locked --no-fail-fast` for the crates the push changed and the crates that depend on them, or `--workspace` on a fallback (see "Per-commit test selection"), against Postgres 16.16 (`postgres:16-bookworm`, the production image, pinned by digest in `backend.yml`; `DATABASE_URL`, each `#[sqlx::test]` creates its own database) | Postgres runs with `fsync=off` (data lives only for the job). |
 | `migration-gate` | `.github/scripts/migration-gate.sh` | Below. |
 
 Rust toolchain: `1.99.1`, what the production image's `rust:1.99-bookworm` (`backend/Dockerfile`) resolves to. The agents' server has 1.100, whose clippy and rustfmt can differ: until the user decides the toolchain (moving `backend/Dockerfile` and CI to 1.100 together is the user's decision), run `cargo +1.99.1 fmt --all` and `cargo +1.99.1 clippy --workspace --all-targets -- -D warnings` before pushing. Debug info is reduced to line tables in CI (`CARGO_PROFILE_*_DEBUG`) to keep the target folder within the runner's disk.
@@ -57,10 +58,42 @@ The script was exercised locally against Postgres 16 with a psql stand-in for sq
 | Job | Runs |
 |---|---|
 | `lint-typecheck` | `pnpm lint`, `pnpm typecheck` (`next typegen && tsc --noEmit`) |
-| `vitest` | `pnpm test` (`vitest run`) |
+| `vitest-select` | `.github/scripts/select-vitest.sh`: chooses `full`, `changed` or `none` (see "Per-commit test selection") |
+| `vitest` | `changed`: one job, `vitest related --run --passWithNoTests <changed module files> <tests that read from disk>`. `full`: `pnpm test --shard=<i>/8`, 8 jobs. `none`: skipped. 45 min job timeout |
 | `e2e-smoke` | `pnpm build`, then Playwright with `playwright.qa.config.ts`, project `desktop`, only the `*-screens.spec.ts` specs (10 files, about 110 tests) |
 
+Vitest in CI:
+
+- **Sharded when full.** The full suite (about 675 files) is split by file into 8 jobs (`--shard=1/8` to `8/8`) that run in parallel: every night in `tests-nightly.yml`, and on a push that falls back to full. `fail-fast: false` lets each shard finish, so every failure shows. A run is green only when all 8 shards are green: no shard has `continue-on-error`, and a failed or cancelled shard fails the run.
+- **Workers.** `vitest.config.mts` switches on `CI` (GitHub sets `CI=true`): `pool: "forks"`, `maxWorkers: 2` (one per vCPU of the 2 vCPU runner), `isolate: true`. Locally, without `CI`, Vitest keeps its defaults (one worker per CPU).
+- **Caches.** The pnpm store (`actions/setup-node`, keyed by `pnpm-lock.yaml`), and per shard the Vitest transform cache (`node_modules/.vitest-cache`, the `fsModuleCache`) and results cache (`node_modules/.vite`). The Vitest key is `pnpm-lock.yaml` hash + shard + SHA, restored from the newest entry with the same lockfile hash and shard (then any shard), so each run saves a fresh cache and a lockfile change starts cold. Most of a cold file's 20 to 45 s is transform; a warm cache skips it.
+- **Timeout.** `testTimeout` is 30 s in CI and 15 s locally. The 30 s is a safety net for slow, shared runners, not a fix: a test that needs more than 15 s locally is a defect to fix in the test.
+
 The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no backend runs.
+
+## Per-commit test selection
+
+On push, `frontend.yml` and `backend.yml` run only the tests the change can affect. Lint, typecheck, `fmt`, `clippy`, the migration gate and the Playwright smoke run in full on every push, as before.
+
+- **Base.** The `dedupe` job of each workflow reads, from the Actions API, the head SHA of the last successful run of the same workflow file on the same branch (the last 30 successful runs are searched). The selection compares this commit with that SHA, so a push after a red run still tests everything changed since the last green one. There is no base, and every test runs, when no such run exists, the API cannot be read, the base is not an ancestor of this commit (force push), or the run is not a push: `workflow_dispatch`, or a `workflow_call` (in a called run `github.event_name` is the caller's event, so both workflows declare a `called-run` input, `true` by default, that turns the selection off). The checkout fetches the full history to read the base.
+- **Logs.** Each selection prints, in its job log and in the job summary, the files changed since the base (with their git status), the mode, the reason and what it selected: nothing is skipped without saying so. Paths are printed unquoted (`core.quotePath=false`).
+- **Vitest** (`.github/scripts/select-vitest.sh`, job `vitest-select`):
+  - `full` (8 shards) when there is no base, or a change touches `frontend/vitest.config.*`, `frontend/tsconfig*.json`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/pnpm-workspace.yaml`, `frontend/src/test/**`, `frontend/src/lib/**` or `frontend/src/components/**` (except their own test files), `.github/workflows/frontend.yml` or the selection script; or a file under `frontend/src/` is deleted or renamed (`git diff --name-status` `D` or `R`), which `vitest related` cannot follow; or a non-module file under `frontend/src/` changed (anything but `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.json`, such as `globals.css` or `icon.svg`), which the import graph does not follow.
+  - `changed` when module files under `frontend/src/`, files under `frontend/public/`, or `frontend/next.config.*` changed: one job runs `vitest related --run` on the added or modified module files plus every test file that reads from disk (found at run time with `git grep -l -E` over `frontend/src/**/*.test.ts(x)` for `node:fs`, `readFileSync`, `readdirSync`, an import from `fs`, `node:fs`, `fs/promises` or `node:fs/promises`, `import.meta.glob`, a `?raw` import, or `new URL(..., import.meta.url)`; 6 files today, among them `conventions.test.ts` and the theme tests). `vitest related` runs every test file that imports one of these files, directly or not, and each test file is a match for itself. The job log lists the files passed and every test run (`--reporter=verbose`, plus `github-actions` for annotations).
+  - `none` when nothing under `frontend/src/`, `frontend/public/` or `frontend/next.config.*` changed (a backend-only or e2e-only push): the `vitest` job is skipped and `vitest-select` says why.
+  - **No count limit.** Counting the selected tests before choosing one job or 8 shards means loading the module graph (`vitest list`, about 3 min locally) plus an install in the selection job on every push. Instead, the widely imported folders (`src/lib`, `src/components`, `src/test`) fall back to the full 8 shards, and a feature-level change selects far fewer files. If a selection still outgrows one job, the 45 min job timeout fails it visibly; nothing is skipped.
+- **Backend tests** (`.github/scripts/select-crates.sh`, a step of the `test` job):
+  - `full` (`cargo test --workspace`) when there is no base, the backend workflow or its scripts changed, or a change touches `backend/Cargo.toml`, `backend/Cargo.lock`, `backend/crates/shared_kernel/**`, `backend/app/**`, or any other file under `backend/` outside a crate (`.cargo/`, `rust-toolchain.toml`, `clippy.toml`, `.sqlx/`, `assistant-operations.txt`, ...).
+  - `crates` when only crates changed (`backend/crates/<crate>/**`, `backend/mcp/**`; `backend/openapi.json` counts as `app`): the changed crates plus every workspace crate that depends on them, directly or not, read from `cargo metadata`. Today `app` depends on every crate, so a change to one crate tests that crate and `app`.
+  - `none` when the only backend changes are `backend/docs/**`, `backend/*.md`, `backend/Dockerfile`, `backend/.dockerignore` or `backend/deny.toml`, or nothing under `backend/` changed: Postgres, the build and the tests are skipped, and the selection step says why.
+  - The test step uses `--no-fail-fast`, so a failing crate never hides the others.
+- **Gaps the nightly closes.** A selection can miss a test that depends on a changed file without importing it and without reading it through `node:fs` (for example, a crate that reads another crate's migrations at runtime). The full suites run every night (below); a failure there points to the push that caused it.
+
+## Nightly, full suites (`tests-nightly.yml`)
+
+- **The full Vitest suite** in 8 shards and **the whole backend workspace** (`cargo test --workspace --locked --no-fail-fast`, Postgres 16), every day at 05:00 UTC. A scheduled run tests the production lineage, `build/first-round`, like `e2e-nightly.yml`: the `dedupe` job reads the branch's current SHA from the API and every job checks out that SHA. `workflow_dispatch` (any branch) and `workflow_call` test their own SHA. GitHub starts `schedule` only from the default branch, so the schedule works once this file is on `main`.
+- A scheduled run is skipped when that `build/first-round` SHA already went green: the last job, `Full suites green at <sha>`, runs only when every shard and the backend tests passed, and `dedupe` (`actions: read`) looks for a job with that name and conclusion `success` in the last 30 successful runs of `tests-nightly.yml`. It skips with a notice when one exists. A failed, cancelled or missing run, or an API error, does not count: the suites run. `workflow_dispatch` always runs.
+- Directive row 1.3 ("do not skip the full suites silently") is met by this nightly run plus the selection logs above.
 
 ## Nightly only (`e2e-nightly.yml`)
 
@@ -69,7 +102,7 @@ The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no bac
 
 ## Not run in CI
 
-- **Docs-only pushes.** `backend.yml` and `frontend.yml` ignore a push whose changed files are all under `docs/**` (`paths-ignore`). The code of that commit equals the code of the previous push, which already ran. `backend/docs/**` and `frontend/docs/**` are not under `docs/**` and still run. `e2e-nightly.yml` keeps its schedule.
+- **Docs-only pushes.** `backend.yml` and `frontend.yml` ignore a push whose changed files are all under `docs/**` (`paths-ignore`). The code of that commit equals the code of the previous push, which already ran. `backend/docs/**` and `frontend/docs/**` are not under `docs/**` and still run. `e2e-nightly.yml` and `tests-nightly.yml` keep their schedules.
 - **The same commit on `main` after a green `build/first-round` run.** Each run starts with a `dedupe` job (the only job with `actions: read`). On a push to `main`, it asks the Actions API for a `push` run of the same workflow file (`backend.yml` or `frontend.yml`) on `build/first-round` for that exact SHA that completed with conclusion `success`; when one exists, it skips every other job. A `build/first-round` run that failed, was cancelled, is still running, or never ran does not count, and any API error counts as no run: the `main` run then goes ahead (running twice is accepted, a false green is not). Pushes to `build/first-round` and `workflow_dispatch` always run everything. No workflow calls these with `workflow_call` today; in a called run `github.event_name` and `github.ref` are the caller's, so the same rule applies to the caller's event and branch. Push `build/first-round` first and wait for its run to go green before pushing the same commit to `main`, so the commit runs once. The triggers stay as ADR 0033 D14 sets them: `push` on `build/first-round` and `main`, plus `workflow_call`.
 - `frontend/e2e/real-backend*.spec.ts` skip themselves without `E2E_BACKEND_LOG` (they need a running API with its log and, for some, `E2E_PSQL` and a fixed month). They run in neither the push nor the nightly workflows. Running them needs a job that builds and starts the API against Postgres; that is a follow-up.
 - `real_authorized_notes_verify_against_the_bundled_icp_brasil_chain` (`backend/crates/shared_kernel/src/nfe/signature_tests.rs`, line 2020) returns early with `SKIPPED` unless `NFE_REAL_FIXTURES_DIR` points at real authorized NF-e files, which stay outside the repository. It passes without checking anything in CI.
@@ -83,6 +116,8 @@ The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no bac
 | `backend.yml` (jobs in parallel; `test` is the longest) | 35 to 50 min | 12 to 20 min |
 | `frontend.yml` (`e2e-smoke` is the longest) | 10 to 15 min | 8 to 12 min |
 | `e2e-nightly.yml` (per shard, 8 in parallel) | 20 to 35 min | 15 to 30 min |
+
+Measured on GitHub (2026-11-28, before the per-commit selection): the full Vitest suite took 4.9 to 7.6 min per shard (8 shards), the whole `frontend.yml` about 52 billed minutes, `clippy` 5.7 min, and the full backend `test` stopped after 21.8 min at the `inventory` crate. That is why the full suites moved to the nightly run.
 
 If `test` stays above about 20 minutes with a warm cache, split it: build the tests once (`cargo nextest archive`) and run partitions on several runners, or a matrix by crate.
 
