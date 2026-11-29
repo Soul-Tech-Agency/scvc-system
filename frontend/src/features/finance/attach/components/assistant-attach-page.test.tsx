@@ -86,6 +86,12 @@ async function chooseFiles(...files: File[]) {
 
 const pdf = (name = "pix-rk-0310.pdf") => new File(["%PDF-1.4"], name, { type: "application/pdf" });
 
+async function attach(name: string) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+}
+
 type Posted = { form: ParsedForm; key: string | null; company: string | null };
 
 function servePost(reply: (index: number) => Response): Posted[] {
@@ -241,7 +247,7 @@ describe("AssistantAttachPage: preview (AC-6)", () => {
     serve(() => HttpResponse.json(body([settlement(A, 2)])));
     const posted = servePost(created);
     open(`empresa=${COMPANY}&alvo=baixa&ids=${A}`);
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar" }));
+    await attach("Anexar");
     expect(await screen.findByText("Escolha o tipo do documento.")).toBeInTheDocument();
     expect(screen.getByText("Escolha pelo menos um arquivo.")).toBeInTheDocument();
     expect(posted).toEqual([]);
@@ -255,7 +261,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(`empresa=${COMPANY}&alvo=baixa&ids=${A},${B}&tipo=comprovante`);
     await screen.findByText("Cada arquivo fica ligado às 2 baixas.");
     await chooseFiles(pdf("a.pdf"), pdf("b.pdf"));
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 2 arquivos" }));
+    await attach("Anexar 2 arquivos");
     expect(await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toHaveFocus();
     expect(posted).toHaveLength(2);
     for (const { form, key, company: sentCompany } of posted) {
@@ -306,7 +312,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Divergência de valor")).toBeInTheDocument();
     expect(document.body.textContent?.replace(NBSP, " ")).toContain("O comprovante diz R$ 48.000,00; a baixa pagou R$ 50.000,00.");
   });
@@ -328,7 +334,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     const notice = await screen.findByRole("group", { name: "Possível duplicidade" });
     expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
     expect(posted).toEqual([]);
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(posted).toHaveLength(1);
   });
@@ -343,7 +349,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(screen.queryByRole("button", { name: "Vincular o mesmo documento" })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Anexar mesmo assim" }));
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
@@ -357,7 +363,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     expect(screen.getByText("1 arquivo não foi anexado. Toque em Tentar de novo ou remova da lista.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo os 1" }));
@@ -371,7 +377,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Tipo do documento" }));
     await userEvent.click(await screen.findByRole("option", { name: /Recibo/ }));
@@ -387,7 +393,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(`empresa=${COMPANY}&alvo=baixa&ids=${A}&tipo=outro`);
     await screen.findByRole("heading", { name: "Anexar documento" });
     await chooseFiles(pdf("a.pdf"), pdf("b.pdf"));
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 2 arquivos" }));
+    await attach("Anexar 2 arquivos");
     expect(await screen.findByText("Esta nota já está anexada em outra conta.")).toBeInTheDocument();
     expect(await screen.findAllByText("Anexado")).toHaveLength(1);
   });
@@ -398,7 +404,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     open(LINK);
     await screen.findByRole("heading", { name: "Anexar comprovante" });
     await chooseFiles(pdf());
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Você não tem permissão para anexar arquivos nesta baixa.")).toBeInTheDocument();
   });
 
@@ -449,7 +455,7 @@ describe("AssistantAttachPage: contract (AC-14)", () => {
     expect(screen.getByText("3 de 10")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Tipo do documento" })).not.toBeInTheDocument();
     await chooseFiles(pdf("contrato.pdf"));
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar 1 arquivo" }));
+    await attach("Anexar 1 arquivo");
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(seen).toEqual([COMPANY]);
   });
