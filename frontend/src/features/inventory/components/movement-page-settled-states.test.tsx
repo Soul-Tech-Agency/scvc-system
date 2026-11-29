@@ -1,7 +1,7 @@
-import { focusManager } from "@tanstack/react-query";
-import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import { focusManager, type QueryClient } from "@tanstack/react-query";
+import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -66,6 +66,93 @@ const ADVICE = "Estorne a baixa antes, para a conta sair junto.";
 const WITH_AMOUNT = "tem baixa de R$ 109.800,00.";
 
 type Finance = { calls: string[] };
+
+let endOfTest = new AbortController();
+const handlersInFlight = new Set<Promise<unknown>>();
+const requestProblems: string[] = [];
+
+function onUnhandled({ request }: { request: Request }) {
+  requestProblems.push(`no handler for ${request.method} ${request.url}`);
+}
+
+function onException({ request, error }: { request: Request; error: Error }) {
+  requestProblems.push(`handler threw on ${request.method} ${request.url}: ${String(error)}`);
+}
+
+beforeEach(() => {
+  endOfTest = new AbortController();
+  requestProblems.length = 0;
+  server.events.on("request:unhandled", onUnhandled);
+  server.events.on("unhandledException", onException);
+});
+
+afterEach(async () => {
+  cleanup();
+  endOfTest.abort();
+  await Promise.allSettled([...handlersInFlight]);
+  server.events.removeListener("request:unhandled", onUnhandled);
+  server.events.removeListener("unhandledException", onException);
+  expect(requestProblems, "requests MSW could not answer in this test").toEqual([]);
+});
+
+function held(ms: number): Promise<void> {
+  const signal = endOfTest.signal;
+  return new Promise((resolve) => {
+    const release = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", release);
+      resolve();
+    };
+    const timer = setTimeout(release, ms);
+    signal.addEventListener("abort", release, { once: true });
+  });
+}
+
+function tracked<T>(reply: () => Promise<T>): Promise<T> {
+  const running = reply();
+  handlersInFlight.add(running);
+  void running.finally(() => handlersInFlight.delete(running)).catch(() => undefined);
+  return running;
+}
+
+function hasAmount(text: string | null | undefined): boolean {
+  return (text ?? "").replace(/\s+/g, " ").includes(WITH_AMOUNT);
+}
+
+function describeFinanceReads(queryClient: QueryClient): string {
+  const reads = queryClient.getQueryCache().findAll({ queryKey: ["inventory-finance"] });
+  if (reads.length === 0) return "none started";
+  return reads
+    .map(({ queryKey, state }) => {
+      const error = state.error ? ` (${String(state.error)})` : "";
+      return `${JSON.stringify(queryKey)} ${state.status}/${state.fetchStatus}${error}`;
+    })
+    .join("; ");
+}
+
+async function findNoteWithAmount(dialog: HTMLElement, queryClient: QueryClient): Promise<HTMLElement> {
+  await waitFor(() => {
+    const note = within(dialog).queryByRole("note");
+    if (!hasAmount(note?.textContent)) {
+      throw new Error(
+        `No warning with the amount yet. Warning: ${note?.textContent ?? "none"}. Finance reads: ${describeFinanceReads(queryClient)}`,
+      );
+    }
+  });
+  return within(dialog).getByRole("note");
+}
+
+function watchNotes(dialog: HTMLElement): string[] {
+  const seen: string[] = [];
+  const record = () => {
+    const text = within(dialog).queryByRole("note")?.textContent;
+    if (text && seen.at(-1) !== text) seen.push(text);
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(dialog, { childList: true, subtree: true, characterData: true });
+  endOfTest.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  return seen;
+}
 type Reply = "ok" | 403 | 404 | 500 | "network";
 
 function failure(reply: Exclude<Reply, "ok">) {
@@ -93,10 +180,11 @@ function serve(
   } = {},
 ): Finance {
   const finance: Finance = { calls: [] };
-  const operationReply = async (record: () => Response) => {
-    if (operationDelay) await delay(operationDelay);
-    return operation === "ok" ? record() : failure(operation);
-  };
+  const operationReply = (record: () => Response) =>
+    tracked(async () => {
+      if (operationDelay) await held(operationDelay);
+      return operation === "ok" ? record() : failure(operation);
+    });
   server.use(
     http.get("/movements/{id}", ({ response }) => response(200).json({ data: movement })),
     http.get("/companies", ({ response }) => response(200).json(pageOf([]))),
@@ -115,12 +203,14 @@ function serve(
         HttpResponse.json(pageOf(sales ?? [aSale(summary)], 1)),
       );
     }),
-    http.get("/titles/{id}", async ({ request }) => {
+    http.get("/titles/{id}", ({ request }) => {
       finance.calls.push(new URL(request.url).pathname);
-      if (titleDelay) await delay(titleDelay);
-      return title === "ok"
-        ? HttpResponse.json({ data: aTitle({ settled_amount: 10_980_000 }) })
-        : failure(title);
+      return tracked(async () => {
+        if (titleDelay) await held(titleDelay);
+        return title === "ok"
+          ? HttpResponse.json({ data: aTitle({ settled_amount: 10_980_000 }) })
+          : failure(title);
+      });
     }),
   );
   return finance;
@@ -448,26 +538,26 @@ describe("MovementPage estorno, the warning about a baixa, while it loads", () =
         response(422).json(errorBody("insufficient_stock", "Saldo insuficiente.")),
       ),
     );
-    renderPage(<MovementPage id="m1" />);
+    const { queryClient } = renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
-    await within(dialog).findByRole("note");
+    await findNoteWithAmount(dialog, queryClient);
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Saldo insuficiente.");
-    await waitFor(() => expect(within(dialog).getByRole("note")).toHaveTextContent(WITH_AMOUNT));
+    expect(within(dialog).getByRole("note")).toHaveTextContent(WITH_AMOUNT);
     expect(within(dialog).getByRole("button", { name: "Estornar" })).toBeEnabled();
   });
 
   it("keeps the focus on Cancelar when the warning arrives late", async () => {
     serve(purchase, { operationDelay: 300 });
-    renderPage(<MovementPage id="m1" />);
+    const { queryClient } = renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
     const cancel = within(dialog).getByRole("button", { name: "Cancelar" });
     expect(cancel).toHaveFocus();
 
-    await within(dialog).findByRole("note");
+    await findNoteWithAmount(dialog, queryClient);
 
     expect(cancel).toHaveFocus();
   });
@@ -479,30 +569,37 @@ describe("MovementPage estorno, the warning about a baixa, when the person comes
 
   it("keeps the amount and the link when the reads made on coming back fail", async () => {
     serve(purchase);
-    renderPage(<MovementPage id="m1" />);
+    const { queryClient } = renderPage(<MovementPage id="m1" />);
     const dialog = await openDialog("Estornar a compra de Soja?");
-    expect(await within(dialog).findByRole("note")).toHaveTextContent(WITH_AMOUNT);
+    await findNoteWithAmount(dialog, queryClient);
 
     const again = serve(purchase, { operation: "network", title: "network" });
     returnToTheTab();
     await waitFor(() => expect([...again.calls].sort()).toEqual(["/purchases/pu1", `/titles/${TITLE_ID}`]));
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await waitFor(() => {
+      for (const queryKey of [["inventory-finance", "operation-title", "m1"], ["inventory-finance", "title", TITLE_ID]]) {
+        expect(queryClient.getQueryState(queryKey)).toMatchObject({ status: "error", fetchStatus: "idle" });
+      }
+    });
 
     const warning = within(dialog).getByRole("note");
     expect(warning).toHaveTextContent(`A conta a pagar desta compra ${WITH_AMOUNT}`);
     expect(within(warning).getByRole("link", { name: "Ver a conta a pagar" })).toBeInTheDocument();
   });
 
-  it("still shows the warning with the amount when the person comes back while the reads are on their way", async () => {
-    serve(purchase, { operationDelay: 200, titleDelay: 200 });
-    renderPage(<MovementPage id="m1" />);
+  it("never shows the sentence without the amount when the person comes back while the reads are on their way", async () => {
+    const finance = serve(purchase, { operationDelay: 200, titleDelay: 200 });
+    const { queryClient } = renderPage(<MovementPage id="m1" />);
     const dialog = await openDialog("Estornar a compra de Soja?");
+    const seen = watchNotes(dialog);
 
     returnToTheTab();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await waitFor(() => expect(finance.calls).toContain(`/titles/${TITLE_ID}`));
     returnToTheTab();
 
-    expect(await within(dialog).findByRole("note")).toHaveTextContent(WITH_AMOUNT);
+    await findNoteWithAmount(dialog, queryClient);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((text) => !hasAmount(text))).toEqual([]);
   });
 });
 
