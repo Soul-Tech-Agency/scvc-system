@@ -355,6 +355,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejects_a_camera_permission_even_for_the_owner_and_writes_nothing() {
+        let catalog: Arc<[&'static str]> = [
+            "partner:read",
+            "camera:read",
+            "camera:watch",
+            "camera_recording:read",
+            "cameraman:read",
+        ]
+        .as_slice()
+        .into();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let usecase = RegisterIntegrationKeyUseCase::new(repository.clone(), catalog);
+
+        for permission in ["camera:read", "camera:watch", "camera_recording:read"] {
+            let result = usecase
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    request("ERP", &["partner:read", permission]),
+                )
+                .await;
+            assert!(
+                matches!(
+                    result,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "permissions",
+                        ..
+                    }))
+                ),
+                "{permission}"
+            );
+        }
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+
+        let allowed = usecase
+            .handle(&owner(Uuid::now_v7()), request("ERP", &["cameraman:read"]))
+            .await;
+        assert!(allowed.is_ok());
+    }
+
+    #[tokio::test]
     async fn registers_a_key_that_reads_partner_payment_accounts() {
         let repository = Arc::new(FakeIntegrationKeyRepository::default());
 

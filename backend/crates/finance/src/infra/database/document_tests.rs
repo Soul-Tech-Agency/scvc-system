@@ -730,6 +730,8 @@ async fn sem_nota_fiscal_counts_an_issued_note_for_the_sale_and_an_imported_note
                 operation: Some(operation.to_string()),
                 operation_id: Some(operation_id),
                 version,
+                issued_on: None,
+                replay: false,
             }
         };
 
@@ -1973,6 +1975,8 @@ async fn an_attach_racing_an_import_of_the_same_key_ends_linked(pool: PgPool) {
                             operation: None,
                             operation_id: None,
                             version: 1,
+                            issued_on: None,
+                            replay: false,
                         },
                     )
                     .await
@@ -3109,6 +3113,8 @@ async fn a_restricted_title_lists_its_fiscal_notes_without_their_keys(pool: PgPo
                 operation: Some("title".to_string()),
                 operation_id: Some(payroll.id()),
                 version: 1,
+                issued_on: None,
+                replay: false,
             },
         )
         .await
@@ -3147,6 +3153,8 @@ async fn a_purged_fiscal_note_is_a_tombstone_a_late_event_cannot_bring_back(pool
         operation: Some("title".to_string()),
         operation_id: Some(title.id()),
         version,
+        issued_on: None,
+        replay: false,
     };
     let attached = docs
         .attach(

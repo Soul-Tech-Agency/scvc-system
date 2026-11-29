@@ -1825,6 +1825,7 @@ async fn migrate_rel2(pool: &PgPool) {
     drying::migrate(pool).await.unwrap();
     farming::migrate(pool).await.unwrap();
     data_export::migrate(pool).await.unwrap();
+    monitoring::migrate(pool).await.unwrap();
 }
 
 async fn schema_outside_payroll(pool: &PgPool) -> Vec<String> {

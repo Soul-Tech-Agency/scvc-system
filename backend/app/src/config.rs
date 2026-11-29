@@ -5,6 +5,10 @@ use base64::Engine;
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
+mod media;
+
+pub use media::MediaConfig;
+
 const BASE64: GeneralPurpose = GeneralPurpose::new(
     &STANDARD,
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
@@ -118,6 +122,9 @@ pub struct Config {
     pub scale_app_download_base_url: Option<String>,
     pub fiscal_retention_purge_enabled: bool,
     pub inventory_batch: inventory::BatchLimits,
+    pub service_contracts_enabled: bool,
+    pub cameras_enabled: bool,
+    pub media: Option<MediaConfig>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -142,6 +149,7 @@ impl Config {
         let environment = environment(&lookup)?;
         let client_ip_header = client_ip_header(&lookup)?;
         let awaiting_alert_mode = awaiting_alert_mode(&lookup)?;
+        let cameras_enabled = cameras_enabled(&lookup)?;
         Ok(Self {
             assistant: assistant(&lookup, environment)?,
             database_url: required(&lookup, "DATABASE_URL")?,
@@ -167,7 +175,18 @@ impl Config {
             scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
             fiscal_retention_purge_enabled: fiscal_retention_purge_enabled(&lookup)?,
             inventory_batch: inventory_batch(&lookup)?,
+            service_contracts_enabled: service_contracts_enabled(&lookup)?,
+            cameras_enabled,
+            media: if cameras_enabled {
+                media::media(&lookup, environment)?
+            } else {
+                None
+            },
         })
+    }
+
+    pub fn cameras(&self) -> Option<&MediaConfig> {
+        self.media.as_ref().filter(|_| self.cameras_enabled)
     }
 
     pub fn client_ip(&self) -> ClientIpSource {
@@ -563,6 +582,22 @@ fn scale_app_download_base_url(
     Ok(Some(value))
 }
 
+fn service_contracts_enabled(
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<bool, ConfigError> {
+    match optional(lookup, "FEATURE_SERVICE_CONTRACTS")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid(
+            "FEATURE_SERVICE_CONTRACTS",
+            "expected true or false",
+        )),
+    }
+}
+
 fn fiscal_retention_purge_enabled(
     lookup: &impl Fn(&str) -> Option<String>,
 ) -> Result<bool, ConfigError> {
@@ -576,6 +611,17 @@ fn fiscal_retention_purge_enabled(
             "FISCAL_RETENTION_PURGE_ENABLED",
             "expected true or false",
         )),
+    }
+}
+
+fn cameras_enabled(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
+    match optional(lookup, "FEATURE_CAMERAS")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid("FEATURE_CAMERAS", "expected true or false")),
     }
 }
 
@@ -1235,6 +1281,24 @@ mod tests {
     }
 
     #[test]
+    fn the_service_contracts_flag_is_off_unless_set_to_true() {
+        let enabled = |value: &str| {
+            load(variables(&[("FEATURE_SERVICE_CONTRACTS", value)]))
+                .map(|config| config.service_contracts_enabled)
+        };
+
+        assert!(!load(variables(&[])).unwrap().service_contracts_enabled);
+        assert_eq!(enabled("true").ok(), Some(true));
+        assert_eq!(enabled(" TRUE ").ok(), Some(true));
+        assert_eq!(enabled("false").ok(), Some(false));
+        assert_eq!(enabled("").ok(), Some(false));
+        assert_eq!(
+            invalid_variable(&[("FEATURE_SERVICE_CONTRACTS", "yes")]),
+            Some("FEATURE_SERVICE_CONTRACTS")
+        );
+    }
+
+    #[test]
     fn the_fiscal_retention_purge_is_off_unless_set_to_true() {
         let enabled = |value: &str| {
             load(variables(&[("FISCAL_RETENTION_PURGE_ENABLED", value)]))
@@ -1246,6 +1310,107 @@ mod tests {
         assert_eq!(enabled(" TRUE ").ok(), Some(true));
         assert_eq!(enabled("false").ok(), Some(false));
         assert!(enabled("yes").is_err());
+    }
+
+    const MEDIA: [(&str, &str); 8] = [
+        ("MEDIA_INTERNAL_BIND_ADDRESS", "172.31.255.2:8082"),
+        (
+            "MEDIA_AUTH_SECRET",
+            "3f9a1c7e5b2d8046af13c9e7d5b20864e1f7a3c9b5d20e86f4a1c7e3b9d50827",
+        ),
+        (
+            "MEDIA_REMUX_SECRET",
+            "8c2e4a6f0b1d3957ce8a2f4b6d0193e57a9c1e3f5b7d2048c6e0a2f4b8d1936e",
+        ),
+        (
+            "MEDIA_VIEWER_TOKEN_SECRET",
+            "d71b3f5a9e2c4086b1d73f5e9a0c2468fb3d5179e1a3c50d7f9b2e4a6c8013f5",
+        ),
+        ("MEDIA_PUBLIC_URL", "https://media.example.com"),
+        ("MEDIA_RTMP_URL", "rtmp://media.example.com:1935"),
+        ("MEDIA_API_URL", "http://100.101.102.103:9997"),
+        ("MEDIA_PROXY_URL", "http://tailscale:1055"),
+    ];
+
+    fn with_media(overrides: &[(&str, &str)]) -> HashMap<String, String> {
+        let mut variables = variables(&MEDIA);
+        for (name, value) in overrides {
+            variables.insert(name.to_string(), value.to_string());
+        }
+        variables
+    }
+
+    #[test]
+    fn the_cameras_flag_is_off_unless_set_to_true() {
+        let enabled = |value: &str| {
+            load(variables(&[("FEATURE_CAMERAS", value)])).map(|config| config.cameras_enabled)
+        };
+
+        assert!(!load(variables(&[])).unwrap().cameras_enabled);
+        assert_eq!(enabled("true").ok(), Some(true));
+        assert_eq!(enabled(" TRUE ").ok(), Some(true));
+        assert_eq!(enabled("false").ok(), Some(false));
+        assert_eq!(enabled("").ok(), Some(false));
+        assert_eq!(
+            invalid_variable(&[("FEATURE_CAMERAS", "yes")]),
+            Some("FEATURE_CAMERAS")
+        );
+    }
+
+    #[test]
+    fn the_api_starts_without_media_settings_while_the_cameras_flag_is_off() {
+        let config = load(variables(&[])).unwrap();
+
+        assert!(!config.cameras_enabled);
+        assert!(config.media.is_none());
+        assert!(config.cameras().is_none());
+    }
+
+    #[test]
+    fn the_media_settings_are_ignored_while_the_cameras_flag_is_off() {
+        for variables in [
+            with_media(&[]),
+            with_media(&[("FEATURE_CAMERAS", "false")]),
+            with_media(&[("MEDIA_AUTH_SECRET", "short")]),
+            variables(&[("MEDIA_PUBLIC_URL", "https://media.example.com")]),
+        ] {
+            let config = load(variables).unwrap();
+            assert!(config.media.is_none());
+            assert!(config.cameras().is_none());
+        }
+    }
+
+    #[test]
+    fn the_media_settings_are_read_and_checked_while_the_cameras_flag_is_on() {
+        let config = load(with_media(&[("FEATURE_CAMERAS", "true")])).unwrap();
+        assert!(config.cameras().is_some());
+
+        assert_eq!(
+            load(variables(&[
+                ("FEATURE_CAMERAS", "true"),
+                ("MEDIA_PUBLIC_URL", "https://media.example.com"),
+            ]))
+            .err(),
+            Some(ConfigError::Missing("MEDIA_AUTH_SECRET"))
+        );
+        assert!(matches!(
+            load(with_media(&[
+                ("FEATURE_CAMERAS", "true"),
+                ("MEDIA_AUTH_SECRET", "short"),
+            ])),
+            Err(ConfigError::Invalid {
+                variable: "MEDIA_AUTH_SECRET",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_cameras_stay_off_with_the_flag_on_and_no_media_settings() {
+        let config = load(variables(&[("FEATURE_CAMERAS", "true")])).unwrap();
+
+        assert!(config.cameras_enabled);
+        assert!(config.cameras().is_none());
     }
 
     #[test]

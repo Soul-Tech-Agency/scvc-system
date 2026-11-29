@@ -7,6 +7,7 @@ mod purchase_rejected;
 mod scheduled_salary_amount_changed;
 mod scheduled_salary_launch_requested;
 mod scheduled_salary_launch_withdrawn;
+mod withholding_competence_stale;
 
 use std::sync::Arc;
 
@@ -31,6 +32,7 @@ use crate::application::usecases::employee_payment::scheduled_salary::{
 use crate::application::usecases::harvest_closing::apply_surplus_result::ApplyHarvestSurplusResultUseCase;
 use crate::application::usecases::movement::apply::ApplyMovementUseCase;
 use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
+use crate::application::usecases::withholding_competence::refresh::RefreshCompetenceUseCase;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::repositories;
 use company_purged::CompanyPurgedSubscriber;
@@ -42,6 +44,7 @@ use purchase_rejected::PurchaseRejectedSubscriber;
 use scheduled_salary_amount_changed::EmployeeSalaryLaunchAmountChangedSubscriber;
 use scheduled_salary_launch_requested::EmployeeSalaryLaunchRequestedSubscriber;
 use scheduled_salary_launch_withdrawn::EmployeeSalaryLaunchWithdrawnSubscriber;
+use withholding_competence_stale::WithholdingCompetenceStaleSubscriber;
 
 #[allow(clippy::too_many_arguments)]
 pub fn subscribers(
@@ -106,6 +109,17 @@ pub fn fiscal_note_subscriber(pool: PgPool) -> Arc<dyn EventSubscriber> {
     ))
 }
 
+/// The `WithholdingCompetenceStale` subscriber (ADR 0028 Delta 2 §2): finance publishes it and
+/// consumes it. `app` registers it beside `fiscal_note_subscriber`.
+pub fn withholding_competence_subscriber(pool: PgPool) -> Arc<dyn EventSubscriber> {
+    Arc::new(WithholdingCompetenceStaleSubscriber::new(
+        RefreshCompetenceUseCase::new(
+            repositories(&pool),
+            Arc::new(crate::infra::database::competence::PgCompetence::new(pool)),
+        ),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +174,20 @@ mod tests {
                 ),
                 ("finance.CompanyPurged", "CompanyPurged"),
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_competence_subscriber_consumes_withholding_competence_stale() {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+        let subscriber = withholding_competence_subscriber(pool);
+
+        assert_eq!(
+            (subscriber.name(), subscriber.event_type()),
+            (
+                "finance.WithholdingCompetenceStale",
+                "WithholdingCompetenceStale"
+            )
         );
     }
 

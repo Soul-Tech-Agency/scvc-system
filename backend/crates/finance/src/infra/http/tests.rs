@@ -2040,11 +2040,15 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/close")
                 && !path.ends_with("/cancel")
                 && !path.ends_with("/reopen")
+                && path != "/service-statements/preview"
+                && path != "/service-statements/{id}/reverse"
+                && !path.ends_with("/recompute-competence")
             {
                 "201"
             } else if method == "delete"
                 && (path.ends_with("/attachments/{attachment_id}")
                     || path == "/partner-contracts/{id}"
+                    || path == "/service-contracts/{id}/tickets/{ticket_id}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2066,6 +2070,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/finance/settings"
                 && path != "/finance/reports/receiving-capacity"
                 && path != "/partner-contracts/next-number"
+                && path != "/service-contracts/next-number"
                 && path != "/partner-contracts/sellers"
                 && path != "/partner-contracts/eligible-sellers"
                 && path != "/partner-contracts/seller-balance"
@@ -2086,8 +2091,21 @@ fn every_operation_documents_the_responses_it_can_give() {
             }
             for (status, response) in operation["responses"].as_object().unwrap() {
                 let same_bytes = (path == "/contracts/{id}/attachments"
-                    || path == "/partner-contracts/{id}/attachments")
+                    || path == "/partner-contracts/{id}/attachments"
+                    || path == "/service-contracts/{id}/attachments")
                     && status == "200";
+                let ticket_refusal = (path == "/service-contracts/{id}/tickets"
+                    || path == "/service-statements")
+                    && method == "post"
+                    && status == "422";
+                if ticket_refusal {
+                    assert_eq!(
+                        response["content"]["application/json"]["schema"]["$ref"],
+                        "#/components/schemas/TicketErrorBody",
+                        "{context} {status}"
+                    );
+                    continue;
+                }
                 let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
                 if status != success && !same_bytes && !revalidated {
                     assert_eq!(
@@ -2111,7 +2129,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 132);
+    assert_eq!(total, 154);
 }
 
 impl Api {

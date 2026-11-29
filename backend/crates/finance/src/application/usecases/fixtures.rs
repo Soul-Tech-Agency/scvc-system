@@ -245,11 +245,18 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         quality_standards: store.clone(),
         harvest_closings: store.clone(),
         partner_contracts: store.clone(),
+        service_contracts: store.clone(),
+        service_contract_attachments: Arc::new(
+            crate::application::repositories::fakes::service_contract_repository::FakeServiceAttachments(
+                store.clone(),
+            ),
+        ),
         documents: Arc::new(
             crate::application::repositories::fakes::document_repository::NoDocuments,
         ),
         expense_report: store.clone(),
         sharing: store.clone(),
+        competence: store.clone(),
         unit_of_work: store.clone(),
     }
 }

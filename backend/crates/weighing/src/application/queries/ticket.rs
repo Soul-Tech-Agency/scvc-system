@@ -1,4 +1,5 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,3 +30,36 @@ pub struct RefusedExitSummary {
     pub customer_id: Option<Uuid>,
     pub second_weighing_at: DateTime<Utc>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceTicketSummary {
+    pub id: Uuid,
+    pub scale_code: String,
+    pub direction: String,
+    pub third_party: bool,
+    pub net_weight_kg: i32,
+    pub final_weight_grams: Option<i64>,
+    pub owner_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub stock_status: String,
+    pub moisture_values: Vec<Decimal>,
+    pub second_weighing_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceTicketCursor {
+    pub second_weighing_at: DateTime<Utc>,
+    pub id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceTicketSearch {
+    pub owner_id: Uuid,
+    pub product_id: Uuid,
+    pub from: NaiveDate,
+    pub until: NaiveDate,
+    pub after: Option<ServiceTicketCursor>,
+    pub limit: u8,
+}
+
+pub const MAX_SERVICE_TICKET_PAGE: u8 = 200;

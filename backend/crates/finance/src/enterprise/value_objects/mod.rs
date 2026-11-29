@@ -59,6 +59,7 @@ macro_rules! text_enum_tests {
 }
 
 pub mod account_kind;
+pub mod billing_basis;
 pub mod boleto_line;
 pub mod calendar;
 pub mod cash_direction;
@@ -68,6 +69,8 @@ pub mod commercial_status;
 pub mod commission_origin;
 pub mod commission_rate;
 pub mod commission_status;
+pub mod competence;
+pub mod competence_plan;
 pub mod contract_attachment_kind;
 pub mod contract_kind;
 pub mod contract_number;
@@ -90,6 +93,9 @@ pub mod payment_terms;
 pub mod period;
 pub mod pricing;
 pub mod quality_limit;
+pub mod service_pricing;
+pub mod service_statement_status;
+pub mod service_type;
 pub mod surplus_status;
 pub mod system_category;
 pub mod text;

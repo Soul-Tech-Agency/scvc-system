@@ -644,6 +644,11 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     withheld_value: 0,
     net_value: 1_200_000,
     withholdings: [],
+    competence: `${(overrides.purchased_on ?? "2026-03-12").slice(0, 7)}-01`,
+    competence_pending: null,
+    competence_source: "purchased_on",
+    competence_pending_reason: null,
+    competence_warnings: [],
     ...overrides,
   };
 }
@@ -723,6 +728,7 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     title_installments_count: 1,
     partner_contract: null,
     partner_contract_linkable: null,
+    waived_by_service_contract: null,
     title_has_settlements: false,
     ...overrides,
   };

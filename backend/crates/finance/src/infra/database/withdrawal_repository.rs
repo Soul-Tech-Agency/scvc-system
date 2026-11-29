@@ -18,7 +18,7 @@ macro_rules! select_withdrawals {
         "SELECT w.id, w.company_id, w.movement_id, w.ticket_id, w.producer_id, w.product_id,
                 w.quantity, w.withdrawn_on, w.harvest_id, w.status, w.version, w.created_at,
                 w.partner_contract_id, w.partner_contract_linked_at,
-                w.partner_contract_linked_by,
+                w.partner_contract_linked_by, w.waived_by_service_contract_id,
                 c.fee_per_sack, c.value AS charge_value
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id"
@@ -57,6 +57,7 @@ struct WithdrawalRow {
     partner_contract_id: Option<Uuid>,
     partner_contract_linked_at: Option<DateTime<Utc>>,
     partner_contract_linked_by: Option<Uuid>,
+    waived_by_service_contract_id: Option<Uuid>,
     fee_per_sack: Option<i64>,
     charge_value: Option<i64>,
 }
@@ -99,6 +100,7 @@ impl WithdrawalRow {
                     }));
                 }
             },
+            waived_by_service_contract_id: self.waived_by_service_contract_id,
             version: self.version,
             created_at: self.created_at,
         })

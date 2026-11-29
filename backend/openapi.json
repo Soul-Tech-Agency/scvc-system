@@ -3979,6 +3979,808 @@
         ]
       }
     },
+    "/cameras": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "operationId": "monitoring_camera_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's cameras not removed, newest first (`created_at DESC, id DESC`); never a secret nor an IP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `camera:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company does not exist or its kind has no cameras (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "monitoring"
+        ],
+        "operationId": "monitoring_camera_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCameraBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The camera, and its publish URLs, shown only this once (both forms; the query form is the default)",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`: the publish secret is never kept by a cache"
+              },
+              "Pragma": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraWithPublishBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `camera:create` (`forbidden`); an integration key never holds it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company does not exist or its kind has no cameras (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another camera of the company, not removed, has the name (`camera_name_in_use`); a race gets `conflict`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `name`, `location` or `retention_days` (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/cameras/{id}": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "operationId": "monitoring_camera_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The camera",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The camera, with its derived status; never a secret nor an IP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `camera:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No camera of the company with this id, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "monitoring"
+        ],
+        "operationId": "monitoring_camera_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The camera",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The camera with `deleted_at`; its secret stops working at once and its live publish is cut (best effort)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `camera:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No camera of the company with this id, or already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The camera changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "monitoring"
+        ],
+        "operationId": "monitoring_camera_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The camera",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change; `location: null` clears it. A change of nothing writes nothing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCameraBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The camera as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `camera:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No camera of the company with this id, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another camera of the company has the name (`camera_name_in_use`); a race gets `conflict`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `name`, `location` or `retention_days` (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/cameras/{id}/rotate-key": {
+      "post": {
+        "tags": [
+          "monitoring"
+        ],
+        "operationId": "monitoring_camera_rotate_key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The camera",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The camera and its new publish URLs, shown only this once; the old secret stops working at once and the live publish is cut (best effort)",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`: the publish secret is never kept by a cache"
+              },
+              "Pragma": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraWithPublishBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `camera:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No camera of the company with this id, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The camera changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/cameras/{id}/viewer-tokens": {
+      "post": {
+        "tags": [
+          "monitoring"
+        ],
+        "operationId": "monitoring_camera_issue_viewer_token",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The camera",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`action`: `read` (slice 1); any other string is 422 on `action`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewerTokenRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A 60 s viewer token and where to use it; the media server ends the session 15 min after it starts. Issued for an offline camera too. The request record of this route is written before the response",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`"
+              },
+              "Pragma": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewerTokenBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, unknown field, `action` missing or not a string (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `camera:watch`, or the caller is an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No camera of the company with this id, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`action` other than `read` (`invalid`, field `action`, \"Ação inválida.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error, or the view start could not be recorded (`internal`); no token was issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/categories": {
       "get": {
         "tags": [
@@ -42570,11 +43372,21 @@
               "type": "string"
             },
             "example": "reverted"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "`competence` (the default: the purchases' competence month, as the DARF) or\n`purchased_on`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "competence"
           }
         ],
         "responses": {
           "200": {
-            "description": "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases with `purchased_on` in the period (both dates required), latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`",
+            "description": "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source` and `competence_pending`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`",
             "content": {
               "application/json": {
                 "schema": {
@@ -42614,7 +43426,7 @@
             }
           },
           "422": {
-            "description": "Invalid page or period, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")",
+            "description": "Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -42643,6 +43455,120 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/purchase-withholdings/recompute-competence": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_purchase_withholding_recompute_competence",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "`mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 200 characters, no control characters)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecomputeCompetenceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecomputeCompetenceResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A purchase in `purchase_ids` that the company doesn't have (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The data changed since the dry run (`recompute_plan_changed`, \"Os dados mudaram desde a simulação. Simule de novo antes de aplicar.\"), or a lock wait or a concurrent change (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -45552,6 +46478,2511 @@
           },
           "422": {
             "description": "Invalid data (`invalid`, with `field`): both `caretakers` and `caretaker_ids`, a 4th caretaker, an added caretaker who isn't a current member or employee of the company (a kept one may have left)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "partner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "open"
+          },
+          {
+            "name": "number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "001/2026"
+          },
+          {
+            "name": "signed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's service contracts not removed, latest first (`created_at`, then `id`), with their names, lines, `signed`, and figures, without `flagged_tickets` and `attachments`; `status` is `open` or `closed`; `number` finds the whole number, trimmed and without case; `signed` filters by a signed copy not removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or status (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "The client (a partner of the company), a `Grain` product, a harvest of its crop, the period, the payment (`term` with days or a date, or `on_delivery`), the billing basis (default `net_before_discounts`), the waiver with its end date `waives_withdrawal_fee_until` (required while on, not before `delivery_from`), notes, and 1 or 2 lines (one per `service_type`; `per_sack_per_moisture_point` only for `drying`, with `base_moisture`). Without `number`, the next of the service contracts' own sequence is taken when saved. A trading field (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, `on_fixation`), even `null`, is 422 on it; any other unknown field is 400. The company's first service contract ever also creates the categories \"Receita de limpeza\" and \"Receita de secagem\" if missing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterServiceContractBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "A service contract (contrato de prestação de serviço, ADR 0034): cleaning and drying of a client's grain, which stays the client's. `label` is always \"Contrato de prestação de serviço\"; `number` has its own sequence. Weights in grams, money in cents, moisture as decimal strings. `figures` are computed: `billed_grams` (each billed ticket's basis weight once), `billed_amount` (confirmed statements), `received` (settled on their receivables), `open`, and `progress` (billed over `estimated_quantity`, `null` without an estimate). A partner, product, or harvest no longer found has its name `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The client, the product, or the harvest doesn't exist in the company, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another service contract, not removed, has the typed number (`service_contract_number_in_use`, \"Já existe um contrato de serviço com o número {número}.\"), or the suggested number kept being taken (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data or a trading field (`invalid`, with `field`), a product outside `Grain` (`product_not_grain`), or a harvest of another crop (`harvest_crop_mismatch`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/next-number": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_next_number",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestion for a new service contract's number: the highest `NNN/AAAA` of this year (Brasília) among the company's service contracts, removed ones included, plus 1, `001/{ano}` when there is none. Read-only: the number saved may be a later one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractNumberBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract with its figures, its signed copies, and `flagged_tickets`: the billed tickets changed after billing (not found, no longer posted, or another basis weight), named by the scale code copied into the statement, among the first 1 000 billed links (`flagged_truncated` when it stopped early)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract with `deleted_at`; its signed copies are removed with it. Names and figures are not read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, already removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The contract has linked tickets or statements, reversed ones included (`service_contract_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`version` is the contract's current one; then only the fields that change (`null` clears the optional ones; `number` never `null`). `lines`, when sent, is the whole new set. The waiver's rules hold on the contract as it would be saved: `waives_withdrawal_fee_until` set only while the waiver is on (turning it off clears it) and not before `delivery_from`. The same trading-field and unknown-field rules as the register",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateServiceContractBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The contract as saved. An update that changes nothing writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, a client, product or harvest not found, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract changed since `version` (`conflict`), or the number is another service contract's (`service_contract_number_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data or a trading field (`invalid`, with `field`); on a closed contract, a changed field other than the number and the waiver (`service_contract_closed`, with `field`); with a confirmed statement, a changed field other than the number, notes, `delivery_until`, `estimated_quantity` and the waiver (`service_contract_billed`, with `field`); the client or the product with linked tickets (`service_contract_in_use`, with `field`); `product_not_grain`; `harvest_crop_mismatch`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/attachments": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_attachment_send",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send`",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SendContractAttachmentForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same bytes are already attached and not removed: that attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractAttachmentBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The attachment, stored; the contract is now `signed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractAttachmentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a multipart form, an unknown part, a body cut midway, or a malformed id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:update` (`forbidden`), or an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/attachments/{attachment_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_attachment_file",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file as stored, with the headers of `finance_contract_attachment_file` and `filename=\"contrato-<número>-<n>.<ext>\"`",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the file's `ETag`: no body"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or attachment in the company, removed, another contract's, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_attachment_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:update` (`forbidden`), or an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or attachment in the company, already removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/attachments/{attachment_id}/preview": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_attachment_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A photo's preview: a JPEG of 320 px on the long side",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the preview's `ETag`: no body"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or attachment, removed, another contract's, a PDF (no preview), or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/close": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract, closed: no new links or statements until reopened; its statements can still be reversed. Closing a closed contract changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The contract's current `version`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceContractVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The contract, open again (\"Reabrir contrato\"), with a new `version`; audited with who reopened. Nothing already written changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract changed since `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/ticket-suggestions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_contract_ticket_suggestions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The opaque cursor of `next_cursor`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 50
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The client's posted inbound tickets of the product, linked to no service contract, weighed in the contract's period (Brasília dates), by weighing time. A page may hold fewer than `limit`; `next_cursor` is `null` only at the end. Changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceTicketSuggestionsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A malformed cursor (`invalid` on `after`) or a `limit` outside 1 to 100 (`invalid` on `limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/tickets": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_ticket_link_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "billed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract's linked tickets by when they were linked, with each ticket's summary (weights, moisture, weighing time; shown without `ticket:read`), its `statement_id`, and `changed_after_billing` (billed tickets only); `billed` filters by `statement_id` set or empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceTicketLinkListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_ticket_link_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "1 to 500 ticket ids, all or none: each an inbound ticket of the company, not `third_party`, posted in the stock, of the client and of the contract's product, linked to no service contract",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterServiceTicketLinksBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceTicketLinksBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change at the same time, such as the same ticket linked by another request (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The first refused ticket, with `error.ticket_id`: `ticket_not_linkable` (also another company's, a removed, and a nonexistent ticket, with identical bodies) or `ticket_already_linked`; a closed contract (`service_contract_closed`); 0 or more than 500 ids (`invalid` on `ticket_ids`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-contracts/{id}/tickets/{ticket_id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_ticket_link_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The service contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "description": "The linked ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The link is deleted; the ticket can be linked again"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_contract:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, the ticket not linked to it, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ticket is on a confirmed statement (`ticket_billed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-statements": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_statement_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "service_contract_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "partner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "confirmed"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's statements, latest first (`issued_on`, then `id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_statement:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or status (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_statement_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "The preview's `contract_version`, billable `ticket_ids` (1 to 500) and `total`, the date (`issued_on`, not in the future), and an income category of the company",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterServiceStatementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "A statement (medição): the frozen bill of linked tickets, per ticket and line, with the ticket's scale code and weighing time copied at confirmation. Its receivable is summarized in the `title_*` fields (all `null` without one, with total 0 or once reversed) and `received_amount` (cents settled on it), shown without `title:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_statement:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract or category in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract, its links or its statements changed since the preview, or the total differs (`statement_changed`); nothing is billed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refused ticket, with `error.ticket_id`: `ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`; a closed contract (`service_contract_closed`); an expense category (`category_kind_mismatch`); invalid data (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-statements/preview": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_statement_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "The contract and either `ticket_ids` (1 to 500) or a period: the contract's linked unbilled tickets weighed in it (Brasília dates), at most 500 by weighing time",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewServiceStatementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The statement as confirm would compute it, writing nothing: `contract_version` to send back, the items, the refused tickets in `flagged` (`ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`), the billable ids, the total, and `truncated` when the period had more than 500 tickets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementPreviewBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_statement:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Both or neither of the tickets and the period, a period that ends before it starts, or 0 or more than 500 ids (`invalid`, with `field`); a closed contract (`service_contract_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-statements/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_statement_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The statement's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A statement (medição): the frozen bill of linked tickets, per ticket and line, with the ticket's scale code and weighing time copied at confirmation. Its receivable is summarized in the `title_*` fields (all `null` without one, with total 0 or once reversed) and `received_amount` (cents settled on it), shown without `title:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_statement:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such statement in the company, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/service-statements/{id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_service_statement_reverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The statement's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statement, reversed (kept): its receivable is removed and its tickets can be billed again; allowed on a closed contract",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `service_statement:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such statement in the company, or a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract or the receivable changed at the same time, such as a settlement (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Already reversed (`statement_reversed`, \"Esta medição já foi estornada.\"), or the receivable has a settlement (`title_has_settlements`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56306,6 +59737,138 @@
           }
         }
       },
+      "CameraBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CameraData"
+          }
+        }
+      },
+      "CameraData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "location",
+          "retention_days",
+          "status",
+          "last_rejection",
+          "audio_detected",
+          "created_at",
+          "deleted_at"
+        ],
+        "properties": {
+          "audio_detected": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_rejection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastRejectionData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "retention_days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CameraStatusData"
+          }
+        }
+      },
+      "CameraListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CameraData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "CameraStatusData": {
+        "type": "object",
+        "required": [
+          "state",
+          "since",
+          "codec"
+        ],
+        "properties": {
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "H264"
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "example": "online"
+          }
+        }
+      },
+      "CameraWithPublishBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "publish"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CameraData"
+          },
+          "publish": {
+            "$ref": "#/components/schemas/PublishUrlsData"
+          }
+        }
+      },
       "CancelBody": {
         "type": "object",
         "properties": {
@@ -58269,6 +61832,32 @@
           "canceled",
           "exporting"
         ]
+      },
+      "CompetenceWarningData": {
+        "type": "object",
+        "description": "A note about how the competence was resolved, with its pt-BR text (ADR 0028 Delta 1 §6).",
+        "required": [
+          "code",
+          "months",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "notes_in_different_months"
+          },
+          "message": {
+            "type": "string",
+            "example": "Esta compra tem notas fiscais de meses diferentes (09/2026 e 10/2026). A competência usa a mais antiga."
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        }
       },
       "ConfirmCompanyPurgeBody": {
         "type": "object",
@@ -62391,6 +65980,33 @@
           }
         }
       },
+      "FlaggedTicketData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "scale_code",
+          "statement_id",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "ticket_changed_after_billing"
+          },
+          "scale_code": {
+            "type": "string",
+            "example": "T-0042"
+          },
+          "statement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "FreightBody": {
         "type": "object",
         "required": [
@@ -63468,6 +67084,39 @@
           "status": {
             "type": "string",
             "example": "ok"
+          }
+        }
+      },
+      "IgnoredNoteData": {
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "document_id",
+          "invoice_id",
+          "reason"
+        ],
+        "properties": {
+          "document_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "invoice_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "example": "out_of_range"
           }
         }
       },
@@ -64959,6 +68608,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "LastRejectionData": {
+        "type": "object",
+        "required": [
+          "reason",
+          "codec",
+          "occurred_at"
+        ],
+        "properties": {
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "example": "invalid_credential"
+          }
+        }
       },
       "LaunchedMonthData": {
         "type": "object",
@@ -68963,6 +72636,44 @@
           }
         ]
       },
+      "PreviewServiceStatementBody": {
+        "type": "object",
+        "required": [
+          "service_contract_id"
+        ],
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "service_contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 500 tickets; or a period (`from` and `until`), one of the two"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "additionalProperties": false
+      },
       "PreviewTakenData": {
         "type": "object",
         "required": [
@@ -69930,6 +73641,23 @@
           }
         }
       },
+      "PublishUrlsData": {
+        "type": "object",
+        "required": [
+          "url",
+          "path_form_url"
+        ],
+        "properties": {
+          "path_form_url": {
+            "type": "string",
+            "example": "rtmp://media.exemplo.com.br:1935/in/0a000000-0000-4000-8000-000000000001/<secret>"
+          },
+          "url": {
+            "type": "string",
+            "example": "rtmp://media.exemplo.com.br:1935/in/0a000000-0000-4000-8000-000000000001?user=scvc&pass=<secret>"
+          }
+        }
+      },
       "PunchMarkData": {
         "type": "object",
         "required": [
@@ -70036,6 +73764,11 @@
               "withheld_value",
               "net_value",
               "commission",
+              "competence",
+              "competence_source",
+              "competence_pending",
+              "competence_pending_reason",
+              "competence_warnings",
               "created_at"
             ],
             "properties": {
@@ -70048,6 +73781,36 @@
                     "type": "null"
                   }
                 ]
+              },
+              "competence": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-10-01"
+              },
+              "competence_pending": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-11-01"
+              },
+              "competence_pending_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "held_leaving_settled"
+              },
+              "competence_source": {
+                "type": "string",
+                "example": "fiscal_invoice"
+              },
+              "competence_warnings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CompetenceWarningData"
+                }
               },
               "created_at": {
                 "type": "string",
@@ -71172,6 +74935,330 @@
           }
         }
       },
+      "RecomputeAmountData": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "tax_name",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 48900
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Funrural"
+          }
+        }
+      },
+      "RecomputeCompetenceBody": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "force": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-09-01"
+          },
+          "mode": {
+            "type": "string",
+            "example": "dry_run"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Notas de outubro conferidas com o contador."
+          },
+          "plan_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purchase_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-10-31"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecomputeCompetenceData": {
+        "type": "object",
+        "required": [
+          "mode",
+          "plan_digest",
+          "items",
+          "months",
+          "ignored_notes",
+          "link_suggestions",
+          "summary"
+        ],
+        "properties": {
+          "ignored_notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IgnoredNoteData"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomputeItemData"
+            }
+          },
+          "link_suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "mode": {
+            "type": "string",
+            "example": "dry_run"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomputeMonthData"
+            }
+          },
+          "plan_digest": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RecomputeSummaryData"
+          }
+        }
+      },
+      "RecomputeCompetenceResultBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecomputeCompetenceData"
+          }
+        }
+      },
+      "RecomputeItemData": {
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "purchased_on",
+          "producer_id",
+          "producer_name",
+          "competence",
+          "resolved",
+          "source",
+          "warnings",
+          "amounts",
+          "outcome"
+        ],
+        "properties": {
+          "amounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomputeAmountData"
+            }
+          },
+          "competence": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-09-01"
+          },
+          "outcome": {
+            "type": "string",
+            "example": "move"
+          },
+          "producer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "resolved": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-10-01"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "fiscal_invoice"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompetenceWarningData"
+            }
+          }
+        }
+      },
+      "RecomputeMonthData": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "tax_name",
+          "month",
+          "withheld_before",
+          "withheld_after",
+          "payable_id",
+          "payable_before",
+          "payable_after",
+          "settled",
+          "overpaid_after"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-09-01"
+          },
+          "overpaid_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payable_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payable_before": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payable_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "settled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Funrural"
+          },
+          "withheld_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "withheld_before": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RecomputeSummaryData": {
+        "type": "object",
+        "required": [
+          "moves",
+          "forced",
+          "held",
+          "emptying",
+          "held_installments",
+          "competence_only",
+          "issue_date_unknown",
+          "pending_cleared"
+        ],
+        "properties": {
+          "competence_only": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "emptying": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "forced": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "held": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "held_installments": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "issue_date_unknown": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "moves": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pending_cleared": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "ReconciliationBody": {
         "type": "object",
         "required": [
@@ -71572,6 +75659,40 @@
             "format": "uuid"
           }
         }
+      },
+      "RegisterCameraBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Silo 2",
+            "maxLength": 100
+          },
+          "name": {
+            "type": "string",
+            "example": "Portaria",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "retention_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": 7,
+            "example": 7,
+            "maximum": 30,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterCategoryBody": {
         "type": "object",
@@ -73027,6 +77148,221 @@
             "example": "Telhado, goteiras e sacos de adubo"
           }
         }
+      },
+      "RegisterServiceContractBody": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "product_id",
+          "harvest_id",
+          "payment_modality",
+          "delivery_from",
+          "delivery_until",
+          "lines"
+        ],
+        "properties": {
+          "additional_buyer_ids": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "barter": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "billing_basis": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "net_before_discounts"
+          },
+          "brokerage": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "delivery_from": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-01"
+          },
+          "delivery_until": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-31"
+          },
+          "estimated_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 60000000
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceLineBody"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "001/2026"
+          },
+          "on_fixation": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "payment_modality": {
+            "type": "string",
+            "example": "term"
+          },
+          "payment_term_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 30
+          },
+          "premium": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "price_per_sack": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "pricing": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quality_items": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "quantity": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "waives_withdrawal_fee": {
+            "type": "boolean"
+          },
+          "waives_withdrawal_fee_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2027-01-31"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterServiceStatementBody": {
+        "type": "object",
+        "required": [
+          "service_contract_id",
+          "contract_version",
+          "ticket_ids",
+          "issued_on",
+          "category_id",
+          "total"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The preview's `contract_version`"
+          },
+          "issued_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-30"
+          },
+          "service_contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The preview's total, in cents"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterServiceTicketLinksBody": {
+        "type": "object",
+        "required": [
+          "ticket_ids"
+        ],
+        "properties": {
+          "ticket_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterSessionBody": {
         "type": "object",
@@ -76123,6 +80459,468 @@
           }
         }
       },
+      "ServiceContractBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ServiceContractData"
+          }
+        }
+      },
+      "ServiceContractData": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "number",
+          "status",
+          "partner_id",
+          "partner_name",
+          "product_id",
+          "product_name",
+          "harvest_id",
+          "harvest_name",
+          "estimated_quantity",
+          "delivery_from",
+          "delivery_until",
+          "billing_basis",
+          "payment_modality",
+          "payment_term_days",
+          "payment_due_on",
+          "waives_withdrawal_fee",
+          "waives_withdrawal_fee_until",
+          "notes",
+          "lines",
+          "signed",
+          "figures",
+          "closed_at",
+          "created_at",
+          "deleted_at",
+          "version"
+        ],
+        "properties": {
+          "attachments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ContractAttachmentData"
+            },
+            "description": "`get` and write answers only: every signed copy, removed ones included, in the order sent"
+          },
+          "billing_basis": {
+            "type": "string",
+            "example": "net_before_discounts"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "delivery_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "delivery_until": {
+            "type": "string",
+            "format": "date"
+          },
+          "estimated_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/ServiceFiguresData"
+          },
+          "flagged_tickets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FlaggedTicketData"
+            },
+            "description": "`get` and write answers only: the billed tickets changed after billing, among the first\n1 000 billed links"
+          },
+          "flagged_truncated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2026/27"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de prestação de serviço"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceLineData"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "string",
+            "example": "001/2026"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Porto Cereais"
+          },
+          "payment_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "payment_modality": {
+            "type": "string",
+            "example": "term"
+          },
+          "payment_term_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "signed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "example": "open"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "waives_withdrawal_fee": {
+            "type": "boolean"
+          },
+          "waives_withdrawal_fee_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "ServiceContractListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceContractData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ServiceContractNumberBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ServiceContractNumberData"
+          }
+        }
+      },
+      "ServiceContractNumberData": {
+        "type": "object",
+        "required": [
+          "number",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "example": "Contrato de prestação de serviço"
+          },
+          "number": {
+            "type": "string",
+            "example": "005/2026"
+          }
+        }
+      },
+      "ServiceContractVersionBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceFiguresData": {
+        "type": "object",
+        "required": [
+          "billed_grams",
+          "billed_amount",
+          "received",
+          "open",
+          "progress"
+        ],
+        "properties": {
+          "billed_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "billed_grams": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "progress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "0.5"
+          },
+          "received": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ServiceLineBody": {
+        "type": "object",
+        "required": [
+          "service_type",
+          "pricing",
+          "price"
+        ],
+        "properties": {
+          "base_moisture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "14"
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64",
+            "example": 150
+          },
+          "pricing": {
+            "type": "string",
+            "example": "per_sack"
+          },
+          "service_type": {
+            "type": "string",
+            "example": "cleaning"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceLineData": {
+        "type": "object",
+        "required": [
+          "service_type",
+          "pricing",
+          "price",
+          "base_moisture"
+        ],
+        "properties": {
+          "base_moisture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "14"
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64",
+            "example": 100
+          },
+          "pricing": {
+            "type": "string",
+            "example": "per_sack_per_moisture_point"
+          },
+          "service_type": {
+            "type": "string",
+            "example": "drying"
+          }
+        }
+      },
+      "ServiceTicketLinkData": {
+        "type": "object",
+        "required": [
+          "id",
+          "ticket_id",
+          "statement_id",
+          "changed_after_billing",
+          "created_at",
+          "ticket"
+        ],
+        "properties": {
+          "changed_after_billing": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ticket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketSummaryData",
+                "description": "`null` when `weighing` no longer finds the ticket"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ServiceTicketLinkListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceTicketLinkData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ServiceTicketLinksBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceTicketLinkData"
+            }
+          }
+        }
+      },
+      "ServiceTicketSuggestionsBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketSummaryData"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "SessionBody": {
         "type": "object",
         "required": [
@@ -77142,6 +81940,267 @@
             "type": "integer",
             "format": "int64",
             "example": 200
+          }
+        }
+      },
+      "StatementBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StatementData"
+          }
+        }
+      },
+      "StatementData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TitleSummaryData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "service_contract_id",
+              "partner_id",
+              "issued_on",
+              "category_id",
+              "total",
+              "status",
+              "reversed_at",
+              "received_amount",
+              "items",
+              "created_at"
+            ],
+            "properties": {
+              "category_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issued_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StatementItemData"
+                }
+              },
+              "partner_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "received_amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "reversed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "service_contract_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "example": "confirmed"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
+      },
+      "StatementFlagData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "code",
+          "scale_code",
+          "second_weighing_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "ticket_without_moisture"
+          },
+          "scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for a ticket linked to this contract; `null` for any other id"
+          },
+          "second_weighing_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "StatementItemData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "scale_code",
+          "second_weighing_at",
+          "service_type",
+          "pricing",
+          "price",
+          "base_moisture",
+          "basis_weight_grams",
+          "measured_moisture",
+          "moisture_points",
+          "value"
+        ],
+        "properties": {
+          "base_moisture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "14"
+          },
+          "basis_weight_grams": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "measured_moisture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "18.5"
+          },
+          "moisture_points": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "4.5"
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pricing": {
+            "type": "string",
+            "example": "per_sack_per_moisture_point"
+          },
+          "scale_code": {
+            "type": "string",
+            "example": "T-0042"
+          },
+          "second_weighing_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "service_type": {
+            "type": "string",
+            "example": "drying"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StatementListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "StatementPreviewBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StatementPreviewData"
+          }
+        }
+      },
+      "StatementPreviewData": {
+        "type": "object",
+        "required": [
+          "contract_version",
+          "truncated",
+          "items",
+          "flagged",
+          "billable_ticket_ids",
+          "total"
+        ],
+        "properties": {
+          "billable_ticket_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "contract_version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "flagged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementFlagData"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementItemData"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },
@@ -78187,6 +83246,47 @@
           }
         }
       },
+      "TicketErrorBody": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/TicketErrorDetail"
+          }
+        }
+      },
+      "TicketErrorDetail": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "ticket_not_linkable"
+          },
+          "field": {
+            "type": "string",
+            "description": "An `invalid` names its field"
+          },
+          "index": {
+            "type": "integer",
+            "description": "A non-ticket error at a list position names its index",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Only on a per-ticket code"
+          }
+        }
+      },
       "TicketListBody": {
         "type": "object",
         "required": [
@@ -78353,6 +83453,50 @@
               "null"
             ],
             "example": "kilogram"
+          }
+        }
+      },
+      "TicketSummaryData": {
+        "type": "object",
+        "required": [
+          "id",
+          "scale_code",
+          "net_weight_kg",
+          "final_weight_grams",
+          "second_weighing_at",
+          "moisture_values"
+        ],
+        "properties": {
+          "final_weight_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "moisture_values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `measured_value` of each discount marked moisture, as decimal strings"
+          },
+          "net_weight_kg": {
+            "type": "integer",
+            "format": "int32",
+            "example": 30000
+          },
+          "scale_code": {
+            "type": "string",
+            "example": "T-0042"
+          },
+          "second_weighing_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -79946,6 +85090,38 @@
         },
         "additionalProperties": false
       },
+      "UpdateCameraBody": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Portaria",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "retention_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 14,
+            "maximum": 30,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateCategoryBody": {
         "type": "object",
         "properties": {
@@ -81425,6 +86601,176 @@
         },
         "additionalProperties": false
       },
+      "UpdateServiceContractBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "additional_buyer_ids": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "barter": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "billing_basis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brokerage": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "delivery_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "delivery_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "estimated_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ServiceLineBody"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "CT-7781"
+          },
+          "on_fixation": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "payment_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "payment_modality": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_term_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "premium": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "price_per_sack": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "pricing": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "product_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "quality_items": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "quantity": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "waives_withdrawal_fee": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "waives_withdrawal_fee_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateSettingsBody": {
         "type": "object",
         "properties": {
@@ -82246,6 +87592,65 @@
           }
         }
       },
+      "ViewerTokenBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ViewerTokenData"
+          }
+        }
+      },
+      "ViewerTokenData": {
+        "type": "object",
+        "required": [
+          "token",
+          "expires_at",
+          "session_seconds",
+          "whep_url",
+          "hls_url",
+          "status"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hls_url": {
+            "type": "string"
+          },
+          "session_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "example": 900
+          },
+          "status": {
+            "$ref": "#/components/schemas/CameraStatusData"
+          },
+          "token": {
+            "type": "string",
+            "example": "v1.eyJjYW0iOiIwYTAwIn0.c2lnbmF0dXJl"
+          },
+          "whep_url": {
+            "type": "string"
+          }
+        }
+      },
+      "ViewerTokenRequestBody": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "read"
+          }
+        },
+        "additionalProperties": false
+      },
       "WarningData": {
         "type": "object",
         "required": [
@@ -82357,6 +87762,7 @@
               "charge",
               "partner_contract",
               "partner_contract_linkable",
+              "waived_by_service_contract",
               "created_at"
             ],
             "properties": {
@@ -82458,6 +87864,17 @@
                 ],
                 "example": "000123"
               },
+              "waived_by_service_contract": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WithdrawalWaiverData",
+                    "description": "The service contract whose withdrawal fee waiver priced this withdrawal at 0 (ADR 0034\nD13.6), a removed contract included; `null` when it was not waived, and for a caller\nwithout `service_contract:read`"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "withdrawn_on": {
                 "type": "string",
                 "format": "date"
@@ -82506,6 +87923,23 @@
           }
         }
       },
+      "WithdrawalWaiverData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "example": "005/2026"
+          }
+        }
+      },
       "WithheldAmountData": {
         "type": "object",
         "required": [
@@ -82522,13 +87956,33 @@
           "amount",
           "status",
           "title_id",
-          "title_status"
+          "title_status",
+          "competence",
+          "competence_source",
+          "competence_pending"
         ],
         "properties": {
           "amount": {
             "type": "integer",
             "format": "int64",
             "example": 48900
+          },
+          "competence": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-10-01"
+          },
+          "competence_pending": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-11-01"
+          },
+          "competence_source": {
+            "type": "string",
+            "example": "fiscal_invoice"
           },
           "gross_value": {
             "type": "integer",
@@ -82998,6 +88452,10 @@
     {
       "name": "data_export",
       "description": "The .zip with a purged company's data, for the owner who asked for the purge"
+    },
+    {
+      "name": "monitoring",
+      "description": "Câmeras"
     }
   ]
 }

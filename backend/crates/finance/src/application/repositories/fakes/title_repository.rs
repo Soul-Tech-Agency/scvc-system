@@ -155,6 +155,11 @@ impl TitleRepository for FakeFinance {
                         withdrawal.company_id() == company_id && withdrawal.id() == *id
                     })
                     .map(|withdrawal| withdrawal.status().as_str()),
+                TitleOrigin::ServiceStatement(id) => state
+                    .service_statements
+                    .iter()
+                    .find(|statement| statement.company_id() == company_id && statement.id() == *id)
+                    .map(|statement| statement.status().as_str()),
                 TitleOrigin::InputPurchase(id) => state
                     .input_purchases
                     .iter()

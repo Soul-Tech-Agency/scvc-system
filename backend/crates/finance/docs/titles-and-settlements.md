@@ -71,7 +71,7 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 ### Value objects
 
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.
-- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, `Brokerage(id)` (a broker's commissions on a contract, see `docs/brokerage.md`), `MonthlyWithholding(id)` (a tax withheld in a month, owed to the government, see `docs/withholdings.md`), or `EmployeePayment(id)` (a payment to an employee, see `docs/employee-payments.md`). Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase` / `brokerage` / `monthly_withholding` / `employee_payment`) and `origin_id` (`NULL` for `manual`); `employee_payment` is only added to the `CHECK`.
+- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, `Brokerage(id)` (a broker's commissions on a contract, see `docs/brokerage.md`), `MonthlyWithholding(id)` (a tax withheld in a month, owed to the government, see `docs/withholdings.md`), `EmployeePayment(id)` (a payment to an employee, see `docs/employee-payments.md`), or `ServiceStatement(id)` (a service contract's medição, see `docs/service-contracts.md`; not built). Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase` / `brokerage` / `monthly_withholding` / `employee_payment` / `service_statement`) and `origin_id` (`NULL` for `manual`); `employee_payment` and `service_statement` are only added to the `CHECK`.
 
 ## Usecases
 

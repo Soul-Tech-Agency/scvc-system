@@ -9,6 +9,8 @@ macro_rules! with_read_permissions {
             "title:read",
             "settlement:read",
             "contract:read",
+            "service_contract:read",
+            "service_statement:read",
             "fixation:read",
             "contract_link:read",
             "purchase:read",
@@ -50,6 +52,7 @@ macro_rules! with_read_permissions {
             "field_harvest:read",
             "field_cost:read",
             "payroll_summary:read",
+            "camera:read",
             $($extra),*
         ]
     };
@@ -222,6 +225,16 @@ mod tests {
     }
 
     #[test]
+    fn no_scope_grants_watching_or_recordings() {
+        for scope in AssistantScope::ALL {
+            for permission in scope.permissions() {
+                assert!(!permission.ends_with(":watch"), "{permission}");
+                assert!(!permission.starts_with("camera_recording:"), "{permission}");
+            }
+        }
+    }
+
+    #[test]
     fn reading_grants_only_read_permissions() {
         for permission in AssistantScope::Read.permissions() {
             assert!(permission.ends_with(":read"), "{permission}");
@@ -252,6 +265,34 @@ mod tests {
                     .contains(permission)
             );
         }
+    }
+
+    #[test]
+    fn reading_lists_and_reads_cameras_but_never_watches_or_writes_them() {
+        let read = AssistantScope::Read.permissions();
+
+        assert!(read.contains(&"camera:read"));
+        for permission in [
+            "camera:watch",
+            "camera:create",
+            "camera:update",
+            "camera:delete",
+        ] {
+            assert!(!read.contains(&permission), "{permission}");
+        }
+        assert!(
+            !read
+                .iter()
+                .any(|permission| permission.starts_with("camera_recording:"))
+        );
+    }
+
+    #[test]
+    fn reading_reaches_service_contracts_and_their_statements() {
+        let read = AssistantScope::Read.permissions();
+
+        assert!(read.contains(&"service_contract:read"));
+        assert!(read.contains(&"service_statement:read"));
     }
 
     #[test]

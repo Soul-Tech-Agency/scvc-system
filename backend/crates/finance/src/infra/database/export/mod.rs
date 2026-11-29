@@ -2,6 +2,8 @@ mod contract_attachments;
 mod documents;
 mod labels;
 mod partner_attachments;
+mod service;
+mod service_attachments;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -23,6 +25,7 @@ use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
 use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::competence::CompetenceSource;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
@@ -133,12 +136,19 @@ async fn tables(
         offsets(&mut tx, company_id).await?,
         contract_buyers(&mut tx, company_id).await?,
         partner_contracts(&mut tx, company_id).await?,
+        service::contracts(&mut tx, company_id).await?,
+        service::lines(&mut tx, company_id).await?,
+        service::links(&mut tx, company_id).await?,
+        service::statements(&mut tx, company_id).await?,
+        service::items(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;
+    let service_attachments = service_attachments::attachments(&mut tx, company_id).await?;
     let mut files = files;
     files.push(contract_attachments::csv(&attachments)?);
     files.push(partner_attachments::csv(&partner_attachments)?);
+    files.push(service_attachments::csv(&service_attachments)?);
     let documents = documents::documents(&mut tx, company_id).await?;
     files.extend(documents::csvs(&documents)?);
     tx.commit().await?;
@@ -146,6 +156,7 @@ async fn tables(
         files,
         contract_attachments::has_files(&attachments)
             || partner_attachments::has_files(&partner_attachments)
+            || service_attachments::has_files(&service_attachments)
             || !documents::files(&documents).is_empty(),
     ))
 }
@@ -166,9 +177,12 @@ pub async fn export_company_page(
             let attachments = contract_attachments::attachments(&mut conn, company_id).await?;
             let partner_attachments =
                 partner_attachments::attachments(&mut conn, company_id).await?;
+            let service_attachments =
+                service_attachments::attachments(&mut conn, company_id).await?;
             let documents = documents::documents(&mut conn, company_id).await?;
             let mut files = contract_attachments::files(&attachments);
             files.extend(partner_attachments::files(&partner_attachments));
+            files.extend(service_attachments::files(&service_attachments));
             files.extend(documents::files(&documents));
             let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
             contract_attachments::files_page(files, files_page)
@@ -198,6 +212,15 @@ impl Cursor for (Uuid, Uuid) {
         query: QueryAs<'q, Postgres, R, PgArguments>,
     ) -> QueryAs<'q, Postgres, R, PgArguments> {
         query.bind(self.0).bind(self.1)
+    }
+}
+
+impl Cursor for (Uuid, Uuid, i16) {
+    fn bind<'q, R>(
+        self,
+        query: QueryAs<'q, Postgres, R, PgArguments>,
+    ) -> QueryAs<'q, Postgres, R, PgArguments> {
+        query.bind(self.0).bind(self.1).bind(self.2)
     }
 }
 
@@ -820,6 +843,9 @@ struct PurchaseRow {
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
     created_at: DateTime<Utc>,
+    competence: NaiveDate,
+    competence_source: String,
+    competence_pending: Option<NaiveDate>,
 }
 
 async fn purchases(
@@ -841,12 +867,19 @@ async fn purchases(
         "Id do movimento do estoque",
         "Motivo da recusa",
         "Criada em",
+        "Competência",
+        "Origem da competência",
+        "Competência pendente",
     ]);
     each_row(
         conn,
         "SELECT p.id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.harvest_id,
                 s.board_price_id, s.board_price, s.premium, p.contract_id, p.status,
-                p.stock_movement_id, p.rejection_code, p.created_at
+                p.stock_movement_id, p.rejection_code, p.created_at,
+                COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
+                  AS competence,
+                COALESCE(p.competence_source, 'purchased_on') AS competence_source,
+                p.competence_pending
          FROM finance.purchases p
          LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
          WHERE p.company_id = $1 AND p.id > $2
@@ -857,6 +890,7 @@ async fn purchases(
         |row: &PurchaseRow| row.id,
         |row: PurchaseRow| {
             let status: CommercialStatus = row.status.parse().map_err(corrupt)?;
+            let source: CompetenceSource = row.competence_source.parse().map_err(corrupt)?;
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.producer_id),
@@ -877,6 +911,11 @@ async fn purchases(
                     .map(|code| CsvField::text(labels::rejection(code)))
                     .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                CsvField::text(format_month(row.competence)),
+                CsvField::text(source.label()),
+                row.competence_pending
+                    .map(|month| CsvField::text(format_month(month)))
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -1076,6 +1115,7 @@ struct WithdrawalRow {
     partner_contract_id: Option<Uuid>,
     partner_contract_linked_at: Option<DateTime<Utc>>,
     partner_contract_linked_by: Option<Uuid>,
+    waived_by_service_contract_id: Option<Uuid>,
 }
 
 async fn withdrawals(
@@ -1098,12 +1138,14 @@ async fn withdrawals(
         "Id do contrato de sócio",
         "Ligada ao contrato de sócio em",
         "Ligada ao contrato de sócio por",
+        "Isenta pelo contrato de serviço",
     ]);
     each_row(
         conn,
         "SELECT w.id, w.movement_id, w.ticket_id, w.producer_id, w.product_id, w.quantity,
                 w.withdrawn_on, w.harvest_id, c.fee_per_sack, c.value, w.status, w.created_at,
-                w.partner_contract_id, w.partner_contract_linked_at, w.partner_contract_linked_by
+                w.partner_contract_id, w.partner_contract_linked_at, w.partner_contract_linked_by,
+                w.waived_by_service_contract_id
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id
          WHERE w.company_id = $1 AND w.id > $2
@@ -1134,6 +1176,9 @@ async fn withdrawals(
                     .map(CsvField::date_time)
                     .unwrap_or_default(),
                 row.partner_contract_linked_by
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
+                row.waived_by_service_contract_id
                     .map(CsvField::uuid)
                     .unwrap_or_default(),
             ]);

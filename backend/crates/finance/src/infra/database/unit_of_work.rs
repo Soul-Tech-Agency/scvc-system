@@ -15,6 +15,7 @@ use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
+use super::service_contract_repository::write_service;
 use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
@@ -1224,9 +1225,48 @@ async fn write_producer_withholdings(
     Ok(())
 }
 
-async fn apply_months(
+pub(super) async fn referenced_installments(
+    conn: &mut PgConnection,
+    title_id: Uuid,
+) -> Result<Vec<i16>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT installment_number FROM finance.settlements WHERE title_id = $1
+         ORDER BY installment_number",
+    )
+    .bind(title_id)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+pub(super) async fn withheld_total(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    tax_id: Uuid,
+    month: NaiveDate,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(SUM(w.amount), 0)::bigint
+         FROM finance.purchase_withholdings w
+         JOIN finance.purchases p ON p.id = w.purchase_id
+         WHERE p.company_id = $1 AND w.tax_id = $2 AND w.amount IS NOT NULL
+           AND w.status IN ('withheld', 'reverted')
+           AND COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date) = $3",
+    )
+    .bind(company_id)
+    .bind(tax_id)
+    .bind(month)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each month's payable
+/// is set to `max(W, S)`, `W` read after this transaction's own purchase writes. A shrink the
+/// last installment can't take is a conflict, unless `forced` (the owner's forced move), which
+/// takes it off the installments' open parts (`force_shrink`).
+pub(super) async fn apply_months(
     conn: &mut PgConnection,
     changes: &[MonthlyWithholdingChange],
+    forced: bool,
 ) -> Result<(), RepositoryError> {
     let Some(first) = changes.first() else {
         return Ok(());
@@ -1287,7 +1327,7 @@ async fn apply_months(
                 (change.month.tax_id(), change.month.month()) == (month.tax_id(), month.month())
             })
             .collect();
-        let delta: i64 = of_month.iter().map(|change| change.delta).sum();
+        let withheld = withheld_total(conn, company_id, month.tax_id(), month.month()).await?;
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
                     t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
@@ -1304,15 +1344,28 @@ async fn apply_months(
         let current = assemble(conn, rows).await?.into_iter().next();
         let change = match current {
             Some(mut title) => {
-                title.adjust(delta).map_err(|_| conflict("titles"))?;
+                let delta = withheld.max(title.settled()) - title.amount();
+                if delta == 0 {
+                    continue;
+                }
+                if title.can_adjust(delta) {
+                    title.adjust(delta).map_err(|_| conflict("titles"))?;
+                } else if forced {
+                    let referenced = referenced_installments(conn, title.id()).await?;
+                    title
+                        .force_shrink(-delta, &referenced)
+                        .map_err(|_| conflict("titles"))?;
+                } else {
+                    return Err(conflict("titles"));
+                }
                 Stored::Changed(title)
             }
-            None if delta == 0 => continue,
+            None if withheld <= 0 => continue,
             None => {
+                let delta = withheld;
                 let payable = of_month
                     .iter()
                     .find_map(|change| change.payable.as_ref())
-                    .filter(|_| delta > 0)
                     .ok_or_else(|| conflict("titles"))?;
                 Stored::New(
                     Title::new(TitleDraft {
@@ -1340,13 +1393,18 @@ async fn write_purchase(
     conn: &mut PgConnection,
     change: &Stored<Purchase>,
 ) -> Result<(), RepositoryError> {
+    let competence = change.entity().competence();
+    let pending = competence.pending();
     match change {
         Stored::New(purchase) => {
             sqlx::query(
                 "INSERT INTO finance.purchases
                    (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id,
-                    contract_id, status, stock_movement_id, rejection_code, version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    contract_id, status, stock_movement_id, rejection_code, version, created_at,
+                    competence, competence_source, competence_pending, competence_pending_reason,
+                    competence_warnings)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                         $17, $18)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -1361,6 +1419,11 @@ async fn write_purchase(
             .bind(purchase.rejection_code())
             .bind(purchase.version())
             .bind(purchase.created_at())
+            .bind(competence.month())
+            .bind(competence.source().as_str())
+            .bind(pending.map(|pending| pending.month()))
+            .bind(pending.map(|pending| pending.reason().as_str()))
+            .bind(super::competence::warnings_json(competence.warnings()))
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1370,6 +1433,8 @@ async fn write_purchase(
             let updated = sqlx::query(
                 "UPDATE finance.purchases
                  SET contract_id = $4, status = $5, stock_movement_id = $6, rejection_code = $7,
+                     competence = $8, competence_source = $9, competence_pending = $10,
+                     competence_pending_reason = $11, competence_warnings = $12,
                      version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
@@ -1380,6 +1445,11 @@ async fn write_purchase(
             .bind(purchase.status().as_str())
             .bind(purchase.stock_movement_id())
             .bind(purchase.rejection_code())
+            .bind(competence.month())
+            .bind(competence.source().as_str())
+            .bind(pending.map(|pending| pending.month()))
+            .bind(pending.map(|pending| pending.reason().as_str()))
+            .bind(super::competence::warnings_json(competence.warnings()))
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1485,8 +1555,9 @@ async fn write_withdrawal(
             sqlx::query(
                 "INSERT INTO finance.withdrawals
                    (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
-                    withdrawn_on, harvest_id, status, version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    withdrawn_on, harvest_id, status, version, created_at,
+                    waived_by_service_contract_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
@@ -1500,6 +1571,7 @@ async fn write_withdrawal(
             .bind(withdrawal.status().as_str())
             .bind(withdrawal.version())
             .bind(withdrawal.created_at())
+            .bind(withdrawal.waived_by_service_contract_id())
             .execute(&mut *conn)
             .await?;
             withdrawal
@@ -1856,7 +1928,7 @@ async fn write_brokerages(
     Ok(())
 }
 
-async fn enqueue(
+pub(super) async fn enqueue(
     conn: &mut PgConnection,
     actions: &[ActionPerformed],
     events: &[shared_kernel::events::EventEnvelope],
@@ -1903,6 +1975,11 @@ impl PgUnitOfWork {
             && !inbox::record(&mut tx, INBOX, entry).await?
         {
             return Ok(false);
+        }
+        if !changes.purchases.is_empty() || !changes.monthly_withholdings.is_empty() {
+            sqlx::query("SET LOCAL lock_timeout = '10s'")
+                .execute(&mut *tx)
+                .await?;
         }
         // The salary-month guard first, then the #78 prefixes. Never combine them in one commit
         // (cycle on the inter-company payment row and the payable); `check_salary_month_disjoint`
@@ -1959,6 +2036,7 @@ impl PgUnitOfWork {
                 .contains(&change.entity().id());
             write_partner_contract(&mut tx, change, suggested).await?;
         }
+        let seeded = write_service(&mut tx, &changes.service).await?;
         for attachment in &changes.removed_partner_attachments {
             if !partner_attachments::mark_removed(&mut tx, attachment).await? {
                 return Err(conflict("partner_contract_attachments"));
@@ -2034,10 +2112,12 @@ impl PgUnitOfWork {
         for fixation in &changes.deleted_fixations {
             delete_fixation(&mut tx, fixation).await?;
         }
-        for change in &changes.titles {
+        let mut titles: Vec<&Stored<Title>> = changes.titles.iter().collect();
+        titles.sort_by_key(|change| change.entity().id());
+        for change in titles {
             write_title(&mut tx, change).await?;
         }
-        apply_months(&mut tx, &changes.monthly_withholdings).await?;
+        apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
         for title in &changes.purged_titles {
             purge_title(&mut tx, title, &changes.purged_title_links).await?;
         }
@@ -2068,12 +2148,13 @@ impl PgUnitOfWork {
             delete_board_price(&mut tx, entry).await?;
         }
         let settled = settled_salaries(&mut tx, &changes).await?;
+        let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
         if settled.is_empty() {
-            enqueue(&mut tx, &changes.actions, &changes.events).await?;
+            enqueue(&mut tx, &actions, &changes.events).await?;
         } else {
             let events: Vec<EventEnvelope> =
                 changes.events.iter().cloned().chain(settled).collect();
-            enqueue(&mut tx, &changes.actions, &events).await?;
+            enqueue(&mut tx, &actions, &events).await?;
         }
         tx.commit().await?;
         Ok(true)

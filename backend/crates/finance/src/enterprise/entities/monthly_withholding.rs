@@ -44,8 +44,8 @@ pub fn describe(tax_name: &str, month: NaiveDate) -> String {
 }
 
 impl MonthlyWithholding {
-    pub fn new(tax: &WithholdingTax, purchased_on: NaiveDate) -> Self {
-        let month = first_of_month(purchased_on);
+    pub fn new(tax: &WithholdingTax, month: NaiveDate) -> Self {
+        let month = first_of_month(month);
         Self {
             id: Uuid::now_v7(),
             company_id: tax.company_id(),
