@@ -1,7 +1,8 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { aMovement, aMovementLine, errorBody, pageOf } from "@/test/factories";
@@ -140,6 +141,13 @@ function reverseWorks(movement: ReturnType<typeof aMovement>) {
 
 const memberWith = (...permissions: string[]) =>
   restrictedTo("movement:read", "movement:create", ...permissions);
+
+function returnToTheTab() {
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+}
 
 describe("MovementPage estorno, the warning about a baixa, by operation", () => {
   beforeEach(() => resetNavigation());
@@ -462,6 +470,39 @@ describe("MovementPage estorno, the warning about a baixa, while it loads", () =
     await within(dialog).findByRole("note");
 
     expect(cancel).toHaveFocus();
+  });
+});
+
+describe("MovementPage estorno, the warning about a baixa, when the person comes back to the tab", () => {
+  beforeEach(() => resetNavigation());
+  afterEach(() => focusManager.setFocused(undefined));
+
+  it("keeps the amount and the link when the reads made on coming back fail", async () => {
+    serve(purchase);
+    renderPage(<MovementPage id="m1" />);
+    const dialog = await openDialog("Estornar a compra de Soja?");
+    expect(await within(dialog).findByRole("note")).toHaveTextContent(WITH_AMOUNT);
+
+    const again = serve(purchase, { operation: "network", title: "network" });
+    returnToTheTab();
+    await waitFor(() => expect([...again.calls].sort()).toEqual(["/purchases/pu1", `/titles/${TITLE_ID}`]));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    const warning = within(dialog).getByRole("note");
+    expect(warning).toHaveTextContent(`A conta a pagar desta compra ${WITH_AMOUNT}`);
+    expect(within(warning).getByRole("link", { name: "Ver a conta a pagar" })).toBeInTheDocument();
+  });
+
+  it("still shows the warning with the amount when the person comes back while the reads are on their way", async () => {
+    serve(purchase, { operationDelay: 200, titleDelay: 200 });
+    renderPage(<MovementPage id="m1" />);
+    const dialog = await openDialog("Estornar a compra de Soja?");
+
+    returnToTheTab();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    returnToTheTab();
+
+    expect(await within(dialog).findByRole("note")).toHaveTextContent(WITH_AMOUNT);
   });
 });
 
