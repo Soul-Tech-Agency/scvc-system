@@ -2,6 +2,9 @@ use sqlx::Row;
 
 use super::*;
 use crate::application::repositories::traits::purchase_withholding_repository::WithheldEntry;
+use crate::application::repositories::traits::unit_of_work::{
+    MonthPayable, MonthlyWithholdingChange, RecalculatedTax,
+};
 use crate::application::usecases::purchase_withholding::list::{
     ListPurchaseWithholdingsRequest, ListPurchaseWithholdingsUseCase,
 };
@@ -11,6 +14,7 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::withholding_tax::update::{
     UpdateWithholdingTaxRequest, UpdateWithholdingTaxUseCase,
 };
+use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, describe};
 use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
 use crate::infra::database::testing::migrate;
 
@@ -188,6 +192,7 @@ async fn a_month_past_its_due_date_with_nothing_settled_is_not_paid(pool: PgPool
 async fn a_month_is_paid_only_when_its_guide_payable_is_settled(pool: PgPool) {
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-10").await;
+    case.purchase_withholding("2026-09-12", 500).await;
     case.settle_month("2026-09-01", 1_000).await;
 
     case.note(&purchase, Some("2026-10-02"), 1, false).await;
@@ -197,7 +202,7 @@ async fn a_month_is_paid_only_when_its_guide_payable_is_settled(pool: PgPool) {
     let pending = stored.competence().pending().unwrap();
     assert_eq!(pending.month(), month("2026-10-01"));
     assert_eq!(pending.reason().as_str(), "held_leaving_settled");
-    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL + 500);
     assert_eq!(case.amount("2026-10-01").await, 0);
 }
 
@@ -312,7 +317,7 @@ async fn a_setting_change_rewrites_the_month_and_its_installment_in_postgres(poo
         response.data.due_day_adjustment(),
         DueDayAdjustment::PreviousBusinessDay
     );
-    assert_eq!((response.months_recalculated, response.months_kept), (1, 1));
+    assert_eq!((response.months_recalculated, response.months_kept), (1, 0));
     assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
     assert_eq!(
         case.installment_dates("2026-10-01").await,
@@ -474,4 +479,82 @@ async fn the_month_lookups_of_a_tax_never_cross_companies(pool: PgPool) {
     assert!(settled_own.contains(&september.id()));
     assert!(settled_foreign.is_empty());
     assert!(settled_none.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_created_while_a_tax_setting_changes_makes_the_change_a_conflict(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let mut changed = case.funrural.clone();
+    changed.set_due_day_adjustment(DueDayAdjustment::PreviousBusinessDay);
+    case.purchase("2026-10-10").await;
+    let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+        &shared_kernel::Caller::system(None),
+        "finance.withholding_tax.update",
+        "withholding_tax",
+        changed.id(),
+    ));
+    changes.withholding_taxes.push(Stored::Changed(changed));
+    changes.recalculated_tax = Some(RecalculatedTax {
+        company_id: case.docs.company_id(),
+        tax_id: case.funrural.id(),
+        month_ids: Vec::new(),
+    });
+
+    let result = case.docs.repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    let stored = case
+        .docs
+        .repositories
+        .withholding_taxes
+        .find(case.docs.company_id(), case.funrural.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.due_day_adjustment(), DueDayAdjustment::None);
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-20"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_created_from_a_stale_tax_read_takes_the_setting_committed_before_it(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let stale = MonthlyWithholding::new(&case.funrural, date("2026-10-01"));
+    assert_eq!(stale.due_on(), date("2026-11-20"));
+    sqlx::query(
+        "UPDATE finance.withholding_taxes SET due_day_adjustment = 'previous_business_day'
+         WHERE id = $1 AND company_id = $2",
+    )
+    .bind(case.funrural.id())
+    .bind(case.docs.company_id())
+    .execute(case.pool())
+    .await
+    .unwrap();
+    let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+        &shared_kernel::Caller::system(None),
+        "finance.test",
+        "test",
+        stale.id(),
+    ));
+    changes.monthly_withholdings.push(MonthlyWithholdingChange {
+        month: stale,
+        delta: FUNRURAL,
+        payable: Some(MonthPayable {
+            description: describe("Funrural", stale.month()),
+            category_id: case.category().await,
+        }),
+    });
+
+    assert!(
+        case.docs
+            .repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .unwrap()
+    );
+
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
 }

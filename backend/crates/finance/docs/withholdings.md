@@ -188,6 +188,7 @@ A tax `update` that changes `due_day` or `due_day_adjustment` also recalculates,
 - A month payable is a title like any other: each recalculated title gets its audit record (`finance.title.update`, the title before and after, with `after.cause` = `{ action: "finance.withholding_tax.update", withholding_tax_id }`; see Audit in `docs/integration.md`).
 - The update answers, in `meta`, `months_recalculated` (the months whose dates it rewrote) and `months_kept` (the months it left because their payable ever had a settlement row or has several installments); a month already on the computed date counts in neither.
 - A payee change reaches only new months (above).
+- **At the same time as a new month:** a month is created with the payee, due day, and adjustment read under a shared lock on the tax's row, and the tax update checks, under its row lock, that no month of the tax appeared since it read them (else 409 `conflict`, writing nothing). So no month is left on the old rule.
 
 ### Existing months (operational, 2026-11-27)
 

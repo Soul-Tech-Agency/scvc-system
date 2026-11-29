@@ -57675,7 +57675,7 @@
         },
         "responses": {
           "200": {
-            "description": "The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept their dates because their payable ever had a settlement or has several installments (`months_kept`)",
+            "description": "The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept dates off the new rule because their payable ever had a settlement or has several installments (`months_kept`); a month already on the computed date counts in neither",
             "content": {
               "application/json": {
                 "schema": {
@@ -57725,7 +57725,7 @@
             }
           },
           "409": {
-            "description": "Another tax has this name (`withholding_tax_name_in_use`), or it or one of its months' payables changed at the same time (`conflict`)",
+            "description": "Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -88309,7 +88309,7 @@
         "properties": {
           "months_kept": {
             "type": "integer",
-            "description": "The tax's months whose dates this update kept: their payable ever had a settlement, or has\nseveral installments",
+            "description": "The tax's months whose dates this update kept off the new rule: their payable ever had a\nsettlement, or has several installments; a month already on the computed date counts in\nneither",
             "example": 1,
             "minimum": 0
           },

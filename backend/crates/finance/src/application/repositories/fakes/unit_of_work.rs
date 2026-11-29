@@ -941,6 +941,7 @@ impl UnitOfWork for FakeFinance {
             cleared_producer_withholdings,
             monthly_withholdings: _,
             month_due_dates,
+            recalculated_tax: _,
             brokerages,
             deleted_brokerages,
             commissions,

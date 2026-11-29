@@ -20,10 +20,10 @@ use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
 use super::title_repository::{TitleRow, assemble};
-use super::{INBOX, conflict, write_error};
+use super::{INBOX, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthlyWithholdingChange, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
-    Stored, UnitOfWork,
+    Changes, MonthlyWithholdingChange, RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard,
+    SettingsChange, Stored, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -39,7 +39,7 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
-use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, adjusted_due_date};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
@@ -1280,6 +1280,18 @@ pub(super) async fn apply_months(
         .collect();
     keys.sort();
     keys.dedup();
+    let mut locked_tax_ids: Vec<Uuid> = keys.iter().map(|(tax_id, _)| *tax_id).collect();
+    locked_tax_ids.dedup();
+    let settings: Vec<(Uuid, Uuid, i16, String)> = sqlx::query_as(
+        "SELECT id, payee_id, due_day, due_day_adjustment FROM finance.withholding_taxes
+         WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY id
+         FOR SHARE",
+    )
+    .bind(company_id)
+    .bind(&locked_tax_ids)
+    .fetch_all(&mut *conn)
+    .await?;
     for (tax_id, month) in &keys {
         let Some(change) = changes
             .iter()
@@ -1287,6 +1299,11 @@ pub(super) async fn apply_months(
         else {
             continue;
         };
+        let (_, payee_id, due_day, adjustment) = settings
+            .iter()
+            .find(|(id, ..)| id == tax_id)
+            .ok_or_else(|| conflict("withholding_taxes"))?;
+        let due_on = adjusted_due_date(*month, *due_day, adjustment.parse().map_err(corrupt)?);
         sqlx::query(
             "INSERT INTO finance.monthly_withholdings
                (id, company_id, tax_id, month, payee_id, due_on)
@@ -1297,8 +1314,8 @@ pub(super) async fn apply_months(
         .bind(company_id)
         .bind(tax_id)
         .bind(month)
-        .bind(change.month.payee_id())
-        .bind(change.month.due_on())
+        .bind(payee_id)
+        .bind(due_on)
         .execute(&mut *conn)
         .await
         .map_err(write_error)?;
@@ -1387,6 +1404,38 @@ pub(super) async fn apply_months(
             }
         };
         write_title(conn, &change).await?;
+    }
+    Ok(())
+}
+
+async fn check_recalculated_months(
+    conn: &mut PgConnection,
+    recalculated: &RecalculatedTax,
+) -> Result<(), RepositoryError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM finance.withholding_taxes
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE",
+    )
+    .bind(recalculated.tax_id)
+    .bind(recalculated.company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if locked.is_none() {
+        return Err(conflict("withholding_taxes"));
+    }
+    let unseen: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.monthly_withholdings
+           WHERE company_id = $1 AND tax_id = $2 AND NOT (id = ANY($3)))",
+    )
+    .bind(recalculated.company_id)
+    .bind(recalculated.tax_id)
+    .bind(&recalculated.month_ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if unseen {
+        return Err(conflict("monthly_withholdings"));
     }
     Ok(())
 }
@@ -2037,6 +2086,9 @@ impl PgUnitOfWork {
         }
         for change in &changes.withholding_taxes {
             write_withholding_tax(&mut tx, change).await?;
+        }
+        if let Some(recalculated) = &changes.recalculated_tax {
+            check_recalculated_months(&mut tx, recalculated).await?;
         }
         write_producer_withholdings(
             &mut tx,

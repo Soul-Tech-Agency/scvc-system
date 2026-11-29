@@ -465,6 +465,15 @@ async fn lock(
     taxes.sort();
     taxes.dedup();
     if for_update {
+        sqlx::query(
+            "SELECT id FROM finance.withholding_taxes
+             WHERE company_id = $1 AND id = ANY($2)
+             ORDER BY id FOR SHARE",
+        )
+        .bind(company_id)
+        .bind(&taxes)
+        .execute(&mut *conn)
+        .await?;
         let mut keys_tax = Vec::new();
         let mut keys_month = Vec::new();
         for tax_id in &taxes {

@@ -130,8 +130,9 @@ pub struct WithholdingTaxUpdateMeta {
     /// The tax's months whose due date this update recalculated (never settled, one installment)
     #[schema(example = 2)]
     months_recalculated: usize,
-    /// The tax's months whose dates this update kept: their payable ever had a settlement, or has
-    /// several installments
+    /// The tax's months whose dates this update kept off the new rule: their payable ever had a
+    /// settlement, or has several installments; a month already on the computed date counts in
+    /// neither
     #[schema(example = 1)]
     months_kept: usize,
 }
@@ -483,12 +484,12 @@ pub async fn get(
         description = "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners"
     ),
     responses(
-        (status = 200, description = "The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept their dates because their payable ever had a settlement or has several installments (`months_kept`)", body = WithholdingTaxUpdateBody),
+        (status = 200, description = "The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept dates off the new rule because their payable ever had a settlement or has several installments (`months_kept`); a month already on the computed date counts in neither", body = WithholdingTaxUpdateBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or it or one of its months' payables changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

@@ -3,11 +3,12 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{NAME_IN_USE, label_ids, withholding_tax_json};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{Changes, RecalculatedTax, Stored};
 use crate::application::usecases::title::title_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, load_labels, require_partner,
 };
+use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
@@ -156,6 +157,11 @@ impl UpdateWithholdingTaxUseCase {
             .monthly_withholdings
             .of_tax(company_id, tax.id())
             .await?;
+        changes.recalculated_tax = Some(RecalculatedTax {
+            company_id,
+            tax_id: tax.id(),
+            month_ids: months.iter().map(MonthlyWithholding::id).collect(),
+        });
         let mut recalculation = Recalculation::default();
         if months.is_empty() {
             return Ok(recalculation);
@@ -180,16 +186,21 @@ impl UpdateWithholdingTaxUseCase {
             let Some(title) = titles.iter().find(|title| title.origin() == origin) else {
                 continue;
             };
+            let due_on = month.due_on_for(tax);
+            if month.due_on() == due_on
+                && title
+                    .installments()
+                    .iter()
+                    .all(|installment| installment.due_on() == due_on)
+            {
+                continue;
+            }
             let [installment] = title.installments() else {
                 recalculation.kept += 1;
                 continue;
             };
             if ever_settled.contains(&title.id()) || title.has_settlements() {
                 recalculation.kept += 1;
-                continue;
-            }
-            let due_on = month.due_on_for(tax);
-            if month.due_on() == due_on && installment.due_on() == due_on {
                 continue;
             }
             let mut changed = title.clone();
@@ -863,18 +874,39 @@ mod tests {
         async fn a_tax_setting_change_keeps_the_dates_of_a_month_that_ever_had_a_settlement() {
             let kit = Kit::new();
             let tax = kit.withholding_tax("Funrural", 163, true);
-            let paid = month(&kit, &tax, "2026-09-01", &[("2026-10-20", 48_900)]);
+            let paid = month(&kit, &tax, "2026-10-01", &[("2026-11-19", 48_900)]);
             settle(&kit, &paid, 1_000, false);
             let reversed = month(&kit, &tax, "2026-08-01", &[("2026-09-18", 30_000)]);
             settle(&kit, &reversed, 30_000, true);
 
             let response = change(&kit, to_none(&tax)).await;
 
-            assert_eq!(dates(&kit, &paid).0, date("2026-10-20"));
-            assert_eq!(dates(&kit, &paid).1, [date("2026-10-20")]);
+            assert_eq!(dates(&kit, &paid).0, date("2026-11-19"));
+            assert_eq!(dates(&kit, &paid).1, [date("2026-11-19")]);
             assert_eq!(dates(&kit, &reversed).0, date("2026-09-18"));
             assert_eq!(dates(&kit, &reversed).1, [date("2026-09-18")]);
             assert_eq!((response.months_recalculated, response.months_kept), (0, 2));
+        }
+
+        #[tokio::test]
+        async fn a_month_already_on_the_computed_date_counts_neither_as_recalculated_nor_as_kept() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let paid = month(&kit, &tax, "2026-09-01", &[("2026-10-20", 48_900)]);
+            settle(&kit, &paid, 1_000, false);
+            month(&kit, &tax, "2026-12-01", &[("2027-01-20", 97_800)]);
+            month(
+                &kit,
+                &tax,
+                "2027-01-01",
+                &[("2027-02-20", 50_000), ("2027-02-20", 47_800)],
+            );
+            month(&kit, &tax, "2027-02-01", &[("2027-03-19", 10_000)]);
+
+            let response = change(&kit, to_none(&tax)).await;
+
+            assert_eq!((response.months_recalculated, response.months_kept), (1, 0));
+            assert_eq!(dates(&kit, &paid).1, [date("2026-10-20")]);
         }
 
         #[tokio::test]
