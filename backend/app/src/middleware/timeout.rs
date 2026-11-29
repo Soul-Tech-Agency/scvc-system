@@ -207,7 +207,7 @@ mod tests {
         assert_eq!(send(Method::GET, "/fast").await.status(), StatusCode::OK);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_request_past_its_timeout_answers_503_with_the_error_body() {
         let response = send(Method::GET, "/slow").await;
 
@@ -231,7 +231,7 @@ mod tests {
         assert_eq!(&bytes[..], b"part 0;part 1;part 2;");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_upload_and_the_sefaz_routes_have_longer_timeouts() {
         for path in [
             "/invoices",
@@ -471,7 +471,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_get_on_an_upload_route_keeps_the_default_limit() {
         let router = Router::new()
             .route("/invoices", get(slow).post(slow))
@@ -495,7 +495,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_503_carries_the_security_headers_of_the_outer_layer() {
         let router = router_with(short_timeouts()).layer(axum::middleware::from_fn_with_state(
             crate::middleware::response_headers::ResponseHeaders::new(

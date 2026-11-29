@@ -6,6 +6,7 @@
 - A usecase is finished only when its tests are written and pass.
 - Every migration that copies, moves, or reshapes existing data has a migration test, written with it, in `backend/tests/migrations/` (the `backend/tests/` crate, a workspace crate of its own, is created with the first one). With `#[sqlx::test]` and the local Postgres, the test applies the module's migrations before it, inserts rows in the old shape (including edge cases: `NULL`s, removed rows, zeros, the largest values), applies the new migration, and checks that every row is in its new place with the same values.
 - End-to-end tests come at the end of the project, also in `backend/tests/`. Don't write them now.
+- Connection budget: `#[sqlx::test]` gives each test binary 20 connections, and each test up to 5 of them, with a 30 s wait (fixed in sqlx). `backend/.cargo/config.toml` sets `RUST_TEST_THREADS=4`, so 3 running tests and 1 starting one fit in the 20. Don't pass a higher `--test-threads`: tests then wait for each other's connections and fail with `PoolTimedOut` under load. Inside a test, keep concurrent database work at 4 tasks or fewer (for example with a `tokio::sync::Semaphore`), or the waiting tasks reach the 30 s.
 
 ## Validation
 
