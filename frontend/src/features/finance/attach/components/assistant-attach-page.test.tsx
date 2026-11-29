@@ -1,4 +1,4 @@
-import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,7 +86,7 @@ async function chooseFiles(...files: File[]) {
 
 const pdf = (name = "pix-rk-0310.pdf") => new File(["%PDF-1.4"], name, { type: "application/pdf" });
 
-async function attach(name: string) {
+async function attach(name: string | RegExp) {
   const button = await screen.findByRole("button", { name });
   await waitFor(() => expect(button).toBeEnabled());
   await userEvent.click(button);
@@ -94,16 +94,17 @@ async function attach(name: string) {
 
 type Posted = { form: ParsedForm; key: string | null; company: string | null };
 
-function servePost(reply: (index: number) => Response): Posted[] {
+function servePost(reply: (index: number, form: ParsedForm) => Response): Posted[] {
   const posted: Posted[] = [];
   server.use(
     rawHttp.post(URL_OF("/documents"), async ({ request }) => {
+      const form = parseMultipart(await request.text(), request.headers.get("Content-Type") ?? "");
       posted.push({
-        form: parseMultipart(await request.text(), request.headers.get("Content-Type") ?? ""),
+        form,
         key: request.headers.get("Idempotency-Key"),
         company: request.headers.get("X-Company-Id"),
       });
-      return reply(posted.length);
+      return reply(posted.length, form);
     }),
   );
   return posted;
@@ -389,13 +390,40 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
 
   it("refuses a file with the API message (note already attached) and keeps the others (AC-7)", async () => {
     serve(() => HttpResponse.json(body([settlement(A, 2)])));
-    servePost((index) => (index === 1 ? HttpResponse.json(errorBody("note_already_attached", "Esta nota já está anexada em outra conta."), { status: 409 }) : created()));
+    servePost((_index, form) =>
+      form.file()?.name === "a.pdf"
+        ? HttpResponse.json(errorBody("note_already_attached", "Esta nota já está anexada em outra conta."), { status: 409 })
+        : created(),
+    );
     open(`empresa=${COMPANY}&alvo=baixa&ids=${A}&tipo=outro`);
     await screen.findByRole("heading", { name: "Anexar documento" });
     await chooseFiles(pdf("a.pdf"), pdf("b.pdf"));
     await attach("Anexar 2 arquivos");
-    await waitFor(() => expect(screen.getByText("Esta nota já está anexada em outra conta.")).toBeInTheDocument());
-    await waitFor(() => expect(screen.getAllByText("Anexado")).toHaveLength(1));
+    expect(await screen.findByText("1 de 2 arquivos anexados.")).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "a.pdf: Recusado" })).toHaveTextContent("Esta nota já está anexada em outra conta.");
+    expect(screen.getByRole("listitem", { name: "b.pdf: Anexado" })).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).not.toBeInTheDocument();
+    expect(screen.getByText("Esta nota já está anexada em outra conta.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remover a.pdf" }));
+    expect(await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toBeInTheDocument();
+  });
+
+  it("does not keep a file refused on the device, so the others still end in success", async () => {
+    serve(() => HttpResponse.json(body([settlement(A, 2)])));
+    const posted = servePost(() => created());
+    open(`empresa=${COMPANY}&alvo=baixa&ids=${A}&tipo=outro`);
+    await screen.findByRole("heading", { name: "Anexar documento" });
+    await chooseFiles(new File(["not a photo"], "foto.jpg", { type: "image/jpeg" }), pdf("b.pdf"));
+    expect(await screen.findByRole("listitem", { name: "foto.jpg: Recusado" })).toHaveTextContent(
+      "O arquivo não é do tipo que parece. Envie um PDF, JPG, PNG, HEIC ou XML.",
+    );
+    await attach(/^Anexar \d arquivos?$/);
+    expect(await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Arquivos anexados" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["b.pdf"]);
+    expect(posted).toHaveLength(1);
   });
 
   it("replaces the page with the blocking state when a send answers 403, listing what stayed", async () => {

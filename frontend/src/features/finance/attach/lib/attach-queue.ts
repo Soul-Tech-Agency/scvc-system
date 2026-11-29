@@ -25,6 +25,7 @@ export type AttachRow = {
   capturedAt: string | null;
   sha: string | null;
   status: RowStatus;
+  kept: boolean;
   percent: number;
   message: string | null;
   canRetry: boolean;
@@ -152,7 +153,7 @@ export function useAttachQueue({
         dispatch({
           type: "patch",
           key,
-          patch: { status: "refused", message: error instanceof DocumentPhotoError ? error.message : FILE_MESSAGES.type },
+          patch: { status: "refused", kept: false, message: error instanceof DocumentPhotoError ? error.message : FILE_MESSAGES.type },
         });
         return;
       }
@@ -176,7 +177,7 @@ export function useAttachQueue({
           dispatch({
             type: "patch",
             key,
-            patch: { status: "refused", message: isApiError(error) ? error.message : "Este XML não é uma nota fiscal que o sistema consiga ler." },
+            patch: { status: "refused", kept: false, message: isApiError(error) ? error.message : "Este XML não é uma nota fiscal que o sistema consiga ler." },
           });
         }
         return;
@@ -201,6 +202,7 @@ export function useAttachQueue({
           capturedAt: null,
           sha: null,
           status: "preparing",
+          kept: true,
           percent: 0,
           message: null,
           canRetry: false,
