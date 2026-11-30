@@ -28,7 +28,7 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 
 **Deviations from the directive** (tracker, Deviations table): DEV-8 accepted with conditions (CI merged while red). None open.
 
-**GitHub Actions billing (2026-11-29)**: no CI job starts. The user will look at it later and said to go on without it; local full runs on 1.99.1 are the proof meanwhile (decisions.md).
+**GitHub Actions (2026-11-30)**: the user will not pay; Phase 1 closed with local full runs on 1.99.1 as the proof (decisions.md). The Deploy button refuses until GitHub runs go green; deploy stays manual in Easypanel.
 
 **Phase 0**
 - Answered 2026-11-27 (decisions.md, "Phase 0 review answers"): PO questions, branch proposals, the 121 provisional rows (11 NO rows are now tracker items 4.9..4.19).
