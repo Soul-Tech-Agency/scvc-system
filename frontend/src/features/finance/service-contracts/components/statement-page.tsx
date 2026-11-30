@@ -1,0 +1,347 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { Info, MoreHorizontal, TriangleAlert, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { Money } from "@/components/shared/formatted-values";
+import { GrainMerchantOnly } from "@/components/shared/grain-merchant-only";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { TextLink } from "@/components/shared/text-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage } from "@/lib/api/api-error";
+import { focusPageHeading } from "@/lib/focus-page-heading";
+import { formatCalendarDate, formatCount, formatDateTime, formatMoney } from "@/lib/formatters";
+import { formatQuantity } from "@/lib/units";
+
+import { useCategory } from "../../api/categories";
+import { OverdueBadge, TitleStatusBadge } from "../../components/finance-badges";
+import { BlocksSkeleton, TitleSkeleton } from "../../components/detail-parts";
+import { historyPath } from "../../lib/paths";
+import { isForbidden, isNotFound } from "../../lib/page-errors";
+import { refreshContract, useServiceContract, useStatement } from "../api/service-contracts";
+import type { ServiceContract, ServiceStatement } from "../api/types";
+import {
+  SERVICE_CONTRACTS_PATH,
+  basisLabel,
+  fullName,
+  hasPointLine,
+  newStatementPath,
+  receivablePath,
+  serviceContractPath,
+} from "../lib/names";
+import { ChangedAfterBillingBadge, StatementStatusBadge } from "./service-badges";
+import { ReopenServiceContractDialog } from "./service-contract-dialogs";
+import { StatementItemsTable, billedGrams } from "./statement-items-table";
+import { ReverseStatementDialog, ticketCount } from "./statement-reverse-dialog";
+
+export const STATEMENT_TEXTS = {
+  reverse: "Estornar medição",
+  more: "Mais ações",
+  seeContract: "Ver o contrato",
+  seeTitle: "Ver a conta a receber",
+  history: "Ver histórico",
+  historyLink: "Ver o histórico desta medição",
+  about: "A medição",
+  title: "Conta a receber",
+  tickets: "Tickets cobrados",
+  newStatement: "Gerar nova medição",
+  reopen: "Reabrir contrato",
+  closedLine: "O contrato está encerrado: para cobrar de novo, reabra o contrato.",
+  settled: "A conta a receber desta medição já tem baixa. Para estornar a medição, estorne antes as baixas.",
+  zero: "Não há conta a receber: o total é R$ 0,00.",
+  removed: "Removida com o estorno.",
+  noTitlePermission: "Você não tem permissão para ver a conta a receber.",
+};
+
+export function statementTitle(statement: ServiceStatement, contract: ServiceContract): string {
+  return `Medição de ${formatCalendarDate(statement.issued_on)} · ${fullName(contract)}`;
+}
+
+export function reversedNotice(statement: ServiceStatement): string {
+  return `Esta medição foi estornada em ${formatDateTime(statement.reversed_at)}. Os ${formatCount(ticketCount(statement))} tickets estão livres para uma nova medição.`;
+}
+
+export function changedNotice(count: number): string {
+  const head =
+    count === 1
+      ? "1 ticket desta medição foi alterado depois dela."
+      : `${formatCount(count)} tickets desta medição foram alterados depois dela.`;
+  return `${head} Estorne a medição e cobre de novo. Esta medição não muda sozinha.`;
+}
+
+function hasSettlements(statement: ServiceStatement): boolean {
+  return (
+    statement.status === "confirmed" &&
+    (statement.title_has_settlements === true || statement.title_status === "partial" || statement.title_status === "settled")
+  );
+}
+
+function TitleBlock({ statement }: { statement: ServiceStatement }) {
+  const canTitles = useCan("title:read");
+  let body;
+  if (statement.status === "reversed") body = <p>{STATEMENT_TEXTS.removed}</p>;
+  else if (statement.total === 0 || statement.title_id === null) body = <p>{STATEMENT_TEXTS.zero}</p>;
+  else if (!canTitles) body = <p>{STATEMENT_TEXTS.noTitlePermission}</p>;
+  else {
+    body = (
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <TextLink href={receivablePath(statement.title_id)}>{statement.title_description ?? STATEMENT_TEXTS.seeTitle}</TextLink>
+          {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" /> : null}
+          {statement.title_overdue ? <OverdueBadge /> : null}
+        </div>
+        <p className="text-sm tabular-nums">
+          {[
+            statement.title_next_due_on ? `Vence em ${formatCalendarDate(statement.title_next_due_on)}` : null,
+            `Recebido ${formatMoney(statement.received_amount)} de ${formatMoney(statement.total)}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <section aria-labelledby="conta-a-receber" className="flex flex-col gap-3">
+      <h2 id="conta-a-receber" className="text-lg font-semibold">
+        {STATEMENT_TEXTS.title}
+      </h2>
+      {body}
+    </section>
+  );
+}
+
+function StatementView({ statement, contract }: { statement: ServiceStatement; contract: ServiceContract }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const canReverse = useCan("service_statement:delete");
+  const canCreate = useCan("service_statement:create");
+  const canUpdate = useCan("service_contract:update");
+  const canTitles = useCan("title:read");
+  const canTickets = useCan("ticket:read");
+  const canHistory = useCan("change_record:read");
+  const category = useCategory(statement.category_id);
+  const [dialog, setDialog] = useState<"reverse" | "reopen" | null>(null);
+  const confirmed = statement.status === "confirmed";
+  const settled = hasSettlements(statement);
+  const contractOpen = contract.status === "open";
+  const changed = new Set(
+    (contract.flagged_tickets ?? []).filter((each) => each.statement_id === statement.id).map((each) => each.ticket_id),
+  );
+  const title = statementTitle(statement, contract);
+  const dateText = formatCalendarDate(statement.issued_on);
+  const refresh = () =>
+    void Promise.all([
+      refreshContract(queryClient, contract.id),
+      queryClient.invalidateQueries({ queryKey: ["finance", "service-statements"] }),
+    ]);
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
+      <DocumentTitle title={title} />
+      <PageHeader
+        title={title}
+        breadcrumb={
+          <PageBreadcrumb
+            trail={[
+              { label: "Contratos de serviço", href: SERVICE_CONTRACTS_PATH },
+              { label: contract.number, href: serviceContractPath(contract.id) },
+            ]}
+            current={`Medição de ${dateText}`}
+          />
+        }
+        badges={<StatementStatusBadge status={statement.status} />}
+        description={`${formatCount(ticketCount(statement))} tickets · ${formatQuantity(billedGrams(statement.items), "sc")} · ${formatMoney(statement.total)}`}
+        actions={
+          <>
+            {canReverse && confirmed && !settled ? (
+              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setDialog("reverse")}>
+                <Undo2 aria-hidden="true" />
+                {STATEMENT_TEXTS.reverse}
+              </Button>
+            ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" className="max-sm:h-11">
+                  {STATEMENT_TEXTS.more}
+                  <MoreHorizontal aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => router.push(serviceContractPath(contract.id))}>
+                  {STATEMENT_TEXTS.seeContract}
+                </DropdownMenuItem>
+                {canTitles && confirmed && statement.title_id ? (
+                  <DropdownMenuItem onSelect={() => router.push(receivablePath(statement.title_id ?? ""))}>
+                    {STATEMENT_TEXTS.seeTitle}
+                  </DropdownMenuItem>
+                ) : null}
+                {canHistory ? (
+                  <DropdownMenuItem onSelect={() => router.push(historyPath("service_statement", statement.id))}>
+                    {STATEMENT_TEXTS.history}
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
+      <div className="flex max-w-3xl flex-col gap-8">
+        <div className="flex flex-col gap-3">
+          {changed.size > 0 ? (
+            <Alert variant="warning" role="status">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>{changedNotice(changed.size)}</AlertDescription>
+            </Alert>
+          ) : null}
+          {statement.status === "reversed" ? (
+            <Alert variant="info" role="status">
+              <Info aria-hidden="true" />
+              <AlertDescription className="flex flex-col items-start gap-3">
+                <p>{reversedNotice(statement)}</p>
+                {!contractOpen ? <p>{STATEMENT_TEXTS.closedLine}</p> : null}
+                {contractOpen && canCreate ? (
+                  <Button asChild variant="outline">
+                    <Link href={newStatementPath(contract.id)}>{STATEMENT_TEXTS.newStatement}</Link>
+                  </Button>
+                ) : null}
+                {!contractOpen && canUpdate ? (
+                  <Button type="button" variant="outline" onClick={() => setDialog("reopen")}>
+                    {STATEMENT_TEXTS.reopen}
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {settled ? (
+            <Alert variant="info" role="status">
+              <Info aria-hidden="true" />
+              <AlertDescription className="flex flex-col items-start gap-3">
+                <p>{STATEMENT_TEXTS.settled}</p>
+                {canTitles && statement.title_id ? (
+                  <Button asChild variant="outline">
+                    <Link href={receivablePath(statement.title_id)}>{STATEMENT_TEXTS.seeTitle}</Link>
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+        <section aria-labelledby="a-medicao" className="flex flex-col gap-3">
+          <h2 id="a-medicao" className="text-lg font-semibold">
+            {STATEMENT_TEXTS.about}
+          </h2>
+          <LabeledValueList>
+            <LabeledValue label="Data" value={dateText} />
+            <LabeledValue label="Contrato" value={<TextLink href={serviceContractPath(contract.id)}>{fullName(contract)}</TextLink>} />
+            <LabeledValue label="Peso cobrado" value={basisLabel(contract.billing_basis)} />
+            <LabeledValue label="Categoria" value={category.data?.name ?? null} />
+            <LabeledValue label="Total" value={<Money value={statement.total} />} />
+            {statement.reversed_at ? <LabeledValue label="Estornada em" value={formatDateTime(statement.reversed_at)} /> : null}
+          </LabeledValueList>
+        </section>
+        <TitleBlock statement={statement} />
+      </div>
+      <section aria-labelledby="tickets-cobrados" className="flex flex-col gap-3">
+        <h2 id="tickets-cobrados" className="text-lg font-semibold">
+          {`${STATEMENT_TEXTS.tickets} (${formatCount(ticketCount(statement))})`}
+        </h2>
+        <StatementItemsTable
+          items={statement.items}
+          total={statement.total}
+          caption={`Tickets cobrados na medição de ${dateText}`}
+          serviceTypes={[...new Set(statement.items.map((item) => item.service_type))]}
+          showMoisture={hasPointLine(contract) || statement.items.some((item) => item.pricing === "per_sack_per_moisture_point")}
+          canTickets={canTickets}
+          pageSize={50}
+          marks={(ticketId) => (changed.has(ticketId) ? <ChangedAfterBillingBadge /> : null)}
+        />
+      </section>
+      {canHistory ? <TextLink href={historyPath("service_statement", statement.id)}>{STATEMENT_TEXTS.historyLink}</TextLink> : null}
+      <ReverseStatementDialog
+        statement={statement}
+        open={dialog === "reverse"}
+        onOpenChange={(next) => setDialog(next ? "reverse" : null)}
+        contractClosed={!contractOpen}
+        onDone={refresh}
+        onGone={refresh}
+        onRefresh={refresh}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          focusPageHeading();
+        }}
+      />
+      <ReopenServiceContractDialog
+        target={contract}
+        open={dialog === "reopen"}
+        onOpenChange={(next) => setDialog(next ? "reopen" : null)}
+        onDone={() => undefined}
+        onGone={refresh}
+        onRefresh={refresh}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          focusPageHeading();
+        }}
+      />
+    </div>
+  );
+}
+
+function Loader({ contractId, id }: { contractId: string; id: string }) {
+  const statement = useStatement(id);
+  const contract = useServiceContract(contractId);
+  const back = <NotFoundState listName="o contrato" listHref={serviceContractPath(contractId)} />;
+  if (isForbidden(statement.error) || isForbidden(contract.error)) return <ForbiddenState />;
+  if (isNotFound(statement.error) || isNotFound(contract.error)) return back;
+  if (statement.data && statement.data.service_contract_id !== contractId) return back;
+  if (statement.isPending || contract.isPending) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <TitleSkeleton />
+        <BlocksSkeleton blocks={3} />
+      </div>
+    );
+  }
+  if (!statement.data || !contract.data) {
+    const error = statement.error ?? contract.error;
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <ErrorAlert
+          message={errorMessage(error)}
+          onRetry={() => void Promise.all([statement.refetch(), contract.refetch()])}
+        />
+      </div>
+    );
+  }
+  return <StatementView statement={statement.data} contract={contract.data} />;
+}
+
+function Gate({ contractId, id }: { contractId: string; id: string }) {
+  const canRead = useCan("service_statement:read");
+  return canRead ? <Loader contractId={contractId} id={id} /> : <ForbiddenState />;
+}
+
+export function StatementPage({ contractId, id }: { contractId: string; id: string }) {
+  return (
+    <GrainMerchantOnly>
+      <Gate contractId={contractId} id={id} />
+    </GrainMerchantOnly>
+  );
+}
