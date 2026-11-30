@@ -1,0 +1,125 @@
+name: Deploy
+
+# Manual deploy to production: Actions > Deploy > Run workflow, on build/first-round only.
+# Calls the EasyPanel deploy webhook only when the "Backend" (backend.yml) and "Frontend" (frontend.yml)
+# runs are green for this exact SHA on build/first-round, or, for a docs-only SHA, for the closest earlier
+# SHA with runs and identical code (docs/deploy/ci.md, "Deploy and change rules"). Anything else, including
+# any API error, fails closed: no webhook call. PRODUCTION_REF and the manual preconditions stay with the
+# user (docs/deploy/easypanel.md, "Atualizar para uma nova versão").
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy build/first-round to production (EasyPanel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LINEAGE: build/first-round
+    steps:
+      - name: Refuse any ref but build/first-round
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/$LINEAGE" ]; then
+            echo "::error::Deploy runs only on $LINEAGE (Run workflow > Use workflow from: $LINEAGE). This run is on $REF: nothing was deployed."
+            exit 1
+          fi
+
+      - name: Check out (full history, for the docs-only rule)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+
+      - name: Check that Backend and Frontend are green for this SHA on build/first-round
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1 Nothing was deployed."; echo "Not deployed: $1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+
+          latest_run() {
+            WF="$1" CAND="$2" gh api "repos/$REPO/actions/workflows/$1/runs?branch=$LINEAGE&head_sha=$2&per_page=100" \
+              --jq '[.workflow_runs[] | select(.head_sha == env.CAND and .head_branch == env.LINEAGE and (.path | sub("@.*$"; "")) == (".github/workflows/" + env.WF))] as $runs
+                    | if .total_count > (.workflow_runs | length) then "too-many"
+                      elif ($runs | length) == 0 then "none"
+                      else ($runs | sort_by(.created_at) | last | "\(.status) \(.conclusion // "none") \(.html_url)") end'
+          }
+
+          mapfile -t chain < <(git rev-list --first-parent --max-count=50 "$SHA")
+          ran=""
+          for cand in "${chain[@]}"; do
+            backend="$(latest_run backend.yml "$cand")" || fail "The Actions API could not be read for backend.yml at $cand."
+            frontend="$(latest_run frontend.yml "$cand")" || fail "The Actions API could not be read for frontend.yml at $cand."
+            [ "$backend" = too-many ] || [ "$frontend" = too-many ] && fail "More than 100 runs for $cand: check it by hand."
+            if [ "$backend" = none ] && [ "$frontend" = none ]; then
+              echo "No Backend or Frontend run on $LINEAGE for $cand: looking at the commit before it."
+              continue
+            fi
+            [ "$backend" = none ] && fail "Frontend ran for $cand but Backend did not."
+            [ "$frontend" = none ] && fail "Backend ran for $cand but Frontend did not."
+            ran="$cand"
+            break
+          done
+          [ -n "$ran" ] || fail "No commit with Backend and Frontend runs on $LINEAGE among the last ${#chain[@]} before $SHA."
+
+          read -r b_status b_conclusion b_url <<< "$backend"
+          read -r f_status f_conclusion f_url <<< "$frontend"
+          echo "Backend at $ran: $b_status/$b_conclusion ($b_url)"
+          echo "Frontend at $ran: $f_status/$f_conclusion ($f_url)"
+          [ "$b_status" = completed ] && [ "$b_conclusion" = success ] || fail "The latest Backend run for $ran is $b_status/$b_conclusion: $b_url"
+          [ "$f_status" = completed ] && [ "$f_conclusion" = success ] || fail "The latest Frontend run for $ran is $f_status/$f_conclusion: $f_url"
+
+          if [ "$ran" != "$SHA" ]; then
+            git diff --quiet "$ran" "$SHA" -- . ':!docs' || fail "$SHA has no runs and its code differs from $ran, the closest earlier commit with runs (changes outside docs/)."
+            why="docs-only SHA: code identical to $ran, whose runs are green"
+          else
+            why="runs green for this exact SHA"
+          fi
+          {
+            echo "Green check passed for \`$SHA\` ($why)."
+            echo "- Backend: $b_url"
+            echo "- Frontend: $f_url"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check that build/first-round still points at this SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          head="$(gh api "repos/$REPO/git/ref/heads/$LINEAGE" --jq .object.sha)" || { echo "::error::Could not read the head of $LINEAGE. Nothing was deployed."; exit 1; }
+          if [ "$head" != "$SHA" ]; then
+            echo "::error::$LINEAGE moved to $head after this run started at $SHA; EasyPanel deploys the branch head, which was not checked. Run Deploy again. Nothing was deployed."
+            exit 1
+          fi
+
+      - name: Call the EasyPanel deploy webhook
+        env:
+          EASYPANEL_WEBHOOK: ${{ secrets.EASYPANEL_WEBHOOK }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$EASYPANEL_WEBHOOK" ]; then
+            echo "::error::The repository secret EASYPANEL_WEBHOOK is not set. Nothing was deployed."
+            exit 1
+          fi
+          curl -fsS --max-time 60 -X POST "$EASYPANEL_WEBHOOK"
+          echo "EasyPanel deploy requested for \`$SHA\`. Follow the build and the \`backup-gate\` log in EasyPanel, then set PRODUCTION_REF to \`$SHA\`." >> "$GITHUB_STEP_SUMMARY"
