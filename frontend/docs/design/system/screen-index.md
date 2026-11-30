@@ -277,6 +277,16 @@ Farming (backlog #39), **farms only**, and drying (backlog #38), **grain merchan
 | Uma ficha de turno (the 25 rows, the averages, and the dialog of the shift's data) | `/secagem/turnos/{id}` | `screens/drying/shift.md` |
 | Registrar ou editar leitura | `/secagem/turnos/{id}/leituras/nova`, `/secagem/turnos/{id}/leituras/{leitura_id}` | `screens/drying/reading-form.md` |
 
+Live cameras, slice 1 (backlog #85, `docs/product/features/live-cameras.md`; module `monitoring`, both company kinds; **provisional until the user approves the texts and Q161 to Q172**). The routes and bodies are in `backend/openapi.json` (tag `monitoring`); the screens exist only while `FEATURE_CAMERAS` is on (navigation 4). Errors, texts, and questions: `screens/monitoring/camera-messages.md`.
+
+| Screen | Route | Spec |
+|---|---|---|
+| Câmeras (the grid, with the "not configured" state) | `/cameras` | `screens/monitoring/cameras.md` |
+| Cadastrar câmera (with the dialog of the URL shown once) | `/cameras/nova` | `screens/monitoring/camera-form.md` |
+| Uma câmera: Ao vivo (with the removal) | `/cameras/{id}` | `screens/monitoring/camera.md` |
+| Uma câmera: Configuração (edit, new key) | `/cameras/{id}/configuracao` | `screens/monitoring/camera-form.md` |
+| The live player (`LivePlayer`, a component of "Ao vivo") | — | `screens/monitoring/live-player.md` |
+
 Existing screens changed by the farming and drying specs: `screens/inventory/harvests.md` (the column "Tipo", "Ver talhões da safra"), `harvest-form.md` (the type, the name suggestion, the overlap message), `harvest-costs.md` (the link "Ver o custo por talhão"), `movements.md` and `movement.md` (the origin "Aplicação no talhão"), `screens/weighing/discount-aliases.md` (the switch "É umidade" and the `umidade` filter), and `ticket.md` and `ticket-correction.md` (the safra's type in the picker and its help).
 
 Platform admin, slice 1 (backlog #23, `docs/product/features/platform-admin.md`), in the Admin layout (3.8) except the support dialog. The routes are under `/admin` (D1, not pt-BR on purpose); the API names are proposals, confirmed by the ADR of the admin caller.
