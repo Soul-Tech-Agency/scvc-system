@@ -8,6 +8,7 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 | `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest-select`, `vitest` (the tests related to the change; 8 shards on a fallback), `e2e-smoke` |
 | `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test` (whole workspace) |
 | `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards) |
+| `deploy.yml` | `workflow_dispatch` only, on `build/first-round`; environment `production` | `deploy`: the green checks below, then the EasyPanel deploy webhook |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
 
@@ -125,11 +126,29 @@ If `test` stays above about 20 minutes with a warm cache, split it: build the te
 
 - Deploy only a commit whose `Backend` and `Frontend` runs are green (on the Actions page, for that exact SHA, on `build/first-round`). A `main` run whose jobs were skipped by `dedupe` is not a result: read the result on `build/first-round`.
 - A docs-only SHA has no run. It is deployable when the closest earlier SHA on `build/first-round` that has a run is green for both workflows and `git diff --quiet <ran-sha> <sha> -- . ':!docs'` exits 0 (identical code).
+- The full suites must also be green for that code before a deploy (the user's rule of 2026-11-29: "the full workspace suite once before any merge to main or deploy"): a push run of `Backend`/`Frontend` tests only the affected crates and files. That is a `Tests nightly` run whose job `Full suites green at <sha>` succeeded, for the SHA or a commit with the same code outside `docs/`.
+- **Deploy with the "Deploy" button:** Actions > Deploy > Run workflow, "Use workflow from" `build/first-round`. `deploy.yml` applies the two rules above and calls the EasyPanel deploy webhook only when they pass; the manual preconditions in `docs/deploy/easypanel.md` ("Atualizar para uma nova versão": License gate, R2, the read-only queries a release asks for) are still done by hand **before** pressing it.
 - After each deploy, set the repository variable `PRODUCTION_REF` to the deployed SHA, so the next migration gate upgrades from what production really runs.
+
+### The Deploy workflow (`deploy.yml`)
+
+One job on GitHub-hosted `ubuntu-24.04` (the self-hosted runner on the production server is not used), `permissions: contents: read, actions: read`, environment `production` (its branch rule, its optional reviewer and its secret, below), concurrency group `deploy-production` with `cancel-in-progress: false`: a second Deploy waits for the first, and a third one replaces the waiting second (a concurrency group keeps only one pending run; the replaced one is cancelled). Every step fails closed: nothing is deployed and the error says why.
+
+1. **Ref.** Any ref but `refs/heads/build/first-round` fails with an error.
+2. **Green check.** It walks `git rev-list --first-parent` from the run's SHA (at most 50 commits). For each commit it asks `GET /repos/{repo}/actions/workflows/{backend.yml|frontend.yml}/runs?branch=build/first-round&head_sha=<sha>` and keeps the runs of that workflow file (`path`), branch and SHA; when there are several (a push run and a `workflow_dispatch` run), the newest by `created_at` counts, and a re-run is the same run with its latest attempt. A commit with neither run is skipped (docs-only); one with only one of the two fails. The first commit with both must have both `completed` with conclusion `success` (running, queued, failed or cancelled: no deploy), and, when it is not the run's SHA, `git diff --quiet <ran-sha> <sha> -- . ':!docs'` must exit 0. Any API error, or more than 100 runs for one SHA, fails.
+3. **Full suites.** The commits among those 50 whose code equals the run's SHA outside `docs/` (`git diff --quiet <c> <sha> -- . ':!docs'`, the SHA itself included) are the accepted SHAs. The job lists the successful `tests-nightly.yml` runs created since the oldest accepted commit (`GET /repos/{repo}/actions/workflows/tests-nightly.yml/runs?status=success&created=>=<date>&per_page=100`), keeps the `schedule` runs and the `workflow_dispatch` runs on `build/first-round`, and reads their jobs (`GET /repos/{repo}/actions/runs/{id}/jobs`) for a job named `Full suites green at <accepted sha>` with conclusion `success`. The run's own `head_sha` is not used: a scheduled run starts from `main` and tests the `build/first-round` SHA its `dedupe` chose, which only the job name carries. None found, or an API error: no deploy, and the error tells the user to run it by hand (Actions > Tests nightly > Run workflow on `build/first-round`, wait for green, then Deploy again).
+4. **Branch head.** The EasyPanel webhook deploys the head of `build/first-round`, not a given SHA, so the job reads the branch head (`GET /repos/{repo}/git/ref/heads/build/first-round`) and fails if it moved since the run started. A push between this check and EasyPanel's checkout is still possible: do not push to `build/first-round` while a Deploy runs, and confirm the deployed SHA in EasyPanel before setting `PRODUCTION_REF`.
+5. **Webhook.** `curl -fsS --max-time 60 -o /dev/null -X POST "$EASYPANEL_WEBHOOK"`, the secret passed through `env` (never inline in the script, masked in the log); curl's own messages and the response body are discarded, and a failure prints a fixed message with curl's exit code, so neither the host nor the body reaches the log. No retry. A missing secret or an HTTP error fails the job. EasyPanel auto-deploy stays off: the webhook is only called by this workflow.
+
+The job summary names the checked SHA, why it passed (exact SHA, or docs-only with the ran SHA) and the links of the `Backend`, `Frontend` and `Tests nightly` runs.
 - Any change to `.github/**`, including an entry in `.github/migration-gate/allow.txt`, needs a matching entry of the user's approval in `docs/delivery/decisions.md`: these files decide what the gates check.
 
 ## Settings the user owns
 
 - Repository variable `PRODUCTION_REF`: the commit (or tag) running in production, updated after each deploy. Without it the gate warns and uses the previous push.
-- No secrets are needed by these workflows.
+- Environment `production` (GitHub → Settings → Environments → New environment), created **before** the first Deploy (a workflow that names a missing environment creates it with no protection):
+  - Deployment branches and tags: "Selected branches and tags", only `build/first-round`.
+  - Optional: Required reviewers, the user; each Deploy then waits for the user's approval.
+  - Environment secret `EASYPANEL_WEBHOOK`: the EasyPanel deploy webhook URL of the Compose service. An environment secret, **not** a repository secret: a repository secret can be read by any workflow on any branch, this one only by a job of the `production` environment on `build/first-round`. Delete any repository secret of the same name.
+- The other workflows need no secrets.
 - Branch protection on `build/first-round` and `main` can require `Backend` and `Frontend` once they have passed once.

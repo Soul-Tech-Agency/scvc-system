@@ -14,6 +14,7 @@ import type { components } from "@/lib/api/schema";
 import {
   producerWithholdingKeys,
   purchaseWithholdingKeys,
+  titleKeys,
   withholdingTaxKeys,
   type PurchaseWithholdingListParams,
   type WithholdingTaxListParams,
@@ -23,6 +24,7 @@ export type WithholdingTax = components["schemas"]["WithholdingTaxData"];
 export type WithholdingTaxPage = components["schemas"]["WithholdingTaxListBody"];
 export type RegisterWithholdingTaxBody = components["schemas"]["RegisterWithholdingTaxBody"];
 export type UpdateWithholdingTaxBody = components["schemas"]["UpdateWithholdingTaxBody"];
+export type WithholdingTaxUpdate = components["schemas"]["WithholdingTaxUpdateBody"];
 export type WithheldAmount = components["schemas"]["WithheldAmountData"];
 export type WithheldAmountPage = components["schemas"]["WithheldAmountListBody"];
 export type WithheldTotal = components["schemas"]["WithheldTotalData"];
@@ -52,8 +54,8 @@ export async function registerWithholdingTax(body: RegisterWithholdingTaxBody): 
   return dataOf(await api.POST("/withholding-taxes", { body })).data;
 }
 
-export async function updateWithholdingTax(id: string, body: UpdateWithholdingTaxBody): Promise<WithholdingTax> {
-  return dataOf(await api.PATCH("/withholding-taxes/{id}", { params: { path: { id } }, body })).data;
+export async function updateWithholdingTax(id: string, body: UpdateWithholdingTaxBody): Promise<WithholdingTaxUpdate> {
+  return dataOf(await api.PATCH("/withholding-taxes/{id}", { params: { path: { id } }, body }));
 }
 
 export async function removeWithholdingTax(id: string): Promise<WithholdingTax> {
@@ -166,9 +168,13 @@ export function useUpdateWithholdingTax() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateWithholdingTaxBody }) => updateWithholdingTax(id, body),
-    onSuccess: (tax) => {
+    onSuccess: ({ data: tax }, { body }) => {
       queryClient.setQueryData(withholdingTaxKeys.detail(tax.id), tax);
-      return refreshTaxes(queryClient);
+      const redone = body.due_day != null || body.due_day_adjustment != null;
+      return Promise.all([
+        refreshTaxes(queryClient),
+        redone ? queryClient.invalidateQueries({ queryKey: titleKeys.all }) : undefined,
+      ]);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });

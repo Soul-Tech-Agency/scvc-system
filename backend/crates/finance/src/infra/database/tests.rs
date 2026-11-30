@@ -2050,6 +2050,8 @@ mod purge_and_defaults {
             active: true,
             payee_id: supplier,
             due_day: 20,
+            due_day_adjustment:
+                crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment::None,
         })
         .unwrap();
         let mut withheld = Purchase::new(PurchaseDraft {
@@ -3222,6 +3224,8 @@ mod withholdings {
             active,
             payee_id: pg.kit.government,
             due_day: 20,
+            due_day_adjustment:
+                crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment::None,
         })
         .unwrap()
     }

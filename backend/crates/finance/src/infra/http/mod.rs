@@ -961,6 +961,8 @@ pub struct DocumentsApiDoc;
         withholding::UpdateWithholdingTaxBody,
         withholding::WithholdingTaxData,
         withholding::WithholdingTaxBody,
+        withholding::WithholdingTaxUpdateBody,
+        withholding::WithholdingTaxUpdateMeta,
         withholding::WithholdingTaxListBody,
         withholding::ProducerWithholdingTaxData,
         withholding::ProducerWithholdingsData,

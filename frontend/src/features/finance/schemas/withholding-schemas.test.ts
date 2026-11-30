@@ -21,6 +21,7 @@ function taxInput(overrides: Partial<WithholdingTaxFormInput> = {}): Withholding
     withheldByDefault: "true",
     payee: "p1",
     dueDay: "20",
+    dueDayAdjustment: "previous_business_day",
     active: true,
     ...overrides,
   };
@@ -56,9 +57,11 @@ describe("withholdingTaxFormSchema", () => {
       withheld_by_default: true,
       payee_id: "p1",
       due_day: 20,
+      due_day_adjustment: "previous_business_day",
       active: true,
     });
     expect(schema.parse(taxInput({ withheldByDefault: "false", rate: "2" })).withheld_by_default).toBe(false);
+    expect(schema.parse(taxInput({ dueDayAdjustment: "none" })).due_day_adjustment).toBe("none");
   });
 
   it("asks for each field with the spec's words", () => {

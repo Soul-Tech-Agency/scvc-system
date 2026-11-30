@@ -1,0 +1,10 @@
+# 2026-11-30 Manual deploy workflow (Easypanel webhook)
+
+- Scope: new .github/workflows/deploy.yml, a `workflow_dispatch` "Deploy" button on build/first-round that calls the Easypanel webhook only when, for that SHA (or the closest earlier SHA with identical code outside docs/), the Backend and Frontend push runs are green and a tests-nightly "Full suites green at <sha>" job succeeded (scheduled, or dispatched on build/first-round); it re-checks that the SHA is still the branch tip right before the call. Fails closed on any API error or missing/failed/cancelled/running run. Runs on ubuntu-24.04 (GitHub-hosted), permissions contents/actions read, environment `production`, concurrency `deploy-production` (one pending run), curl prints neither host nor body. Docs: docs/deploy/ci.md, docs/deploy/easypanel.md. No other workflow changed (tests stay on GitHub; Windows jobs stay on GitHub; the self-hosted runner on the production VPS is not used).
+- Revision: agent/dply 129c78d1.
+- Gates: Code Reviewer APPROVED 129c78d1 (1 nit: line continuations at deploy.yml:123-125); QA [Security] APPROVED 129c78d1 (0 critical, 0 high, 0 medium, 0 low, 1 info). Round 1 (c1d019fa): one medium/low (repository secret readable by any branch's workflow) fixed with the environment.
+- Known limitations: a push to build/first-round between the tip re-check and Easypanel's checkout deploys an unchecked tip (documented: no pushes during a deploy; confirm the SHA in Easypanel before setting PRODUCTION_REF). While GitHub Actions billing is unsettled, the button refuses every deploy.
+- User actions before the first deploy: create Environment `production` (deployment branches: build/first-round; required reviewer optional), put EASYPANEL_WEBHOOK there, remove any repository-level copy, keep Easypanel Auto Deploy off.
+- Accepted risks: none.
+- Follow-ups: security I-2, restrict or remove the self-hosted runner on the production VPS (recommended to the user).
+- Approval: user "pode aplicar o deploy" (2026-11-30).

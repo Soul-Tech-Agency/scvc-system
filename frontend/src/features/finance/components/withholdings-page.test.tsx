@@ -40,7 +40,15 @@ const luiz = aWithheldAmount({
   status: "reverted",
   title_status: "settled",
 });
-const pis = aWithheldAmount({ tax_id: PIS_ID, tax_name: "PIS", rate: "0.2", amount: 6_000, title_id: null, title_status: null });
+const pis = aWithheldAmount({
+  tax_id: PIS_ID,
+  tax_name: "PIS",
+  rate: "0.2",
+  amount: 6_000,
+  title_id: null,
+  title_status: null,
+  due_on: null,
+});
 
 function plain(element: HTMLElement): string {
   return (element.textContent ?? "").replace(/ /g, " ");
@@ -80,12 +88,14 @@ describe("WithholdingsPage", () => {
       "Imposto",
       "Retido",
       "Situação",
-      "Conta do mês",
+      "Competência e vencimento",
       "Ações",
     ]);
     expect(within(rows[1]).getByRole("link", { name: "Pedro" })).toHaveAttribute("href", `/comercial/compras/${pedro.purchase_id}`);
     expect(within(rows[1]).getByText("Funrural · 1,63%")).toBeInTheDocument();
-    expect(within(rows[1]).getAllByRole("link", { name: "Conta de 03/2026" })[0]).toHaveAttribute(
+    expect(
+      within(rows[1]).getAllByRole("link", { name: "Competência 03/2026 · vence 20/04/2026, abrir a conta do mês" })[0],
+    ).toHaveAttribute(
       "href",
       `/financeiro/contas-a-pagar/${MONTH_TITLE_ID}`,
     );
@@ -96,7 +106,7 @@ describe("WithholdingsPage", () => {
     );
     expect(within(rows[2]).getAllByText("Paga")[0]).toBeInTheDocument();
     expect(within(rows[3]).getByText("PIS · 0,20%")).toBeInTheDocument();
-    expect(within(rows[3]).queryByRole("link", { name: /Conta de/ })).not.toBeInTheDocument();
+    expect(within(rows[3]).queryByRole("link", { name: /Competência/ })).not.toBeInTheDocument();
 
     const totals = screen.getByRole("table", { name: "Totais do período por imposto" });
     const totalRows = within(totals).getAllByRole("row");
@@ -186,7 +196,8 @@ describe("WithholdingsPage", () => {
     const table = await screen.findByRole("table", { name: "Impostos retidos no período" });
     expect(screen.queryByRole("combobox", { name: /^Imposto:/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Impostos retidos" })).not.toBeInTheDocument();
-    expect(within(table).getAllByText("Conta de 03/2026")[0].closest("a")).toBeNull();
+    expect(within(table).queryByRole("link", { name: /Competência/ })).not.toBeInTheDocument();
+    expect(plain(within(table).getAllByRole("row")[1])).toContain("Competência 03/2026 · vence 20/04/2026");
     expect(taxes.queries).toHaveLength(0);
     await userEvent.click(screen.getByRole("button", { name: "Ações do imposto Funrural da compra de Pedro" }));
     const menu = await screen.findByRole("menu");
@@ -231,7 +242,7 @@ describe("WithholdingsPage", () => {
     if (!item) return;
     expect(plain(within(item).getByText(/^Compra de/))).toBe("Compra de R$ 30.000,00");
     expect(plain(item)).toContain("Retido R$ 489,00");
-    expect(plain(item)).toContain("Conta de 03/2026");
+    expect(plain(item)).toContain("Competência 03/2026 · vence 20/04/2026");
     expect(within(item).getByText("Funrural · 1,63%")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Totais do período por imposto" })).toBeInTheDocument();

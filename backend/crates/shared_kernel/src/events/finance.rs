@@ -40,6 +40,10 @@ pub struct WithholdingTaxPaymentChanged {
     pub previous_due_day: i16,
     pub due_day: i16,
     pub changed_by: Option<Uuid>,
+    #[serde(default)]
+    pub previous_due_day_adjustment: Option<String>,
+    #[serde(default)]
+    pub due_day_adjustment: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +104,29 @@ mod tests {
     use crate::events::{EventEnvelope, assert_round_trip};
 
     #[test]
+    fn a_withholding_tax_payment_changed_event_without_adjustment_still_reads() {
+        let stored = serde_json::json!({
+            "company_id": Uuid::now_v7(),
+            "tax_id": Uuid::now_v7(),
+            "tax_name": "Funrural",
+            "previous_payee_id": Uuid::now_v7(),
+            "previous_payee_name": "Receita Federal",
+            "payee_id": Uuid::now_v7(),
+            "payee_name": null,
+            "previous_due_day": 20,
+            "due_day": 25,
+            "changed_by": null,
+        });
+
+        let event: WithholdingTaxPaymentChanged = serde_json::from_value(stored).unwrap();
+
+        assert_eq!(event.tax_name, "Funrural");
+        assert_eq!((event.previous_due_day, event.due_day), (20, 25));
+        assert_eq!(event.previous_due_day_adjustment, None);
+        assert_eq!(event.due_day_adjustment, None);
+    }
+
+    #[test]
     fn every_finance_event_round_trips_through_an_envelope() {
         assert_round_trip(PurchaseRegistered {
             purchase_id: Uuid::now_v7(),
@@ -131,6 +158,8 @@ mod tests {
             previous_due_day: 20,
             due_day: 31,
             changed_by: Some(Uuid::now_v7()),
+            previous_due_day_adjustment: Some("previous_business_day".to_string()),
+            due_day_adjustment: Some("none".to_string()),
         });
         assert_round_trip(PurchaseRequestExpenseChanged {
             company_id: Uuid::now_v7(),

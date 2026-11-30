@@ -1,6 +1,6 @@
 "use client";
 
-import { Percent } from "lucide-react";
+import { Clock, Percent } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
@@ -8,18 +8,20 @@ import { useEffect, useState } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterBar, useInsideFilterSheet } from "@/components/shared/filter-bar";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
+import { DateTime, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { FilterField } from "@/components/shared/filter-field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
@@ -33,8 +35,15 @@ import { phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
-import { monthTitleText, withholdingCountText, withholdingLabel } from "../lib/withholdings";
-import { TitleStatusBadge, WithholdingStatusBadge } from "./finance-badges";
+import {
+  competenceText,
+  monthText,
+  pendingCompetenceHint,
+  pendingCompetenceText,
+  withholdingCountText,
+  withholdingLabel,
+} from "../lib/withholdings";
+import { TitleBadges, WithholdingStatusBadge } from "./finance-badges";
 import { FilteredEmpty } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -61,6 +70,12 @@ export const WITHHOLDINGS_TEXTS = {
   canceledLine: "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês.",
   categoryLine: "O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos».",
   missingTax: "Imposto não encontrado",
+  periodBy: "Período por",
+  competence: "Competência",
+  purchaseDate: "Data da compra",
+  periodByHelp: "Competência é o mês da nota fiscal.",
+  monthColumn: "Competência e vencimento",
+  openMonthTitle: ", abrir a conta do mês",
   inactive: "(inativo)",
 };
 
@@ -74,7 +89,17 @@ const STATUS_OPTIONS = [
   { value: "reverted", label: "Revertidas" },
 ] as const;
 
+const PERIOD_BY = ["compra"] as const;
+type PeriodBy = (typeof PERIOD_BY)[number];
+
+const PERIOD_BY_OPTIONS = [{ value: "compra", label: WITHHOLDINGS_TEXTS.purchaseDate }] as const;
+
+function pendingLine(month: string): string {
+  return `Passa para ${monthText(month)}: a nota fiscal indica outro mês, mas o valor ainda não foi movido para ele.`;
+}
+
 const filterParsers = {
+  por: parseAsStringLiteral(PERIOD_BY),
   imposto: parseAsString,
   produtor: parseAsString,
   situacao: parseAsStringLiteral(STATUSES),
@@ -84,20 +109,81 @@ const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsStri
 
 type FilterValues = {
   period: PeriodValue;
+  por: PeriodBy | null;
   imposto: string | null;
   produtor: string | null;
   situacao: StatusFilter | null;
 };
 
-function MonthTitle({ row }: { row: WithheldAmount }) {
-  const canRead = useCan("title:read");
-  if (row.title_id === null) return <EmptyValue />;
-  const text = monthTitleText(row.purchased_on);
+function PendingMark({ month, phone }: { month: string; phone: boolean }) {
+  const hint = pendingCompetenceHint(month);
   return (
     <span className="flex flex-col items-start gap-1">
-      {canRead ? <TextLink href={titleHref(row.title_id, "payable")}>{text}</TextLink> : <span>{text}</span>}
-      {row.title_status ? <TitleStatusBadge status={row.title_status} kind="payable" /> : null}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Badge variant="outline" tabIndex={0}>
+            <Clock aria-hidden="true" data-icon="inline-start" />
+            {pendingCompetenceText(month)}
+          </Badge>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-xs">{hint}</TooltipContent>
+      </Tooltip>
+      {phone ? <span className="text-sm text-muted-foreground">{hint}</span> : null}
     </span>
+  );
+}
+
+function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today: string; phone?: boolean }) {
+  const canRead = useCan("title:read");
+  const competence = competenceText(row.competence);
+  const sentence =
+    row.due_on === null ? (
+      <span className="whitespace-nowrap">{competence}</span>
+    ) : (
+      <>
+        <span className="whitespace-nowrap">{`${competence} ·`}</span>{" "}
+        <span className="whitespace-nowrap">
+          {"vence "}
+          <DateTime value={row.due_on} format="date" />
+        </span>
+      </>
+    );
+  const overdue =
+    row.title_status !== null && row.title_status !== "settled" && row.due_on !== null && row.due_on < today;
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span className={phone ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex flex-col items-start gap-1"}>
+        {row.title_id !== null && canRead ? (
+          <TextLink
+            href={titleHref(row.title_id, "payable")}
+            className="inline-flex min-h-11 flex-wrap items-center gap-x-1 lg:min-h-0"
+          >
+            {sentence}
+            <span className="sr-only">{WITHHOLDINGS_TEXTS.openMonthTitle}</span>
+          </TextLink>
+        ) : (
+          <span className="inline-flex flex-wrap items-center gap-x-1">{sentence}</span>
+        )}
+        {row.title_id !== null && row.title_status ? (
+          <TitleBadges status={row.title_status} overdue={overdue} kind="payable" />
+        ) : null}
+      </span>
+      {row.competence_pending ? <PendingMark month={row.competence_pending} phone={phone} /> : null}
+    </span>
+  );
+}
+
+function PeriodByFilter({ value, onChange }: { value: PeriodBy | null; onChange: (next: PeriodBy | null) => void }) {
+  const inSheet = useInsideFilterSheet();
+  return (
+    <FilterSelect
+      label={WITHHOLDINGS_TEXTS.periodBy}
+      allLabel={WITHHOLDINGS_TEXTS.competence}
+      options={PERIOD_BY_OPTIONS}
+      value={value}
+      description={inSheet ? WITHHOLDINGS_TEXTS.periodByHelp : undefined}
+      onChange={(next) => onChange(PERIOD_BY.find((option) => option === next) ?? null)}
+    />
   );
 }
 
@@ -219,6 +305,7 @@ function WithholdingsList() {
     ...pagination.apiParams,
     from: range.from ?? today,
     to: range.to ?? today,
+    period: filters.por === "compra" ? "purchased_on" : "competence",
     ...(filters.imposto ? { tax_id: filters.imposto } : {}),
     ...(filters.produtor ? { producer_id: filters.produtor } : {}),
     ...(filters.situacao ? { status: filters.situacao } : {}),
@@ -247,6 +334,7 @@ function WithholdingsList() {
 
   const values: FilterValues = {
     period: period.value,
+    por: filters.por,
     imposto: filters.imposto,
     produtor: filters.produtor,
     situacao: filters.situacao,
@@ -267,6 +355,12 @@ function WithholdingsList() {
         setAnnounce(true);
         period.setValue({ preset: DEFAULT_PERIOD, from: null, to: null });
       },
+    },
+    {
+      key: "por",
+      label: WITHHOLDINGS_TEXTS.periodBy,
+      value: filters.por === "compra" ? WITHHOLDINGS_TEXTS.purchaseDate : null,
+      onRemove: () => apply({ ...values, por: null }),
     },
     {
       key: "situacao",
@@ -303,6 +397,9 @@ function WithholdingsList() {
             <PeriodFilter value={draft.period} onChange={(next) => change({ period: next })} />
           </FilterField>
           <FilterField kind="select">
+            <PeriodByFilter value={draft.por} onChange={(next) => change({ por: next })} />
+          </FilterField>
+          <FilterField kind="select">
             <FilterSelect
               label="Situação"
               allLabel="Todas"
@@ -336,7 +433,7 @@ function WithholdingsList() {
         </>
       )}
       chips={filterChips}
-      filterCount={canReadTaxes ? 4 : 3}
+      filterCount={canReadTaxes ? 5 : 4}
       activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}
       onClear={clearAll}
@@ -402,16 +499,16 @@ function WithholdingsList() {
         <span className="flex flex-col items-start gap-2">
           <StatusCell row={info.row.original} />
           <span className="lg:hidden">
-            <MonthTitle row={info.row.original} />
+            <MonthGuide row={info.row.original} today={today} />
           </span>
         </span>
       ),
     }),
     helper.display({
       id: "title",
-      header: "Conta do mês",
+      header: WITHHOLDINGS_TEXTS.monthColumn,
       meta: { className: "max-lg:hidden" },
-      cell: (info) => <MonthTitle row={info.row.original} />,
+      cell: (info) => <MonthGuide row={info.row.original} today={today} />,
     }),
     helper.display({
       id: "actions",
@@ -425,6 +522,9 @@ function WithholdingsList() {
   const total = data?.meta.total;
   const totals = data?.meta.totals ?? [];
   const reverted = totals.some((line) => line.reverted > 0);
+  const pendingMonths = [
+    ...new Set((data?.data ?? []).flatMap((row) => (row.competence_pending ? [row.competence_pending] : []))),
+  ];
   const status =
     announce && data && !withholdings.isFetching && total !== undefined ? withholdingCountText(total) : "";
 
@@ -493,12 +593,15 @@ function WithholdingsList() {
               <Money value={row.amount} />
               <StatusCell row={row} />
             </span>
-            <MonthTitle row={row} />
+            <MonthGuide row={row} today={today} phone />
           </div>
         )}
       />
       <div className="mt-4 flex max-w-prose flex-col gap-1 text-sm text-muted-foreground">
         {reverted ? <p>{WITHHOLDINGS_TEXTS.revertedLine}</p> : null}
+        {pendingMonths.map((month) => (
+          <p key={month}>{pendingLine(month)}</p>
+        ))}
         <p>{WITHHOLDINGS_TEXTS.canceledLine}</p>
         <p>{WITHHOLDINGS_TEXTS.categoryLine}</p>
       </div>

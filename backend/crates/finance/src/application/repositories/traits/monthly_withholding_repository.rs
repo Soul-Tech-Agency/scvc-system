@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
@@ -13,4 +15,16 @@ pub trait MonthlyWithholdingRepository: Send + Sync {
         tax_id: Uuid,
         month: NaiveDate,
     ) -> Result<Option<MonthlyWithholding>, RepositoryError>;
+
+    async fn of_tax(
+        &self,
+        company_id: Uuid,
+        tax_id: Uuid,
+    ) -> Result<Vec<MonthlyWithholding>, RepositoryError>;
+
+    async fn titles_ever_settled(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError>;
 }

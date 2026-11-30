@@ -7,6 +7,7 @@ import type { Served } from "./helpers";
 
 type WithholdingTaxData = components["schemas"]["WithholdingTaxData"];
 type WithheldAmountData = components["schemas"]["WithheldAmountData"];
+type WithholdingTaxUpdateBody = components["schemas"]["WithholdingTaxUpdateBody"];
 type WithheldTotalData = components["schemas"]["WithheldTotalData"];
 type ProducerWithholdingTaxData = components["schemas"]["ProducerWithholdingTaxData"];
 type ProducerWithholdingsData = components["schemas"]["ProducerWithholdingsData"];
@@ -30,6 +31,7 @@ export function aWithholdingTax(overrides: Partial<WithholdingTaxData> = {}): Wi
     payee_id: RECEITA_ID,
     payee_name: "Receita Federal",
     due_day: 20,
+    due_day_adjustment: "previous_business_day",
     created_at: "2026-03-01T12:00:00Z",
     deleted_at: null,
     ...overrides,
@@ -54,9 +56,18 @@ export function aWithheldAmount(overrides: Partial<WithheldAmountData> = {}): Wi
     title_status: "open",
     competence: `${(overrides.purchased_on ?? "2026-03-10").slice(0, 7)}-01`,
     competence_pending: null,
+    competence_pending_reason: null,
     competence_source: "purchased_on",
+    due_on: "2026-04-20",
     ...overrides,
   };
+}
+
+export function anUpdate(
+  tax: WithholdingTaxData = aWithholdingTax(),
+  meta: Partial<WithholdingTaxUpdateBody["meta"]> = {},
+): WithholdingTaxUpdateBody {
+  return { data: tax, meta: { months_recalculated: 0, months_kept: 0, ...meta } };
 }
 
 export function aTotal(overrides: Partial<WithheldTotalData> = {}): WithheldTotalData {

@@ -655,6 +655,8 @@ mod tests {
             active: true,
             payee_id: Uuid::now_v7(),
             due_day: 20,
+            due_day_adjustment:
+                crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment::default(),
         })
         .unwrap()
     }

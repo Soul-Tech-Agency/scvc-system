@@ -62,6 +62,8 @@ impl Case {
             active: true,
             payee_id: docs.kit.government,
             due_day: 20,
+            due_day_adjustment:
+                crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment::None,
         })
         .unwrap();
         let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
@@ -1313,3 +1315,6 @@ async fn a_service_contract_waiver_and_a_funrural_competence_move_do_not_interfe
 
 #[path = "qa_competence_tests.rs"]
 mod qa;
+
+#[path = "due_date_tests.rs"]
+mod due_date;

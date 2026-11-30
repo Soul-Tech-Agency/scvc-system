@@ -75,8 +75,29 @@ export function monthText(date: string): string {
   return `${date.slice(5, 7)}/${date.slice(0, 4)}`;
 }
 
-export function monthTitleText(date: string): string {
-  return `Conta de ${monthText(date)}`;
+export function competenceText(competence: string): string {
+  return `Competência ${monthText(competence)}`;
+}
+
+export function pendingCompetenceText(competence: string): string {
+  return `Passa para ${monthText(competence)}`;
+}
+
+export function pendingCompetenceHint(competence: string): string {
+  return `As notas fiscais indicam a competência ${monthText(competence)}, mas esta compra ainda não foi movida para lá.`;
+}
+
+export function monthsRedoneText(recalculated: number, kept: number): string {
+  const redone =
+    recalculated === 0
+      ? "Nenhum vencimento precisou ser refeito."
+      : `Vencimentos refeitos em ${recalculated === 1 ? "1 mês" : `${formatCount(recalculated)} meses`}.`;
+  if (kept === 0) return `Alterações salvas. ${redone}`;
+  const left =
+    kept === 1
+      ? "1 mês pago ou parcelado manteve a data."
+      : `${formatCount(kept)} meses pagos ou parcelados mantiveram a data.`;
+  return `Alterações salvas. ${redone} ${left}`;
 }
 
 export function monthWithholdingsPath(date: string): string {

@@ -25,7 +25,7 @@ use crate::application::usecases::withholding_competence::{
     CompetenceAudit, CompetenceTrigger, competence_action, plan_digest,
 };
 use crate::enterprise::entities::monthly_withholding::{
-    MonthlyWithholding, MonthlyWithholdingRecord, describe, due_date,
+    MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe,
 };
 use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::competence::{
@@ -465,6 +465,15 @@ async fn lock(
     taxes.sort();
     taxes.dedup();
     if for_update {
+        sqlx::query(
+            "SELECT id FROM finance.withholding_taxes
+             WHERE company_id = $1 AND id = ANY($2)
+             ORDER BY id FOR SHARE",
+        )
+        .bind(company_id)
+        .bind(&taxes)
+        .execute(&mut *conn)
+        .await?;
         let mut keys_tax = Vec::new();
         let mut keys_month = Vec::new();
         for tax_id in &taxes {
@@ -617,6 +626,7 @@ struct TaxRow {
     name: String,
     payee_id: Uuid,
     due_day: i16,
+    due_day_adjustment: String,
 }
 
 async fn withheld_tax_category(
@@ -694,7 +704,7 @@ async fn write(
     }
     let ids: Vec<Uuid> = tax_ids.iter().copied().collect();
     let taxes: HashMap<Uuid, TaxRow> = sqlx::query_as::<_, TaxRow>(
-        "SELECT id, name, payee_id, due_day FROM finance.withholding_taxes
+        "SELECT id, name, payee_id, due_day, due_day_adjustment FROM finance.withholding_taxes
          WHERE company_id = $1 AND id = ANY($2)",
     )
     .bind(company_id)
@@ -719,7 +729,11 @@ async fn write(
                 tax_id,
                 month,
                 payee_id: tax.payee_id,
-                due_on: due_date(month, tax.due_day),
+                due_on: adjusted_due_date(
+                    month,
+                    tax.due_day,
+                    tax.due_day_adjustment.parse().map_err(corrupt)?,
+                ),
             }))
         };
     let mut created: HashMap<(Uuid, NaiveDate), MonthlyWithholding> = HashMap::new();

@@ -12,7 +12,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { renderPage, servePartners } from "../test/helpers";
-import { FUNRURAL_ID, RECEITA_ID, aWithholdingTax, serveWithholdingTaxes } from "../test/withholdings";
+import { FUNRURAL_ID, RECEITA_ID, aWithholdingTax, anUpdate, serveWithholdingTaxes } from "../test/withholdings";
 import { WithholdingTaxCreatePage, WithholdingTaxEditPage } from "./withholding-tax-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -204,7 +204,7 @@ describe("WithholdingTaxEditPage: more than the rate", () => {
   it("sends the payee, the default, and the situation when they change", async () => {
     servePartners([receita, estado]);
     serveWithholdingTaxes([aWithholdingTax()]);
-    const bodies = patchWith(() => HttpResponse.json({ data: aWithholdingTax() }));
+    const bodies = patchWith(() => HttpResponse.json(anUpdate()));
     renderPage(<WithholdingTaxEditPage id={FUNRURAL_ID} />);
     await screen.findByRole("heading", { level: 1, name: "Funrural" });
     await userEvent.click(screen.getByRole("combobox", { name: "Pagar a" }));
@@ -260,7 +260,7 @@ describe("WithholdingTaxEditPage: more than the rate", () => {
   it("explains in the page that a tax some purchase withheld is deactivated instead of removed, and does it from there", async () => {
     servePartners([receita]);
     serveWithholdingTaxes([aWithholdingTax()]);
-    const bodies = patchWith(() => HttpResponse.json({ data: aWithholdingTax({ active: false }) }));
+    const bodies = patchWith(() => HttpResponse.json(anUpdate(aWithholdingTax({ active: false }))));
     const message = "Este imposto já foi retido em compras. Desative-o em vez de removê-lo.";
     server.use(
       http.delete("/withholding-taxes/{id}", ({ response }) =>

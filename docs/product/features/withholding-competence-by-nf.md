@@ -30,7 +30,7 @@ The financial clerk pays the Funrural withheld on grain purchases once a month (
 | D-6 | Third source | the finance documents (a nota fiscal attached to the payable) are a source | U (C-1) |
 | D-7 | A link that would move a paid month | the link is never refused: the move is held and the competence shows as pending | U (C-2) |
 | D-8 | Guards | paid months are guarded both ways (a withholding leaving or entering a paid month), only on competence moves; a new purchase or a pricing still grows a paid month as today (purchase-tax-withholding AC-23) | U (spec ~14:10, C-3) |
-| D-9 | Paid month | a month is paid when its payable has any settlement | U2 (F-4) |
+| D-9 | Paid month | a month is paid when its payable has a settled sum above 0, net of reversals (a month whose settlements were all reversed is not paid; funrural-due-date.md DD-9) | U2 (F-4) |
 | D-10 | Forced move | only the owner, with a note kept in the audit; a forced move never leaves a paid month's net withheld total (reversals included) at 0 or below what was paid for it (see D-13) | U (spec, Q-3, C-4); U (2026-11-26) |
 | D-11 | The payable after a forced move | the month's payable keeps the amount paid; the screens show the month's withheld total and the "pago a mais" beside it. Since D-13, a move never leaves a paid month below what was paid, so a move's "pago a mais" is always R$ 0,00 | U2 (F-7 a); U (2026-11-26) |
 | D-12 | Overpaid | a competence move, forced or not, never creates one (D-13) | U (C-4); U (2026-11-26) |
@@ -69,7 +69,7 @@ References: R-1 = [Competence](../../../backend/crates/finance/docs/withholdings
 
 ### Slice 4a: live competence
 
-- **AC-1** (U) Given the Funrural at 1,63% due on day 20, and a priced purchase of 28/09/2026 withholding R$ 489,00, linked in `fiscal` to a received invoice issued on 02/10/2026 (linked to the purchase, or to its producer payable), then the purchase's competence is 10/2026 with source `fiscal_invoice`, the R$ 489,00 count in `Funrural retido em 10/2026` (due 20/11/2026), and nothing counts in 09/2026 (R-1, R-3).
+- **AC-1** (U) Given the Funrural at 1,63% due on day 20, and a priced purchase of 28/09/2026 withholding R$ 489,00, linked in `fiscal` to a received invoice issued on 02/10/2026 (linked to the purchase, or to its producer payable), then the purchase's competence is 10/2026 with source `fiscal_invoice`, the R$ 489,00 count in `Funrural retido em 10/2026` (due 19/11/2026: 20/11/2026 is a holiday and the tax moves to the previous business day, [funrural-due-date](funrural-due-date.md) AC-4), and nothing counts in 09/2026 (R-1, R-3).
 - **AC-2** (U) Given a purchase without a fiscal invoice whose producer payable has a nota fiscal document (a PDF with no issue date) whose access key holds AAMM `2610`, then its competence is 10/2026 with source `access_key`. The same holds when the key isn't typed and the document's original file name holds that key as a run of exactly 44 digits (43, 45 or 48 digits give nothing; two runs give two notes) (R-1).
 - **AC-2a** (U2, F-3) Given a document with the key AAMM `2610` and a typed issue date of 28/09/2026, then the competence is 10/2026 from `access_key`: the typed date doesn't override the key (R-1).
 - **AC-2b** (U2, F-3) Given a purchase without a fiscal invoice whose producer payable has a nota fiscal document with no key (none typed, none in its file name) and a typed issue date of 02/10/2026, then its competence is 10/2026 with source `document` (R-1).
