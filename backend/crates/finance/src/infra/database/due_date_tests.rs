@@ -1051,3 +1051,81 @@ async fn a_tax_update_from_a_copy_another_update_changed_meanwhile_is_a_conflict
         .unwrap();
     assert_eq!((stored.name(), stored.due_day()), ("Funrural", 15));
 }
+
+async fn update_adjustment(case: &Case, adjustment: &str) -> (usize, usize) {
+    let response = UpdateWithholdingTaxUseCase::new(
+        case.docs.repositories.clone(),
+        case.docs.kit.ports.clone(),
+    )
+    .handle(
+        &case.docs.owner(),
+        UpdateWithholdingTaxRequest {
+            id: case.funrural.id(),
+            due_day_adjustment: Some(adjustment.to_string()),
+            ..UpdateWithholdingTaxRequest::default()
+        },
+    )
+    .await
+    .unwrap();
+    (response.months_recalculated, response.months_kept)
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_emptied_month_follows_every_setting_change_and_counts_in_neither(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let moved = case.purchase("2026-10-10").await;
+    case.note(&moved, Some("2026-11-02"), 1, false).await;
+    assert!(case.month("2026-10-01").await.is_none());
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-20"));
+
+    let first = update_adjustment(&case, "previous_business_day").await;
+    assert_eq!(first, (1, 0));
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
+
+    let second = update_adjustment(&case, "none").await;
+    assert_eq!(second, (1, 0));
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-20"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_update_is_a_conflict_when_a_month_payable_appeared_after_its_read(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-10-10").await;
+    let month = case.month("2026-10-01").await.unwrap();
+    let crate::enterprise::value_objects::title_origin::TitleOrigin::MonthlyWithholding(month_id) =
+        month.origin()
+    else {
+        panic!("not a month payable");
+    };
+    let mut changed = case.funrural.clone();
+    changed.set_due_day_adjustment(DueDayAdjustment::PreviousBusinessDay);
+    let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+        &shared_kernel::Caller::system(None),
+        "finance.withholding_tax.update",
+        "withholding_tax",
+        changed.id(),
+    ));
+    changes.withholding_taxes.push(Stored::Changed(changed));
+    changes.recalculated_tax = Some(RecalculatedTax {
+        company_id: case.docs.company_id(),
+        tax_id: case.funrural.id(),
+        month_ids: vec![month_id],
+        title_ids: Vec::new(),
+    });
+
+    let result = case.docs.repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(
+        result,
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    let stored = case
+        .docs
+        .repositories
+        .withholding_taxes
+        .find(case.docs.company_id(), case.funrural.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.due_day_adjustment(), DueDayAdjustment::None);
+}
