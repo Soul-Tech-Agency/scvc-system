@@ -97,7 +97,7 @@ The API's 403 (the permission was taken away meanwhile) shows a toast with its m
 | Image cannot be loaded (`GET` fails) | the box shows `ImageOff` and "Não foi possível mostrar o logotipo." with "Tentar de novo"; the buttons stay |
 | Without `company:update` and not an owner | the logo (or "Nenhum logotipo") shown, **no buttons and no help about the file**; the page's `Alert` `info` "Você pode ver estes dados, mas não pode alterá-los." already covers it; the first help line stays ("Sai no cabeçalho das fichas que usam o logotipo da companhia.") |
 
-The member who has only `printable_form_template:manage` sees the read-only version: **the logo is changed by the owner or `company:update`, not by the builder** (D-27). The builder's "A companhia não tem logotipo. Cadastre-o nas configurações da companhia." links here for who may; the others read "Peça a um dono da companhia." (`builder-header-logo.md`).
+The member who has only `printable_form_template:manage` sees the read-only version: **the logo is changed by the owner or `company:update`, not by the builder** (D-27). The builder's "A companhia não tem logotipo. Cadastre-o nas configurações da companhia." links here for who may; the others read "Peça a um dono da companhia para cadastrar o logotipo." (`builder-header-logo.md`).
 
 ## Responsive
 

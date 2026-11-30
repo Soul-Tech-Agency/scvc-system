@@ -29,7 +29,7 @@ With "Logotipo próprio do modelo" chosen:
 ```
 
 - Each choice is a bordered `label` row of a `RadioGroup` ("one option shown as a large card", 5.1), 56 px high or more, with the hint under the name. The chosen row has the border and a `Check`, not color alone.
-- **"Logotipo da companhia" row:** the thumbnail is the company logo from `GET /company/logo` (fetched through the API client, shown from a `blob:` URL; 64 × 40 px box, `object-contain`, on white). Without a logo the row says, in `text-muted-foreground` with `ImageOff`, "A companhia não tem logotipo." and the same `Alert` `info` as on the page appears under the group: "A companhia não tem logotipo. Cadastre-o nas configurações da companhia." with the link "Abrir os dados da companhia" (owner or `company:update`; the others read "Peça a um dono da companhia."). Nothing is blocked: a ficha without a logo prints and publishes (AC-39).
+- **"Logotipo da companhia" row:** the thumbnail is the company logo from `GET /company/logo` (fetched through the API client, shown from a `blob:` URL; 64 × 40 px box, `object-contain`, on white). Without a logo the row says, in `text-muted-foreground` with `ImageOff`, "A companhia não tem logotipo." and the same `Alert` `info` as on the page appears under the group: "A companhia não tem logotipo. Cadastre-o nas configurações da companhia." with the link "Abrir os dados da companhia" (owner or `company:update`; the others read "Peça a um dono da companhia para cadastrar o logotipo."). Nothing is blocked: a ficha without a logo prints and publishes (AC-39).
 - **"Logotipo próprio do modelo" row:** the first time (nothing chosen yet) it shows two buttons, **"Enviar logotipo"** (opens the system file chooser at once; the common case) and "Escolher entre os já enviados" (opens the picker). With a logo chosen it shows its thumbnail, its size in pixels, "Trocar logotipo" (the file chooser) and "Escolher entre os já enviados". The thumbnail comes from `GET /printable-forms/logos/{id}` as a `blob:` URL.
 - **Choosing the radio "Logotipo próprio" without a logo** leaves the block "Incompleto" ("Escolha ou envie o logotipo do modelo.", warning, saved, refused at publish) and opens nothing by itself: a dialog that opens on a radio click is a surprise for the keyboard.
 - **"Sem logotipo":** nothing else. Offered also when the company has a logo (D-28).
@@ -73,7 +73,7 @@ flowchart TD
 +--------------------------------------------------------------+
 ```
 
-- A `Dialog` (a `Sheet` bottom on phones, 6.4). Title "Logotipos já enviados"; description "Escolha um logotipo para este modelo."; at its right, the count "{n} de 50 usados" (the 50 from `template_logos`, `tabular-nums`).
+- A `Dialog` (a `Sheet` bottom on phones, 6.4). Title "Logotipos já enviados"; description "Escolha um logotipo para este modelo."; at its right, the count "{n} de {máx} usados" (`{máx}` is `template_logos` from `GET /printable-forms/limits`, 50 today; `tabular-nums`).
 - **List:** `GET /printable-forms/logos?page=` — newest first, 50 per page, only the company's. Each logo is a **radio card** (`RadioGroup`, the card is a `label`): the thumbnail (a `blob:` URL from `GET /printable-forms/logos/{id}`, fetched when it scrolls into view, 6.18), under it "{largura} × {altura} px" and "Enviado em {dd/mm/aaaa}". The one the header uses now is chosen and marked "Em uso neste modelo" (text + `Check`). Thumbnails are 120 × 72 px (140 × 84 on phones, two per row at 360 px) on white with a `border`, because a transparent PNG with white lines needs to be seen on white and on a dark theme; the same box shows the whole image (`object-contain`).
 - **Footer:** "Cancelar" (`outline`) and **"Usar este logotipo"** (`default`; disabled until a different logo is chosen). Choosing and confirming closes the dialog, points the header to it, and focus goes to the header's "Trocar logotipo" button. A double click on a card does the same as "Usar este logotipo" (an accelerator).
 - **"Enviar um logotipo novo"** inside the dialog is the `ImageFileField` button; the success **selects the new logo and closes the dialog** (the member's goal is done), with the toast "Logotipo enviado."
@@ -83,7 +83,7 @@ flowchart TD
 
 ## When the company logo changes
 
-The preview of a template on "Logotipo da companhia" shows whatever the company logo is **now** (AC-47, D-32): a change in the company settings reaches the builder's preview, the fill preview, the blank print, and the next issue, with no new version; an issued form never changes. The builder says nothing about it unless asked: one line under "Logotipo da companhia", "Se a companhia trocar o logotipo, as próximas fichas saem com o novo; as já emitidas não mudam." (part of the hint above).
+The preview of a template on "Logotipo da companhia" shows whatever the company logo is **now** (AC-47, D-32): a change in the company settings reaches the builder's preview, the fill preview, the blank print, and the next issue, with no new version; an issued form never changes. The builder says nothing about it unless asked: one line under "Logotipo da companhia", "Se a companhia trocar o logotipo, as próximas fichas saem com o novo. As fichas já emitidas não mudam." (part of the hint above).
 
 ## Components
 

@@ -43,7 +43,7 @@ Numbers like 40, 60, 200 below are **today's `GET /printable-forms/limits`** (D-
 | Título | text, counter | yes | the template's name (AC-1) | "Informe o título da ficha." (new) · the 60-character message | `title` (limit: `lengths.title`) |
 | Subtítulo (opcional) | text, counter | no | empty | the 120-character message | `subtitle` (limit: `lengths.subtitle`) |
 
-Hints of the three logo rows: "O logotipo que a companhia cadastrou. Se ela mudar o logotipo, as próximas fichas saem com o novo." · "Um logotipo só deste modelo." · "A ficha sai sem logotipo." The page shows "Nº ____" under the title and the subtitle by itself; no control for it.
+Hints of the three logo rows: "O logotipo que a companhia cadastrou. Se a companhia trocar o logotipo, as próximas fichas saem com o novo. As fichas já emitidas não mudam." · "Um logotipo só deste modelo." · "A ficha sai sem logotipo." The page shows "Nº ____" under the title and the subtitle by itself; no control for it.
 
 ## Field row (AC-9, AC-14)
 
@@ -112,7 +112,7 @@ No settings. Helper: "Sai como “das HH:MM às HH:MM”. Quem preenche pode dei
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Opções | `ReorderableRows`: a text `Input` per option (counter), "Subir a opção {n}", "Descer a opção {n}", "Remover a opção {n}" | 2 to 20 (limit: `choice_options`), each up to 40 characters | two empty options | "Informe o texto da opção." (new) · "Já existe uma opção com este texto." (new) · "A lista precisa de pelo menos 2 opções." · the 40-character message | `options[].label` (`id` created by the builder) |
-| (button) | "Adicionar opção" (disabled at 20 with the line "A lista pode ter no máximo 20 opções.", new) | | | | |
+| (button) | "Adicionar opção" (disabled at the limit, `choice_options.max`, 20 today, with the line "A lista pode ter no máximo {máx} opções.", new) | | | | |
 
 Under the group a **fit line**: "As opções são impressas todas na mesma linha, cada uma com uma caixa. Quem preenche marca uma." (helper); and **the fit warning** from the preview `details` for this path, as an `Alert` `warning` inside the pane (role `status`), the API's text in a field row "As opções não cabem na largura do campo. Use menos opções, textos mais curtos ou menos colunas nesta linha." and in a table column "As opções não cabem na largura da coluna. Use menos opções, textos mais curtos ou uma coluna mais larga." It is a warning while editing (the draft saves, AC-18) and **blocks the publish** with the same text (AC-2).
 
@@ -186,8 +186,8 @@ Shown on a column of type **Número** or **Número com medida** only.
 ```
 
 - The formula reads back as one line, "L. BOMBA = L. ALQ × Q/BOMBA", in `tabular-nums`, tied to the `Select`s by `aria-describedby`; it is also the column's summary in the list ("calculada").
-- "O resultado sai na medida mais legível: 1.000 ml viram 1 L, 1.000 g viram 1 kg. A medida acompanha a da coluna {origem}." (helper, from AC-35 and AC-20). **Units are decided (ADR 0035 Amendment 1, item 6):** on a calculated "Número com medida" column the builder does not choose the units: "Medidas aceitas" is shown **read-only** (the units as plain text with the line "As unidades da coluna calculada são as de {coluna}."), copied from the source column and **copied again whenever the source's units change**. They are what an override may type (AC-36). The API refuses at publish a calculated column whose units differ from its source's, on `blocks.<t>.columns.<f>.units`, with the same sentence. Turning the switch off gives the column editable units again.
-- Under "Obrigatório para emitir" of a calculated column: "Se a coluna de origem ou o campo do cabeçalho estiver vazio, esta coluna fica vazia e a ficha não sai." (new; from the ADR).
+- "O resultado sai na medida mais legível: 1.000 ml viram 1 L, 1.000 g viram 1 kg. A medida acompanha a da coluna {origem}." (helper, from AC-35 and AC-20). **Units are decided (ADR 0035 Amendment 1, item 6):** on a calculated "Número com medida" column the builder does not choose the units: "Medidas aceitas" is shown **read-only** (the units as plain text with the line "A medida da coluna calculada segue a de {coluna}."), copied from the source column and **copied again whenever the source's units change**. They are what an override may type (AC-36). The API refuses at publish a calculated column whose units differ from its source's, on `blocks.<t>.columns.<f>.units`, with the same sentence. Turning the switch off gives the column editable units again.
+- Under "Obrigatório para emitir" of a calculated column: "Se a coluna de origem ou o campo do cabeçalho estiver vazio, esta coluna sai em branco para preencher à mão." (new; from the ADR).
 - **No candidates** (no other number column, or no Número field in the field rows): the two `Select`s are disabled and an `Alert` `info` says "Para calcular, a tabela precisa de outra coluna de número e o modelo de um campo de número em uma linha de campos." (new). The Switch stays on and the column is "Incompleto".
 - A field used as the factor cannot be removed or change type: "Este campo é usado no cálculo de {coluna}." (shown where it is removed, see "Field row").
 - The member never types a formula: only the two `Select`s. Nothing chained (a calculated column is not offered as a source), no other function (D-13).
@@ -233,7 +233,7 @@ Two levels, as the API has (ADR D4): **hard** (a limit or a safety rule: refused
 | Lista de opções | fewer than 2 options | incomplete | at publish and in the preview's details | "A lista precisa de pelo menos 2 opções." | `...<field>.options` |
 | Lista de opções | an empty option | incomplete | on blur, at publish | "Informe o texto da opção." | `...<field>.options` |
 | Lista de opções | a repeated option label | incomplete: the draft saves and **publish refuses**; the screen also prevents it by marking the second one on typing | on blur, at publish | "Já existe uma opção com este texto." | `...<field>.options` |
-| Tabela | a calculated column whose units differ from its source's | incomplete (publish refuses; the screen copies the units, so it only happens when the source changed meanwhile) | at publish | "As unidades da coluna calculada são as de {coluna}." | `blocks.<t>.columns.<f>.units` |
+| Tabela | a calculated column whose units differ from its source's | incomplete (publish refuses; the screen copies the units, so it only happens when the source changed meanwhile) | at publish | "A medida da coluna calculada segue a de {coluna}." | `blocks.<t>.columns.<f>.units` |
 | Título de seção, Nota fixa | empty text | incomplete | on blur, at publish | "Informe o texto do título." · "Informe o texto da nota." | `blocks.<b>.text` |
 | Lista de opções | options do not fit one line | incomplete (warning, publish refuses) | the preview's details | the two fit messages above | `blocks.<row>.cells.<field>.options`, `blocks.<table>.columns.<field>.options` |
 | Table | a computed column without source or factor | incomplete | the preview's details, at publish | "Escolha uma coluna de número e um campo de número do cabeçalho." | `blocks.<id>.columns.<field>.computed` |
@@ -276,7 +276,7 @@ A selected block with problems opens its pane with the first problem's field in 
 | Nothing selected | `Empty`-style text "Escolha um bloco na lista ou na página para mudar as propriedades." |
 | Block loaded | the sections above |
 | A field of the block has a problem | `FieldError` under it after blur or after a publish try; the block has "Corrigir" or "Incompleto" in the list |
-| A limit reached | the control stops at the limit with its line ("A lista pode ter no máximo 20 opções.") |
+| A limit reached | the control stops at the limit with its line ("A lista pode ter no máximo {máx} opções.") |
 | Archived template | every control disabled (Q-D2) |
 
 ## Responsive
