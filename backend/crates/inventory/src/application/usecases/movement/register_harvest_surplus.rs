@@ -332,7 +332,7 @@ mod tests {
         RegisterHarvestSurplusRequest {
             closing_id: Uuid::now_v7(),
             harvest_id: closing.harvest.id(),
-            occurred_at: Utc::now(),
+            occurred_at: shared_kernel::now(),
             surplus,
             inbox: inbox("inventory.HarvestClosed"),
         }

@@ -51,6 +51,7 @@ test.describe("Registering and changing the taxes", () => {
       withheld_by_default: true,
       payee_id: RECEITA_ID,
       due_day: 20,
+      due_day_adjustment: "previous_business_day",
       active: true,
     });
   });
@@ -82,7 +83,7 @@ test.describe("Registering and changing the taxes", () => {
     await openWithholdings(page, `${LIST}/${FUNRURAL_ID}`, {
       "PATCH /withholding-taxes/*": (request) => {
         body = request.postDataJSON();
-        return { status: 200, body: { data: aTax({ rate: "1.5" }) } };
+        return { status: 200, body: { data: aTax({ rate: "1.5" }), meta: { months_recalculated: 0, months_kept: 0 } } };
       },
     });
 
@@ -93,6 +94,27 @@ test.describe("Registering and changing the taxes", () => {
 
     await expect(page.getByText("Alterações salvas.")).toBeVisible();
     expect(body).toEqual({ rate: "1.50" });
+    await page.waitForURL(`**${LIST}`);
+  });
+
+  test("changes the due day, confirms the redo, and says how many months were redone and kept", async ({ page }) => {
+    let body: unknown = null;
+    await openWithholdings(page, `${LIST}/${FUNRURAL_ID}`, {
+      "PATCH /withholding-taxes/*": (request) => {
+        body = request.postDataJSON();
+        return { status: 200, body: { data: aTax({ due_day: 25 }), meta: { months_recalculated: 2, months_kept: 1 } } };
+      },
+    });
+
+    await page.getByRole("textbox", { name: "Dia do vencimento" }).fill("25");
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Refazer os vencimentos dos meses?" });
+    await dialog.getByRole("button", { name: "Salvar e refazer" }).click();
+
+    await expect(
+      page.getByText("Alterações salvas. Vencimentos refeitos em 2 meses. 1 mês pago ou parcelado manteve a data."),
+    ).toBeVisible();
+    expect(body).toEqual({ due_day: 25 });
     await page.waitForURL(`**${LIST}`);
   });
 
@@ -187,7 +209,7 @@ test.describe("Registering and changing the taxes", () => {
     await openWithholdings(page, LIST, {
       "PATCH /withholding-taxes/*": (request) => {
         body = request.postDataJSON();
-        return { status: 200, body: { data: aTax({ active: false }) } };
+        return { status: 200, body: { data: aTax({ active: false }), meta: { months_recalculated: 0, months_kept: 0 } } };
       },
     });
 

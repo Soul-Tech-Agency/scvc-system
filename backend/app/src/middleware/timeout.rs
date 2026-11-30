@@ -10,6 +10,7 @@ const DEFAULT: Duration = Duration::from_secs(30);
 const UPLOAD: Duration = Duration::from_secs(5 * 60);
 const SEFAZ: Duration = Duration::from_secs(3 * 60);
 const MEDIA_UPLOAD: Duration = Duration::from_secs(10 * 60);
+const INTERNAL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
 pub struct Timeouts {
@@ -26,6 +27,15 @@ impl Timeouts {
             upload: UPLOAD,
             media_upload: MEDIA_UPLOAD,
             sefaz: SEFAZ,
+        }
+    }
+
+    pub fn internal() -> Self {
+        Self {
+            default: INTERNAL,
+            upload: INTERNAL,
+            media_upload: INTERNAL,
+            sefaz: INTERNAL,
         }
     }
 
@@ -89,6 +99,7 @@ fn is_attachment_upload(path: &str) -> bool {
         "/observations/",
         "/contracts/",
         "/partner-contracts/",
+        "/service-contracts/",
         "/invoice-imports/",
     ]
     .iter()
@@ -207,7 +218,7 @@ mod tests {
         assert_eq!(send(Method::GET, "/fast").await.status(), StatusCode::OK);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_request_past_its_timeout_answers_503_with_the_error_body() {
         let response = send(Method::GET, "/slow").await;
 
@@ -231,7 +242,7 @@ mod tests {
         assert_eq!(&bytes[..], b"part 0;part 1;part 2;");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_upload_and_the_sefaz_routes_have_longer_timeouts() {
         for path in [
             "/invoices",
@@ -311,6 +322,8 @@ mod tests {
             "/contracts/{id}/attachments".to_string(),
             format!("/partner-contracts/{id}/attachments"),
             "/partner-contracts/{id}/attachments".to_string(),
+            format!("/service-contracts/{id}/attachments"),
+            "/service-contracts/{id}/attachments".to_string(),
             format!("/invoice-imports/{id}/files"),
             "/invoice-imports/{id}/files".to_string(),
         ] {
@@ -343,6 +356,20 @@ mod tests {
             (Method::DELETE, format!("/contracts/{id}/attachments/{id}")),
             (Method::POST, "/contracts//attachments".to_string()),
             (Method::POST, format!("/contracts/{id}/close")),
+            (
+                Method::GET,
+                format!("/service-contracts/{id}/attachments/{id}"),
+            ),
+            (
+                Method::DELETE,
+                format!("/service-contracts/{id}/attachments/{id}"),
+            ),
+            (Method::POST, "/service-contracts//attachments".to_string()),
+            (
+                Method::POST,
+                format!("/service-contracts/{id}/x/attachments"),
+            ),
+            (Method::POST, format!("/service-contracts/{id}/tickets")),
             (Method::GET, format!("/invoice-imports/{id}/files")),
             (Method::POST, "/invoice-imports//files".to_string()),
             (Method::POST, format!("/invoice-imports/{id}/x/files")),
@@ -471,7 +498,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_get_on_an_upload_route_keeps_the_default_limit() {
         let router = Router::new()
             .route("/invoices", get(slow).post(slow))
@@ -495,7 +522,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_503_carries_the_security_headers_of_the_outer_layer() {
         let router = router_with(short_timeouts()).layer(axum::middleware::from_fn_with_state(
             crate::middleware::response_headers::ResponseHeaders::new(

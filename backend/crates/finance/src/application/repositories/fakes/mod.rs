@@ -4,6 +4,8 @@ pub mod brokerage_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod competence_mover;
+pub mod competence_reader;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
@@ -22,6 +24,7 @@ pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 pub mod quality_standard_repository;
 pub mod sale_repository;
+pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
 pub mod sharing_repository;
@@ -96,10 +99,24 @@ pub struct State {
     pub harvest_closings: Vec<HarvestClosing>,
     pub partner_contracts: Vec<PartnerContract>,
     pub partner_contract_attachments: Vec<PartnerContractAttachment>,
+    pub service_contracts: Vec<crate::enterprise::entities::service_contract::ServiceContract>,
+    pub service_links: Vec<crate::enterprise::entities::service_ticket_link::ServiceTicketLink>,
+    pub service_statements: Vec<crate::enterprise::entities::service_statement::ServiceStatement>,
+    pub service_contract_attachments: Vec<ContractAttachment>,
+    /// Service contracts another request commits just before the next commit that registers one
+    /// (a race on the number).
+    pub service_contract_race: Vec<crate::enterprise::entities::service_contract::ServiceContract>,
     pub sharing_links: Vec<crate::enterprise::entities::sharing_link::SharingLink>,
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub intercompany_payments:
         Vec<crate::enterprise::entities::intercompany_payment::IntercompanyPayment>,
+    pub competence_sources: std::collections::HashMap<
+        Uuid,
+        (
+            Vec<crate::enterprise::value_objects::competence::FiscalDate>,
+            Vec<crate::enterprise::value_objects::competence::DocumentKeys>,
+        ),
+    >,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

@@ -1,0 +1,63 @@
+# MediaMTX 1.21.4 for the live cameras (ADR 0033 D1 to D7). No secret in this file: the values that carry one, or that
+# depend on the server, come from deploy/media/.env through the MTX_* variables of docker-compose.yml:
+# MTX_AUTHHTTPADDRESS, MTX_WEBRTCADDITIONALHOSTS, MTX_HLSALLOWORIGINS and MTX_WEBRTCALLOWORIGINS.
+# The API decides every publish, read and playback (POST /internal/media/auth over Tailscale); deny by default.
+
+logLevel: info
+logDestinations: [stdout]
+readTimeout: 10s
+writeTimeout: 10s
+
+authMethod: http
+authHTTPAddress: ""
+authHTTPExclude:
+  - action: api
+
+api: true
+apiAddress: :9997
+apiAllowOrigins: []
+metrics: false
+pprof: false
+playback: false
+
+rtsp: true
+rtspTransports: [tcp]
+rtspEncryption: "no"
+rtspAddress: 127.0.0.1:8554
+
+rtmp: true
+rtmpEncryption: "no"
+rtmpAddress: :1935
+
+hls: true
+hlsAddress: :8888
+hlsAllowOrigins: []
+hlsTrustedProxies: [172.30.10.0/24]
+hlsVariant: lowLatency
+hlsCDNSecret: ""
+
+webrtc: true
+webrtcAddress: :8889
+webrtcAllowOrigins: []
+webrtcTrustedProxies: [172.30.10.0/24]
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: ""
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: []
+webrtcICEServers2: []
+
+srt: false
+moq: false
+
+pathDefaults:
+  overridePublisher: false
+  record: false
+
+paths:
+  "~^in/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(/[A-Za-z0-9_-]{43})?$":
+    overridePublisher: false
+    runOnAvailable: ffmpeg -nostdin -hide_banner -loglevel error -rtsp_transport tcp -i rtsp://remux:$MEDIA_REMUX_SECRET@127.0.0.1:$RTSP_PORT/$MTX_PATH -map 0:v:0 -c copy -f rtsp -rtsp_transport tcp rtsp://remux:$MEDIA_REMUX_SECRET@127.0.0.1:$RTSP_PORT/cam/$G1
+    runOnAvailableRestart: true
+
+  "~^cam/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$":
+    overridePublisher: false

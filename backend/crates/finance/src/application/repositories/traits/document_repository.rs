@@ -285,6 +285,11 @@ pub struct FiscalNote {
     pub version: i64,
     /// Fiscal purged the note: the projection row goes.
     pub purged: bool,
+    /// Kept when `None` (an old event): never overwrites a stored date (ADR 0028 Delta 1 §5).
+    pub issued_on: Option<chrono::NaiveDate>,
+    /// The startup snapshot: competence is only marked, no money moves (Delta 2 §6).
+    pub replay: bool,
+    pub request_id: Option<uuid::Uuid>,
 }
 
 #[async_trait]

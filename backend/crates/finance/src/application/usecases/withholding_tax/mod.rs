@@ -21,6 +21,7 @@ pub fn withholding_tax_json(tax: &WithholdingTax) -> serde_json::Value {
         "active": tax.is_active(),
         "payee_id": tax.payee_id(),
         "due_day": tax.due_day(),
+        "due_day_adjustment": tax.due_day_adjustment().as_str(),
         "created_at": tax.created_at(),
         "deleted_at": tax.deleted_at(),
     })

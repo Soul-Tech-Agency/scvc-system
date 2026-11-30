@@ -89,6 +89,7 @@ impl NoteMaintenance for PgNoteMaintenance {
             note.company_id,
             note.invoice_id,
             true,
+            false,
         )
         .await?;
         sqlx::query("DELETE FROM fiscal.invoices WHERE id = $1 AND company_id = $2")
@@ -177,7 +178,8 @@ impl NoteMaintenance for PgNoteMaintenance {
         let caller = Caller::system(None);
         let mut events = Vec::new();
         for (company_id, invoice_id) in &ids {
-            events.push(note_changed(&mut tx, &caller, *company_id, *invoice_id, false).await?);
+            events
+                .push(note_changed(&mut tx, &caller, *company_id, *invoice_id, false, true).await?);
         }
         outbox::enqueue_events(&mut tx, &events).await?;
         tx.commit().await?;
@@ -215,5 +217,135 @@ impl NoteMaintenance for PgNoteMaintenance {
                 },
             )
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::events::FiscalNoteChanged;
+
+    use super::*;
+    use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+    use crate::application::repositories::traits::note_maintenance::RetainedNote;
+    use crate::application::usecases::fixtures::{date, received, received_data};
+    use crate::enterprise::entities::invoice::ReceivedData;
+    use crate::infra::database::invoice_repository::PgInvoiceRepository;
+    use crate::infra::database::testing::{action, migrate};
+
+    async fn note_events(pool: &PgPool) -> Vec<FiscalNoteChanged> {
+        let payloads: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'FiscalNoteChanged' ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        payloads
+            .into_iter()
+            .map(|payload| serde_json::from_value(payload).unwrap())
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn snapshot_events_are_marked_as_replay_and_carry_the_issue_date(pool: PgPool) {
+        migrate(&pool).await;
+        let note = received(Uuid::now_v7(), None);
+        PgInvoiceRepository::new(pool.clone())
+            .register_received(&note, &[], &action(note.id()))
+            .await
+            .unwrap();
+
+        PgNoteMaintenance::new(pool.clone())
+            .publish_snapshots(None, 100)
+            .await
+            .unwrap();
+
+        let events = note_events(&pool).await;
+        assert_eq!(events.len(), 2);
+        assert!(!events[0].replay);
+        let snapshot = &events[1];
+        assert!(snapshot.replay);
+        assert_eq!(snapshot.invoice_id, note.id());
+        assert_eq!(snapshot.issued_on, Some(date("2026-10-01")));
+        assert_eq!(snapshot.version, events[0].version + 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_typed_change_of_only_the_issue_date_publishes_a_live_change_with_the_new_date(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgInvoiceRepository::new(pool.clone());
+        let mut note = received(Uuid::now_v7(), None);
+        repository
+            .register_received(&note, &[], &action(note.id()))
+            .await
+            .unwrap();
+        note.retype(ReceivedData {
+            issued_on: date("2026-09-15"),
+            ..received_data(1)
+        })
+        .unwrap();
+
+        repository
+            .save(&note, None, &[], &action(note.id()))
+            .await
+            .unwrap();
+
+        let events = note_events(&pool).await;
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].issued_on, Some(date("2026-10-01")));
+        assert!(!events[1].replay);
+        assert_eq!(events[1].issued_on, Some(date("2026-09-15")));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_retention_purge_publishes_a_live_purged_event_with_the_issue_date(pool: PgPool) {
+        migrate(&pool).await;
+        let note = received(Uuid::now_v7(), None);
+        PgInvoiceRepository::new(pool.clone())
+            .register_received(&note, &[], &action(note.id()))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
+            .bind(note.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let retained = RetainedNote {
+            company_id: note.company_id(),
+            invoice_id: note.id(),
+            issued_on: note.issued_on(),
+        };
+
+        PgNoteMaintenance::new(pool.clone())
+            .purge_retained(&retained, date("2030-01-01"), &action(note.id()))
+            .await
+            .unwrap();
+
+        let events = note_events(&pool).await;
+        let purged = events.last().unwrap();
+        assert_eq!(purged.status, "purged");
+        assert!(!purged.replay);
+        assert_eq!(purged.issued_on, Some(date("2026-10-01")));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_snapshot_of_a_second_run_is_a_replay_with_a_higher_version(pool: PgPool) {
+        migrate(&pool).await;
+        let note = received(Uuid::now_v7(), None);
+        PgInvoiceRepository::new(pool.clone())
+            .register_received(&note, &[], &action(note.id()))
+            .await
+            .unwrap();
+        let maintenance = PgNoteMaintenance::new(pool.clone());
+
+        maintenance.publish_snapshots(None, 100).await.unwrap();
+        maintenance.publish_snapshots(None, 100).await.unwrap();
+
+        let events = note_events(&pool).await;
+        assert_eq!(events.len(), 3);
+        assert!(events[1..].iter().all(|event| event.replay));
+        assert!(events[2].version > events[1].version);
     }
 }

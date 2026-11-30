@@ -133,7 +133,11 @@ test.describe("Impostos cadastrados: the registry", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "Funrural" })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Ativo" })).toBeChecked();
-    await expect(page.getByText(/^Mudar o percentual, o favorecido ou o dia vale para as compras novas/)).toBeVisible();
+    await expect(
+      page.getByText(
+        "Mudar o percentual ou o favorecido vale para as compras novas e para os meses que ainda não existem. Mudar o dia ou o ajuste do vencimento também refaz a data dos meses já criados (veja abaixo). As compras que já retiveram este imposto guardam o que foi retido.",
+      ),
+    ).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Remover imposto" }).click();

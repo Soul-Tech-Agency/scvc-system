@@ -722,6 +722,8 @@ mod persistence_tests {
                 previous_due_day: 20,
                 due_day: 20,
                 changed_by: Some(bruno.user_id),
+                previous_due_day_adjustment: None,
+                due_day_adjustment: None,
             },
         );
 

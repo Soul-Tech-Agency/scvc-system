@@ -140,6 +140,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "inventory",
+ "monitoring",
  "notification",
  "party",
  "payroll",

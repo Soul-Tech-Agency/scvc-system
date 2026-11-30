@@ -18,6 +18,17 @@ System for managing grain storage and trading (armazenagem e comercialização d
 
 Claude Code loads a folder's whole `CLAUDE.md` whenever a file in that folder is read, so every `CLAUDE.md` is a short index (at most about 8 KB): what the area is, the rules every task in it needs, "Pending", and a table of its topic files saying when to read each one. The detailed rules live in those topic files (`backend/docs/`, `backend/crates/<module>/docs/`, `backend/app/docs/`, `frontend/docs/design/system/`), one subject each, read only when the task touches that subject. A new rule goes into its topic file; the index changes only when a topic file is added or renamed.
 
+## Delivery tracks and server resources
+
+User policy of 2026-11-30; full text in [docs/ops/delivery-and-resources.md](docs/ops/delivery-and-resources.md), read it before any task. It wins over the agent order below.
+
+- Tracks: **Fast** (text, style, isolated bug, tests, no-behaviour refactor: 1 dev → 1 reviewer → GO), **Normal** (feature without money, orders, auth, company isolation, migrations or secrets: dev → 1 reviewer → integration → GO), **Full** (everything else: the flow below). In doubt, the safer track. Whoever writes never approves.
+- Branches carry at most 1 day of work.
+- Run only the affected tests (`cargo test -p <crate> <filter>`, `vitest run <file>`). Full suites and e2e run once, before the GO. Heavy commands go through `heavy <command>`; limits `--maxWorkers=2`, `--workers=2`, `CARGO_BUILD_JOBS=4`.
+- When a task ends: remove its containers and volumes, delete `target/`, `agent rm` the worktree, close the session.
+- On "PARADA", "MANUTENÇÃO" or "PARE": commit WIP, push, and restart nothing until the user says so.
+- Never `docker system prune` or `docker volume prune`; never touch the other project's worktrees, containers, volumes or caches.
+
 ## Agents
 
 Hand the work to the agents in `.claude/agents/`, each with a self-contained task built with the `feature` skill (`.claude/skills/feature/`): what to do, where, the feature spec when there is one, and every decision the user made in this conversation. Don't read code to prepare a task: the agent reads what it needs. Agents don't talk to the user: their questions come back in their report, and you ask the user.

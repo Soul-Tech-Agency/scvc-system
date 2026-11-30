@@ -9,6 +9,7 @@ use shared_kernel::{DomainError, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::competence;
 use super::corrupt;
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
@@ -16,15 +17,19 @@ use crate::application::repositories::traits::document_repository::{
     NewDocument, PurgeAction, Saved, SettlementBrief, SettlementDocuments, SettlementLabel,
     StoredIdempotency, TargetInfo, TargetLabel, TitleDocuments, Unlinked, Visibility,
 };
+use crate::application::usecases::withholding_competence::{CompetenceAudit, CompetenceTrigger};
 use crate::enterprise::entities::document::{
     BoletoFields, Document, DocumentLink, DocumentRecord, DocumentVersion, FieldSource, Fields,
     InvoiceFields, LIMIT_PER_TARGET, LinkTarget, PaymentProofFields, ReceiptFields, Satellite,
     SignatureStatus, Supersession,
 };
 use crate::enterprise::value_objects::boleto_line::BoletoLine;
+use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::competence_plan::PlanMode;
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::document_media::DocumentMedia;
 use crate::enterprise::value_objects::transaction_id::TransactionId;
+use shared_kernel::Caller;
 use shared_kernel::nfe::{AccessKey, ContentDigest};
 use shared_kernel::storage::OriginalName;
 use shared_kernel::text::normalize_for_search;
@@ -616,33 +621,176 @@ async fn lock_access_key(
     Ok(())
 }
 
-/// Locks the targets' titles in ascending id order (Amendment 2: no deadlock between two
-/// multi-target requests).
-async fn lock_titles(
+fn incoming_of(
+    satellite: Option<&Satellite>,
+    version: Option<&DocumentVersion>,
+) -> competence::Incoming {
+    let mut incoming = competence::Incoming::default();
+    if let Some(Satellite {
+        fields: Fields::Invoice(fields),
+        ..
+    }) = satellite
+    {
+        incoming.keys.extend(
+            fields
+                .access_key
+                .as_ref()
+                .map(|key| key.as_str().to_string()),
+        );
+        incoming.issued_on.extend(fields.issued_on);
+    }
+    if let Some(name) = version.and_then(|version| version.original_name.as_ref()) {
+        incoming.names.push(name.as_str().to_string());
+    }
+    incoming
+}
+
+/// The stored key, issue date, and current file name of a document (a link reaches new
+/// purchases with them; Delta 4 §1).
+async fn stored_incoming(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    document_id: Uuid,
+) -> Result<competence::Incoming, RepositoryError> {
+    let rows: Vec<(Option<String>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
+        "SELECT di.access_key, di.issued_on, v.original_name
+         FROM finance.documents d
+         LEFT JOIN finance.document_invoices di ON di.document_id = d.id
+         LEFT JOIN finance.document_versions v
+           ON v.document_id = d.id AND v.superseded_at IS NULL AND v.purged_at IS NULL
+         WHERE d.company_id = $1 AND d.id = $2",
+    )
+    .bind(company_id)
+    .bind(document_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut incoming = competence::Incoming::default();
+    for (key, issued_on, name) in rows {
+        incoming.keys.extend(key);
+        incoming.issued_on.extend(issued_on);
+        incoming.names.extend(name);
+    }
+    Ok(incoming)
+}
+
+async fn is_invoice(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    document_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT doc_type FROM finance.documents WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company_id)
+    .bind(document_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .is_some_and(|doc_type| doc_type == DocType::NotaFiscal.as_str()))
+}
+
+async fn target_title_ids(
     conn: &mut PgConnection,
     company_id: Uuid,
     targets: &[LinkTarget],
-) -> Result<(), RepositoryError> {
+) -> Result<Vec<Uuid>, RepositoryError> {
+    let title_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.title_id()).collect();
     let settlement_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.settlement_id()).collect();
-    let mut title_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.title_id()).collect();
-    if !settlement_ids.is_empty() {
-        title_ids.extend(
-            sqlx::query_scalar::<_, Uuid>(
-                "SELECT title_id FROM finance.settlements WHERE company_id = $1 AND id = ANY($2)",
-            )
-            .bind(company_id)
-            .bind(&settlement_ids)
-            .fetch_all(&mut *conn)
-            .await?,
-        );
+    competence::titles_of_targets(conn, company_id, &title_ids, &settlement_ids).await
+}
+
+fn audit_of(actions: &[ActionPerformed], company_id: Uuid) -> CompetenceAudit {
+    actions
+        .first()
+        .and_then(|action| CompetenceAudit::from_action(action, CompetenceTrigger::Document))
+        .unwrap_or(CompetenceAudit {
+            caller: Caller::system(None),
+            company_id,
+            assistant_connection_id: None,
+            trigger: CompetenceTrigger::Document,
+            run_id: None,
+            forced: false,
+            replay: false,
+            requested_by: None,
+        })
+}
+
+/// ADR 0028 Delta 2 §3, Delta 3 §1, Delta 4 §1: the documents write's competence step. Lock 1
+/// (shared, try) is taken only when the pre-read finds a purchase payable; the purchases are
+/// read again after the document row lock. Without lock 1, they go stale.
+enum Step {
+    Off,
+    Stale(Vec<Uuid>),
+    Live(competence::Live),
+}
+
+impl Step {
+    async fn lock(
+        conn: &mut PgConnection,
+        company_id: Uuid,
+        held: bool,
+        purchases: &[Uuid],
+        incoming: &competence::Incoming,
+        titles: &[Uuid],
+    ) -> Result<Self, RepositoryError> {
+        if purchases.is_empty() {
+            if !titles.is_empty() {
+                lock_title_ids(conn, company_id, titles).await?;
+            }
+            return Ok(Self::Off);
+        }
+        if !held {
+            if !titles.is_empty() {
+                lock_title_ids(conn, company_id, titles).await?;
+            }
+            return Ok(Self::Stale(purchases.to_vec()));
+        }
+        Ok(Self::Live(
+            competence::Live::lock(conn, company_id, purchases, incoming, titles).await?,
+        ))
     }
-    title_ids.sort();
-    title_ids.dedup();
+
+    async fn finish(
+        self,
+        conn: &mut PgConnection,
+        company_id: Uuid,
+        audit: &CompetenceAudit,
+        late: &[Uuid],
+    ) -> Result<(), RepositoryError> {
+        match self {
+            Self::Off => {
+                competence::enqueue_stale(conn, &audit.caller, company_id, late, "document", false)
+                    .await
+            }
+            Self::Stale(mut purchases) => {
+                purchases.extend_from_slice(late);
+                competence::enqueue_stale(
+                    conn,
+                    &audit.caller,
+                    company_id,
+                    &purchases,
+                    "document",
+                    false,
+                )
+                .await
+            }
+            Self::Live(live) => {
+                live.finish(conn, audit, PlanMode::Live, None, late, today())
+                    .await
+            }
+        }
+    }
+}
+
+async fn lock_title_ids(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+) -> Result<(), RepositoryError> {
     sqlx::query(
         "SELECT id FROM finance.titles WHERE company_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE",
     )
     .bind(company_id)
-    .bind(&title_ids)
+    .bind(title_ids)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -1060,6 +1208,16 @@ pub(super) async fn versions_in(
     .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+struct ProjectionRow {
+    direction: String,
+    status: String,
+    operation: Option<String>,
+    operation_id: Option<Uuid>,
+    title_id: Option<Uuid>,
+    issued_on: Option<chrono::NaiveDate>,
+}
+
 pub struct PgDocumentRepository {
     pool: PgPool,
 }
@@ -1451,7 +1609,26 @@ impl DocumentRepository for PgDocumentRepository {
             .execute(&mut *tx)
             .await?;
         lock_version(&mut tx, new.version.id).await?;
-        lock_titles(&mut tx, company_id, &targets).await?;
+        let titles = target_title_ids(&mut tx, company_id, &targets).await?;
+        let purchases = if new.document.doc_type() == DocType::NotaFiscal {
+            competence::purchases_behind_titles(&mut tx, company_id, &titles).await?
+        } else {
+            Vec::new()
+        };
+        let held =
+            !purchases.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
+        if let Some(key) = new.satellite.as_ref().and_then(Satellite::access_key) {
+            lock_access_key(&mut tx, company_id, key.as_str()).await?;
+        }
+        let step = Step::lock(
+            &mut tx,
+            company_id,
+            held,
+            &purchases,
+            &incoming_of(new.satellite.as_ref(), Some(&new.version)),
+            &titles,
+        )
+        .await?;
         if let Some(idempotency) = idempotency
             && let Some(stored) = claim_idempotency(&mut tx, idempotency).await?
         {
@@ -1470,9 +1647,6 @@ impl DocumentRepository for PgDocumentRepository {
         .await?
         {
             return Ok(Saved::SameBytes(existing));
-        }
-        if let Some(key) = new.satellite.as_ref().and_then(Satellite::access_key) {
-            lock_access_key(&mut tx, company_id, key.as_str()).await?;
         }
         let document = &new.document;
         sqlx::query(
@@ -1499,6 +1673,8 @@ impl DocumentRepository for PgDocumentRepository {
             Err(error) => return Err(error.into()),
         }
         insert_links(&mut tx, &new.links).await?;
+        step.finish(&mut tx, company_id, &audit_of(&actions, company_id), &[])
+            .await?;
         for action in &actions {
             outbox::enqueue(&mut tx, action, &[]).await?;
         }
@@ -1518,17 +1694,33 @@ impl DocumentRepository for PgDocumentRepository {
         sqlx::query("SET LOCAL lock_timeout = '10s'")
             .execute(&mut *tx)
             .await?;
+        let titles = target_title_ids(&mut tx, company_id, &targets).await?;
+        let invoice = is_invoice(&mut tx, company_id, document_id).await?;
+        let purchases = if invoice {
+            competence::purchases_behind_titles(&mut tx, company_id, &titles).await?
+        } else {
+            Vec::new()
+        };
+        let held =
+            !purchases.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
         match locked_document(&mut tx, company_id, document_id, false).await? {
             Some(document) if !document.is_purged() => {}
             _ => return Ok(Saved::DocumentGone),
         }
-        lock_titles(&mut tx, company_id, &targets).await?;
+        let incoming = if purchases.is_empty() {
+            competence::Incoming::default()
+        } else {
+            stored_incoming(&mut tx, company_id, document_id).await?
+        };
+        let step = Step::lock(&mut tx, company_id, held, &purchases, &incoming, &titles).await?;
         if let Some(refused) =
             recheck_targets(&mut tx, company_id, &targets, Some(document_id)).await?
         {
             return Ok(refused);
         }
         insert_links(&mut tx, links).await?;
+        step.finish(&mut tx, company_id, &audit_of(&actions, company_id), &[])
+            .await?;
         for action in &actions {
             outbox::enqueue(&mut tx, action, &[]).await?;
         }
@@ -1550,12 +1742,38 @@ impl DocumentRepository for PgDocumentRepository {
         sqlx::query("SET LOCAL lock_timeout = '10s'")
             .execute(&mut *tx)
             .await?;
+        let invoice = is_invoice(&mut tx, company_id, document_id).await?;
+        let before = if invoice {
+            competence::purchases_of_document(&mut tx, company_id, document_id).await?
+        } else {
+            Vec::new()
+        };
+        let held = !before.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
         let Some(document) = locked_document(&mut tx, company_id, document_id, false).await? else {
             return Ok(None);
         };
         if document.is_purged() {
             return Ok(None);
         }
+        let purchases = if invoice {
+            competence::purchases_of_document(&mut tx, company_id, document_id).await?
+        } else {
+            Vec::new()
+        };
+        let (covered, late): (Vec<Uuid>, Vec<Uuid>) = if held {
+            (purchases, Vec::new())
+        } else {
+            (Vec::new(), purchases)
+        };
+        let step = Step::lock(
+            &mut tx,
+            company_id,
+            held,
+            &covered,
+            &competence::Incoming::default(),
+            &[],
+        )
+        .await?;
         let updated = sqlx::query(
             "UPDATE finance.document_links SET unlinked_by = $4, unlinked_at = $5
              WHERE company_id = $1 AND document_id = $2 AND id = $3 AND unlinked_at IS NULL",
@@ -1570,6 +1788,13 @@ impl DocumentRepository for PgDocumentRepository {
         if updated.rows_affected() != 1 {
             return Ok(None);
         }
+        step.finish(
+            &mut tx,
+            company_id,
+            &audit_of(std::slice::from_ref(&action), company_id),
+            &late,
+        )
+        .await?;
         outbox::enqueue(&mut tx, &action, &[]).await?;
         let remaining: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.document_visible_links WHERE document_id = $1",
@@ -1607,6 +1832,17 @@ impl DocumentRepository for PgDocumentRepository {
         sqlx::query("SET LOCAL lock_timeout = '10s'")
             .execute(&mut *tx)
             .await?;
+        let company_id = document.company_id();
+        let invoice = document.doc_type() == DocType::NotaFiscal;
+        let before = if invoice {
+            competence::purchases_of_document(&mut tx, company_id, document.id()).await?
+        } else {
+            Vec::new()
+        };
+        let held = !before.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
+        if let Some(key) = satellite.and_then(Satellite::access_key) {
+            lock_access_key(&mut tx, company_id, key.as_str()).await?;
+        }
         let Some(current) =
             locked_document(&mut tx, document.company_id(), document.id(), false).await?
         else {
@@ -1618,9 +1854,25 @@ impl DocumentRepository for PgDocumentRepository {
         if current.version() != expected_version {
             return Ok(Saved::VersionChanged);
         }
-        if let Some(key) = satellite.and_then(Satellite::access_key) {
-            lock_access_key(&mut tx, document.company_id(), key.as_str()).await?;
-        }
+        let purchases = if invoice {
+            competence::purchases_of_document(&mut tx, company_id, document.id()).await?
+        } else {
+            Vec::new()
+        };
+        let (covered, late): (Vec<Uuid>, Vec<Uuid>) = if held {
+            (purchases, Vec::new())
+        } else {
+            (Vec::new(), purchases)
+        };
+        let step = Step::lock(
+            &mut tx,
+            company_id,
+            held,
+            &covered,
+            &incoming_of(satellite, None),
+            &[],
+        )
+        .await?;
         sqlx::query(
             "UPDATE finance.documents
              SET description = $3, version = $4, updated_at = $5, description_search = $6
@@ -1639,6 +1891,13 @@ impl DocumentRepository for PgDocumentRepository {
             Err(error) if key_taken(&error) => return Ok(Saved::KeyTaken),
             Err(error) => return Err(error.into()),
         }
+        step.finish(
+            &mut tx,
+            company_id,
+            &audit_of(std::slice::from_ref(&action), company_id),
+            &late,
+        )
+        .await?;
         outbox::enqueue(&mut tx, &action, &[]).await?;
         tx.commit().await?;
         Ok(Saved::Created)
@@ -1659,6 +1918,16 @@ impl DocumentRepository for PgDocumentRepository {
             .execute(&mut *tx)
             .await?;
         lock_version(&mut tx, version.id).await?;
+        let invoice = document.doc_type() == DocType::NotaFiscal;
+        let before = if invoice {
+            competence::purchases_of_document(&mut tx, company_id, document.id()).await?
+        } else {
+            Vec::new()
+        };
+        let held = !before.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
+        if let Some(key) = satellite.and_then(Satellite::access_key) {
+            lock_access_key(&mut tx, company_id, key.as_str()).await?;
+        }
         let Some(current) = locked_document(&mut tx, company_id, document.id(), false).await?
         else {
             return Ok(Saved::DocumentGone);
@@ -1666,6 +1935,25 @@ impl DocumentRepository for PgDocumentRepository {
         if current.is_purged() {
             return Ok(Saved::DocumentGone);
         }
+        let purchases = if invoice {
+            competence::purchases_of_document(&mut tx, company_id, document.id()).await?
+        } else {
+            Vec::new()
+        };
+        let (covered, late): (Vec<Uuid>, Vec<Uuid>) = if held {
+            (purchases, Vec::new())
+        } else {
+            (Vec::new(), purchases)
+        };
+        let step = Step::lock(
+            &mut tx,
+            company_id,
+            held,
+            &covered,
+            &incoming_of(satellite, Some(version)),
+            &[],
+        )
+        .await?;
         if let Some(idempotency) = idempotency
             && let Some(stored) = claim_idempotency(&mut tx, idempotency).await?
         {
@@ -1694,14 +1982,13 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(document.updated_at())
         .execute(&mut *tx)
         .await?;
-        if let Some(key) = satellite.and_then(Satellite::access_key) {
-            lock_access_key(&mut tx, company_id, key.as_str()).await?;
-        }
         match write_satellite(&mut tx, document, satellite).await {
             Ok(()) => {}
             Err(error) if key_taken(&error) => return Ok(Saved::KeyTaken),
             Err(error) => return Err(error.into()),
         }
+        step.finish(&mut tx, company_id, &audit_of(&actions, company_id), &late)
+            .await?;
         for action in &actions {
             outbox::enqueue(&mut tx, action, &[]).await?;
         }
@@ -1983,19 +2270,32 @@ impl DocumentRepository for PgDocumentRepository {
 
     async fn project_fiscal_note(&self, note: &FiscalNote) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        let held = competence::try_lock_shared(&mut tx, note.company_id).await?;
         if let Some(key) = &note.access_key {
             lock_access_key(&mut tx, note.company_id, key).await?;
         }
+        let before = sqlx::query_as::<_, ProjectionRow>(
+            "SELECT direction, status, operation, operation_id, title_id, issued_on
+             FROM finance.fiscal_notes WHERE invoice_id = $1 AND company_id = $2 FOR UPDATE",
+        )
+        .bind(note.invoice_id)
+        .bind(note.company_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let changed: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO finance.fiscal_notes
                (invoice_id, company_id, access_key, direction, status, operation, operation_id,
-                title_id, source_version, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+                title_id, source_version, updated_at, issued_on)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), $10)
              ON CONFLICT (invoice_id) DO UPDATE SET
                access_key = EXCLUDED.access_key, direction = EXCLUDED.direction,
                status = EXCLUDED.status, operation = EXCLUDED.operation,
                operation_id = EXCLUDED.operation_id, title_id = EXCLUDED.title_id,
-               source_version = EXCLUDED.source_version, updated_at = EXCLUDED.updated_at
+               source_version = EXCLUDED.source_version, updated_at = EXCLUDED.updated_at,
+               issued_on = COALESCE(EXCLUDED.issued_on, finance.fiscal_notes.issued_on)
              WHERE finance.fiscal_notes.source_version < EXCLUDED.source_version
                AND finance.fiscal_notes.company_id = EXCLUDED.company_id
              RETURNING invoice_id",
@@ -2009,6 +2309,7 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(note.operation_id)
         .bind(note.title_id)
         .bind(note.version)
+        .bind(note.issued_on)
         .fetch_optional(&mut *tx)
         .await?;
         if changed.is_some() && note.purged {
@@ -2036,6 +2337,75 @@ impl DocumentRepository for PgDocumentRepository {
             .bind(note.invoice_id)
             .execute(&mut *tx)
             .await?;
+        }
+        if changed.is_some() {
+            let after = ProjectionRow {
+                direction: note.direction.clone(),
+                status: if note.active { "active" } else { "inactive" }.to_string(),
+                operation: note.operation.clone(),
+                operation_id: note.operation_id,
+                title_id: note.title_id,
+                issued_on: note
+                    .issued_on
+                    .or(before.as_ref().and_then(|row| row.issued_on)),
+            };
+            if before.as_ref() != Some(&after) {
+                let mut titles = Vec::new();
+                let mut purchases = Vec::new();
+                for row in before.iter().chain(std::iter::once(&after)) {
+                    if row.direction != "received" {
+                        continue;
+                    }
+                    if row.operation.as_deref() == Some("purchase") {
+                        purchases.extend(row.operation_id);
+                    }
+                    titles.extend(row.title_id);
+                }
+                purchases.extend(
+                    competence::purchases_behind_titles(&mut tx, note.company_id, &titles).await?,
+                );
+                purchases.sort();
+                purchases.dedup();
+                if !purchases.is_empty() {
+                    let audit = CompetenceAudit {
+                        caller: Caller::system(note.request_id),
+                        company_id: note.company_id,
+                        assistant_connection_id: None,
+                        trigger: CompetenceTrigger::FiscalNote,
+                        run_id: None,
+                        forced: false,
+                        replay: note.replay,
+                        requested_by: None,
+                    };
+                    if held {
+                        let mode = if note.replay {
+                            PlanMode::Replay
+                        } else {
+                            PlanMode::Live
+                        };
+                        competence::Live::lock(
+                            &mut tx,
+                            note.company_id,
+                            &purchases,
+                            &competence::Incoming::default(),
+                            &[],
+                        )
+                        .await?
+                        .finish(&mut tx, &audit, mode, None, &[], today())
+                        .await?;
+                    } else {
+                        competence::enqueue_stale(
+                            &mut tx,
+                            &audit.caller,
+                            note.company_id,
+                            &purchases,
+                            "fiscal_note",
+                            note.replay,
+                        )
+                        .await?;
+                    }
+                }
+            }
         }
         tx.commit().await?;
         Ok(changed.is_some())

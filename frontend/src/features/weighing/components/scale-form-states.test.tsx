@@ -72,11 +72,15 @@ describe("ScaleCreatePage states", () => {
   });
 
   it("shows 'Cadastrando…' and keeps the form from being used twice while the request runs", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let calls = 0;
     server.use(
       http.post("/scales", async ({ response }) => {
         calls += 1;
-        await delay(300);
+        await hold;
         return response(201).json({ data: aScale({ id: "new-scale" }) });
       }),
     );
@@ -88,6 +92,7 @@ describe("ScaleCreatePage states", () => {
 
     expect(await screen.findByRole("button", { name: "Cadastrando…" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Nome" })).toBeDisabled();
+    release();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/balanca/balancas/new-scale"));
     expect(calls).toBe(1);
   });
@@ -316,10 +321,14 @@ describe("ScaleEditPage states", () => {
   });
 
   it("shows 'Salvando…' while the update runs", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     serveScales([aScale()]);
     server.use(
       http.patch("/scales/{id}", async ({ response }) => {
-        await delay(300);
+        await hold;
         return response(200).json({ data: aScale() });
       }),
     );
@@ -328,6 +337,7 @@ describe("ScaleEditPage states", () => {
     await userEvent.type(await screen.findByRole("textbox", { name: "Nome" }), " 2");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByRole("button", { name: "Salvando…" })).toBeDisabled();
+    release();
   });
 
   it("asks before discarding an edit", async () => {

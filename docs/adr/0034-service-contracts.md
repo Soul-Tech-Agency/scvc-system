@@ -685,7 +685,7 @@ Doc changes Delta 1 needs (the PO owns these files; cdad0afb aligned them with t
   - `search_service_tickets` takes `after` and `limit` and returns only `posted` tickets, replacing the 1 000-row cap;
   - both queries filter every joined table by `company_id`;
   - S1-W checks these rows, and the PO owns them.
-- **Spec AC-12:** `ticket_moisture_ambiguous` for two marks (#84 Q-2), for a moisture above 100 (#84 Q-7) and for a negative moisture (Delta 10, 2026-11-26), all decided. The DBA raised the value's missing upper bound. **Delta 10:** `finance/docs/service-contracts.md` (Moisture, the 422 list) adds the negative value, and its provisional text for `ticket_moisture_ambiguous` ("o valor passa de 100%") should cover it, e.g. "o valor está fora de 0 a 100%" (texts by `ux-ui-designer`, approved by the user).
+- **Spec AC-12:** `ticket_moisture_ambiguous` for two marks (#84 Q-2), for a moisture above 100 (#84 Q-7) and for a negative moisture (Delta 10, 2026-11-26), all decided. The DBA raised the value's missing upper bound. **Delta 10:** `finance/docs/service-contracts.md` (Moisture, the 422 list) adds the negative value, and its provisional text for `ticket_moisture_ambiguous` ("o valor passa de 100%") should cover it, e.g. "o valor está fora de 0 a 100%" (texts by `ux-ui-designer`, approved by the user). **Delta 13 (b):** the text "o valor está fora de 0 a 100%" was approved by the user on 2026-11-27 and is no longer provisional.
 - **AC-24 / authorization:** service permissions show ticket weights and moisture without `ticket:read`, same company (security I4).
 - **AC-28:** the read-only query's rules of D11 (security I3).
 - **Delta 3 (D13):**

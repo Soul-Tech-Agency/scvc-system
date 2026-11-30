@@ -86,7 +86,7 @@ pub struct ContractAttachmentData {
 }
 
 impl ContractAttachmentData {
-    fn new(
+    pub(super) fn new(
         attachment: &ContractAttachment,
         file_name: String,
         name_of: &impl Fn(Uuid) -> Option<String>,
@@ -109,7 +109,7 @@ impl ContractAttachmentData {
         }
     }
 
-    fn of_view(view: &AttachmentView) -> Self {
+    pub(super) fn of_view(view: &AttachmentView) -> Self {
         let names: &HashMap<Uuid, String> = &view.names;
         Self::new(&view.attachment, view.file_name.clone(), &|id| {
             names.get(&id).cloned()
@@ -134,6 +134,14 @@ impl ContractAttachmentData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ContractAttachmentBody {
     data: ContractAttachmentData,
+}
+
+impl ContractAttachmentBody {
+    pub(super) fn of_view(view: &AttachmentView) -> Self {
+        Self {
+            data: ContractAttachmentData::of_view(view),
+        }
+    }
 }
 
 #[derive(ToSchema)]

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
@@ -15,6 +16,7 @@ pub struct WithholdingTax {
     active: bool,
     payee_id: Uuid,
     due_day: i16,
+    due_day_adjustment: DueDayAdjustment,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -27,6 +29,7 @@ pub struct WithholdingTaxDraft<'a> {
     pub active: bool,
     pub payee_id: Uuid,
     pub due_day: i16,
+    pub due_day_adjustment: DueDayAdjustment,
 }
 
 pub struct WithholdingTaxRecord {
@@ -38,6 +41,7 @@ pub struct WithholdingTaxRecord {
     pub active: bool,
     pub payee_id: Uuid,
     pub due_day: i16,
+    pub due_day_adjustment: DueDayAdjustment,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
 }
@@ -63,6 +67,7 @@ impl WithholdingTax {
             active: draft.active,
             payee_id: draft.payee_id,
             due_day: check_due_day(draft.due_day)?,
+            due_day_adjustment: draft.due_day_adjustment,
             created_at: shared_kernel::now(),
             deleted_at: None,
         })
@@ -78,6 +83,7 @@ impl WithholdingTax {
             active: record.active,
             payee_id: record.payee_id,
             due_day: check_due_day(record.due_day)?,
+            due_day_adjustment: record.due_day_adjustment,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
         })
@@ -113,6 +119,10 @@ impl WithholdingTax {
 
     pub fn due_day(&self) -> i16 {
         self.due_day
+    }
+
+    pub fn due_day_adjustment(&self) -> DueDayAdjustment {
+        self.due_day_adjustment
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -170,6 +180,10 @@ impl WithholdingTax {
         Ok(())
     }
 
+    pub fn set_due_day_adjustment(&mut self, adjustment: DueDayAdjustment) {
+        self.due_day_adjustment = adjustment;
+    }
+
     pub fn remove(&mut self) {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(shared_kernel::now());
@@ -190,6 +204,7 @@ mod tests {
             active: true,
             payee_id: Uuid::now_v7(),
             due_day,
+            due_day_adjustment: DueDayAdjustment::default(),
         })
     }
 
@@ -219,6 +234,7 @@ mod tests {
                 active: true,
                 payee_id: Uuid::now_v7(),
                 due_day: 20,
+                due_day_adjustment: DueDayAdjustment::default(),
             })
         };
 

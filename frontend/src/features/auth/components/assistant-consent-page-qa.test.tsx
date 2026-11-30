@@ -1,6 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aUser, errorBody } from "@/test/factories";
@@ -60,10 +59,14 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
   });
 
   it("shows Permitindo… and disables the choices while the consent is sent", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     serveAuthorization();
     server.use(
       http.post("/auth/assistant/authorizations/{id}/consent", async ({ response }) => {
-        await delay(1_000);
+        await hold;
         return response(200).json({ data: { redirect_to: REDIRECT } });
       }),
     );
@@ -71,6 +74,7 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole("button", { name: "Permitir" }));
     expect(await screen.findByRole("button", { name: /Permitindo…/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    release();
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
   });
 
