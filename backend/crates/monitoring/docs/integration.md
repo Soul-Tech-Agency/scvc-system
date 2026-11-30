@@ -12,6 +12,21 @@ The module's one integration with the media server (`application/gateways/media_
 - Maps `cam/<id>`, `in/<id>`, and `in/<id>/<secret>` to the camera id and **never returns nor logs the secret**. The connection list's `query` (it holds `pass=` in the query form) is never deserialized; raw bodies are never logged, not even on a parse error.
 - A failure is `UseCaseError::Gateway`, logged with the operation and status only. Rotate, remove, and `CompanyRemoved` kick best effort: a failure is logged and left to the watcher; it never fails the request or the inbox message.
 
+## Gateway: `RecordingStore` (slice 2, ADR 0036 R5, R6)
+
+The recordings bucket (Contabo Object Storage, EU, a dedicated account), through the S3-compatible API only, path-style by default; timeouts and error logging as `MediaServer` (never a body, never a key).
+
+| Method | Does |
+|---|---|
+| `list(camera_id, from, to)` | the camera's objects (`cam/<id>/<start>_<duration_ms>.mp4.age`) covering the period, for the timeline, the playback token, retention and motion |
+| `delete(keys)` | `DeleteObjects` in batches of up to 1000 |
+| `list_camera_ids()` | the top-level `cam/` prefixes, for the orphan pass |
+| `usage_bytes()` | the sum of the listed sizes, against `MEDIA_STORAGE_QUOTA_GB` (AC-52) |
+
+- **Only list and delete**, plus the bucket-settings check: no get, no put in the API's code, whatever the key allows (R6).
+- **The daily job** (with the retention): deletes objects past their camera's `retention_days` (removed cameras included); the **orphan pass** deletes every object whose camera id is no longer in `monitoring.cameras` (the backstop of the purge race); the **bucket-settings check** alerts to `MEDIA_ALERT_URL` when versioning is enabled, an object-lock configuration exists, a listing shows versions, or a bucket policy differs from the one recorded at deploy (R3, R6).
+- Only while `MEDIA_RECORDINGS_ENABLED=true` (AC-61).
+
 ## Public queries
 
 | Query | Returns | Used by |
@@ -27,7 +42,7 @@ The module's one integration with the media server (`application/gateways/media_
 | Event | Source module | What it does |
 |---|---|---|
 | `CompanyRemoved` | `party` | `RemoveCompanyCamerasUseCase`: removes every active camera of the company (their credentials stop at once, AC-16), one `monitoring.company_removed` with the count; then, only while cameras are on, kicks each after the commit, best effort |
-| `CompanyPurged` | `party` | `PurgeCompanyUseCase`: deletes the company's stream events, then its cameras, in one transaction; one `monitoring.company_purged` with the counts; from slice 2 also its recordings on the media server (AC-17) |
+| `CompanyPurged` | `party` | `PurgeCompanyUseCase`: deletes the company's stream events, then its cameras, in one transaction; one `monitoring.company_purged` with the counts; from slice 2 also its recordings: for each camera, first its segments in the media server's buffer (Control API), then every object under its prefix in the recordings bucket (AC-17, ADR 0036 R5) |
 
 Both subscribers run whether or not cameras are on. `UserPurged`: nothing to do, the module keeps no user id (AC-18).
 
@@ -78,7 +93,7 @@ List and get carry no secret and no IP. `camera:watch` and the writes are in no 
 
 - Watching is a permission (`camera:watch`); every view start is a request record written before the token (Q3); live sessions end every 15 minutes (Q2); no sharing between companies (B3).
 - Stream events hold the site's IP for 90 days, never in the audit, never shown (Q5, Q-S1, Q-P1, Q-P12).
-- No audio anywhere (Q6). Recordings (slice 2): `retention_days`, encrypted disk, deleted with the company, not exported, not backed up.
+- No audio anywhere (Q6). Recordings (slice 2): `retention_days`, encrypted on the media server before upload to the recordings bucket in the EU (an international transfer: upload off until the user's OK, AC-61), deleted with the company, not exported, not backed up.
 - Signage and the employees' written notice are the company's, prompted by the field checklist (B6); no consent screen, pending the lawyer (`CLAUDE.md`, Pending).
 
 ## Concurrency

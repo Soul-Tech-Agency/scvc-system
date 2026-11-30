@@ -1,6 +1,6 @@
 # Live security cameras per company
 
-**Status:** ready for slice 1, decided (A1–A14 and B1–B15 answered on 2026-11-23; ADR questions Q1–Q9, Q-S1, G1–G3 and the publish secret's form on 2026-11-24; ADR 0033's Q-P1 to Q-P13 and the Q1 read-back on 2026-11-25; Q163, Q163-b, Q164 and Q164-a on 2026-11-30; [decisions](../../delivery/decisions.md)); ported 2026-11-24 from the archived lineage (`archive-main-2026-11-20`, old backlog #55) and adapted to this lineage. The cameras ADR ([0033](../../adr/0033-live-cameras-media.md)) approved 2026-11-25. The user's field test (A9, Q7) is a check before go-live; Q-D1 (slice 2) open · **Backlog:** #85 · **Modules:** new `monitoring`, `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, the media authorization route, jobs, new environment variables, assistant classification), `shared_kernel` (events), the infrastructure (a separate media server, linked to the API by Tailscale), CI (license gate) · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready for slice 1, decided (A1–A14 and B1–B15 answered on 2026-11-23; ADR questions Q1–Q9, Q-S1, G1–G3 and the publish secret's form on 2026-11-24; ADR 0033's Q-P1 to Q-P13 and the Q1 read-back on 2026-11-25; ADR 0036's Q-R1 to Q-R3 (recordings storage) on 2026-11-30; Q163, Q163-b, Q164 and Q164-a on 2026-11-30; [decisions](../../delivery/decisions.md)); ported 2026-11-24 from the archived lineage (`archive-main-2026-11-20`, old backlog #55) and adapted to this lineage. The cameras ADR ([0033](../../adr/0033-live-cameras-media.md)) approved 2026-11-25. The user's field test (A9, Q7) is a check before go-live; Q-D1 (slice 2) open · **Backlog:** #85 · **Modules:** new `monitoring`, `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, the media authorization route, jobs, new environment variables, assistant classification), `shared_kernel` (events), the infrastructure (a separate media server, linked to the API by Tailscale), CI (license gate) · **Company kinds:** `Farm`, `GrainMerchant`
 
 Source: the user's request of 2026-11-23 ("comprei câmeras para adicionar na fazenda e na cerealista"), version 3 (AI event detection is future work, not in this project: slices 1–3 only prepare the ground), written with names from another project; and the user's answers. The module's rules go into `backend/crates/monitoring/CLAUDE.md`, created with the module from [Decisions](#decisions) below and the ADR.
 
@@ -25,7 +25,7 @@ Field facts given by the user (non-negotiable):
 |---|---|
 | Owner of a farm or grain merchant | register the company's cameras, watch them live, see the recordings, know when one is offline |
 | A member granted camera permissions | watch live (`camera:watch`), see recordings (`camera_recording:read`) |
-| The user, as the platform's operator | set up each camera in the field with the URL the system gives; keep the media server's disk from filling |
+| The user, as the platform's operator | set up each camera in the field with the URL the system gives; keep the recordings storage and the media server's buffer from filling |
 
 ## Slices
 
@@ -34,7 +34,7 @@ Each slice starts only after the previous one is accepted by the user.
 | Slice | Delivers | Needs |
 |---|---|---|
 | 1 Live view | register a camera, its push URL shown once, rotate the key, the media authorization check, online/offline status, the viewer token and the live player; groundwork AC-44–AC-48; the CI license gate (AC-47), built in parallel as its own step (Q-P10) | the ADR (approved); the field test (A9, Q7) before go-live |
-| 2 Recording and playback | recordings in 10-minute segments kept `retention_days` per camera, segments without motion deleted after 24 h, the recordings disk encrypted, a day/hour timeline, playback (also by timestamp), the disk estimate and the disk check; groundwork AC-49–AC-50 | slice 1 |
+| 2 Recording and playback | recordings in 10-minute segments kept `retention_days` per camera, segments without motion deleted after 24 h, each segment encrypted on the media server and uploaded to the recordings storage (ADR 0036), upload off until the user's OK (AC-61), a day/hour timeline, playback (also by timestamp), the storage estimate and the usage checks; groundwork AC-49–AC-50 | slice 1 |
 | 3 Offline alerts | one alert per outage after N minutes, and on recovery, to the camera's responsible by WhatsApp | slice 1; `notification` (#3, built) |
 
 ## User stories
@@ -46,7 +46,7 @@ Each slice starts only after the previous one is accepted by the user.
 - **US-5** As a viewer, I want a clear message when the camera is offline, instead of an endless spinner.
 - **US-6** As an owner, I want each camera's recordings kept for a number of days and shown on a day/hour timeline, so that I can see what happened last night. (slice 2)
 - **US-7** As the responsible for a camera, I want to be told once when it has been offline for more than N minutes, and again when it is back, so that I fix the Wi-Fi or the power without being flooded on every Starlink drop. (slice 3)
-- **US-8** As the platform's operator, I want to be warned before the media server's disk fills with recordings, and when a new camera or a longer retention would fill it. (slice 2)
+- **US-8** As the platform's operator, I want to be warned before the recordings storage (or the media server's buffer) fills, and when a new camera or a longer retention would fill it. (slice 2)
 
 ## Acceptance criteria
 
@@ -84,7 +84,7 @@ Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts a
 ### Slice 1: lifecycle and LGPD
 
 - **AC-16** Given a camera is removed (soft), then its credential stops working at once and it leaves the grid; its recordings stay until their retention ends (B15). Given the company is removed, then all its cameras' credentials stop working (as `auth` revokes integration keys on `CompanyRemoved`).
-- **AC-17** Given `CompanyPurged`, then the module deletes the company's cameras, stream events, and recordings on the media server at once (B15). Recordings don't go into the company's data export; the export lists the cameras only (B14).
+- **AC-17** Given `CompanyPurged`, then the module deletes the company's cameras, stream events, and recordings at once (B15): in the recordings storage and in the media server's local buffer. A segment uploaded in the seconds after the purge is removed by the next daily cleanup (within 24 h, an encrypted file with no camera), and the playback cache, which can no longer be served, expires within 2 h (ADR 0036 R5). Recordings don't go into the company's data export; the export lists the cameras only (B14).
 - **AC-18** Given `UserPurged`, then nothing of that user stays in the module in plain form: the module keeps no user id; a rotation's change record carries the rotating user as its actor (not in `subject_ids`), and `audit` anonymizes the actor (ADR 0033 D10).
 - **AC-19** Stream events keep the camera's `remote_ip`, as personal data, deleted with the company (A13). The IP stays out of the audit records of those events (their change record holds the kind, the reason, and the codec, never the IP), so the event is the only place it lives (Q-P1). A daily job deletes stream events older than 90 days, keeping each camera's latest (Q5); the retained latest event of a camera has its IP erased once it is older than 90 days, the event itself kept (Q-S1).
 
@@ -102,15 +102,16 @@ Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts a
 
 ### Slice 2: recording and playback (US-6, US-8)
 
-- **AC-23** Given an Online camera, then the media server records it continuously, on its own disk, in 10-minute fMP4 segments (Q-P11); a segment in which a simple analysis on the media server finds no motion (ADR 0033 D12) is kept 24 hours after it was recorded, then deleted (Q7 option ii, Q-P5); and each segment older than the camera's `retention_days` is deleted: default 7, from 1 to 30, changed by an owner or `camera:update` (B7). Every camera records; there is no switch. Lowering the retention deletes the older segments at the next cleanup, after a confirmation that says so.
-- **AC-57** (Q-P9; LGPD: recordings are images of people, and the system may be sold to other companies) The recordings disk of the media server is encrypted at rest, with its key kept off that disk (the method: ADR 0033 D12), checked in the deploy checklist before slice 2 goes live. **Automatic unlock** (Q-P13, decided 2026-11-25): given the media server restarts, then at boot it fetches the disk passphrase from the system server over the private network (Tailscale) and unlocks the disk with nobody acting, so recording resumes at once (restarts usually happen at night, when recording matters most); the encryption still covers a leaked disk or snapshot. Security conditions (QA [Security] I5): the fetch is allowed only in a single-use window per boot; every fetch alerts the platform's operator; the passphrase is never in the API's environment variables. How these are met: ADR 0033.
-- **AC-58** (Q-P4) Recordings live only on the media server's disk and are not backed up: losing that disk loses the recent recordings. The camera's screen or docs never promise a backup.
-- **AC-24** The recordings list is derived from the media server's playback list for the camera and period; segments are never mirrored in the database.
-- **AC-25** Given a user with `camera_recording:read`, when they open a camera's "Gravações", then they see a day/hour timeline of the hours with recording, and play any hour with a playback viewer token, as in AC-10 and AC-12.
-- **AC-49** (groundwork, item 3) Playback accepts a camera and a timestamp and starts at that moment, so a future event can open the recording where it happened; a timestamp without recording (none made, or deleted for having no motion) answers that there is no recording at that time.
+- **AC-23** Given an Online camera, then the media server records it continuously in 10-minute fMP4 segments (Q-P11), encrypts each closed segment on the media server and uploads it to the recordings storage (Contabo Object Storage, EU, Q-R1; ADR 0036), once upload is allowed (AC-61); a segment in which a simple analysis on the media server finds no motion (judged before upload, ADR 0036 R2) is kept 24 hours after it was recorded, then deleted (Q7 option ii, Q-P5); and each segment older than the camera's `retention_days` is deleted: default 7, from 1 to 30, changed by an owner or `camera:update` (B7). Every camera records; there is no switch per camera. Lowering the retention deletes the older segments at the next cleanup, after a confirmation that says so. An unplanned restart of the media server can lose up to 10 minutes of recording per camera (plus any segment still waiting for upload); a planned restart waits for the uploads first (ADR 0036 R2).
+- **AC-57** (Q-P9, Q-R2; LGPD: recordings are images of people, and the system may be sold to other companies) Every recording is encrypted on the media server before upload, so the recordings storage only ever holds ciphertext; the key that opens them (the playback key) is kept off the media server's disk, the API and the storage provider (the method: ADR 0036 R3). The media server's local buffer (segments waiting for upload, the playback cache) is encrypted with a new random key at each boot. Given the media server restarts, then recording and upload resume by themselves, and playback stays unavailable ("Gravações temporariamente indisponíveis.", AC-25) until the platform's operator loads the playback key by hand (Q-R2), with an alert to the operator while it isn't loaded. Checked in the deploy checklist before slice 2 goes live.
+- **AC-58** (Q-P4, Q-R1) Recordings live only in the recordings bucket (Contabo Object Storage, EU, in a Contabo account used only for them) and are not backed up: losing the bucket or the playback key loses them. The camera's screen or docs never promise a backup.
+- **AC-61** (Q-R3; LGPD Art. 33) Storing recordings in the EU is an international transfer, so recording upload has two switches, both **off by default**: the media server's (`RECORDINGS_UPLOAD_ENABLED`: off, nothing is recorded nor uploaded) and the API's (`MEDIA_RECORDINGS_ENABLED`: off, no recordings routes, playback tokens, nor recordings jobs). Turning either on in production needs the user's explicit OK, given after the company lawyer approves the transfer, recorded in `docs/delivery/decisions.md` and stated in the task of whoever turns it on; no agent turns them on from a general "pode aplicar". Turning the media server's switch off stops the transfer at once; what is already stored stays until its retention or the company's purge (ADR 0036 R9).
+- **AC-24** The recordings list is derived from a listing of the camera's objects in the recordings storage for the period (each object's name carries its start and duration); segments are never mirrored in the database.
+- **AC-25** Given a user with `camera_recording:read`, when they open a camera's "Gravações", then they see a day/hour timeline of the hours with recording, and play any hour with a playback viewer token, as in AC-10 and AC-12. Given the playback key isn't loaded after a media server restart (AC-57), then the screen shows "Gravações temporariamente indisponíveis." (text by the designer).
+- **AC-49** (groundwork, item 3) Playback accepts a camera and a timestamp and starts at that moment, so a future event can open the recording where it happened; a timestamp without recording (none made, or deleted for having no motion) answers that there is no recording at that time; while the playback key isn't loaded, it answers "Gravações temporariamente indisponíveis." (AC-57).
 - **AC-50** (groundwork, item 5) The retention cleanup (AC-23) and the company's deletion (AC-17) work over a list of media artifact kinds (only recordings today), so another kind (snapshots) is added later without rewriting them.
-- **AC-51** (A7) The system estimates the media disk's use as the sum over active cameras of bitrate × retention (bitrate: 512 kbps unless the ADR keeps a measured or declared one per camera; the motion deletion is not counted, so the estimate errs high). Given registering a camera or raising a retention would take the estimate above ~80% of the media disk, then the platform's operator is warned (B12); see Q-D1.
-- **AC-52** (B12) Given the media disk's real use passes 80%, then the platform's operator is warned, outside the product: a message to a contact set in an environment variable, from a job; no company gets it.
+- **AC-51** (A7) The system estimates the recordings storage's use as the sum over active cameras of bitrate × retention (bitrate: 512 kbps unless the ADR keeps a measured or declared one per camera; the motion deletion is not counted, so the estimate errs high), against the capacity bought for the recordings bucket (ADR 0036 R8). Given registering a camera or raising a retention would take the estimate above ~80% of that capacity, then the platform's operator is warned (B12); see Q-D1.
+- **AC-52** (B12) Given the recordings bucket's real use passes 80% of the bought capacity, or the media server's buffer shows trouble (past 50% full, uploads stuck for 30 minutes, a segment dropped, a segment that failed to encrypt, the playback key not loaded), then the platform's operator is warned, outside the product: a message to a contact set in an environment variable, from a job; no company gets it (ADR 0036 R8).
 
 ### Slice 3: offline alerts (US-7)
 
@@ -133,7 +134,7 @@ For the operator in the field; shown on screen after registering a camera (AC-2)
 
 Plus the LGPD reminders (B6): "Coloque uma placa visível na área filmada: Ambiente monitorado por câmeras." and "Entregue aos funcionários um aviso por escrito sobre as câmeras." No consent screen in the system, pending the company lawyer's confirmation.
 
-## Disk sizing (slice 2)
+## Storage sizing (slice 2)
 
 Per camera: `bit/s × 86 400 × days ÷ 8` bytes, before the motion deletion (which only lowers it; the last 24 hours are always kept whole, Q-P5).
 
@@ -141,7 +142,7 @@ Per camera: `bit/s × 86 400 × days ÷ 8` bytes, before the motion deletion (wh
 |---|---|---|---|
 | 512 kbps | ~5.5 GB | ~39 GB | ~166 GB |
 
-The media server starts with 100 GB SSD, so ~80 GB usable at the 80% mark: about 2 cameras for 7 days of continuous recording, more as segments without motion are deleted. If the image is not good enough to identify, the retention days or the disk size are revisited, never the bitrate (Q7, first answer). Disk is the binding constraint; more storage comes later from the provider (A7). The estimate (AC-51) and the real-use check (AC-52) warn before it fills. Upload on the site is separate and metered: ~165 GB/month per camera at 512 kbps, 24/7, whether or not anyone watches.
+Recordings live in the recordings bucket (Contabo Object Storage, EU, Q-R1), bought in 250 GB steps (~€2.50–3 each, ~€10 per TB, list prices of 2026-11-30): at 80%, about 20 cameras per TB for 7 days of continuous recording, ~65 when 80% of the segments are deleted for having no motion, ~5 for 30 days (ADR 0036 R11). Capacity grows by buying more, with no downtime. The media server's 100 GB disk keeps only a 50 GB encrypted buffer (40 GB for segments waiting for upload, up to 10 GB of playback cache), which rides out an outage of the bucket for ~6.5 days with 1 camera, ~1.3 days with 5. If the image is not good enough to identify, the retention days or the capacity are revisited, never the bitrate (Q7, first answer). The estimate (AC-51) and the usage checks (AC-52) warn before it fills. Upload on the site is separate and metered: ~165 GB/month per camera at 512 kbps, 24/7, whether or not anyone watches; the same ~166 GB/month goes from the media server to the bucket (ADR 0036 R7).
 
 ## Decisions
 
@@ -157,7 +158,7 @@ Answered by the user on 2026-11-23, 2026-11-24, and 2026-11-25 ([decisions](../.
 | A4 | Pipeline: `product-owner`, Software Architect (ADR, contracts, CI), Database Architect, `backend-dev`/`backend-qa`, `ux-ui-designer`, `frontend-dev`/`frontend-qa`, `security-qa`; the user approves between stages |
 | A5 | Append-only by the module's rules (no update usecase on stream events, except Q-S1's IP erasure), no `REVOKE`, so `CompanyPurged` deletes them; UUID v7 as everywhere |
 | A6 | No location entity: an optional free-text `location` on the camera |
-| A7 | A separate media server (Docker Compose + its own Caddy); the API stays on EasyPanel. Server: Cloud VPS 4 (4 vCPU, 8 GB RAM, 100 GB SSD, 200 Mbit/s, unlimited traffic fair use), São Paulo if available, Ubuntu 24.04 LTS; more storage later. Private link API ↔ media server: Tailscale, never the open internet. Video goes to the browser from the media server, with a short-lived signed viewer token from the API; the media server validates every read and playback with the API over the private link. The publish secret is never visible to the browser. Recordings on the media server's disk. The system estimates disk use and warns the admin when a new camera or a retention change would pass ~80% |
+| A7 | A separate media server (Docker Compose + its own Caddy); the API stays on EasyPanel. Server: Cloud VPS 4 (4 vCPU, 8 GB RAM, 100 GB SSD, 200 Mbit/s, unlimited traffic fair use), São Paulo if available, Ubuntu 24.04 LTS; more storage later. Private link API ↔ media server: Tailscale, never the open internet. Video goes to the browser from the media server, with a short-lived signed viewer token from the API; the media server validates every read and playback with the API over the private link. The publish secret is never visible to the browser. Recordings on the media server's disk (replaced by Q-R1: the recordings storage). The system estimates disk use and warns the admin when a new camera or a retention change would pass ~80% |
 | A8 | Alerts through `notification` by WhatsApp; "in-app" is the grid's status badge; a notification center is another feature |
 | A9 | Credential placement (RTMP path or query string): the ADR, after the user's test on the camera; the query form is the default whenever the camera accepts it |
 | A10 | Short-lived signed tokens or URLs for HLS playlists and segments, so segment fetches don't reach the API's request audit; the viewing-session start is audited through the API; no route is left out of the audit |
@@ -214,19 +215,29 @@ The questions are in [0033, Questions for the user](../../adr/0033-live-cameras-
 | Q-P1 | The camera's IP stays out of the audit records of the stream events; it lives only on the event, 90 days (AC-19) |
 | Q-P2 | No codec field: the H.264 fallback is set in the camera's own panel; the system accepts H.264, plus H.265 when enabled, and shows which arrives (AC-5, B1) |
 | Q-P3 | The assistant may list and read cameras, with the member's `camera:read`; everything else closed (AC-55) |
-| Q-P4 | Recordings only on the media server's disk, no backup (AC-58) |
+| Q-P4 | Recordings not backed up (AC-58); where they live changed with Q-R1: the recordings bucket, no longer the media server's disk |
 | Q-P5 | **Changed:** segments without motion are kept 24 h before deletion (AC-23); motion from a simple analysis on the media server (ADR 0033 D12) |
 | Q-P6 | The license gate runs on every push to `build/first-round`, and to `main` once it is the default branch; MPL and LGPL warn only (AC-47) |
 | Q-P7 | The media server's Control API stays outside the API's authorization, protected by the private network, with the deploy checks (AC-4) |
 | Q-P8 | AC-6 reads "no log outside the media server" |
-| Q-P9 | **Changed:** the recordings disk is encrypted (LGPD for the employees filmed; the system may be sold to other companies) (AC-57) |
+| Q-P9 | **Changed:** recordings encrypted at rest (LGPD for the employees filmed; the system may be sold to other companies) (AC-57); since Q-R1, encrypted on the media server before upload (ADR 0036 R3) |
 | Q-P10 | The license gate is built in slice 1, in parallel (AC-47, AC-54) |
 | Q-P11 | 10-minute segments (AC-23) |
 | Q-P12 | The owner doesn't see the camera's IP; the phrase is removed from the ADR (AC-56) |
 | Q1 | Confirmed: the URL with the publish secret is shown only at registration and on key rotation (AC-1, AC-3, AC-6) |
-| Q-P13 | **Changed:** automatic unlock of the recordings disk: the media server fetches the passphrase from the system server over the private network at boot; manual unlock would leave hours without recording after a night restart. Conditions: single-use fetch window, an alert on every fetch, the passphrase never in the API's environment (AC-57) |
+| Q-P13 | **Replaced by Q-R2.** (Was: automatic unlock of the recordings disk at boot.) With the recordings in the bucket, a restart no longer stops recording; only playback waits for the key (AC-57) |
 
-### E. Permissions (2026-11-30)
+### E. ADR 0036's questions: recordings storage (2026-11-30, night)
+
+The questions are in [0036, Answered 2026-11-30 (night)](../../adr/0036-camera-recordings-storage.md). ADR 0036 replaces ADR 0033 D12.
+
+| # | Decision |
+|---|---|
+| Q-R1 | Recordings in Contabo Object Storage, EU region, one bucket in a Contabo account used only for recordings (AC-23, AC-58) |
+| Q-R2 | The playback key is loaded by hand by the platform's operator after a media server restart; recording and upload go on meanwhile (AC-57) |
+| Q-R3 | Recordings may be stored outside Brazil (the application stays in Brazil), each encrypted on the media server before upload; upload stays off in production until the user confirms the lawyer's OK on the international transfer (AC-61) |
+
+### F. Permissions (2026-11-30)
 
 | # | Decision |
 |---|---|
@@ -237,8 +248,9 @@ The questions are in [0033, Questions for the user](../../adr/0033-live-cameras-
 
 ### Still open
 
-- **Q-D1 The disk estimate's warning (AC-51).** The user said the system "warns the admin" when a new camera or a retention change would pass ~80%. Read here as the platform's operator (B12), with the camera still saved. Also show the person registering or changing it a notice ("O disco de gravações está quase cheio; avise o suporte.")? Recommendation: yes, a notice, never blocking. Needed before slice 2.
+- **Q-D1 The disk estimate's warning (AC-51).** The user said the system "warns the admin" when a new camera or a retention change would pass ~80%. Read here as the platform's operator (B12), with the camera still saved. Also show the person registering or changing it a notice ("O espaço de gravações está quase cheio; avise o suporte.")? Recommendation: yes, a notice, never blocking. Needed before slice 2.
 - **A9 / Q7** wait for the user's field test (a check before go-live).
+- **The lawyer's OK on the international transfer (AC-61, Q-R3).** Recording upload stays off in production until the user confirms it.
 - **Q164-b How the screen knows the video server isn't configured yet (AC-60).** `GET /permissions` answers codes only, and nothing tells the frontend whether the video server is configured. For the Software Architect when the camera code starts.
 - **Q163-a Granted and effective permissions (AC-59).** For the Software Architect when the camera code starts. The user's preference: the API returns both the granted and the effective permissions explicitly (in the member answers, `GET /members/{id}` and `membership` in `GET /company`), so the permissions screen shows "Ver câmeras" locked without deriving the rule again in the frontend.
 
@@ -254,10 +266,10 @@ Not in this project (request v3). The user intends to add automatic event detect
 
 ## Out of scope
 
-PTZ control, AI or object detection (future, see [Future: AI detection](#future-ai-detection); only the groundwork AC-44 to AC-50 is in scope), face recognition or person identification, two-way audio, a mobile app, transcoding, scaling over several media servers, playing or recording audio, alerts by e-mail or any channel other than WhatsApp, a notification center in the app, sharing a camera with another company, a view-session table, mirroring recordings in the database, recordings in the data export, a backup of the recordings (Q-P4), a per-camera codec setting (Q-P2), showing a camera's connection IP (Q-P12), a manual unlock of the recordings disk after a restart (Q-P13), GPS trackers (a future feature; `monitoring` leaves room for them).
+PTZ control, AI or object detection (future, see [Future: AI detection](#future-ai-detection); only the groundwork AC-44 to AC-50 is in scope), face recognition or person identification, two-way audio, a mobile app, transcoding, scaling over several media servers, playing or recording audio, alerts by e-mail or any channel other than WhatsApp, a notification center in the app, sharing a camera with another company, a view-session table, mirroring recordings in the database, recordings in the data export, a backup of the recordings (Q-P4), a per-camera codec setting (Q-P2), showing a camera's connection IP (Q-P12),  GPS trackers (a future feature; `monitoring` leaves room for them).
 
 ## Needs for other roles
 
-- **Software Architect (the cameras ADR, before any code):** MediaMTX 1.21.4-ffmpeg (Q9); credential placement after the A9 test, the query form by default; the codec outcome of the field test (Q7; the fallback in the camera's panel, Q-P2); how motion is known for the segment deletion and the 24-hour hold (Q7, Q-P5); the recordings disk's encryption and its automatic unlock at boot with the I5 conditions (Q-P9, Q-P13); audio discarded on ingest (Q6); the viewer token (format, 15-minute live session, how the media server checks it, HLS segments); the Tailscale sidecar and the authorization route (A11, Q4, Q8); stream events from hooks vs polling, their 90-day job and the IP erasure (Q5, Q-S1); retention per camera over media artifact kinds; the disk estimate's bitrate (AC-51) and the operator alert job (AC-52); the media server's Compose and Caddy; the license gate (A14, G1–G3, Q-P6, Q-P10); the assistant classification (Q-P3); the route contracts; AC-44 to AC-50; the section "Future: detection".
+- **Software Architect (the cameras ADR, before any code):** MediaMTX 1.21.4-ffmpeg (Q9); credential placement after the A9 test, the query form by default; the codec outcome of the field test (Q7; the fallback in the camera's panel, Q-P2); how motion is known for the segment deletion and the 24-hour hold (Q7, Q-P5); the recordings' encryption, storage and playback key (Q-P9, Q-R1 to Q-R3, ADR 0036); audio discarded on ingest (Q6); the viewer token (format, 15-minute live session, how the media server checks it, HLS segments); the Tailscale sidecar and the authorization route (A11, Q4, Q8); stream events from hooks vs polling, their 90-day job and the IP erasure (Q5, Q-S1); retention per camera over media artifact kinds; the disk estimate's bitrate (AC-51) and the operator alert job (AC-52); the media server's Compose and Caddy; the license gate (A14, G1–G3, Q-P6, Q-P10); the assistant classification (Q-P3); the route contracts; AC-44 to AC-50; the section "Future: detection".
 - **Database Architect:** the `monitoring` schema, append-only stream events without `REVOKE` (A5).
 - **ux-ui-designer:** `/cameras` grid, camera detail (Ao vivo, Gravações, Configuração), the registration form with the URL shown once and the checklist with the LGPD reminders, the codec message (no codec setting, Q-P2), the player's states, the retention and alert settings, the disk notice (Q-D1). The farm's menu (#58) shows "Câmeras" too.

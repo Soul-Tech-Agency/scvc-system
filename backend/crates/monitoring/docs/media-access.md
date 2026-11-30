@@ -1,6 +1,6 @@
 # monitoring: media access
 
-Who may publish to and read from the media server, the viewer token, codecs, and audio (AC-4 to AC-6, AC-9 to AC-15, AC-45, AC-53; A7, A10, A11, Q1 to Q4, Q6, Q7, Q-P2, Q-P7; ADR D3 to D5, D7).
+Who may publish to and read from the media server, the viewer token, codecs, and audio; recordings' playback per ADR 0036 R4 (AC-4 to AC-6, AC-9 to AC-15, AC-45, AC-53; A7, A10, A11, Q1 to Q4, Q6, Q7, Q-P2, Q-P7; ADR D3 to D5, D7).
 
 ## The rule
 
@@ -26,7 +26,7 @@ Who may publish to and read from the media server, the viewer token, codecs, and
 | `camera` | the secret in `pass` of the query (query form) or as the path suffix (path form) | slice 1 |
 | `remuxer` | `user: remux`, `password: MEDIA_REMUX_SECRET`, `protocol: rtsp`, `ip` loopback (`127.0.0.1`, `::1`) | slice 1 |
 | `viewer` | the viewer token in `token` (Bearer from the WHEP client and hls.js) or `vt` in `query` (Safari's native HLS) | slice 1 `read`; slice 2 `playback` |
-| `api_service` | `user: scvc-api`, `password: MEDIA_API_SECRET`, `ip` in `MEDIA_API_NETWORKS` | slice 2 (playback list) |
+| `player` | `user: player`, `password: MEDIA_PLAYER_SECRET`; the browser's `ip` from Caddy's `X-Forwarded-For`; `token` = the `vt` of `/playback/get` | slice 2, `playback` only (ADR 0036 R4) |
 | `internal_service` | `user: detector`, `password: MEDIA_INTERNAL_READER_TOKEN`, `ip` in `MEDIA_INTERNAL_NETWORKS` (host addresses only) | slice 1, **disabled by default** (AC-45; groundwork for future detection) |
 
 ## Decision table
@@ -48,8 +48,8 @@ Rows checked in order. "Camera ok" = exists and isn't removed. "Codec cooldown" 
 | 11 | read | rtsp, rtmp | `cam/<id>` | `internal_service` disabled, wrong token, `ip` outside, anyone else | 403 (401 with no credential) | none |
 | 12 | read | rtsp | `in/<id>…` | `remuxer`, camera ok | allow (401 with no credential) | none |
 | 12a | read | any | `in/…` | anyone else | 403 | none |
-| 13 | playback | | `cam/<id>` | slice 1: playback disabled | 403 | none |
-| 14 | playback | | `cam/<id>` | slice 2: `viewer` with `act = playback`, or `api_service` | allow | none |
+| 13 | playback | | `cam/<id>` | from MediaMTX's own user (its playback server stays off, ADR 0036 R2), and every playback in slice 1 | 403 | none |
+| 14 | playback | | `cam/<id>` | slice 2: from the `player` user, its password matches, with a `viewer` token `act = playback` checked as row 8; any other action from `player` is 403 | allow, `expireAt` = token `exp` + 1 h | none |
 | 15 | api | | | excluded in MediaMTX (Q-P7); if it arrives | 403 | none |
 | 16 | metrics, pprof, anything else | | | | 403 | none |
 

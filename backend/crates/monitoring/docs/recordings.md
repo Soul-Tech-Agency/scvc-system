@@ -1,6 +1,6 @@
 # monitoring: recordings (slice 2, decided, not built)
 
-Designed in **ADR 0036** (2026-11-30; it supersedes ADR 0033 D12; Q-R1..Q-R3 answered by the user 2026-11-30): recordings live in **Contabo Object Storage, EU region, in a dedicated account and bucket**, not on the media server. **Nothing here is built in slice 1** except `retention_days` on the camera. Slice 2 starts only after slice 1 is accepted, with Q-D1 answered (`CLAUDE.md`, Pending). Spec: AC-23 to AC-25, AC-49 to AC-52, AC-57, AC-58 (the PO is updating their wording to the new storage).
+Designed in **ADR 0036** (2026-11-30; it supersedes ADR 0033 D12; Q-R1..Q-R3 answered by the user 2026-11-30): recordings live in **Contabo Object Storage, EU region, in a dedicated account and bucket**, not on the media server. **Nothing here is built in slice 1** except `retention_days` on the camera. Slice 2 starts only after slice 1 is accepted, with Q-D1 answered (`CLAUDE.md`, Pending). Spec: AC-23 to AC-25, AC-49 to AC-52, AC-57, AC-58 and AC-61 (the upload switches).
 
 ## Rules
 
