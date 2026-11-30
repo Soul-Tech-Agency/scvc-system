@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { WITHHELD_TAX_HINTS, generatedTitleHint, titleOriginLabel } from "./labels";
 import {
-  monthTitleText,
+  competenceText,
+  monthsRedoneText,
+  pendingCompetenceHint,
+  pendingCompetenceText,
   monthWithholdingsPath,
   ratesReachWhole,
   sameTaxes,
@@ -57,8 +60,17 @@ describe("withholdings lib", () => {
     expect(sameTaxes([], [{ tax_id: "a" }])).toBe(false);
   });
 
-  it("names the month's conta and links the month's withholdings", () => {
-    expect(monthTitleText("2026-03-10")).toBe("Conta de 03/2026");
+  it("names the competence, its pending move, and the months a due date change redid", () => {
+    expect(competenceText("2026-11-01")).toBe("Competência 11/2026");
+    expect(pendingCompetenceText("2026-12-01")).toBe("Passa para 12/2026");
+    expect(pendingCompetenceHint("2026-12-01")).toBe(
+      "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
+    );
+    expect(monthsRedoneText(2, 1)).toBe("2 meses refeitos, 1 mantido");
+    expect(monthsRedoneText(1, 0)).toBe("1 mês refeito, 0 mantidos");
+  });
+
+  it("links the month's withholdings", () => {
     expect(monthWithholdingsPath("2026-02-10")).toBe(
       "/financeiro/impostos-retidos?periodo=personalizado&de=2026-02-01&ate=2026-02-28",
     );

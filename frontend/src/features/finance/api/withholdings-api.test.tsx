@@ -14,6 +14,7 @@ import {
   aTotal,
   aWithheldAmount,
   aWithholdingTax,
+  anUpdate,
   producerWithholdings,
   serveProducerWithholdings,
   servePurchaseWithholdings,
@@ -103,7 +104,7 @@ describe("withholding writes", () => {
       }),
       http.patch("/withholding-taxes/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: aWithholdingTax({ active: false }) });
+        return response(200).json(anUpdate(aWithholdingTax({ active: false })));
       }),
       http.delete("/withholding-taxes/{id}", ({ response }) => response(200).json({ data: aWithholdingTax() })),
     );
@@ -129,6 +130,24 @@ describe("withholding writes", () => {
     expect(invalidatedKeys(invalidate)).toEqual(
       expect.arrayContaining([withholdingTaxKeys.lists(), producerWithholdingKeys.all, purchaseWithholdingKeys.all]),
     );
+  });
+
+  it("answers the months a due date change redid and kept, caching the tax", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("/withholding-taxes/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json(
+          anUpdate(aWithholdingTax({ due_day_adjustment: "none" }), { months_recalculated: 3, months_kept: 2 }),
+        );
+      }),
+    );
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useUpdateWithholdingTax(), { wrapper: wrapperWith(client) });
+    const answer = await result.current.mutateAsync({ id: FUNRURAL_ID, body: { due_day_adjustment: "none" } });
+    expect(bodies).toEqual([{ due_day_adjustment: "none" }]);
+    expect(answer.meta).toEqual({ months_recalculated: 3, months_kept: 2 });
+    expect(client.getQueryData(withholdingTaxKeys.detail(FUNRURAL_ID))).toMatchObject({ due_day_adjustment: "none" });
   });
 
   it("saves a producer's settings into the cache the purchase form reads", async () => {
