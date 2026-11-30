@@ -145,6 +145,8 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
   const [dialog, setDialog] = useState<"reverse" | "reopen" | null>(null);
   const reverseButton = useRef<HTMLButtonElement>(null);
   const reversed = useRef(false);
+  const reopenButton = useRef<HTMLButtonElement>(null);
+  const reopened = useRef(false);
   const confirmed = statement.status === "confirmed";
   const settled = hasSettlements(statement);
   const contractOpen = contract?.status === "open";
@@ -242,7 +244,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
                   </Button>
                 ) : null}
                 {contractClosed && canUpdate ? (
-                  <Button type="button" variant="outline" onClick={() => setDialog("reopen")}>
+                  <Button ref={reopenButton} type="button" variant="outline" onClick={() => setDialog("reopen")}>
                     {STATEMENT_TEXTS.reopen}
                   </Button>
                 ) : null}
@@ -320,12 +322,16 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
         target={contract}
         open={contract !== null && dialog === "reopen"}
         onOpenChange={(next) => setDialog(next ? "reopen" : null)}
-        onDone={() => undefined}
+        onDone={() => {
+          reopened.current = true;
+        }}
         onGone={refresh}
         onRefresh={refresh}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          focusPageHeading();
+          const trigger = reopenButton.current;
+          if (!reopened.current && trigger?.isConnected) trigger.focus();
+          else focusPageHeading();
         }}
       />
     </div>
