@@ -29,6 +29,7 @@ import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
+import { ContractsTabs } from "./contracts-tabs";
 import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
 import {
   CONTRACT_HAS_DELIVERIES,
@@ -723,6 +724,7 @@ function ContractsList() {
         description={CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
+      <ContractsTabs />
       <div className="mb-4">
         {filterArea}
         {filters.parceiro && partnerChipName ? (
@@ -830,7 +832,20 @@ function ContractsList() {
   );
 }
 
+function ServiceContractsRedirect() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(SERVICE_CONTRACTS_PATH);
+  }, [router]);
+  return <LoadingState />;
+}
+
 export function ContractsPage() {
   const canRead = useCan("contract:read");
-  return canRead ? <ContractsList /> : <ForbiddenState />;
+  const canReadServices = useCan("service_contract:read");
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
+  if (canRead) return <ContractsList />;
+  return canReadServices && isGrainMerchant ? <ServiceContractsRedirect /> : <ForbiddenState />;
 }
+
+const SERVICE_CONTRACTS_PATH = "/comercial/contratos/servico";

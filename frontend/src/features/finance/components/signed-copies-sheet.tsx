@@ -23,6 +23,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 
 import { refreshAfterAttachmentChange } from "../api/contract-attachments";
 import type { Contract } from "../api/contracts";
+import type { SignedCopiesSource } from "../lib/signed-copies-source";
 import {
   SIGNED_COPIES_LIMIT,
   isBusy,
@@ -131,11 +132,13 @@ function QueueRow({
 
 export function SignedCopiesSheet({
   contract,
+  source,
   existing,
   open,
   onOpenChange,
 }: {
-  contract: Contract;
+  contract: Pick<Contract, "id">;
+  source?: SignedCopiesSource;
   existing: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -146,6 +149,7 @@ export function SignedCopiesSheet({
   const [sentOnce, setSentOnce] = useState(false);
   const queue = useSignedCopiesQueue({
     contractId: contract.id,
+    sendFile: source?.send,
     onSent: () => {
       anySent.current = true;
       setSentOnce(true);
@@ -167,7 +171,7 @@ export function SignedCopiesSheet({
     if (anySent.current) {
       anySent.current = false;
       setSentOnce(false);
-      void refreshAfterAttachmentChange(queryClient, contract.id);
+      void (source ? source.refresh(queryClient) : refreshAfterAttachmentChange(queryClient, contract.id));
       if (count > 0) notify.success(count === 1 ? SIGNED_COPIES_SHEET_TEXTS.oneSent : SIGNED_COPIES_SHEET_TEXTS.manySent);
     }
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, ExternalLink, FileSignature, FileText, FileX2, ImageOff, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
@@ -17,8 +17,8 @@ import { formatDate, formatDateTime } from "@/lib/formatters";
 import { formatFileSize, saveBlob } from "@/lib/files";
 import { notify } from "@/lib/notify";
 
-import { fetchAttachmentFile, refreshAfterAttachmentChange, useRemoveContractAttachment } from "../api/contract-attachments";
-import { attachmentsOf, type AttachmentPerson, type ContractAttachment } from "../api/contract-attachments-contract";
+import type { AttachmentPerson, ContractAttachment } from "../api/contract-attachments-contract";
+import { contractSignedCopies, type SignedCopiesSource } from "../lib/signed-copies-source";
 import type { Contract } from "../api/contracts";
 import { SIGNED_COPIES_LIMIT } from "../lib/signed-copies-queue";
 import { SIGNED_COPIES_ANCHOR } from "./signed-badge";
@@ -76,7 +76,15 @@ function personName(person: AttachmentPerson): string {
   return person.name ?? `Usuário ${SIGNED_COPIES_TEXTS.noMember}`;
 }
 
-function Tile({ contractId, attachment }: { contractId: string; attachment: ContractAttachment }) {
+function Tile({
+  contractId,
+  attachment,
+  fetchFile,
+}: {
+  contractId: string;
+  attachment: ContractAttachment;
+  fetchFile: SignedCopiesSource["fetchFile"];
+}) {
   const holder = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === "undefined");
   useEffect(() => {
@@ -90,7 +98,7 @@ function Tile({ contractId, attachment }: { contractId: string; attachment: Cont
   }, [visible]);
   const preview = useQuery({
     queryKey: ["contract-attachment-preview", getActiveCompanyId(), contractId, attachment.id],
-    queryFn: ({ signal }) => fetchAttachmentFile(contractId, attachment.id, { preview: true, signal }),
+    queryFn: ({ signal }) => fetchFile(attachment.id, { preview: true, signal }),
     enabled: attachment.kind === "photo" && visible,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
@@ -138,13 +146,14 @@ export function SignedCopiesSection({
   contract,
   headingRef,
 }: {
-  contract: Contract;
+  contract: Contract | SignedCopiesSource;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
+  const source = "fetchFile" in contract ? contract : contractSignedCopies(contract);
   const isOwner = useIsOwner();
-  const canUpdate = useCan("contract:update") || isOwner;
+  const canUpdate = useCan(source.updatePermission) || isOwner;
   const queryClient = useQueryClient();
-  const attachments = attachmentsOf(contract);
+  const attachments = source.attachments;
   const active = attachments.filter((each) => each.removed_at === null);
   const photos = active.filter((each) => each.kind === "photo");
   const [adding, setAdding] = useState(false);
@@ -154,16 +163,19 @@ export function SignedCopiesSection({
   const [announcement, setAnnouncement] = useState("");
   const opener = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const remove = useRemoveContractAttachment(contract.id);
+  const remove = useMutation({
+    mutationFn: (attachmentId: string) => source.remove(attachmentId),
+    onSuccess: () => source.refresh(queryClient),
+  });
   const full = active.length >= SIGNED_COPIES_LIMIT;
-  const numberText = contract.number ?? contract.id.slice(0, 8);
+  const numberText = source.number ?? source.id.slice(0, 8);
 
   const viewerItems: MediaViewerItem[] = photos.map((photo, position) => ({
     id: photo.id,
     alt: `Via assinada ${position + 1} do contrato ${numberText}`,
     caption: `${photo.file_name} · enviado em ${formatDateTime(photo.uploaded_at)}`,
-    load: async (signal) => (await fetchAttachmentFile(contract.id, photo.id, { signal })).blob,
-    loadPreview: async (signal) => (await fetchAttachmentFile(contract.id, photo.id, { preview: true, signal })).blob,
+    load: async (signal) => (await source.fetchFile(photo.id, { signal })).blob,
+    loadPreview: async (signal) => (await source.fetchFile(photo.id, { preview: true, signal })).blob,
   }));
 
   const open = async (attachment: ContractAttachment, trigger: HTMLElement | null) => {
@@ -180,7 +192,7 @@ export function SignedCopiesSection({
     }
     tab.opener = null;
     try {
-      const { blob } = await fetchAttachmentFile(contract.id, attachment.id);
+      const { blob } = await source.fetchFile(attachment.id);
       const url = URL.createObjectURL(new Blob([blob], { type: PDF_TYPE }));
       tab.location.href = url;
       revokeWhenClosed(tab, url);
@@ -193,7 +205,7 @@ export function SignedCopiesSection({
   const download = async (attachment: ContractAttachment) => {
     setDownloading(attachment.id);
     try {
-      const { blob, fileName } = await fetchAttachmentFile(contract.id, attachment.id);
+      const { blob, fileName } = await source.fetchFile(attachment.id);
       saveBlob(blob, fileName ?? attachment.file_name);
       setAnnouncement(SIGNED_COPIES_TEXTS.downloaded);
     } catch (error) {
@@ -233,7 +245,7 @@ export function SignedCopiesSection({
       await remove.mutateAsync(removing.id);
     } catch (error) {
       if (isApiError(error) && error.status === 404) {
-        await refreshAfterAttachmentChange(queryClient, contract.id);
+        await source.refresh(queryClient);
         return;
       }
       throw error;
@@ -269,7 +281,7 @@ export function SignedCopiesSection({
               <RemovedLine key={attachment.id} attachment={attachment} />
             ) : (
               <li key={attachment.id} className="flex items-center gap-3 px-4 py-3" aria-label={attachment.file_name}>
-                <Tile contractId={contract.id} attachment={attachment} />
+                <Tile contractId={source.id} attachment={attachment} fetchFile={source.fetchFile} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium" title={attachment.file_name}>
                     {attachment.file_name}
@@ -324,7 +336,7 @@ export function SignedCopiesSection({
           target.focus();
         }}
       />
-      <SignedCopiesSheet contract={contract} existing={active.length} open={adding} onOpenChange={setAdding} />
+      <SignedCopiesSheet contract={source} source={source} existing={active.length} open={adding} onOpenChange={setAdding} />
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(next) => {
