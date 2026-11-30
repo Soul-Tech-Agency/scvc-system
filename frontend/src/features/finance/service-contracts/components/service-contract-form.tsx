@@ -435,10 +435,6 @@ function useServiceSteps({
     form.setValue("number", next);
   }, [editing, nextNumber.data, form]);
 
-  useEffect(() => {
-    if (productQuery.data?.name) setProductName(productQuery.data.name);
-  }, [productQuery.data?.name]);
-
   const deliveryUntil = values.deliveryUntil ?? "";
   useEffect(() => {
     if (editing || !form.getValues("waives") || form.getValues("waivesUntilTouched")) return;
@@ -697,7 +693,7 @@ function useServiceSteps({
 
   const waives = values.waives ?? false;
   const waiverHelpId = "isenta-consequencia";
-  const productText = productName ?? (current ? current.product_name : null);
+  const productText = productName ?? productQuery.data?.name ?? (current ? current.product_name : null);
   const limit = isCalendarDate(deliveryUntil) ? waiverLimit(deliveryUntil) : undefined;
 
   const extrasStep = (

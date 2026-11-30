@@ -13,7 +13,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/
 import { useCan } from "@/lib/account/active-company-context";
 import { isInvalidNumber } from "@/lib/form-schemas";
 
-import type { ServicePricing, ServiceType } from "../api/types";
+import type { ServiceType } from "../api/types";
 import {
   DISCOUNT_CODES_PATH,
   PRICING_ADDONS,
@@ -176,8 +176,4 @@ export function ServiceLinesField({ form, announce }: { form: Form; announce: (t
       {message ? <FieldErrorMessage id="servicos-erro" message={message} /> : null}
     </div>
   );
-}
-
-export function pricingOf(value: string | null): ServicePricing | null {
-  return value && isPricing(value) ? value : null;
 }
