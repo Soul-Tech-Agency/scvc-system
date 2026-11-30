@@ -448,7 +448,7 @@ RTMP between the site and the media VPS is clear text: anyone on the path can re
 
 ## D12. Slice 2: recording, motion, playback, disk (designed now, built later)
 
-> **Superseded by [ADR 0036](0036-camera-recordings-storage.md)** (2026-11-30). Kept for the record; its unlock-window design applies again only if the user keeps the automatic unlock there (ADR 0036 Q-R2).
+> **Superseded by [ADR 0036](0036-camera-recordings-storage.md)** (2026-11-30). Kept for the record; its automatic unlock is dropped (ADR 0036 Q-R2, manual, decided 2026-11-30).
 
 - **Recordings stay on the media VPS disk (A7), not in RustFS.** The kernel's `FileStorage` bucket is copied daily to R2 by `backup-files`; 24/7 video would multiply that copy and its cost, and MediaMTX's playback server reads its own disk. Recordings are therefore **not backed up** (Q-P4 confirms). Future snapshots of detection, small and few, may use `FileStorage` under `monitoring/<company_id>/`.
 - **Record continuously, delete what has no motion (Q7, decided):** `record: yes` on `cam/` only, `recordFormat: fmp4`, **`recordSegmentDuration: 10m` (Q-P11, decided 2026-11-25)**, `recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f`, `recordDeleteAfter: 30d` as a safety net.
