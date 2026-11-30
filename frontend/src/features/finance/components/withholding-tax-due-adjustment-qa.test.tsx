@@ -101,6 +101,50 @@ describe("WithholdingTaxEditPage: sending only what changed", () => {
     ]);
   });
 
+  it("says no due date needed redoing when the answer counts no month recalculated", async () => {
+    await openEdit();
+    server.use(
+      http.patch("/withholding-taxes/{id}", ({ response }) =>
+        response(200).json(
+          anUpdate(aWithholdingTax(), { months_recalculated: 0, months_kept: 0 }),
+        ),
+      ),
+    );
+    const success = vi.spyOn(notify, "success");
+    await userEvent.click(screen.getByRole("radio", { name: KEEP }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Salvar e refazer" }),
+    );
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith(
+        "Alterações salvas. Nenhum vencimento precisou ser refeito.",
+      ),
+    );
+  });
+
+  it("uses the plural for the kept months after a due date change", async () => {
+    await openEdit();
+    server.use(
+      http.patch("/withholding-taxes/{id}", ({ response }) =>
+        response(200).json(
+          anUpdate(aWithholdingTax(), { months_recalculated: 1, months_kept: 2 }),
+        ),
+      ),
+    );
+    const success = vi.spyOn(notify, "success");
+    await userEvent.click(screen.getByRole("radio", { name: KEEP }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Salvar e refazer" }),
+    );
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith(
+        "Alterações salvas. Vencimentos refeitos em 1 mês. 2 meses pagos ou parcelados mantiveram a data.",
+      ),
+    );
+  });
+
   it("closes the confirmation with Escape, sends nothing, and keeps what was typed", async () => {
     await openEdit();
     const bodies = patch();
