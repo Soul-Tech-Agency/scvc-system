@@ -9,7 +9,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, setLocation } from "@/test/navigation";
 
 import type { Connection, ConnectionEvents } from "../player/connection";
-import { aCamera, aViewerToken, CAMERA_ID, MEDIA_URL, OTHER_CAMERA_ID, publishUrlsFor } from "../test/factories";
+import { aCamera, aViewerToken, CAMERA_ID, MEDIA_URL, OTHER_CAMERA_ID, publishUrlsFor, SECRET } from "../test/factories";
 import {
   errorJson,
   FORBIDDEN,
@@ -231,6 +231,25 @@ describe("QA: the tab Configuração", () => {
     await user.click(within(dialog).getByRole("button", { name: "Concluir" }));
     expect(success).toHaveBeenCalledWith("Nova chave gerada.");
     await waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it("keeps the new key's mutation out of the cache (gcTime 0) and never stores the secret", async () => {
+    serveCamera(aCamera());
+    serveRotate(aCamera());
+    const user = userEvent.setup();
+    const { queryClient, unmount } = renderCameras(<CameraPage id={CAMERA_ID} tab="config" />);
+    await user.click(await screen.findByRole("button", { name: "Gerar nova chave" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Gerar nova chave para Portaria?" });
+    await user.click(within(confirm).getByRole("button", { name: "Gerar nova chave" }));
+    await screen.findByRole("dialog", { name: "Nova chave gerada" });
+
+    const mutations = queryClient.getMutationCache().getAll();
+    expect(mutations.map((mutation) => mutation.options.gcTime)).toEqual([0]);
+    expect(JSON.stringify(mutations.map((mutation) => mutation.state.data))).not.toContain(SECRET);
+    expect(JSON.stringify(queryClient.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(SECRET);
+
+    unmount();
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()).toEqual([]));
   });
 
   it("keeps the removal open with the API's message and Atualizar on a conflict", async () => {
