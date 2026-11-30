@@ -154,3 +154,15 @@ export function serveFailure(method: "post" | "patch" | "delete", path: string, 
   );
   return result;
 }
+
+export function serveViewerToken(token: unknown, status = 200): Served {
+  const result = served();
+  server.use(
+    mswHttp.post(`${API_URL}/cameras/:id/viewer-tokens`, async ({ request }) => {
+      result.count += 1;
+      result.bodies.push(await request.json());
+      return HttpResponse.json(token as Record<string, unknown>, { status });
+    }),
+  );
+  return result;
+}
