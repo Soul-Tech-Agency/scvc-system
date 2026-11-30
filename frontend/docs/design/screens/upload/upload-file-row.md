@@ -47,7 +47,7 @@ Phone 360 px
 | `expiresAt` | the API's `expires_at`, shown only when `partsTotal > 1` and part 1 passed |
 | `retry` | `{ attempt, of }` for "Tentando de novo (1 de 3)…" |
 | `resumedFrom` | percent when the open answered 200 with parts, for T6 |
-| `message` | the text of Recusada, Não enviada or Envio interrompido |
+| `message` | the text of Recusado, Não enviado or Envio interrompido |
 | `onRetry`, `onRestart`, `onCancel`, `onRemove` | "Tentar de novo" (continue), "Enviar de novo" (from zero), "Cancelar envio", "Remover da lista" |
 
 The row never calls the API; the helper `uploadInParts` (ADR 0029 D8) and the host's queue do, and tell the row what to show. The row is presentational with its own live-text rules.
@@ -60,17 +60,17 @@ The row never calls the API; the helper `uploadInParts` (ADR 0029 D8) and the ho
 | `waiting` | `Clock` | "Aguardando" · "Aguardando os envios anteriores terminarem" | none | "Cancelar envio" only if an upload is already open; otherwise "Remover da lista" |
 | `checking` (open + part 1) | `Spinner` | "Conferindo o arquivo…" | none (**no percentage until part 1 passes**) | "Cancelar envio" |
 | `sending` | `Upload` | "Enviando… 60%" + MB line; when resumed, first the T6 line | yes | "Cancelar envio" |
-| `retrying` | `Spinner` | "Falhou. Tentando de novo (1 de 3)…" | frozen | "Cancelar envio" |
+| `retrying` | `Spinner` | "Tentando de novo (1 de 3)…" | frozen | "Cancelar envio" |
 | `offline` | `WifiOff` | "Sem internet. O envio continua quando a conexão voltar." | frozen | "Cancelar envio" |
 | `interrupted` | `TriangleAlert`, `warning` token | the T10 + T11 text (deadline inside the sentence), or T12 at 0% | frozen at the stored value | **"Tentar de novo"** (`default`), "Cancelar envio" (`outline`) |
 | `attaching` | `Spinner` | "Anexando…" | full | none |
-| `done` | `CheckCircle2`, `success` token | "Enviada" | none | none |
-| `failed` | `AlertCircle`, `text-destructive` | "Não enviada. {message}" | none | the table of errors: "Tentar de novo" or "Enviar de novo", and "Remover da lista" |
+| `done` | `CheckCircle2`, `success` token | "Enviado" | none | none |
+| `failed` | `AlertCircle`, `text-destructive` | "Não enviado. {message}" | none | the table of errors: "Tentar de novo" or "Enviar de novo", and "Remover da lista" |
 | `refused` | `AlertCircle`, `text-destructive` | the consumer's message | none | "Remover da lista" |
 | `canceling` | `Spinner` | "Cancelando…" | none | none |
 
 - **A block of buttons never mixes the two retries:** "Tentar de novo" appears when something stored can be continued (interrupted, 429 budget, 503 on the final call); "Enviar de novo" when it must start from zero (expired, corrupt, conflict). Only one of them is drawn.
-- **Done rows** leave the list when the host does (the sheet closes), or stay "Enviada" while others are still going; they have no controls.
+- **Done rows** leave the list when the host does (the sheet closes), or stay "Enviado" while others are still going; they have no controls.
 - **Disabled-with-reason:** "Tentar de novo" for too many opens is disabled for 60 s with the visible line "Aguarde um minuto.".
 
 ## Live text (what is announced)
