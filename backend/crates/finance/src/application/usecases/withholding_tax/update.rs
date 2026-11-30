@@ -117,6 +117,7 @@ impl UpdateWithholdingTaxUseCase {
             .subject_ids(subjects);
             let mut changes = Changes::audited(action);
             changes.withholding_taxes.push(Stored::Changed(tax.clone()));
+            changes.withholding_taxes_read.push(stored.clone());
             let setting_changed = tax.due_day() != stored.due_day()
                 || tax.due_day_adjustment() != stored.due_day_adjustment();
             if setting_changed {
@@ -157,13 +158,14 @@ impl UpdateWithholdingTaxUseCase {
             .monthly_withholdings
             .of_tax(company_id, tax.id())
             .await?;
-        changes.recalculated_tax = Some(RecalculatedTax {
-            company_id,
-            tax_id: tax.id(),
-            month_ids: months.iter().map(MonthlyWithholding::id).collect(),
-        });
         let mut recalculation = Recalculation::default();
         if months.is_empty() {
+            changes.recalculated_tax = Some(RecalculatedTax {
+                company_id,
+                tax_id: tax.id(),
+                month_ids: Vec::new(),
+                title_ids: Vec::new(),
+            });
             return Ok(recalculation);
         }
         let origins: Vec<TitleOrigin> = months
@@ -176,6 +178,12 @@ impl UpdateWithholdingTaxUseCase {
             .by_origins(company_id, &origins)
             .await?;
         let title_ids: Vec<Uuid> = titles.iter().map(Title::id).collect();
+        changes.recalculated_tax = Some(RecalculatedTax {
+            company_id,
+            tax_id: tax.id(),
+            month_ids: months.iter().map(MonthlyWithholding::id).collect(),
+            title_ids: title_ids.clone(),
+        });
         let ever_settled = self
             .repositories
             .monthly_withholdings
@@ -183,10 +191,14 @@ impl UpdateWithholdingTaxUseCase {
             .await?;
         for mut month in months {
             let origin = TitleOrigin::MonthlyWithholding(month.id());
+            let due_on = month.due_on_for(tax);
             let Some(title) = titles.iter().find(|title| title.origin() == origin) else {
+                if month.due_on() != due_on {
+                    month.set_due_on(due_on);
+                    changes.month_due_dates.push(month);
+                }
                 continue;
             };
-            let due_on = month.due_on_for(tax);
             if month.due_on() == due_on
                 && title
                     .installments()
@@ -1048,7 +1060,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_month_without_a_live_payable_is_left_alone() {
+        async fn a_month_without_a_live_payable_takes_the_new_due_date_and_counts_in_neither() {
             let kit = Kit::new();
             let tax = kit.withholding_tax("Funrural", 163, true);
             let removed = month(&kit, &tax, "2026-10-01", &[("2026-11-19", 48_900)]);
@@ -1074,8 +1086,8 @@ mod tests {
                 .iter()
                 .map(|month| (month.month(), month.due_on()))
                 .collect();
-            assert!(months.contains(&(date("2026-10-01"), date("2026-11-19"))));
-            assert!(months.contains(&(date("2026-09-01"), date("2026-10-19"))));
+            assert!(months.contains(&(date("2026-10-01"), date("2026-11-20"))));
+            assert!(months.contains(&(date("2026-09-01"), date("2026-10-20"))));
             assert!(
                 state
                     .actions

@@ -498,6 +498,7 @@ async fn a_month_created_while_a_tax_setting_changes_makes_the_change_a_conflict
         company_id: case.docs.company_id(),
         tax_id: case.funrural.id(),
         month_ids: Vec::new(),
+        title_ids: Vec::new(),
     });
 
     let result = case.docs.repositories.unit_of_work.commit(changes).await;
@@ -521,6 +522,19 @@ async fn a_month_created_while_a_tax_setting_changes_makes_the_change_a_conflict
 #[sqlx::test(migrations = false)]
 async fn a_month_created_from_a_stale_tax_read_takes_the_setting_committed_before_it(pool: PgPool) {
     let case = Case::new(&pool).await;
+    case.purchase("2026-10-10").await;
+    let earlier = case.month("2026-10-01").await.unwrap();
+    sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE id = $1")
+        .bind(earlier.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM finance.monthly_withholdings WHERE company_id = $1 AND tax_id = $2")
+        .bind(case.docs.company_id())
+        .bind(case.funrural.id())
+        .execute(&pool)
+        .await
+        .unwrap();
     let stale = MonthlyWithholding::new(&case.funrural, date("2026-10-01"));
     assert_eq!(stale.due_on(), date("2026-11-20"));
     sqlx::query(
@@ -557,6 +571,71 @@ async fn a_month_created_from_a_stale_tax_read_takes_the_setting_committed_befor
     );
 
     assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
+    assert_eq!(
+        case.installment_dates("2026-10-01").await,
+        [date("2026-11-19")]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_emptied_before_a_setting_change_gives_its_next_payable_the_new_due_date(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let moved = case.purchase("2026-10-10").await;
+    case.note(&moved, Some("2026-11-02"), 1, false).await;
+    assert!(case.month("2026-10-01").await.is_none());
+
+    let response = UpdateWithholdingTaxUseCase::new(
+        case.docs.repositories.clone(),
+        case.docs.kit.ports.clone(),
+    )
+    .handle(
+        &case.docs.owner(),
+        UpdateWithholdingTaxRequest {
+            id: case.funrural.id(),
+            due_day_adjustment: Some("previous_business_day".to_string()),
+            ..UpdateWithholdingTaxRequest::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((response.months_recalculated, response.months_kept), (1, 0));
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
+
+    case.purchase("2026-10-12").await;
+
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
+    assert_eq!(
+        case.installment_dates("2026-10-01").await,
+        [date("2026-11-19")]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payable_created_for_an_existing_month_takes_the_tax_rule_and_fixes_the_month(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let moved = case.purchase("2026-10-10").await;
+    case.note(&moved, Some("2026-11-02"), 1, false).await;
+    sqlx::query(
+        "UPDATE finance.monthly_withholdings SET due_on = '2026-11-13'
+         WHERE company_id = $1 AND tax_id = $2 AND month = '2026-10-01'",
+    )
+    .bind(case.docs.company_id())
+    .bind(case.funrural.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    case.purchase("2026-10-12").await;
+
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-20"));
+    assert_eq!(
+        case.installment_dates("2026-10-01").await,
+        [date("2026-11-20")]
+    );
 }
 
 async fn e5_rows(pool: &PgPool) -> Vec<(String, NaiveDate, NaiveDate)> {
@@ -864,6 +943,7 @@ async fn a_tax_update_waits_for_a_month_being_created_and_then_answers_conflict(
         company_id: case.docs.company_id(),
         tax_id: case.funrural.id(),
         month_ids: Vec::new(),
+        title_ids: Vec::new(),
     });
     let unit_of_work = case.docs.repositories.unit_of_work.clone();
     let update = tokio::spawn(async move { unit_of_work.commit(changes).await });
@@ -926,4 +1006,48 @@ async fn a_month_created_while_a_tax_update_is_open_waits_and_takes_the_committe
 
     assert!(creation.await.unwrap().unwrap());
     assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_update_from_a_copy_another_update_changed_meanwhile_is_a_conflict(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let read = case.funrural.clone();
+    let mut first = pool.begin().await.unwrap();
+    sqlx::query(
+        "UPDATE finance.withholding_taxes SET due_day = 15 WHERE id = $1 AND company_id = $2",
+    )
+    .bind(read.id())
+    .bind(case.docs.company_id())
+    .execute(&mut *first)
+    .await
+    .unwrap();
+    let mut changed = read.clone();
+    changed.rename("Funrural PF").unwrap();
+    let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+        &shared_kernel::Caller::system(None),
+        "finance.withholding_tax.update",
+        "withholding_tax",
+        changed.id(),
+    ));
+    changes.withholding_taxes.push(Stored::Changed(changed));
+    changes.withholding_taxes_read.push(read);
+    let unit_of_work = case.docs.repositories.unit_of_work.clone();
+    let second = tokio::spawn(async move { unit_of_work.commit(changes).await });
+
+    wait_until_a_commit_waits_on_a_lock(&pool).await;
+    first.commit().await.unwrap();
+
+    assert!(matches!(
+        second.await.unwrap(),
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    let stored = case
+        .docs
+        .repositories
+        .withholding_taxes
+        .find(case.docs.company_id(), case.funrural.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((stored.name(), stored.due_day()), ("Funrural", 15));
 }
