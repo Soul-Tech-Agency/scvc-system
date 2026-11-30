@@ -58,6 +58,7 @@ function RegisterForm({ onUnavailable }: { onUnavailable: () => void }) {
         },
       });
       const { publish } = revealed;
+      revealed.publish = null;
       if (publish) setReveal({ kind: "register", camera: { id: camera.id, name: camera.name, location: camera.location }, publish });
     } catch (error) {
       if (isApiError(error) && error.status === 404) {

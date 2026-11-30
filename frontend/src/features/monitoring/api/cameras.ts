@@ -103,6 +103,7 @@ function useCameraCache() {
 export function useRegisterCamera() {
   const cache = useCameraCache();
   return useMutation({
+    gcTime: 0,
     mutationFn: async ({ input, reveal }: { input: RegisterCameraInput; reveal: RevealPublish }) => {
       const body = await registerCamera(input);
       reveal(body.publish);
@@ -123,6 +124,7 @@ export function useUpdateCamera() {
 export function useRotateCameraKey() {
   const cache = useCameraCache();
   return useMutation({
+    gcTime: 0,
     mutationFn: async ({ id, reveal }: { id: string; reveal: RevealPublish }) => {
       const body = await rotateCameraKey(id);
       reveal(body.publish);

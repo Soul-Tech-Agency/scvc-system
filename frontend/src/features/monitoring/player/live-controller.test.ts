@@ -249,4 +249,44 @@ describe("LiveController", () => {
     expect(deps.issueToken).toHaveBeenCalledTimes(2);
     expect(deps.connectWhep).toHaveBeenCalledTimes(1);
   });
+
+  it("closes a connection that opens after the page was left", async () => {
+    const close = vi.fn();
+    let resolveWhep: (value: { close: () => void }) => void = () => undefined;
+    const { controller } = setup({ connectWhep: vi.fn(() => new Promise<{ close: () => void }>((resolve) => (resolveWhep = resolve))) });
+    controller.start();
+    await flush();
+    controller.dispose();
+    resolveWhep({ close });
+    await flush();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes an HLS connection that opens after the camera went offline", async () => {
+    const close = vi.fn();
+    let resolveHls: (value: { close: () => void }) => void = () => undefined;
+    const { controller } = setup({
+      supportsWebRtc: false,
+      connectHls: vi.fn(() => new Promise<{ close: () => void }>((resolve) => (resolveHls = resolve))),
+    });
+    controller.start();
+    await flush();
+    controller.setCameraStatus({ state: "offline", since: "2026-11-30T11:35:00Z", codec: "H264" });
+    resolveHls({ close });
+    await flush();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(controller.getState()).toEqual({ kind: "offline", since: "2026-11-30T11:35:00Z" });
+  });
+
+  it("does not renew onto URLs outside the configured media origin", async () => {
+    const { controller, deps, opened } = setup({}, [aViewerToken(), aViewerToken({ hls_url: "https://other.example/cam/x/index.m3u8" })]);
+    controller.start();
+    await flush();
+    opened[0].events.onPlaying();
+    await vi.advanceTimersByTimeAsync(840_000);
+    expect(deps.issueToken).toHaveBeenCalledTimes(2);
+    expect(deps.connectWhep).toHaveBeenCalledTimes(1);
+    expect(opened[0].close).toHaveBeenCalled();
+    expect(controller.getState()).toMatchObject({ kind: "error", reason: "not_configured" });
+  });
 });

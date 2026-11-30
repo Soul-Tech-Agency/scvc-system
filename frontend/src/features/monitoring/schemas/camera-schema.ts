@@ -43,10 +43,11 @@ export function registerInputOf(values: CameraValues): RegisterCameraInput {
   return values.location ? { name: values.name, location: values.location } : { name: values.name };
 }
 
-export function updateBodyOf(values: CameraValues, camera: Camera): UpdateCameraBody {
+export function updateBodyOf(values: CameraValues, shown: Partial<CameraInput> | undefined): UpdateCameraBody {
   const location = values.location || null;
+  const shownLocation = shown?.location?.trim() || null;
   return {
-    ...(values.name !== camera.name ? { name: values.name } : {}),
-    ...(location !== camera.location ? { location } : {}),
+    ...(values.name !== shown?.name?.trim() ? { name: values.name } : {}),
+    ...(location !== shownLocation ? { location } : {}),
   };
 }

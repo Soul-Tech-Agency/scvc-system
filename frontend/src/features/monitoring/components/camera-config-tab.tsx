@@ -45,7 +45,9 @@ const API_ERRORS: ApiErrorOptions<CameraInput> = {
   codes: { camera_name_in_use: "name", conflict: "alert" },
 };
 
-function EditForm({ camera, onRefresh }: { camera: Camera; onRefresh: () => void }) {
+type Reload = () => Promise<Camera | undefined>;
+
+function EditForm({ camera, onRefresh, onReload }: { camera: Camera; onRefresh: () => void; onReload: Reload }) {
   const update = useUpdateCamera();
   const form = useForm<CameraInput, unknown, CameraValues>({
     resolver: zodResolver(cameraSchema),
@@ -53,8 +55,14 @@ function EditForm({ camera, onRefresh }: { camera: Camera; onRefresh: () => void
   });
   const conflict = form.formState.errors.root?.api?.type === "conflict";
 
+  const reloadForm = async () => {
+    form.clearErrors(FORM_ALERT_ERROR);
+    const fresh = await onReload();
+    if (fresh) form.reset(cameraFormValues(fresh));
+  };
+
   const onSubmit = async (values: CameraValues) => {
-    const body = updateBodyOf(values, camera);
+    const body = updateBodyOf(values, form.formState.defaultValues);
     if (Object.keys(body).length === 0) {
       notify.success(CONFIG_TEXTS.saved);
       form.reset(values);
@@ -80,11 +88,7 @@ function EditForm({ camera, onRefresh }: { camera: Camera; onRefresh: () => void
           type="button"
           variant="outline"
           className="self-start"
-          onClick={() => {
-            form.clearErrors(FORM_ALERT_ERROR);
-            onRefresh();
-            form.reset(cameraFormValues(camera));
-          }}
+          onClick={() => void reloadForm()}
         >
           {CONFIG_TEXTS.refresh}
         </Button>
@@ -121,7 +125,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-export function CameraConfigTab({ camera, onRefresh }: { camera: Camera; onRefresh: () => void }) {
+export function CameraConfigTab({ camera, onRefresh, onReload }: { camera: Camera; onRefresh: () => void; onReload: Reload }) {
   const access = useCameraAccess();
   const router = useRouter();
   const [rotating, setRotating] = useState(false);
@@ -131,7 +135,7 @@ export function CameraConfigTab({ camera, onRefresh }: { camera: Camera; onRefre
   return (
     <div className="flex flex-col gap-6">
       <Section id="camera-data" title={CONFIG_TEXTS.data}>
-        {access.update ? <EditForm key={camera.id} camera={camera} onRefresh={onRefresh} /> : <ReadOnlyData camera={camera} />}
+        {access.update ? <EditForm key={camera.id} camera={camera} onRefresh={onRefresh} onReload={onReload} /> : <ReadOnlyData camera={camera} />}
       </Section>
       <Separator />
       <Section id="camera-key" title={CONFIG_TEXTS.key}>

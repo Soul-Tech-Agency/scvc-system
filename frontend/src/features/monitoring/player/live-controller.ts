@@ -2,7 +2,7 @@ import { errorMessage, isApiError, NETWORK_ERROR_CODE } from "@/lib/api/api-erro
 
 import type { CameraStatus, ViewerToken } from "../api/cameras";
 import { ConnectionError, failureOf, type Connection, type ConnectionEvents } from "./connection";
-import { isOnOrigin } from "./media-config";
+import { mediaUrlsAllowed } from "./media-config";
 
 export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000] as const;
 export const HIDDEN_PAUSE_MS = 60_000;
@@ -153,6 +153,14 @@ export class LiveController {
     if (this.disposed || generation !== this.generation) throw new Stale();
   }
 
+  private adopt(generation: number, connection: Connection) {
+    if (this.disposed || generation !== this.generation) {
+      connection.close();
+      throw new Stale();
+    }
+    this.pending = connection;
+  }
+
   private fail(reason: PlayerErrorReason, message: string | null = null) {
     this.stop();
     this.set({ kind: "error", reason, message, codec: this.codec });
@@ -170,8 +178,7 @@ export class LiveController {
         this.set({ kind: "offline", since: token.status.since });
         return;
       }
-      const origin = this.deps.mediaOrigin;
-      if (!origin || !isOnOrigin(token.whep_url, origin) || !isOnOrigin(token.hls_url, origin)) {
+      if (!mediaUrlsAllowed(token, this.deps.mediaOrigin)) {
         this.fail("not_configured");
         return;
       }
@@ -228,9 +235,10 @@ export class LiveController {
       try {
         const events = this.eventsFor(generation, slot, () => onFirstFrame("webrtc"));
         const connection = await this.deps.connectWhep(slot, token.whep_url, token.token, events);
-        this.pending = connection;
+        this.adopt(generation, connection);
         return { connection, slot, mode: "webrtc" };
       } catch (error) {
+        if (error instanceof Stale) throw error;
         this.check(generation);
         if (failureOf(error) === "refused") throw error;
         if (!retrying) this.set({ kind: "connecting", compat: true, note: null });
@@ -242,7 +250,7 @@ export class LiveController {
     this.check(generation);
     const events = this.eventsFor(generation, slot, () => onFirstFrame("hls"));
     const connection = await this.deps.connectHls(slot, token.hls_url, token.token, events);
-    this.pending = connection;
+    this.adopt(generation, connection);
     return { connection, slot, mode: "hls" };
   }
 
@@ -292,6 +300,10 @@ export class LiveController {
       const token = await this.deps.issueToken();
       this.check(generation);
       if (token.status.state === "offline") return;
+      if (!mediaUrlsAllowed(token, this.deps.mediaOrigin)) {
+        this.fail("not_configured");
+        return;
+      }
       const slot = 1 - previous.slot;
       let renewed: Active | null = null;
       let playedEarly = false;
@@ -308,12 +320,8 @@ export class LiveController {
         previous.mode === "webrtc"
           ? await this.deps.connectWhep(slot, token.whep_url, token.token, events)
           : await this.deps.connectHls(slot, token.hls_url, token.token, events);
-      if (generation !== this.generation) {
-        connection.close();
-        return;
-      }
+      this.adopt(generation, connection);
       renewed = { connection, slot, mode: previous.mode };
-      this.pending = connection;
       if (playedEarly) this.swapTo(generation, renewed, token);
     } catch {
       return;

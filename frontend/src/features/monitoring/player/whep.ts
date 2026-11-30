@@ -1,6 +1,7 @@
 import { ConnectionError, type Connection, type ConnectionEvents } from "./connection";
 
 export const ICE_CONNECT_TIMEOUT_MS = 5_000;
+export const WHEP_REQUEST_TIMEOUT_MS = 10_000;
 const GATHERING_WAIT_MS = 1_500;
 
 export function hasWebRtc(): boolean {
@@ -21,6 +22,35 @@ function waitForGathering(peer: RTCPeerConnection): Promise<void> {
     }
     peer.addEventListener("icegatheringstatechange", check);
   });
+}
+
+async function postOffer(url: string, token: string, sdp: string): Promise<{ status: number; location: string | null; answer: string }> {
+  const abort = new AbortController();
+  const timer = window.setTimeout(() => abort.abort(), WHEP_REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/sdp", Authorization: `Bearer ${token}` },
+      body: sdp,
+      signal: abort.signal,
+    });
+    const answer = response.status === 201 ? await response.text() : "";
+    return { status: response.status, location: response.headers.get("Location"), answer };
+  } catch {
+    throw new ConnectionError(abort.signal.aborted ? "timeout" : "failed");
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export function sessionUrl(header: string | null, url: string): string | null {
+  if (!header) return null;
+  try {
+    const resolved = new URL(header, url);
+    return resolved.origin === new URL(url).origin ? resolved.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function waitForConnected(peer: RTCPeerConnection): Promise<void> {
@@ -77,16 +107,11 @@ export async function connectWhep(
     video.addEventListener("error", onError);
     await peer.setLocalDescription(await peer.createOffer());
     await waitForGathering(peer);
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/sdp", Authorization: `Bearer ${token}` },
-      body: peer.localDescription?.sdp ?? "",
-    });
+    const response = await postOffer(url, token, peer.localDescription?.sdp ?? "");
     if (response.status === 401 || response.status === 403) throw new ConnectionError("refused");
     if (response.status !== 201) throw new ConnectionError("failed");
-    const header = response.headers.get("Location");
-    location = header ? new URL(header, url).toString() : null;
-    await peer.setRemoteDescription({ type: "answer", sdp: await response.text() });
+    location = sessionUrl(response.location, url);
+    await peer.setRemoteDescription({ type: "answer", sdp: response.answer });
     await waitForConnected(peer);
   } catch (error) {
     close();

@@ -102,6 +102,7 @@ function CameraContent({ id, tab, connectors }: { id: string; tab: CameraTab; co
   const now = useTickingNow();
   const announcement = useStatusAnnouncement(camera.data);
   const refresh = () => void camera.refetch();
+  const reload = async () => (await camera.refetch()).data;
 
   if (isApiError(camera.error) && camera.error.status === 403) return <ForbiddenState />;
   if (is404(camera.error)) return camera.data ? <RemovedWhileOpen /> : <FirstReadNotFound />;
@@ -146,7 +147,7 @@ function CameraContent({ id, tab, connectors }: { id: string; tab: CameraTab; co
           connectors={connectors}
         />
       ) : (
-        <CameraConfigTab camera={data} onRefresh={refresh} />
+        <CameraConfigTab camera={data} onRefresh={refresh} onReload={reload} />
       )}
     </div>
   );

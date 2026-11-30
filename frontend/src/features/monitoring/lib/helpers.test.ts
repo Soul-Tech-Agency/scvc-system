@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { aCamera, publishUrlsFor, CAMERA_ID, SECRET } from "../test/factories";
-import { cameraSchema, registerInputOf, updateBodyOf } from "../schemas/camera-schema";
+import { cameraFormValues, cameraSchema, registerInputOf, updateBodyOf } from "../schemas/camera-schema";
 import { lockedCodes, shownAsChecked } from "./permission-lock";
 import { splitPublishUrl } from "./publish-url";
 
@@ -32,9 +32,9 @@ describe("cameraSchema", () => {
   it("builds the register and update bodies", () => {
     expect(registerInputOf({ name: "Portaria", location: "" })).toEqual({ name: "Portaria" });
     expect(registerInputOf({ name: "Portaria", location: "Silo" })).toEqual({ name: "Portaria", location: "Silo" });
-    const camera = aCamera();
-    expect(updateBodyOf({ name: "Portaria", location: "Entrada da fazenda" }, camera)).toEqual({});
-    expect(updateBodyOf({ name: "Portão", location: "" }, camera)).toEqual({ name: "Portão", location: null });
+    const shown = cameraFormValues(aCamera());
+    expect(updateBodyOf({ name: "Portaria", location: "Entrada da fazenda" }, shown)).toEqual({});
+    expect(updateBodyOf({ name: "Portão", location: "" }, shown)).toEqual({ name: "Portão", location: null });
   });
 });
 

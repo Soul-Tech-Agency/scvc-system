@@ -70,6 +70,7 @@ describe("CameraRegisterPage", () => {
     const mutations = JSON.stringify(queryClient.getMutationCache().getAll().map((mutation) => mutation.state.data));
     expect(cached).not.toContain(SECRET);
     expect(mutations).not.toContain(SECRET);
+    expect(queryClient.getMutationCache().getAll().map((mutation) => mutation.options.gcTime)).toEqual([0]);
 
     await user.click(within(dialog).getByRole("checkbox", { name: "Guardei a URL em um lugar seguro" }));
     await user.click(done);

@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { aCatalog } from "../test/factories";
-import { cameraFeature, canWithMembership, effectivePermissions, impliedBy, parsePermissionCatalog } from "./access";
+import { cameraFeature, canWithMembership, effectivePermissions, parsePermissionCatalog } from "./access";
 
 describe("parsePermissionCatalog (ADR 0033 D17.1)", () => {
   it("reads the codes, the implication map and the not-configured list", () => {
     const catalog = parsePermissionCatalog(aCatalog({ cameras: "not_configured" }));
     expect(catalog.implied).toEqual({ "camera:watch": ["camera:read"] });
     expect(catalog.notConfigured).toContain("camera:watch");
-    expect(impliedBy(catalog, "camera:read")).toEqual(["camera:watch"]);
   });
 
   it("tells the three states of the feature", () => {

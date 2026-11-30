@@ -83,6 +83,7 @@ export function RotateKeyFlow({
             return;
           }
           const { publish } = revealed;
+          revealed.publish = null;
           if (publish) setPending({ kind: "rotate", camera, publish });
         }}
       />

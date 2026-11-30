@@ -42,12 +42,6 @@ export function cameraFeature(catalog: PermissionCatalog): CameraFeature {
   return catalog.notConfigured.includes(CAMERA_READ) ? "not_configured" : "on";
 }
 
-export function impliedBy(catalog: PermissionCatalog, code: string): string[] {
-  return Object.entries(catalog.implied)
-    .filter(([, values]) => values.includes(code))
-    .map(([key]) => key);
-}
-
 export async function fetchPermissionCatalog(signal?: AbortSignal): Promise<PermissionCatalog> {
   return parsePermissionCatalog(dataOf(await api.GET("/permissions", { signal })));
 }
@@ -68,10 +62,6 @@ export function effectivePermissions(membership: unknown): readonly string[] {
 export function canWithMembership(membership: unknown, code: string): boolean {
   if (!isRecord(membership)) return false;
   return membership.role === "owner" || effectivePermissions(membership).includes(code);
-}
-
-export function useCameraCan(code: string): boolean {
-  return canWithMembership(useActiveCompany()?.membership, code);
 }
 
 export function useCameraAccess() {

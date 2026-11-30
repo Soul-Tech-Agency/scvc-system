@@ -222,6 +222,39 @@ describe("CameraPage, the tab Configuração", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Portão" })).toBeInTheDocument();
   });
 
+  it("sends only what this person changed, keeping another person's rename", async () => {
+    let current = aCamera();
+    serveCamera(() => current);
+    const updated = serveUpdate(aCamera());
+    const user = userEvent.setup();
+    const { queryClient } = renderCameras(<CameraPage id={CAMERA_ID} tab="config" />);
+    const location = await screen.findByRole("textbox", { name: /Local/ });
+    current = aCamera({ name: "Portão" });
+    await act(() => queryClient.invalidateQueries({ queryKey: cameraKeys.detail(CAMERA_ID) }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Portão" })).toBeInTheDocument();
+    await user.clear(location);
+    await user.type(location, "Silo 2");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(updated.bodies).toEqual([{ location: "Silo 2" }]));
+  });
+
+  it("reloads the form with the fresh data after Atualizar on a conflict", async () => {
+    let current = aCamera();
+    serveCamera(() => current);
+    serveFailure("patch", "/cameras/:id", 409, errorJson("conflict", "A câmera foi alterada por outra pessoa."));
+    const user = userEvent.setup();
+    renderCameras(<CameraPage id={CAMERA_ID} tab="config" />);
+    const name = await screen.findByRole("textbox", { name: "Nome da câmera" });
+    await user.type(name, "2");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("A câmera foi alterada por outra pessoa.")).toBeInTheDocument();
+    current = aCamera({ name: "Portão", location: "Silo 2" });
+    await user.click(screen.getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Nome da câmera" })).toHaveValue("Portão"));
+    expect(screen.getByRole("textbox", { name: /Local/ })).toHaveValue("Silo 2");
+    expect(screen.queryByText("A câmera foi alterada por outra pessoa.")).not.toBeInTheDocument();
+  });
+
   it("puts a duplicate name under the field", async () => {
     serveCamera(aCamera());
     serveFailure("patch", "/cameras/:id", 409, errorJson("camera_name_in_use", "Já existe uma câmera com este nome nesta companhia."));
