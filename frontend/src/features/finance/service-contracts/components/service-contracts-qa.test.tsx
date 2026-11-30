@@ -261,6 +261,19 @@ describe("Uma medição (QA)", () => {
     expect(await screen.findByText("Não há conta a receber: o total é R$ 0,00.")).toBeInTheDocument();
   });
 
+  it("gives the focus back to Reabrir contrato after Cancelar", async () => {
+    const user = userEvent.setup();
+    serveServiceContract(aServiceContract({ status: "closed", closed_at: "2026-11-28T12:00:00Z" }));
+    serveStatement(aStatement({ status: "reversed", reversed_at: "2026-11-29T12:00:00Z" }));
+    serveCategories();
+    renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />);
+    const trigger = await screen.findByRole("button", { name: "Reabrir contrato" });
+    await user.click(trigger);
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it("counts one ticket in the singular in the header", async () => {
     serveServiceContract(aServiceContract());
     serveStatement(aStatement());
