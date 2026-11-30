@@ -21,11 +21,12 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 | Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
 | Tarefas | `tasks` | yes | yes | defined by the tasks specs |
 | Equipe | `staff` | yes | yes | Funcionários, Ponto |
+| Monitoramento | `monitoring` | yes | yes | Câmeras (#85; only while the cameras' flag is on, see "Entries defined by the cameras specs" below) |
 | Cadastros | `party` | yes | yes | Parceiros |
 | Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração, Assistentes conectados |
 | Auditoria | `audit` | yes | yes | defined by the audit specs |
 
-Why this order. **Geral** is first: it is the one page that is not about one module (user's home counter, #68). **Meu trabalho** is next: it is the employee's own work, and only a linked employee sees it. **Lavoura** is the farm's own work and goes before Estoque (a farm has no Balança); **Secagem** goes right after Balança because the dryer works on what the scale receives. **Tarefas** goes after Fiscal and before Cadastros, and **Equipe** after Tarefas, so the entries every member sees (Hoje, Minhas tarefas) come before the registries and the company's settings.
+Why this order. **Geral** is first: it is the one page that is not about one module (user's home counter, #68). **Meu trabalho** is next: it is the employee's own work, and only a linked employee sees it. **Lavoura** is the farm's own work and goes before Estoque (a farm has no Balança); **Secagem** goes right after Balança because the dryer works on what the scale receives. **Tarefas** goes after Fiscal and before Cadastros, and **Equipe** after Tarefas, so the entries every member sees (Hoje, Minhas tarefas) come before the registries and the company's settings. **Monitoramento** (the cameras, #85) goes after Equipe: it is looked at, not worked in, so it never becomes the landing page of a member who has other work (Q161, decided 2026-11-30).
 
 Entries defined by the foundation:
 
@@ -179,6 +180,14 @@ Entries defined by the fiscal specs (backlog #11 to #13); the group serves both 
 | Fiscal | Perfis de cliente | `/fiscal/perfis` (opens the first of Perfis and Parceiros the member may read, as Códigos da balança does) | `UserRoundCog` | any of `tax_profile:read`, `partner_tax_profile:read` |
 | Fiscal | NCM dos produtos | `/fiscal/produtos` | `ScanBarcode` | `product_tax:read` |
 | Fiscal | Perfil fiscal | `/fiscal/perfil` | `Stamp` | owner only |
+
+Entries defined by the cameras specs (backlog #85, slice 1; placement decided 2026-11-30, Q161; texts provisional until the user approves); the group serves both company kinds and sits after Equipe and before Cadastros. The icon of the group is `Cctv`:
+
+| Group | Label | Route | Icon | Visible when | Kinds |
+|---|---|---|---|---|---|
+| Monitoramento | Câmeras | `/cameras` | `Cctv` | any of `camera:read`, `camera:watch` (Assistir includes Ver, Q163), **and** the catalog lists `camera:read` (`catalog: 'camera:read'`, 3.2) | both |
+
+The camera's page (`/cameras/{id}`, `/cameras/{id}/configuracao`) and the register (`/cameras/nova`) are not sidebar entries; the item stays active on them. The cameras sit behind `FEATURE_CAMERAS`: with it off, `GET /permissions` lists no `camera:*` code, so the row is not drawn **even for an owner**, and `/cameras` by address shows "Página não encontrada" (6.7) without calling the API (decision of 2026-11-27 (3): inert in production, no visible route or menu). With the flag on but the media server not configured, the row shows and the page says so (`screens/monitoring/cameras.md`, The feature gate; Q164, decided 2026-11-30: the catalog stays independent of the media server's configuration).
 
 The partner's own pages ("Contas para pagamento" and "Impostos retidos" of a partner) are **not** sidebar entries: they are reached through the `SectionNav` of the partner (`screens/party/partner-form.md`) and the row menu of the list of partners.
 

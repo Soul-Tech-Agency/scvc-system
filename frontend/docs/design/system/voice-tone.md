@@ -167,6 +167,13 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Leitura; umidade de entrada, umidade de saída; pontos retirados; temperatura 1, 2, 3 | medição, registro (for a reading), pontos removidos | one line of the sheet; the points are the difference of the moistures |
 | Operador; ajudante | funcionário, auxiliar | who ran the shift (a member of the company); the helper is a typed name |
 | Lenha (metro estéreo) | madeira | firewood is bought by the metro estéreo; its bills go in an expense category |
+| Câmera | câmera de segurança, CFTV, dispositivo | the module's UI name (A2); the menu group is "Monitoramento" |
+| URL da câmera, URL para colar na câmera | link, endereço RTMP, stream URL | what is pasted in the camera's panel; it carries the key and is shown once |
+| Chave da câmera; gerar nova chave | senha da câmera, token, segredo | the camera's own administrator password is "senha de administrador" (checklist), never the key |
+| Online, Offline | conectada, desconectada, ligada, desligada | as the badges; "Offline há 25 min" |
+| Ao vivo; assistir | stream, streaming, transmissão ao vivo (as a button) | "Assistir" is the button; "Ao vivo" the tab and the badge; "transmissão" only in "Transmissão" (the details) |
+| Fluxo extra, fluxo principal | substream, sub stream, main stream | the camera's two streams, as the Intelbras panel names them |
+| Servidor de vídeo | MediaMTX, media server, VPS | the system's side; "avise quem cuida do sistema" when it is down |
 
 ### Standard strings
 

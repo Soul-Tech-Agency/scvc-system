@@ -73,7 +73,8 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 | company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
 | company update_assistant (the active company) | `PUT /company/assistant` (operation id `party_company_update_assistant`), body `{ "enabled": bool }`, an unknown field answers 400 `bad_request`; answers 200 with the company |
 
-- `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }`, the calling user's membership (`null` for an integration key).
+- `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions, effective_permissions }`, the calling user's membership (`null` for an integration key).
+- Every answer with a member's `permissions` (the member routes and `membership`) also carries `effective_permissions`: the granted ones plus those they imply (`IMPLIED_PERMISSIONS`), without duplicates, sorted, from the kernel's `effective_permissions` (Q163-a, ADR 0033 D17). It is computed for the answer, never stored, never in the audit or the events, and not accepted in a request (400). An owner answers `[]` in both, as `permissions` today.
 - They also carry `assistant_enabled: bool`.
 - They also carry `purge: { status, purge_at, requested_by, requested_by_name }`, the company's purge request while it is `scheduled` or `exporting`, and `null` when there is none or it is `awaiting_code` or `canceled`. `requested_by_name` is that user's name, `null` if the user was removed. An active company only shows `scheduled` (once a purge starts, the company is removed); the items of `GET /companies?removed=true` show `scheduled` or `exporting`.
 - `GET /members` and `GET /members/{id}` embed each member's user `name`, `email` (`null` for a user without e-mail), and `phone`. The member writes answer the member without them.
