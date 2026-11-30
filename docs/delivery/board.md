@@ -10,7 +10,8 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 |---|---|---|---|---|---|
 | #84 S1-C receiving capacity (AC-6a) | — | specified (ADR 0034 D14) | — | code slot | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
-| #85 S1-F web, UX | — | specified (ADR 0033) | — | UX status to confirm | after S1-A/S1-I |
+| #85 S1-F web, UX | Product Designer Cameras (Claude 3) | design in progress (docs only) | agent/ux85 from main 9d4bac57 | camera code waits for Phase 1; media server and MEDIA_* settings (user) | screen specs + questions to the user |
+| #84 service-contract screens | — | designed (7 screen specs in frontend/docs/design/screens/finance/service-*) | — | code slot: starts when the Funrural due date merges (user exception to the Phase 1 hold, 2026-11-29) | frontend-dev(s) on Claude 2/3, then QA Frontend, Code Reviewer, QA [Security] |
 | #85 S1-G licence gate | — | integrated in port branch (d8cdc9a0): Code Reviewer approved fada2a33, QA [Security] lows closed, script tests 87/87 | port d8cdc9a0 | watch the first push run after it reaches build/first-round | — |
 | Chunked upload (ADR 0029) and custom dashboard (ADR 0030), rebuilt | ux-ui-designer | ADRs and specs approved by the user (2026-11-26 night); designs reconciled and decisions recorded (agent/ux80 4d82e355, agent/ux81 c67fa1b6) | agent/w190, agent/w198, agent/ux80, agent/ux81 | screen texts on the review page (artifact JUL3xTKVT8F32g67xp2jZT); formula depth (Architect) | backend after texts |
 | Printable forms #87 (template builder) | ux-ui-designer | spec v5 and ADR 0035 approved by the user (2026-11-26 night); design reconciled, Q-D1..Q-D7 decided (agent/ux87 95241a4f) | agent/fa-po, agent/fa-arch, agent/ux87 | screen texts on the review page; Q-D7 name rule to record in spec/ADR | DBA slice 1, backend slice 2 |
