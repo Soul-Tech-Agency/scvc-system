@@ -151,7 +151,7 @@ describe("WithholdingTaxEditPage: due date adjustment", () => {
 
     await waitFor(() =>
       expect(success).toHaveBeenCalledWith(
-        "Alterações salvas. Os vencimentos dos meses foram refeitos. 2 meses refeitos, 1 mantido.",
+        "Alterações salvas. Vencimentos refeitos em 2 meses. 1 mês pago ou parcelado manteve a data.",
       ),
     );
     expect(bodies).toEqual([{ due_day_adjustment: "none" }]);

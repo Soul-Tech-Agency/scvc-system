@@ -97,6 +97,27 @@ test.describe("Registering and changing the taxes", () => {
     await page.waitForURL(`**${LIST}`);
   });
 
+  test("changes the due day, confirms the redo, and says how many months were redone and kept", async ({ page }) => {
+    let body: unknown = null;
+    await openWithholdings(page, `${LIST}/${FUNRURAL_ID}`, {
+      "PATCH /withholding-taxes/*": (request) => {
+        body = request.postDataJSON();
+        return { status: 200, body: { data: aTax({ due_day: 25 }), meta: { months_recalculated: 2, months_kept: 1 } } };
+      },
+    });
+
+    await page.getByRole("textbox", { name: "Dia do vencimento" }).fill("25");
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Refazer os vencimentos dos meses?" });
+    await dialog.getByRole("button", { name: "Salvar e refazer" }).click();
+
+    await expect(
+      page.getByText("Alterações salvas. Vencimentos refeitos em 2 meses. 1 mês pago ou parcelado manteve a data."),
+    ).toBeVisible();
+    expect(body).toEqual({ due_day: 25 });
+    await page.waitForURL(`**${LIST}`);
+  });
+
   test("keeps what was typed when the connection fails while registering", async ({ page }) => {
     await openWithholdings(page, `${LIST}/novo`);
     await page.route(`${API_URL}/withholding-taxes`, (route) =>

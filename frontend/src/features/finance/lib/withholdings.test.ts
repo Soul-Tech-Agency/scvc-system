@@ -66,8 +66,20 @@ describe("withholdings lib", () => {
     expect(pendingCompetenceHint("2026-12-01")).toBe(
       "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
     );
-    expect(monthsRedoneText(2, 1)).toBe("2 meses refeitos, 1 mantido");
-    expect(monthsRedoneText(1, 0)).toBe("1 mês refeito, 0 mantidos");
+  });
+
+  it.each([
+    [1, 0, "Alterações salvas. Vencimentos refeitos em 1 mês."],
+    [2, 0, "Alterações salvas. Vencimentos refeitos em 2 meses."],
+    [1, 1, "Alterações salvas. Vencimentos refeitos em 1 mês. 1 mês pago ou parcelado manteve a data."],
+    [2, 1, "Alterações salvas. Vencimentos refeitos em 2 meses. 1 mês pago ou parcelado manteve a data."],
+    [1, 2, "Alterações salvas. Vencimentos refeitos em 1 mês. 2 meses pagos ou parcelados mantiveram a data."],
+    [2, 2, "Alterações salvas. Vencimentos refeitos em 2 meses. 2 meses pagos ou parcelados mantiveram a data."],
+    [0, 0, "Alterações salvas. Nenhum vencimento precisou ser refeito."],
+    [0, 1, "Alterações salvas. Nenhum vencimento precisou ser refeito. 1 mês pago ou parcelado manteve a data."],
+    [0, 2, "Alterações salvas. Nenhum vencimento precisou ser refeito. 2 meses pagos ou parcelados mantiveram a data."],
+  ])("says what a due date change redid: %i recalculated, %i kept", (recalculated, kept, text) => {
+    expect(monthsRedoneText(recalculated, kept)).toBe(text);
   });
 
   it("links the month's withholdings", () => {

@@ -83,7 +83,6 @@ export const WITHHOLDING_TAX_FORM_TEXTS = {
     "Ao salvar, os meses deste imposto que nunca tiveram baixa passam a vencer pela nova regra, mesmo os que você mudou a data à mão. Os meses que já tiveram baixa (mesmo estornada) e os divididos em parcelas ficam como estão. Os donos vão receber um aviso desta mudança.",
   redoTitle: "Refazer os vencimentos dos meses?",
   redoConfirm: "Salvar e refazer",
-  redoneSaved: "Alterações salvas. Os vencimentos dos meses foram refeitos.",
   active: "Ativo",
   activeHelp:
     "Desmarque para parar de reter este imposto nas compras novas. As compras que já o retiveram continuam como estão.",
@@ -112,7 +111,7 @@ export function redoDescription(name: string): string {
 
 export function redoneToast(update: WithholdingTaxUpdate): string {
   const { months_recalculated: recalculated, months_kept: kept } = update.meta;
-  return `${WITHHOLDING_TAX_FORM_TEXTS.redoneSaved} ${monthsRedoneText(recalculated, kept)}.`;
+  return monthsRedoneText(recalculated, kept);
 }
 
 const REDO_ASKED = "redo_asked";

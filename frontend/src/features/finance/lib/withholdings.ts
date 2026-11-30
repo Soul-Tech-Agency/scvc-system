@@ -88,9 +88,16 @@ export function pendingCompetenceHint(competence: string): string {
 }
 
 export function monthsRedoneText(recalculated: number, kept: number): string {
-  const redone = recalculated === 1 ? "1 mês refeito" : `${formatCount(recalculated)} meses refeitos`;
-  const left = kept === 1 ? "1 mantido" : `${formatCount(kept)} mantidos`;
-  return `${redone}, ${left}`;
+  const redone =
+    recalculated === 0
+      ? "Nenhum vencimento precisou ser refeito."
+      : `Vencimentos refeitos em ${recalculated === 1 ? "1 mês" : `${formatCount(recalculated)} meses`}.`;
+  if (kept === 0) return `Alterações salvas. ${redone}`;
+  const left =
+    kept === 1
+      ? "1 mês pago ou parcelado manteve a data."
+      : `${formatCount(kept)} meses pagos ou parcelados mantiveram a data.`;
+  return `Alterações salvas. ${redone} ${left}`;
 }
 
 export function monthWithholdingsPath(date: string): string {
