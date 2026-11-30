@@ -238,7 +238,7 @@ test.describe("Contratos de serviço: a aba e a lista", () => {
       "page",
     );
     await expect(page.getByRole("link", { name: "Contrato de serviço 001/2026 · Porto Cereais" })).toBeVisible();
-    await expect(page.getByText("Isenta até 31/12/2026").first()).toBeVisible();
+    await expect(page.getByText("Isenta até 31/12/2026").filter({ visible: true }).first()).toBeVisible();
     await expectAccessible(page);
   });
 
