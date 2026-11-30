@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
@@ -25,5 +27,37 @@ impl MonthlyWithholdingRepository for FakeFinance {
                     && stored.month() == month
             })
             .copied())
+    }
+
+    async fn of_tax(
+        &self,
+        company_id: Uuid,
+        tax_id: Uuid,
+    ) -> Result<Vec<MonthlyWithholding>, RepositoryError> {
+        let mut months: Vec<MonthlyWithholding> = self
+            .state()
+            .monthly_withholdings
+            .iter()
+            .filter(|stored| stored.company_id() == company_id && stored.tax_id() == tax_id)
+            .copied()
+            .collect();
+        months.sort_by_key(|month| (month.month(), month.id()));
+        Ok(months)
+    }
+
+    async fn titles_ever_settled(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        Ok(self
+            .state()
+            .settlements
+            .iter()
+            .filter(|settlement| {
+                settlement.company_id() == company_id && title_ids.contains(&settlement.title_id())
+            })
+            .map(|settlement| settlement.title_id())
+            .collect())
     }
 }

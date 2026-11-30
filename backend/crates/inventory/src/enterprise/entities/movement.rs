@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use uuid::Uuid;
@@ -177,7 +177,7 @@ impl Movement {
             reason: REASON.optional(draft.reason.as_deref())?,
             counterparty_id: draft.counterparty_id,
             used_in_harvest_id: draft.used_in_harvest_id,
-            occurred_at: draft.occurred_at,
+            occurred_at: draft.occurred_at.trunc_subsecs(6),
             created_at: shared_kernel::now(),
             lines: draft.lines,
             reversed_by_id: None,
@@ -1049,6 +1049,71 @@ mod tests {
         };
 
         assert_eq!(field_of(Movement::new(future)), "occurred_at");
+    }
+
+    fn entry_at(occurred_at: DateTime<Utc>) -> MovementDraft {
+        MovementDraft {
+            occurred_at,
+            ..draft(
+                MovementKind::Entry,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::Known(0),
+                )],
+            )
+        }
+    }
+
+    #[test]
+    fn a_movement_in_the_microsecond_of_its_creation_is_not_in_the_future() {
+        for _ in 0..1_000 {
+            let in_this_microsecond = shared_kernel::now() + Duration::nanoseconds(999);
+
+            assert!(Movement::new(entry_at(in_this_microsecond)).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_movement_dated_tomorrow_is_in_the_future() {
+        let tomorrow = shared_kernel::now() + Duration::days(1);
+
+        assert_eq!(field_of(Movement::new(entry_at(tomorrow))), "occurred_at");
+    }
+
+    #[test]
+    fn a_movement_a_second_ahead_is_in_the_future() {
+        let ahead = Utc::now() + Duration::seconds(1);
+
+        assert_eq!(field_of(Movement::new(entry_at(ahead))), "occurred_at");
+    }
+
+    #[test]
+    fn a_reversal_made_now_is_not_in_the_future() {
+        let original =
+            Movement::new(entry_at(shared_kernel::now() - Duration::minutes(1))).unwrap();
+
+        for _ in 0..1_000 {
+            assert!(Movement::reversal(&original, Utc::now()).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_movement_made_now_with_the_system_clock_is_not_in_the_future() {
+        for _ in 0..1_000 {
+            assert!(Movement::new(entry_at(Utc::now())).is_ok());
+        }
+    }
+
+    #[test]
+    fn the_occurred_at_is_kept_to_the_microsecond_like_the_created_at() {
+        let past = shared_kernel::now() - Duration::minutes(1);
+
+        let movement = Movement::new(entry_at(past + Duration::nanoseconds(999))).unwrap();
+
+        assert_eq!(movement.occurred_at(), past);
     }
 
     #[test]

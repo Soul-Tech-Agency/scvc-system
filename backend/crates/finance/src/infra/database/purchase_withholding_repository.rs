@@ -17,6 +17,10 @@ macro_rules! withheld_from {
     () => {
         " FROM finance.purchase_withholdings w
           JOIN finance.purchases p ON p.id = w.purchase_id
+          CROSS JOIN LATERAL (
+            SELECT COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
+                     AS month
+          ) c
           JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1"
     };
 }
@@ -25,8 +29,9 @@ macro_rules! withheld_where {
     () => {
         " WHERE p.company_id = $1 AND w.amount IS NOT NULL AND i.value IS NOT NULL
             AND w.status IN ('withheld', 'reverted')
-            AND ($2::date IS NULL OR p.purchased_on >= $2)
-            AND ($3::date IS NULL OR p.purchased_on <= $3)
+            AND ($2::date IS NULL OR (CASE WHEN $7 THEN c.month ELSE p.purchased_on END)
+                 >= (CASE WHEN $7 THEN date_trunc('month', $2::timestamp)::date ELSE $2 END))
+            AND ($3::date IS NULL OR (CASE WHEN $7 THEN c.month ELSE p.purchased_on END) <= $3)
             AND ($4::uuid IS NULL OR w.tax_id = $4)
             AND ($5::uuid IS NULL OR p.producer_id = $5)
             AND ($6::text IS NULL OR w.status = $6)"
@@ -48,6 +53,11 @@ struct EntryRow {
     title_id: Option<Uuid>,
     title_amount: Option<i64>,
     title_settled: Option<i64>,
+    competence: NaiveDate,
+    competence_source: String,
+    competence_pending: Option<NaiveDate>,
+    competence_pending_reason: Option<String>,
+    due_on: Option<NaiveDate>,
 }
 
 impl EntryRow {
@@ -71,6 +81,16 @@ impl EntryRow {
             status: self.status.parse::<WithholdingStatus>().map_err(corrupt)?,
             title_id: self.title_id,
             title_status,
+            competence: self.competence,
+            competence_source: self.competence_source.parse().map_err(corrupt)?,
+            competence_pending: self.competence_pending,
+            competence_pending_reason: self
+                .competence_pending_reason
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .map_err(corrupt)?,
+            due_on: self.due_on,
         })
     }
 }
@@ -106,21 +126,25 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
             "SELECT p.id AS purchase_id, p.purchased_on, p.producer_id, p.product_id,
                     i.value AS gross_value, w.tax_id, w.name AS tax_name, w.rate, w.amount,
                     w.status, t.id AS title_id, s.amount AS title_amount,
-                    s.settled AS title_settled",
+                    s.settled AS title_settled, c.month AS competence,
+                    COALESCE(p.competence_source, 'purchased_on') AS competence_source,
+                    p.competence_pending, p.competence_pending_reason, s.due_on",
             withheld_from!(),
             " LEFT JOIN finance.monthly_withholdings m
                 ON m.company_id = p.company_id AND m.tax_id = w.tax_id
-               AND m.month = date_trunc('month', p.purchased_on)::date
+               AND m.month = c.month
               LEFT JOIN finance.titles t
                 ON t.origin = 'monthly_withholding' AND t.origin_id = m.id
                AND t.deleted_at IS NULL
               LEFT JOIN LATERAL (
-                SELECT SUM(n.amount)::bigint AS amount, SUM(n.settled)::bigint AS settled
+                SELECT SUM(n.amount)::bigint AS amount, SUM(n.settled)::bigint AS settled,
+                       COALESCE(MIN(n.due_on) FILTER (WHERE n.settled < n.amount),
+                                (array_agg(n.due_on ORDER BY n.number DESC))[1]) AS due_on
                 FROM finance.installments n WHERE n.title_id = t.id
               ) s ON t.id IS NOT NULL",
             withheld_where!(),
             " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC, w.name, w.tax_id
-              LIMIT $7 OFFSET $8"
+              LIMIT $8 OFFSET $9"
         ))
         .bind(company_id)
         .bind(filter.period.from())
@@ -128,6 +152,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
         .bind(filter.tax_id)
         .bind(filter.producer_id)
         .bind(status)
+        .bind(filter.by_competence)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -146,6 +171,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
         .bind(filter.tax_id)
         .bind(filter.producer_id)
         .bind(status)
+        .bind(filter.by_competence)
         .fetch_one(&self.pool)
         .await?;
         let totals = sqlx::query_as::<_, TotalRow>(concat!(
@@ -163,6 +189,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
         .bind(filter.tax_id)
         .bind(filter.producer_id)
         .bind(status)
+        .bind(filter.by_competence)
         .fetch_all(&self.pool)
         .await?
         .into_iter()

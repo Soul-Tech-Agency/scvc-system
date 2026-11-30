@@ -87,6 +87,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         farming::ApiDoc::openapi(),
         payroll::ApiDoc::openapi(),
         data_export::ApiDoc::openapi(),
+        monitoring::ApiDoc::openapi(),
     ]
 }
 
@@ -298,7 +299,18 @@ mod tests {
                                 "post"
                             )
                         );
-                        if !extends_the_error && !extends_the_payroll_error {
+                        let extends_the_service_ticket_error = schema.as_str()
+                            == Some("#/components/schemas/TicketErrorBody")
+                            && status == "422"
+                            && method == "post"
+                            && matches!(
+                                path.as_str(),
+                                "/service-contracts/{id}/tickets" | "/service-statements"
+                            );
+                        if !extends_the_error
+                            && !extends_the_payroll_error
+                            && !extends_the_service_ticket_error
+                        {
                             assert_eq!(
                                 schema, "#/components/schemas/ErrorBody",
                                 "{method} {path} {status}"
@@ -622,6 +634,7 @@ mod tests {
                 "finance",
                 "fiscal",
                 "inventory",
+                "monitoring",
                 "party",
                 "payroll",
                 "procurement",

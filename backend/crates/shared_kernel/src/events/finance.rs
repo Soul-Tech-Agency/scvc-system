@@ -40,6 +40,10 @@ pub struct WithholdingTaxPaymentChanged {
     pub previous_due_day: i16,
     pub due_day: i16,
     pub changed_by: Option<Uuid>,
+    #[serde(default)]
+    pub previous_due_day_adjustment: Option<String>,
+    #[serde(default)]
+    pub due_day_adjustment: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,12 +72,29 @@ pub struct HarvestClosed {
     pub surplus: Vec<HarvestSurplus>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WithholdingCompetenceStale {
+    pub company_id: Uuid,
+    pub purchase_ids: Vec<Uuid>,
+    pub cause: String,
+    pub requested_by: Option<Uuid>,
+    pub request_id: Option<Uuid>,
+    #[serde(default)]
+    pub replay: bool,
+}
+
+impl WithholdingCompetenceStale {
+    pub const CAUSES: &'static [&'static str] = &["document", "fiscal_note", "apply_busy"];
+    pub const MAX_PURCHASES: usize = 500;
+}
+
 impl_event!(
     PurchaseRegistered,
     InputPurchaseRegistered,
     WithholdingTaxPaymentChanged,
     PurchaseRequestExpenseChanged,
-    HarvestClosed
+    HarvestClosed,
+    WithholdingCompetenceStale
 );
 
 #[cfg(test)]
@@ -81,6 +102,29 @@ mod tests {
     use super::*;
     use crate::actor::Caller;
     use crate::events::{EventEnvelope, assert_round_trip};
+
+    #[test]
+    fn a_withholding_tax_payment_changed_event_without_adjustment_still_reads() {
+        let stored = serde_json::json!({
+            "company_id": Uuid::now_v7(),
+            "tax_id": Uuid::now_v7(),
+            "tax_name": "Funrural",
+            "previous_payee_id": Uuid::now_v7(),
+            "previous_payee_name": "Receita Federal",
+            "payee_id": Uuid::now_v7(),
+            "payee_name": null,
+            "previous_due_day": 20,
+            "due_day": 25,
+            "changed_by": null,
+        });
+
+        let event: WithholdingTaxPaymentChanged = serde_json::from_value(stored).unwrap();
+
+        assert_eq!(event.tax_name, "Funrural");
+        assert_eq!((event.previous_due_day, event.due_day), (20, 25));
+        assert_eq!(event.previous_due_day_adjustment, None);
+        assert_eq!(event.due_day_adjustment, None);
+    }
 
     #[test]
     fn every_finance_event_round_trips_through_an_envelope() {
@@ -114,6 +158,8 @@ mod tests {
             previous_due_day: 20,
             due_day: 31,
             changed_by: Some(Uuid::now_v7()),
+            previous_due_day_adjustment: Some("previous_business_day".to_string()),
+            due_day_adjustment: Some("none".to_string()),
         });
         assert_round_trip(PurchaseRequestExpenseChanged {
             company_id: Uuid::now_v7(),
@@ -142,6 +188,74 @@ mod tests {
                 ticket_ids: vec![Uuid::now_v7(), Uuid::now_v7()],
             }],
         });
+        assert_round_trip(WithholdingCompetenceStale {
+            company_id: Uuid::now_v7(),
+            purchase_ids: vec![Uuid::now_v7(), Uuid::now_v7()],
+            cause: "document".to_string(),
+            requested_by: Some(Uuid::now_v7()),
+            request_id: Some(Uuid::now_v7()),
+            replay: false,
+        });
+        assert_round_trip(WithholdingCompetenceStale {
+            company_id: Uuid::now_v7(),
+            purchase_ids: Vec::new(),
+            cause: "fiscal_note".to_string(),
+            requested_by: None,
+            request_id: None,
+            replay: true,
+        });
+    }
+
+    #[test]
+    fn a_withholding_competence_stale_has_a_stable_type_causes_and_payload_names() {
+        use crate::events::Event;
+
+        let event = WithholdingCompetenceStale {
+            company_id: Uuid::nil(),
+            purchase_ids: vec![Uuid::nil()],
+            cause: "fiscal_note".to_string(),
+            requested_by: None,
+            request_id: None,
+            replay: true,
+        };
+
+        assert_eq!(
+            WithholdingCompetenceStale::TYPE,
+            "WithholdingCompetenceStale"
+        );
+        const { assert!(!WithholdingCompetenceStale::SENSITIVE) };
+        assert_eq!(WithholdingCompetenceStale::MAX_PURCHASES, 500);
+        assert_eq!(
+            WithholdingCompetenceStale::CAUSES,
+            &["document", "fiscal_note", "apply_busy"]
+        );
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            serde_json::json!({
+                "company_id": Uuid::nil(),
+                "purchase_ids": [Uuid::nil()],
+                "cause": "fiscal_note",
+                "requested_by": null,
+                "request_id": null,
+                "replay": true
+            })
+        );
+    }
+
+    #[test]
+    fn an_old_withholding_competence_stale_without_replay_decodes_as_a_live_change() {
+        let payload = serde_json::json!({
+            "company_id": Uuid::nil(),
+            "purchase_ids": [Uuid::nil()],
+            "cause": "document",
+            "requested_by": null,
+            "request_id": null
+        });
+
+        let event: WithholdingCompetenceStale = serde_json::from_value(payload).unwrap();
+
+        assert!(!event.replay);
+        assert_eq!(event.purchase_ids, vec![Uuid::nil()]);
     }
 
     #[test]

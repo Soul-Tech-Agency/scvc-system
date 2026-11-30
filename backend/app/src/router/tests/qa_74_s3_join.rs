@@ -549,6 +549,58 @@ async fn qa_s3_join_answers_in_the_other_order_also_end_at_the_newer_amount(pool
     assert_eq!(resent.len(), months, "one resend per month: {resent:?}");
 }
 
+async fn backend_pid(conn: &mut sqlx::PgConnection) -> i32 {
+    sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(conn)
+        .await
+        .unwrap()
+}
+
+async fn waiting_on(
+    conn: &mut sqlx::PgConnection,
+    holder: i32,
+) -> Result<(), tokio::time::error::Elapsed> {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks
+                 WHERE NOT granted AND $1 = ANY (pg_catalog.pg_blocking_pids(pid)))",
+            )
+            .bind(holder)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+            if waiting {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+}
+
+async fn blocked(
+    conn: &mut sqlx::PgConnection,
+    waiter: i32,
+) -> Result<(), tokio::time::error::Elapsed> {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks WHERE pid = $1 AND NOT granted)",
+            )
+            .bind(waiter)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+            if waiting {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+}
+
 /// DBA T3, two connections: while the raise's change is delivered, a settlement of last month's
 /// payable is written but not committed on another connection. The change waits on the payable,
 /// then fails on its version once the settlement commits, and the outbox redelivers it: finance
@@ -570,6 +622,7 @@ async fn qa_s3_join_a_held_settlement_turns_the_raise_of_its_month_into_a_refusa
     raise(&api, &hired, 380_000, this_month() - Months::new(1)).await;
 
     let mut held_tx = api.pool.begin().await.unwrap();
+    let held_pid = backend_pid(&mut held_tx).await;
     sqlx::query("UPDATE finance.titles SET version = version + 1 WHERE id = $1")
         .bind(title)
         .execute(&mut *held_tx)
@@ -594,26 +647,34 @@ async fn qa_s3_join_a_held_settlement_turns_the_raise_of_its_month_into_a_refusa
     .execute(&mut *held_tx)
     .await
     .unwrap();
-    let pool = api.pool.clone();
+    let mut postpone = api.pool.acquire().await.unwrap();
+    let postpone_pid = backend_pid(&mut postpone).await;
     let commit_when_waited_on = async move {
-        tokio::time::timeout(WAIT, async {
-            loop {
-                let waiting: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM pg_stat_activity
-                     WHERE datname = current_database() AND wait_event_type = 'Lock'",
-                )
-                .fetch_one(&pool)
+        waiting_on(&mut held_tx, held_pid)
+            .await
+            .expect("the amount change never waited on the held settlement");
+        let postponed = sqlx::query(
+            "UPDATE outbox.events SET next_attempt_at = now() + interval '1 hour'
+             WHERE event_type = $1 AND payload->'payload'->>'launch_id' = (
+               SELECT p.origin_id::text FROM finance.employee_payments p
+               JOIN finance.titles t ON t.origin = 'employee_payment' AND t.origin_id = p.id
+               WHERE t.id = $2)",
+        )
+        .bind(CHANGE)
+        .bind(title)
+        .execute(&mut *postpone);
+        let queued = async {
+            blocked(&mut held_tx, postpone_pid)
                 .await
-                .unwrap();
-                if waiting > 0 {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .expect("the amount change never waited on the held settlement");
-        held_tx.commit().await.unwrap();
+                .expect("the postponement never queued behind the delivery");
+            held_tx.commit().await.unwrap();
+        };
+        let (postponed, ()) = tokio::join!(postponed, queued);
+        assert_eq!(
+            postponed.unwrap().rows_affected(),
+            1,
+            "the change of the held month"
+        );
     };
     tokio::join!(api.dispatcher.deliver_pending(), commit_when_waited_on);
 

@@ -66,7 +66,7 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 - `GET /titles/{id}/documents` — `{ own, settlements: [{ settlement_id, reversed, kind, net, settled_on, offset, documents }], by_type, documents_restricted }`.
 - `GET /settlements/{id}/documents`.
 
-The file's standardized name is `<tipo>-<ref>-<n>.<ext>` (`ref`: the note number, else the document's date, else the id's first 8 characters; `n`: the version number). The original name never reaches a header, a key, an export path or a log.
+The file's standardized name is `<tipo>-<ref>-<n>.<ext>` (`ref`: the note number, else the document's date, else the id's first 8 characters; `n`: the version number). The original name never reaches a header, a key, an export path or a log. The withholding competence (ADR 0028, `docs/withholdings.md`) reads it only to find an NF-e key (a maximal run of exactly 44 ASCII digits) on a nota fiscal linked to a purchase's payable; it is never logged, audited, or answered there (the dry run names the document's id). A nota fiscal created with a link, linked, unlinked, edited, or replaced on a purchase's payable resolves that purchase's competence in the same transaction (see Concurrency in `docs/integration.md`).
 
 ## Saving (Decision 4)
 

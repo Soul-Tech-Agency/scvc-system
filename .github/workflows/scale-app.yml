@@ -281,10 +281,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  license-gate:
+    name: License gate
+    if: startsWith(github.ref, 'refs/tags/scale-app-v')
+    uses: ./.github/workflows/license-gate.yml
+
   release:
     name: Signed release (updater package)
     if: startsWith(github.ref, 'refs/tags/scale-app-v')
-    needs: [linux-tests, windows-build, windows-install-smoke]
+    needs: [linux-tests, windows-build, windows-install-smoke, license-gate]
     runs-on: windows-2022
     timeout-minutes: 60
     environment: scale-release
@@ -407,7 +412,7 @@ jobs:
   publish:
     name: Publish to the public releases repository
     if: startsWith(github.ref, 'refs/tags/scale-app-v')
-    needs: release
+    needs: [release, license-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Same environment as `release`: its required reviewers already approved this run (ADR 0010 Amendment 1, A1.4).

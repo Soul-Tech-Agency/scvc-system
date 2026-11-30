@@ -1,0 +1,200 @@
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { seriousAxeViolations } from "@/test/axe";
+import { setViewportWidth } from "@/test/match-media";
+import { resetNavigation, setLocation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import { lastQuery, renderPage } from "../test/helpers";
+import {
+  MONTH_TITLE_ID,
+  PIS_ID,
+  aTotal,
+  aWithheldAmount,
+  aWithholdingTax,
+  servePurchaseWithholdings,
+  serveWithholdingTaxes,
+} from "../test/withholdings";
+import { WithholdingsPage } from "./withholdings-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const LINK_NAME = "Competência 11/2026 · vence 20/12/2026, abrir a conta do mês";
+
+const november = aWithheldAmount({
+  purchased_on: "2026-12-02",
+  competence: "2026-11-01",
+  due_on: "2026-12-20",
+  title_status: "open",
+});
+
+const noPayable = aWithheldAmount({
+  purchase_id: "01960000-0000-7000-8000-0000000002e3",
+  tax_id: PIS_ID,
+  tax_name: "PIS",
+  rate: "0.2",
+  competence: "2026-11-01",
+  title_id: null,
+  title_status: null,
+  due_on: null,
+});
+
+function plain(element: HTMLElement): string {
+  return (element.textContent ?? "").replace(/ /g, " ");
+}
+
+async function firstRows() {
+  const table = await screen.findByRole("table", { name: "Impostos retidos no período" });
+  return within(table).getAllByRole("row");
+}
+
+describe("WithholdingsPage: competence and due date", () => {
+  beforeEach(() => {
+    resetNavigation();
+    setLocation("/financeiro/impostos-retidos");
+    serveWithholdingTaxes([aWithholdingTax()]);
+  });
+
+  it("withholding_month_shows_competence_and_due_date", async () => {
+    servePurchaseWithholdings(() => [november], [aTotal()]);
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    expect(within(rows[0]).getByRole("columnheader", { name: "Competência e vencimento" })).toBeInTheDocument();
+    const links = within(rows[1]).getAllByRole("link", { name: LINK_NAME });
+    expect(links[0]).toHaveAttribute("href", `/financeiro/contas-a-pagar/${MONTH_TITLE_ID}`);
+    expect(plain(links[0])).toContain("Competência 11/2026 · vence 20/12/2026");
+    expect(plain(rows[1])).not.toContain("12/2026 ·");
+    expect(within(links[0]).getByText("20/12/2026").closest("time")).toHaveAttribute("datetime", "2026-12-20");
+    expect(within(rows[1]).getAllByText("Em aberto")[0]).toBeInTheDocument();
+    expect(plain(rows[1])).not.toContain("Conta de");
+  });
+
+  it("shows the competence alone, with no link, badge, or dash, when the month has no payable", async () => {
+    servePurchaseWithholdings(() => [noPayable], [aTotal({ tax_id: PIS_ID, name: "PIS" })]);
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    expect(within(rows[1]).queryByRole("link", { name: /Competência/ })).not.toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("Competência 11/2026").length).toBeGreaterThan(0);
+    expect(plain(rows[1])).not.toContain("vence");
+    expect(within(rows[1]).queryByText("Em aberto")).not.toBeInTheDocument();
+    expect(within(rows[1]).queryByText("—")).not.toBeInTheDocument();
+    await userEvent.click(within(rows[1]).getByRole("button", { name: "Ações do imposto PIS da compra de Pedro" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Ver a conta do mês" })).not.toBeInTheDocument();
+  });
+
+  it("marks an open month past its date as Vencida and a paid one only as Paga", async () => {
+    const overdue = aWithheldAmount({ competence: "2026-01-01", due_on: "2026-02-20", title_status: "partial" });
+    const paid = aWithheldAmount({
+      purchase_id: "01960000-0000-7000-8000-0000000002e4",
+      competence: "2026-01-01",
+      due_on: "2026-02-20",
+      title_status: "settled",
+    });
+    servePurchaseWithholdings(() => [overdue, paid], [aTotal()]);
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    expect(within(rows[1]).getAllByText("Parcial")[0]).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("Vencida")[0]).toBeInTheDocument();
+    expect(within(rows[2]).getAllByText("Paga")[0]).toBeInTheDocument();
+    expect(within(rows[2]).queryByText("Vencida")).not.toBeInTheDocument();
+  });
+
+  it("marks a pending competence with a focusable badge, its tooltip, and the line under the table", async () => {
+    const pending = aWithheldAmount({
+      ...november,
+      competence_pending: "2026-12-01",
+      competence_pending_reason: "held_leaving_settled",
+    });
+    servePurchaseWithholdings(() => [pending], [aTotal()]);
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    const badge = within(rows[1]).getAllByText("Passa para 12/2026")[0];
+    expect(badge).toHaveAttribute("tabindex", "0");
+    expect(
+      screen.getByText("Passa para 12/2026: a nota fiscal indica outro mês, mas o valor ainda não foi movido para ele."),
+    ).toBeInTheDocument();
+    act(() => badge.focus());
+    expect(
+      (
+        await screen.findAllByText(
+          "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+  });
+
+  it("keeps the sentence as plain text for a member who cannot read the contas", async () => {
+    servePurchaseWithholdings(() => [november], [aTotal()]);
+    renderPage(<WithholdingsPage />, { membership: restrictedTo("purchase:read") });
+    const rows = await firstRows();
+    expect(within(rows[1]).queryByRole("link", { name: /Competência/ })).not.toBeInTheDocument();
+    expect(plain(rows[1])).toContain("Competência 11/2026 · vence 20/12/2026");
+    expect(plain(rows[1])).not.toContain("abrir a conta do mês");
+  });
+
+  it("asks by competence by default and by purchase date through the URL", async () => {
+    const served = servePurchaseWithholdings(() => [november], [aTotal()]);
+    renderPage(<WithholdingsPage />);
+    await firstRows();
+    expect(lastQuery(served).get("period")).toBe("competence");
+    await userEvent.click(screen.getByRole("combobox", { name: "Período por: Competência" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Data da compra" }));
+    await waitFor(() => expect(lastQuery(served).get("period")).toBe("purchased_on"));
+    expect(screen.getByRole("combobox", { name: "Período por: Data da compra" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(lastQuery(served).get("period")).toBe("competence"));
+  });
+
+  it("reads the purchase date choice from the URL", async () => {
+    const served = servePurchaseWithholdings(() => [november], [aTotal()]);
+    renderPage(<WithholdingsPage />, { searchParams: "?por=compra" });
+    await firstRows();
+    expect(lastQuery(served).get("period")).toBe("purchased_on");
+    expect(screen.getByRole("combobox", { name: "Período por: Data da compra" })).toBeInTheDocument();
+  });
+
+  it("shows the month as the card's last item on a phone, with the pending sentence printed and the helper in the sheet", async () => {
+    setViewportWidth(360);
+    const pending = aWithheldAmount({ ...november, competence_pending: "2026-12-01" });
+    servePurchaseWithholdings(() => [pending], [aTotal()]);
+    renderPage(<WithholdingsPage />);
+    const item = (await screen.findByRole("link", { name: "Pedro" })).closest("li");
+    expect(item).not.toBeNull();
+    if (!item) return;
+    expect(within(item).getByRole("link", { name: LINK_NAME })).toBeInTheDocument();
+    expect(
+      within(item).getByText("As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("combobox", { name: "Período por: Competência" })).toHaveAccessibleDescription(
+      "Competência é o mês da nota fiscal.",
+    );
+  });
+
+  it("has no serious or critical axe violation with the month, a month without payable, and a pending one", async () => {
+    servePurchaseWithholdings(
+      () => [
+        november,
+        noPayable,
+        aWithheldAmount({
+          ...november,
+          purchase_id: "01960000-0000-7000-8000-0000000002e5",
+          competence_pending: "2026-12-01",
+        }),
+      ],
+      [aTotal(), aTotal({ tax_id: PIS_ID, name: "PIS" })],
+    );
+    renderPage(<WithholdingsPage />);
+    await firstRows();
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+});

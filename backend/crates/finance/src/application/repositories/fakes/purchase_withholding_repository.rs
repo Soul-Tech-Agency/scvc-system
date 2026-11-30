@@ -28,7 +28,16 @@ impl PurchaseWithholdingRepository for FakeFinance {
             .iter()
             .filter(|purchase| {
                 purchase.company_id() == company_id
-                    && filter.period.contains(purchase.purchased_on())
+                    && if filter.by_competence {
+                        let month = purchase.competence().month();
+                        filter
+                            .period
+                            .from()
+                            .is_none_or(|from| month >= first_of_month(from))
+                            && filter.period.to().is_none_or(|to| month <= to)
+                    } else {
+                        filter.period.contains(purchase.purchased_on())
+                    }
                     && filter
                         .producer_id
                         .is_none_or(|id| purchase.producer_id() == id)
@@ -64,7 +73,7 @@ impl PurchaseWithholdingRepository for FakeFinance {
                     .find(|month| {
                         month.company_id() == company_id
                             && month.tax_id() == withholding.tax_id()
-                            && month.month() == first_of_month(purchase.purchased_on())
+                            && month.month() == purchase.competence().month()
                     })
                     .and_then(|month| {
                         state.titles.iter().find(|title| {
@@ -85,6 +94,21 @@ impl PurchaseWithholdingRepository for FakeFinance {
                     status: withholding.status(),
                     title_id: title.map(|title| title.id()),
                     title_status: title.map(|title| title.status()),
+                    competence: purchase.competence().month(),
+                    competence_source: purchase.competence().source(),
+                    competence_pending: purchase
+                        .competence()
+                        .pending()
+                        .map(|pending| pending.month()),
+                    competence_pending_reason: purchase
+                        .competence()
+                        .pending()
+                        .map(|pending| pending.reason()),
+                    due_on: title.and_then(|title| {
+                        title
+                            .next_due_on()
+                            .or_else(|| title.installments().last().map(|last| last.due_on()))
+                    }),
                 });
             }
         }

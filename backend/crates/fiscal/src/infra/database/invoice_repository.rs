@@ -726,6 +726,7 @@ impl InvoiceRepository for PgInvoiceRepository {
             invoice.company_id(),
             invoice.id(),
             false,
+            false,
         )
         .await?;
         outbox::enqueue(&mut tx, action, &[event]).await?;
@@ -772,6 +773,7 @@ impl InvoiceRepository for PgInvoiceRepository {
             &caller_of(action),
             invoice.company_id(),
             invoice.id(),
+            false,
             false,
         )
         .await?;
@@ -840,6 +842,7 @@ impl InvoiceRepository for PgInvoiceRepository {
             &caller_of(action),
             invoice.company_id(),
             invoice.id(),
+            false,
             false,
         )
         .await?;
@@ -914,6 +917,7 @@ impl InvoiceRepository for PgInvoiceRepository {
             invoice.company_id(),
             invoice.id(),
             false,
+            false,
         )
         .await?;
         outbox::enqueue(&mut tx, action, &[event]).await?;
@@ -945,6 +949,7 @@ impl InvoiceRepository for PgInvoiceRepository {
             invoice.company_id(),
             invoice.id(),
             true,
+            false,
         )
         .await?;
         let keys: Vec<String> = sqlx::query_scalar(

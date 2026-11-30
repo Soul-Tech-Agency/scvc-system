@@ -1,6 +1,5 @@
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -42,9 +41,13 @@ beforeEach(() => resetNavigation());
 describe("Contract number on the form (AC-1, AC-2, AC-3)", () => {
   it("shows that it is looking for the number, then fills the suggestion and says so politely", async () => {
     setupContractForm();
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       http.get("/contracts/next-number", async ({ response }) => {
-        await delay(300);
+        await hold;
         return response(200).json({ data: { number: "004/2026" } });
       }),
     );
@@ -57,6 +60,7 @@ describe("Contract number on the form (AC-1, AC-2, AC-3)", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Venda" }));
     await waitFor(() => expect(number).toHaveAttribute("placeholder", "Buscando o próximo número…"));
     expect(number).toBeEnabled();
+    release();
     await waitFor(() => expect(number).toHaveValue("004/2026"));
     expect(number).not.toHaveAttribute("placeholder", "Buscando o próximo número…");
     expect(screen.getByText("Número sugerido: 004/2026.")).toBeInTheDocument();

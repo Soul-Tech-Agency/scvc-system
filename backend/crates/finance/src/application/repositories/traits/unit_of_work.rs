@@ -3,6 +3,7 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -123,6 +124,18 @@ impl SalaryMonthGuard {
     }
 }
 
+/// A tax whose due day or adjustment changed, with the months and the live month payables its
+/// update read and recalculated from. The unit of work checks them under the tax's row lock: a
+/// month or a month payable of that tax committed meanwhile, still on the old rule, makes the
+/// commit a conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecalculatedTax {
+    pub company_id: Uuid,
+    pub tax_id: Uuid,
+    pub month_ids: Vec<Uuid>,
+    pub title_ids: Vec<Uuid>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsChange {
     pub before: Settings,
@@ -173,9 +186,14 @@ pub struct Changes {
     pub employee_payments: Vec<Stored<EmployeePayment>>,
     pub freights: Vec<Stored<Freight>>,
     pub withholding_taxes: Vec<Stored<WithholdingTax>>,
+    /// The stored copies of the `Changed` taxes the use case read: the unit of work locks each
+    /// row `FOR UPDATE` and refuses the commit as a conflict when it differs from its copy.
+    pub withholding_taxes_read: Vec<WithholdingTax>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub cleared_producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholdingChange>,
+    pub month_due_dates: Vec<MonthlyWithholding>,
+    pub recalculated_tax: Option<RecalculatedTax>,
     pub brokerages: Vec<Stored<Brokerage>>,
     pub deleted_brokerages: Vec<Brokerage>,
     pub commissions: Vec<Stored<Commission>>,
@@ -185,6 +203,8 @@ pub struct Changes {
     pub harvest_closings: Vec<Stored<HarvestClosing>>,
     pub partner_contracts: Vec<Stored<PartnerContract>>,
     pub suggested_partner_numbers: Vec<uuid::Uuid>,
+    /// ADR 0034: the service contracts' writes.
+    pub service: ServiceChanges,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

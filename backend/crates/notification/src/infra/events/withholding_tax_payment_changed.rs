@@ -49,6 +49,8 @@ impl EventSubscriber for WithholdingTaxPaymentChangedSubscriber {
                     previous_due_day: payload.previous_due_day,
                     due_day: payload.due_day,
                     changed_by: payload.changed_by,
+                    previous_due_day_adjustment: payload.previous_due_day_adjustment,
+                    due_day_adjustment: payload.due_day_adjustment,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),
@@ -120,6 +122,8 @@ mod tests {
                 previous_due_day: 20,
                 due_day: 20,
                 changed_by: None,
+                previous_due_day_adjustment: None,
+                due_day_adjustment: None,
             },
         )
     }

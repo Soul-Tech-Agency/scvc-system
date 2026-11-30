@@ -10,7 +10,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { renderPage, servePartners } from "../test/helpers";
-import { FUNRURAL_ID, RECEITA_ID, aWithholdingTax, serveWithholdingTaxes } from "../test/withholdings";
+import { FUNRURAL_ID, RECEITA_ID, aWithholdingTax, anUpdate, serveWithholdingTaxes } from "../test/withholdings";
 import { WithholdingTaxCreatePage, WithholdingTaxEditPage } from "./withholding-tax-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -35,7 +35,7 @@ function capture(method: "post" | "patch", reply?: { status: 409 | 422; code: st
       http.patch("/withholding-taxes/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
         if (reply) return response(reply.status).json(errorBody(reply.code, reply.message, reply.field));
-        return response(200).json({ data: aWithholdingTax({ rate: "1.5" }) });
+        return response(200).json(anUpdate(aWithholdingTax({ rate: "1.5" })));
       }),
     );
   }
@@ -82,7 +82,15 @@ describe("WithholdingTaxCreatePage", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/impostos-retidos/impostos"));
     expect(success).toHaveBeenCalledWith("Imposto cadastrado.");
     expect(bodies).toEqual([
-      { name: "Funrural", rate: "1.63", withheld_by_default: true, payee_id: RECEITA_ID, due_day: 20, active: true },
+      {
+        name: "Funrural",
+        rate: "1.63",
+        withheld_by_default: true,
+        payee_id: RECEITA_ID,
+        due_day: 20,
+        due_day_adjustment: "previous_business_day",
+        active: true,
+      },
     ]);
   });
 
@@ -158,7 +166,7 @@ describe("WithholdingTaxEditPage", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Funrural" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Mudar o percentual, o favorecido ou o dia vale para as compras novas e para os meses que ainda não existem. As compras que já retiveram este imposto guardam o que foi retido.",
+        "Mudar o percentual ou o favorecido vale para as compras novas e para os meses que ainda não existem. Mudar o dia ou o ajuste do vencimento também refaz a data dos meses já criados (veja abaixo). As compras que já retiveram este imposto guardam o que foi retido.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Retido" })).toBeChecked();
@@ -229,6 +237,7 @@ describe("WithholdingTaxEditPage", () => {
     await userEvent.clear(day);
     await userEvent.type(day, "15");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Salvar e refazer" }));
     await waitFor(() => expect(bodies).toEqual([{ due_day: 15 }]));
   });
 

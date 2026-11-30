@@ -58,6 +58,13 @@ pub const ACCOUNT_NUMBER: TextRules = TextRules {
     too_long: "O número da conta deve ter no máximo 200 caracteres.",
 };
 
+pub const RECOMPUTE_NOTE: TextRules = TextRules {
+    field: "note",
+    missing: "Informe o motivo para mover meses já pagos.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
+};
+
 impl TextRules {
     fn invalid(&self, message: &str) -> DomainError {
         DomainError::Invalid {
