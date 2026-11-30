@@ -1,6 +1,6 @@
 # The live player (`LivePlayer`)
 
-**Where:** the tab "Ao vivo" of a camera's page (`camera.md`), only with `camera:watch` · **Component:** `LivePlayer`, local to `features/monitoring` · **Slice:** #85 slice 1, **provisional until the user approves the texts** (`camera-messages.md`)
+**Where:** the tab "Ao vivo" of a camera's page (`camera.md`), only with `camera:watch` · **Component:** `LivePlayer`, local to `features/monitoring` · **Slice:** #85 slice 1, decisions taken 2026-11-30; **texts provisional until the user approves them** (`camera-messages.md`)
 
 Rules: `docs/product/features/live-cameras.md` (US-4, US-5; AC-8 to AC-12, AC-15; A3, A7, A10, Q2, Q3, Q6), `backend/crates/monitoring/docs/media-access.md` (Viewer token and the live session, Codecs), ADR 0033 D2 (WebRTC, the 5-second fallback, Caddy routes), D5 (the token, `expireAt`), D7 (no audio). Patterns: `design-system.md` 6.6, 6.8, 9, 10.
 
@@ -80,7 +80,7 @@ stateDiagram-v2
 | **Caiu** (interrupted) | the peer connection goes `disconnected` or `failed`, or `hls.js` reports a fatal network error, while the latest status read still says online | `Spinner` over the last frame (dimmed to 40%) · "A conexão caiu. Reconectando…" · none · none. Retries at 2 s, 5 s, and 15 s, each with a new token | "A conexão caiu. Reconectando." (once) |
 | **Offline** (AC-8, US-5) | the token's `status` or the page's status read says offline | `WifiOff` · "Câmera offline" · "Câmera offline. A imagem volta sozinha quando a câmera reconectar." and, under it, "Offline há {duração}" (`cameras.md`), or "Ainda não conectou." when `since` is `null` · none | "A câmera está offline." |
 | Offline → back | the page's status read says online | goes to Pedindo by itself; no click | "A câmera voltou. Conectando." |
-| **Pausado** (Q167) | the tab or app has been hidden for 60 s (`visibilitychange`); the video is stopped to save the media server's traffic | `Pause` · "Vídeo pausado" · "O vídeo pausa quando você sai da tela." · none (it resumes by itself) | none (nobody is looking) |
+| **Pausado** (Q167, decided 2026-11-30) | the tab or app has been hidden for 60 s (`visibilitychange`); the video is stopped to save the media server's traffic | `Pause` · "Vídeo pausado" · "O vídeo pausa quando você sai da tela." · none (it resumes by itself) | none (nobody is looking) |
 | Pausado → back | the tab is visible again | Pedindo by itself | "Conectando à câmera." |
 | **Sessão encerrada** | the renewal failed and the session reached its end, or the media server refused the connection (WHEP 401 or 403) after one automatic retry with a new token | `Clock` · "A sessão de vídeo terminou" · "Toque em Reconectar para continuar assistindo." (desktop: "Clique em Reconectar …") · "Reconectar" | "A sessão de vídeo terminou." |
 | **Erro: sem permissão** | the token request answers 403 `forbidden` (the permission was taken away) | `Lock` · "Você não pode mais assistir esta câmera" · "Peça a um dono da companhia para liberar o acesso." · none; the member's permissions are read again (8) | assertive (`role="alert"`) |
@@ -116,6 +116,5 @@ AC-8 (the offline message instead of a spinner; back by itself), AC-9 (WebRTC fi
 
 ## Open points
 
-- Q167: the pause after 60 s hidden.
 - The renewal's 60-second margin and the 5-second fallback are the frontend's constants (ADR D2 gives the 5 s); the field test (D15 item 6) checks the 15-minute cut over WHEP and HLS.
 - Latency (< 2 s) is a property of the stack, checked in the deploy checklist (D15 item 6), not shown to the person.

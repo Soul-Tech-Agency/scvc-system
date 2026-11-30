@@ -1,6 +1,6 @@
 # Câmeras (the grid)
 
-**Route:** `/cameras` · **Layout:** App · **Users:** the owner of a farm or a cerealista (registers the cameras, watches them, often on the phone), the members given camera permissions (watch from the office) · **Permission to open:** owner or `camera:read`; the actions need `camera:create`, `camera:update`, `camera:delete`, `camera:watch` · **Company kinds:** `farm` and `grain_merchant` · **Slice:** #85 slice 1 (S1-F), **provisional until the user approves the texts** (`camera-messages.md`)
+**Route:** `/cameras` · **Layout:** App · **Users:** the owner of a farm or a cerealista (registers the cameras, watches them, often on the phone), the members given camera permissions (watch from the office) · **Permission to open:** owner, `camera:read`, or `camera:watch` (Assistir includes Ver, Q163); the actions need `camera:create`, `camera:update`, `camera:delete`, `camera:watch` · **Company kinds:** `farm` and `grain_merchant` · **Slice:** #85 slice 1 (S1-F), decisions Q161 to Q172 taken 2026-11-30; **texts provisional until the user approves them** (`camera-messages.md`)
 
 Rules: `docs/product/features/live-cameras.md` (US-1 to US-5; AC-1, AC-7, AC-8, AC-12, AC-13, AC-16, AC-56), `backend/crates/monitoring/CLAUDE.md`, `backend/crates/monitoring/docs/cameras.md`, `docs/stream-events.md`, `docs/media-access.md`; the contract is `backend/openapi.json` (tag `monitoring`); ADR 0033. Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.7, 6.9, 8, 9.
 
@@ -25,7 +25,7 @@ A person who watches another company's camera (the grain merchant's office watch
 The cameras are behind the flag `FEATURE_CAMERAS` (off in production until the user approves the feature, decision of 2026-11-27 (3)) and, with the flag on, behind the `MEDIA_*` settings (`backend/app/CLAUDE.md`).
 
 1. **Flag off.** `GET /permissions` lists no `camera:*` code. The sidebar row "Câmeras" is drawn only when the catalog lists `camera:read` (navigation 4, the gate `catalog`), so nobody, owners included, sees the entry; `/cameras` by address shows the unknown-route page (6.7, "Página não encontrada") without calling `/cameras`, and the permissions matrix has no "Câmeras" row (6.10 draws only listed codes).
-2. **Flag on, `MEDIA_*` not set (QA [Security] INFO-1).** The catalog lists the camera permissions, but no camera route is mounted: `GET /cameras` answers 404 `not_found` for a company whose kind the module serves. The page shows **the "not configured" state** below, never "Registro não encontrado" and never the empty grid. The entry stays in the sidebar (the shell does not call `/cameras` on every page). See Q164 for the backend fix that would hide it.
+2. **Flag on, `MEDIA_*` not set (QA [Security] INFO-1).** The catalog lists the camera permissions, but no camera route is mounted: `GET /cameras` answers 404 `not_found` for a company whose kind the module serves. The page shows **the "not configured" state** below, never "Registro não encontrado" and never the empty grid. The entry stays in the sidebar, and the camera permissions stay visible and grantable in the matrix with the badge "Ainda não ligadas" (6.10; Q164, decided 2026-11-30: the catalog is not coupled to the media server's configuration, and granting early is harmless because every camera screen shows this state).
 3. **Both on.** The grid as below.
 
 **"Not configured" state** (`CamerasUnavailableState`, local to `features/monitoring`, the look of 6.7): icon `VideoOff`, title "As câmeras ainda não estão ligadas", text "O servidor de vídeo deste sistema ainda não foi configurado. Avise quem cuida do sistema.", button "Voltar ao início". The same state is shown by every camera route on a 404 that means "not configured" (`camera.md`, `camera-form.md` say how each tells it apart).
@@ -77,7 +77,7 @@ Phone (360 px): one tile per row, full width; the primary button under the title
 ```
 
 - The grid is a `ul` of tiles: `grid gap-4`, 1 column below 640 px, 2 from 640 px, 3 from 1024 px, 4 from 1536 px. A tile is one bordered block (`rounded-lg border p-4`), never a `Card` inside a `Card`; its height follows its content and the tiles of a row align at the top.
-- **Order:** the API's (`created_at DESC, id DESC`). Offline cameras are not moved to the top (Q169).
+- **Order:** the API's (`created_at DESC, id DESC`). Offline cameras are not moved to the top (Q169, decided 2026-11-30).
 - **Small list:** `per_page=100`, the page size of a company's cameras (the disk sizes about two cameras in slice 2, the spec's Disk sizing). With `meta.total` above 100 the pagination footer of 6.1 shows under the grid (`page` in the URL with nuqs).
 
 ## The tile
@@ -102,7 +102,7 @@ Top to bottom:
      | Gerar nova chave | owner or `camera:update` | the confirmation of `camera-form.md` (Generating a new key), then `PublishUrlDialog` |
      | Remover câmera | owner or `camera:delete` | the confirmation of `camera.md` (Removing a camera) |
 
-A member with `camera:read` but not `camera:watch` sees the tiles without "Assistir" (section 8: hide what the member can never do).
+A member with `camera:read` but not `camera:watch` sees the tiles without "Assistir"; a member with `camera:watch` sees the grid, since Assistir includes Ver (Q163) (section 8: hide what the member can never do).
 
 ## The status in words
 
@@ -180,6 +180,5 @@ US-4 (the grid with Online / Offline), AC-7 and AC-8 on the grid (within 10 s an
 
 ## Open points
 
-- Q164: the "not configured" case is told apart only by a 404 on a served kind; the backend fix that would hide the entry is a question for the user (`camera-messages.md`).
-- Q169: the grid's order.
+- The "not configured" case is told apart only by a 404 on a served kind (Q164 kept it so, decided 2026-11-30).
 - No thumbnails or snapshots: there is no snapshot route in slice 1, and a still from the video would need one (and is personal data, AC-50's future kind).

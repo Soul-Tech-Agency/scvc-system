@@ -1,6 +1,6 @@
 # Uma câmera (Ao vivo, Configuração)
 
-**Routes:** `/cameras/{id}` (the tab "Ao vivo", the default) and `/cameras/{id}/configuracao` (the tab "Configuração", specified in `camera-form.md`) · **Layout:** App · **Users:** the owner (often on the phone), members with `camera:watch` (the grain merchant's office watching the farm) · **Permission to open:** owner or `camera:read`; the player needs `camera:watch` · **Slice:** #85 slice 1, **provisional until the user approves the texts** (`camera-messages.md`)
+**Routes:** `/cameras/{id}` (the tab "Ao vivo", the default) and `/cameras/{id}/configuracao` (the tab "Configuração", specified in `camera-form.md`) · **Layout:** App · **Users:** the owner (often on the phone), members with `camera:watch` (the grain merchant's office watching the farm) · **Permission to open:** owner, `camera:read`, or `camera:watch` (Assistir includes Ver, Q163); the player needs `camera:watch` · **Slice:** #85 slice 1, decisions taken 2026-11-30; **texts provisional until the user approves them** (`camera-messages.md`)
 
 Rules: `docs/product/features/live-cameras.md` (US-4, US-5; AC-5, AC-7 to AC-12, AC-15, AC-16, AC-53, AC-56; B1, B3, B6, B13, Q6, Q-P2), `backend/crates/monitoring/docs/stream-events.md` (Derived status, `last_rejection`), `docs/media-access.md` (Codecs, the texts), `docs/cameras.md` (Removal). Patterns: `design-system.md` 3.5, 6.5, 6.6, 6.7, 6.9, 8, 9.
 
@@ -63,7 +63,7 @@ Phone (360 px):
 ## The page header
 
 - `PageHeader` with the `Breadcrumb` "Câmeras / {nome}", the title = `name`, the description = `location` (omitted when `null`) followed by the status line of `cameras.md`, and the `CameraStatus` badge beside the title (on a phone, under it).
-- `SectionNav` named "Páginas da câmera": "Ao vivo" (`/cameras/{id}`, icon `Video`) and "Configuração" (`/cameras/{id}/configuracao`, icon `Settings`). Both are shown to everyone who opens the page; what each holds depends on the permissions (below and `camera-form.md`). **No "Gravações" tab in slice 1** (Q166): it arrives with slice 2.
+- `SectionNav` named "Páginas da câmera": "Ao vivo" (`/cameras/{id}`, icon `Video`) and "Configuração" (`/cameras/{id}/configuracao`, icon `Settings`). Both are shown to everyone who opens the page; what each holds depends on the permissions (below and `camera-form.md`). **No "Gravações" tab in slice 1** (Q166, decided 2026-11-30): it arrives with slice 2.
 
 ## The tab "Ao vivo"
 
@@ -91,7 +91,7 @@ The camera's IP is never shown (AC-56, Q-P12); the API does not send it.
 | `audio_detected = true` | `warning`, `Mic` | none | "Microfone ligado: o áudio é descartado; desligue o microfone na câmera." (Q6, AC-53) |
 
 - `last_rejection` is the latest refusal after the latest start (`docs/stream-events.md`), so a notice goes away by itself when the camera connects well again. `camera_removed` never shows here: a removed camera's page is a 404.
-- The codec text says H.264 only, whatever `MEDIA_H265_ENABLED` is: H.264 is always accepted, so the instruction is always right, and the screen does not need to know the setting (`docs/media-access.md` has a second variant "em H.264 ou H.265", not used; Q171).
+- The codec text says H.264 only, whatever `MEDIA_H265_ENABLED` is: H.264 is always accepted, so the instruction is always right, and the screen does not need to know the setting (`docs/media-access.md` has a second variant "em H.264 ou H.265", not used; Q171, decided 2026-11-30).
 
 ## Keeping the status fresh
 
@@ -149,5 +149,5 @@ US-4, US-5, AC-5 (which codec arrives; the codec refusal text on the detail), AC
 
 ## Open points
 
-- Q166 (no "Gravações" tab in slice 1), Q171 (the codec text): `camera-messages.md`.
+- Q166 and Q171: decided 2026-11-30 as designed.
 - A camera that is online with a stale `last_rejection` of `invalid_credential` (someone with an old URL trying while the real camera streams) keeps the notice until the next start; the text fits both readings ("a câmera tentou…"), so it is kept as is.

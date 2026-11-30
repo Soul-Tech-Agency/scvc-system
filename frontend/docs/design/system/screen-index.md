@@ -277,7 +277,7 @@ Farming (backlog #39), **farms only**, and drying (backlog #38), **grain merchan
 | Uma ficha de turno (the 25 rows, the averages, and the dialog of the shift's data) | `/secagem/turnos/{id}` | `screens/drying/shift.md` |
 | Registrar ou editar leitura | `/secagem/turnos/{id}/leituras/nova`, `/secagem/turnos/{id}/leituras/{leitura_id}` | `screens/drying/reading-form.md` |
 
-Live cameras, slice 1 (backlog #85, `docs/product/features/live-cameras.md`; module `monitoring`, both company kinds; **provisional until the user approves the texts and Q161 to Q172**). The routes and bodies are in `backend/openapi.json` (tag `monitoring`); the screens exist only while `FEATURE_CAMERAS` is on (navigation 4). Errors, texts, and questions: `screens/monitoring/camera-messages.md`.
+Live cameras, slice 1 (backlog #85, `docs/product/features/live-cameras.md`; module `monitoring`, both company kinds; Q161 to Q172 decided 2026-11-30; **texts provisional until the user approves them**). The routes and bodies are in `backend/openapi.json` (tag `monitoring`); the screens exist only while `FEATURE_CAMERAS` is on (navigation 4). Errors, texts, and questions: `screens/monitoring/camera-messages.md`.
 
 | Screen | Route | Spec |
 |---|---|---|

@@ -1,4 +1,4 @@
-# Decisions: open, part 2 (14.2, Q67 to Q107, Q152 to Q172)
+# Decisions: open, part 2 (14.2, Q67 to Q107, Q152 to Q172; Q161 to Q172 decided 2026-11-30)
 
 ### 14.2 Open (continued)
 
@@ -34,15 +34,15 @@ Left out on purpose, because they belong to other backlog items or to "Pending" 
 | Q158 | Service contracts: the pricing model of a line has no default | A) no model chosen at the start; the price field waits for it (one more tap) · B) "Por saca" preselected | A, designed so: a price typed as per saca that is per tonne is a thousand-fold error in money, and the user asked that nothing be prefilled (`service-contract-form.md`) |
 | Q159 | Service contracts: leaving a ticket out of a preview ("Tirar da medição") | A) a row action that asks the preview again with the other tickets · B) none: the clerk narrows the period or picks the tickets | A, designed so; it only builds a new `ticket_ids` (`service-statement-form.md`) |
 | Q160 | Service contracts: a list of every statement across contracts | A) none in v1: the contract's page lists its own and the contas a receber list the money · B) a "Medições" tab | A, designed so (`service-contract-messages.md`, D-5) |
-| Q161 | Cameras (#85): where "Câmeras" sits in the menu | A) a group "Monitoramento" (`Cctv`), after Equipe and before Cadastros · B) an entry in Companhia · C) a group "Câmeras" | A, designed so (navigation 4; `screens/monitoring/camera-messages.md`) |
-| Q162 | Cameras: the grid and the live view phone-first (6.22)? | A) no, desktop first with the phone layout specified · B) yes | A, designed so |
-| Q163 | Cameras: `camera:watch` without `camera:read` cannot find the camera | A) the matrix checks Ver when Assistir is checked · B) the backend makes watch imply read · C) only the hint "Dê também Ver em Câmeras." | C designed; A or B if the user wants it automatic |
-| Q164 | Cameras: with the flag on and no `MEDIA_*` (QA [Security] INFO-1) the entry and the permissions show but the routes answer 404 | A) the backend leaves `camera:*` out of `GET /permissions` unless the routes are mounted · B) a distinct error code · C) nothing; the screens say "As câmeras ainda não estão ligadas" | A; the screens handle C meanwhile |
-| Q165 | Cameras: "Dias de gravação guardados" in slice 1 | A) no, with slice 2 · B) yes | A, designed so |
-| Q166 | Cameras: a "Gravações" tab before slice 2 | A) none · B) disabled, "em breve" | A, designed so |
-| Q167 | Cameras: pause the video after the tab is hidden for 60 s, resume by itself | A) yes · B) no | A, designed so (`live-player.md`) |
-| Q168 | Cameras: the URL split into "Servidor" and "Chave de transmissão" before the A9 field test | A) include it, closed · B) wait for the test | A, designed so |
-| Q169 | Cameras: the grid's order | A) the API's, newest first · B) offline first | A, designed so |
-| Q170 | Cameras: where "Concluir" goes after registering | A) the camera's live page · B) the grid | A, designed so |
-| Q171 | Cameras: the codec in the checklist and the refusal text before the Q7 field test | A) H.264 in both until the test · B) "o codec indicado na tela da câmera" | A, designed so |
-| Q172 | Cameras: the field checklist also on the tab "Configuração" | A) yes, in a closed `Collapsible` · B) only after registering | A, designed so |
+| Q161 | Cameras (#85): where "Câmeras" sits in the menu | A) a group "Monitoramento" (`Cctv`), after Equipe and before Cadastros · B) an entry in Companhia · C) a group "Câmeras" | **Decided 2026-11-30 (Maestro, with the recommendation): A.** |
+| Q162 | Cameras: the grid and the live view phone-first (6.22)? | A) no, desktop first with the phone layout specified · B) yes | **Decided by the user 2026-11-30: A** (desktop first, detailed phone layout). |
+| Q163 | Cameras: `camera:watch` without `camera:read` cannot find the camera | A) the matrix checks Ver when Assistir is checked · B) the backend makes watch imply read · C) only the hint "Dê também Ver em Câmeras." | **Decided by the user 2026-11-30: B, with the matrix lock.** The server treats `camera:watch` as implying `camera:read`, derived at the authorization check, never stored; the matrix shows Ver checked and locked while Assistir is checked ("Incluído em «Assistir às câmeras ao vivo»."); the hint-only design (C) is removed (6.10, section 8). |
+| Q164 | Cameras: with the flag on and no `MEDIA_*` (QA [Security] INFO-1) the entry and the permissions show but the routes answer 404 | A) the backend leaves `camera:*` out of `GET /permissions` unless the routes are mounted · B) a distinct error code · C) nothing; the screens say "As câmeras ainda não estão ligadas" | **Decided by the user 2026-11-30: C plus a badge; A rejected.** The catalog is not coupled to the runtime configuration; the camera permissions stay visible and grantable, marked "Ainda não ligadas" in the matrix (6.10); the screens show "As câmeras ainda não estão ligadas". |
+| Q165 | Cameras: "Dias de gravação guardados" in slice 1 | A) no, with slice 2 · B) yes | **Decided by the user 2026-11-30: A.** |
+| Q166 | Cameras: a "Gravações" tab before slice 2 | A) none · B) disabled, "em breve" | **Decided by the user 2026-11-30: A.** |
+| Q167 | Cameras: pause the video after the tab is hidden for 60 s, resume by itself | A) yes · B) no | **Decided 2026-11-30 (Maestro, with the recommendation): A.** |
+| Q168 | Cameras: the URL split into "Servidor" and "Chave de transmissão" before the A9 field test | A) include it, closed · B) wait for the test | **Decided 2026-11-30 (Maestro, with the recommendation): A.** |
+| Q169 | Cameras: the grid's order | A) the API's, newest first · B) offline first | **Decided by the user 2026-11-30: A** (newest first). |
+| Q170 | Cameras: where "Concluir" goes after registering | A) the camera's live page · B) the grid | **Decided 2026-11-30 (Maestro, with the recommendation): A.** |
+| Q171 | Cameras: the codec in the checklist and the refusal text before the Q7 field test | A) H.264 in both until the test · B) "o codec indicado na tela da câmera" | **Decided 2026-11-30 (Maestro, with the recommendation): A.** |
+| Q172 | Cameras: the field checklist also on the tab "Configuração" | A) yes, in a closed `Collapsible` · B) only after registering | **Decided 2026-11-30 (Maestro, with the recommendation): A.** |
