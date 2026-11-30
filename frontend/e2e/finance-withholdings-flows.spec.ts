@@ -51,6 +51,7 @@ test.describe("Registering and changing the taxes", () => {
       withheld_by_default: true,
       payee_id: RECEITA_ID,
       due_day: 20,
+      due_day_adjustment: "previous_business_day",
       active: true,
     });
   });
@@ -82,7 +83,7 @@ test.describe("Registering and changing the taxes", () => {
     await openWithholdings(page, `${LIST}/${FUNRURAL_ID}`, {
       "PATCH /withholding-taxes/*": (request) => {
         body = request.postDataJSON();
-        return { status: 200, body: { data: aTax({ rate: "1.5" }) } };
+        return { status: 200, body: { data: aTax({ rate: "1.5" }), meta: { months_recalculated: 0, months_kept: 0 } } };
       },
     });
 
@@ -187,7 +188,7 @@ test.describe("Registering and changing the taxes", () => {
     await openWithholdings(page, LIST, {
       "PATCH /withholding-taxes/*": (request) => {
         body = request.postDataJSON();
-        return { status: 200, body: { data: aTax({ active: false }) } };
+        return { status: 200, body: { data: aTax({ active: false }), meta: { months_recalculated: 0, months_kept: 0 } } };
       },
     });
 

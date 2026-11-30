@@ -43,6 +43,7 @@ export function aTax(overrides: Partial<WithholdingTaxData> = {}): WithholdingTa
     payee_id: RECEITA_ID,
     payee_name: "Receita Federal",
     due_day: 20,
+    due_day_adjustment: "previous_business_day",
     created_at: "2026-03-01T12:00:00Z",
     deleted_at: null,
     ...overrides,
@@ -78,7 +79,9 @@ export function aWithheld(overrides: Partial<WithheldAmountData> = {}): Withheld
     title_status: "open",
     competence: `${(overrides.purchased_on ?? "2026-03-10").slice(0, 7)}-01`,
     competence_pending: null,
+    competence_pending_reason: null,
     competence_source: "purchased_on",
+    due_on: overrides.title_id === null ? null : "2026-04-20",
     ...overrides,
   };
 }
