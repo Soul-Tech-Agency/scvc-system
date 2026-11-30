@@ -163,7 +163,7 @@ function ServiceLines({ contract }: { contract: ServiceContract }) {
   return (
     <span className="flex flex-col gap-0.5">
       {contract.lines.map((line) => (
-        <span key={line.service_type} className="max-w-64 truncate" title={lineShortText(line)}>
+        <span key={line.service_type} className="max-w-64">
           {lineShortText(line)}
         </span>
       ))}
@@ -318,11 +318,14 @@ function ServiceContractsList() {
     helper.display({
       id: "contract",
       header: "Contrato",
-      meta: { className: "whitespace-normal wrap-anywhere" },
+      meta: { className: "min-w-32 whitespace-normal wrap-anywhere" },
       cell: (info) => (
         <span className="flex flex-col items-start gap-1">
           <ContractName contract={info.row.original} />
           <span className="text-sm text-muted-foreground wrap-anywhere">{clientOf(info.row.original)}</span>
+          <span className="xl:hidden">
+            <StatusCell contract={info.row.original} />
+          </span>
         </span>
       ),
     }),
@@ -336,7 +339,7 @@ function ServiceContractsList() {
           <span className="text-sm text-muted-foreground tabular-nums">
             {shortPeriodText(info.row.original.delivery_from, info.row.original.delivery_until)}
           </span>
-          <span className="text-sm xl:hidden">
+          <span className="text-sm 2xl:hidden">
             <ServiceLines contract={info.row.original} />
           </span>
         </span>
@@ -345,7 +348,7 @@ function ServiceContractsList() {
     helper.display({
       id: "lines",
       header: "Serviços",
-      meta: { className: "hidden whitespace-normal xl:table-cell" },
+      meta: { className: "hidden whitespace-normal 2xl:table-cell" },
       cell: (info) => <ServiceLines contract={info.row.original} />,
     }),
     helper.display({
@@ -355,14 +358,14 @@ function ServiceContractsList() {
       cell: (info) => (
         <span className="flex flex-col items-end gap-1">
           <BilledVolume contract={info.row.original} />
-          <Money value={info.row.original.figures.billed_amount} className="xl:hidden" />
+          <Money value={info.row.original.figures.billed_amount} className="2xl:hidden" />
         </span>
       ),
     }),
     helper.display({
       id: "billed",
       header: "Valor cobrado",
-      meta: { align: "right", className: "hidden xl:table-cell" },
+      meta: { align: "right", className: "hidden 2xl:table-cell" },
       cell: (info) => <Money value={info.row.original.figures.billed_amount} />,
     }),
     helper.display({
@@ -372,7 +375,7 @@ function ServiceContractsList() {
       cell: (info) => (
         <span className="flex flex-col items-end gap-1">
           <Money value={info.row.original.figures.received} />
-          <span className="text-sm text-muted-foreground xl:hidden">
+          <span className="text-sm text-muted-foreground 2xl:hidden">
             {"A receber "}
             <Money value={info.row.original.figures.open} />
           </span>
@@ -382,12 +385,13 @@ function ServiceContractsList() {
     helper.display({
       id: "open",
       header: "A receber",
-      meta: { align: "right", className: "hidden xl:table-cell" },
+      meta: { align: "right", className: "hidden 2xl:table-cell" },
       cell: (info) => <Money value={info.row.original.figures.open} />,
     }),
     helper.display({
       id: "status",
       header: "Situação",
+      meta: { className: "hidden xl:table-cell" },
       cell: (info) => <StatusCell contract={info.row.original} />,
     }),
     helper.display({

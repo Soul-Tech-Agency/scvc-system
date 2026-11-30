@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Info, MoreHorizontal, TriangleAlert, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -45,6 +45,7 @@ import {
   newStatementPath,
   receivablePath,
   serviceContractPath,
+  ticketsText,
 } from "../lib/names";
 import { ChangedAfterBillingBadge, StatementStatusBadge } from "./service-badges";
 import { ReopenServiceContractDialog } from "./service-contract-dialogs";
@@ -142,6 +143,8 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
   const canHistory = useCan("change_record:read");
   const category = useCategory(statement.category_id);
   const [dialog, setDialog] = useState<"reverse" | "reopen" | null>(null);
+  const reverseButton = useRef<HTMLButtonElement>(null);
+  const reversed = useRef(false);
   const confirmed = statement.status === "confirmed";
   const settled = hasSettlements(statement);
   const contractOpen = contract?.status === "open";
@@ -174,11 +177,11 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
           ) : undefined
         }
         badges={<StatementStatusBadge status={statement.status} />}
-        description={`${formatCount(ticketCount(statement))} tickets · ${formatQuantity(billedGrams(statement.items), "sc")} · ${formatMoney(statement.total)}`}
+        description={`${ticketsText(ticketCount(statement))} · ${formatQuantity(billedGrams(statement.items), "sc")} · ${formatMoney(statement.total)}`}
         actions={
           <>
             {canReverse && confirmed && !settled ? (
-              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setDialog("reverse")}>
+              <Button ref={reverseButton} type="button" variant="outline" className="max-sm:h-11" onClick={() => setDialog("reverse")}>
                 <Undo2 aria-hidden="true" />
                 {STATEMENT_TEXTS.reverse}
               </Button>
@@ -300,12 +303,17 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
         open={dialog === "reverse"}
         onOpenChange={(next) => setDialog(next ? "reverse" : null)}
         contractClosed={contractClosed}
-        onDone={refresh}
+        onDone={() => {
+          reversed.current = true;
+          refresh();
+        }}
         onGone={refresh}
         onRefresh={refresh}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          focusPageHeading();
+          const trigger = reverseButton.current;
+          if (!reversed.current && trigger?.isConnected) trigger.focus();
+          else focusPageHeading();
         }}
       />
       <ReopenServiceContractDialog
@@ -328,7 +336,11 @@ function Loader({ contractId, id }: { contractId: string; id: string }) {
   const statement = useStatement(id);
   const canReadContract = useCan("service_contract:read");
   const contract = useServiceContract(contractId, { enabled: canReadContract });
-  const back = <NotFoundState listName="o contrato" listHref={serviceContractPath(contractId)} />;
+  const back = canReadContract ? (
+    <NotFoundState listName="o contrato" listHref={serviceContractPath(contractId)} />
+  ) : (
+    <NotFoundState listName="contratos de serviço" listHref={SERVICE_CONTRACTS_PATH} />
+  );
   if (isForbidden(statement.error) || isForbidden(contract.error)) return <ForbiddenState />;
   if (isNotFound(statement.error) || isNotFound(contract.error)) return back;
   if (statement.data && statement.data.service_contract_id !== contractId) return back;
@@ -346,7 +358,7 @@ function Loader({ contractId, id }: { contractId: string; id: string }) {
       <div className="mx-auto w-full max-w-3xl">
         <ErrorAlert
           message={errorMessage(error)}
-          onRetry={() => void Promise.all([statement.refetch(), contract.refetch()])}
+          onRetry={() => void Promise.all([statement.refetch(), canReadContract ? contract.refetch() : null])}
         />
       </div>
     );

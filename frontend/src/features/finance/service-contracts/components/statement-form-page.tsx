@@ -71,6 +71,7 @@ import {
   ticketBasisGrams,
   ticketFixPath,
   ticketPath,
+  ticketsText,
 } from "../lib/names";
 import { BilledBadge, NotBillableBadge } from "./service-badges";
 import { ReopenServiceContractDialog } from "./service-contract-dialogs";
@@ -175,7 +176,7 @@ const LINKS_PER_PAGE = 100;
 
 export function previewAnnouncement(preview: StatementPreview): string {
   const tickets = new Set(preview.items.map((item) => item.ticket_id)).size;
-  return `Prévia calculada: ${formatCount(tickets)} tickets, ${formatMoney(preview.total)}. ${formatCount(preview.flagged.length)} ficaram de fora.`;
+  return `Prévia calculada: ${ticketsText(tickets)}, ${formatMoney(preview.total)}. ${formatCount(preview.flagged.length)} ficaram de fora.`;
 }
 
 export function echoLine(contract: ServiceContract, total: number, issuedOn: string): string {
@@ -697,7 +698,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
           ) : preview ? (
             <div className={stale ? "flex flex-col gap-4 opacity-60" : "flex flex-col gap-4"}>
               <p className="tabular-nums">
-                {`${formatCount(ticketsInPreview)} tickets · `}
+                {`${ticketsText(ticketsInPreview)} · `}
                 <span title={formatQuantity(billedGrams(preview.items), "kg")}>{formatQuantity(billedGrams(preview.items), "sc")}</span>
                 {" · "}
                 <Money value={preview.total} />
@@ -812,7 +813,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
           summary={
             <>
               <p className="text-sm tabular-nums">
-                {preview ? `${formatCount(ticketsInPreview)} tickets · ${formatMoney(preview.total)}` : null}
+                {preview ? `${ticketsText(ticketsInPreview)} · ${formatMoney(preview.total)}` : null}
               </p>
               <p role="status" className="sr-only">
                 {politeTotal}

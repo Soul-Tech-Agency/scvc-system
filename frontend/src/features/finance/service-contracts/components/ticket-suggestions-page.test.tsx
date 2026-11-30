@@ -67,7 +67,7 @@ describe("TicketSuggestionsPage", () => {
     renderPage(<TicketSuggestionsPage id={CONTRACT_ID} />);
     expect((await screen.findAllByRole("checkbox", { name: "Selecionar o ticket 48271" })).length).toBeGreaterThan(0);
     expect(served.queries.map((query) => query.get("after"))).toEqual([null, "c1"]);
-    expect(screen.getByText("1 tickets carregados")).toBeInTheDocument();
+    expect(screen.getByText("1 ticket carregado")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Carregar mais tickets" })).toBeInTheDocument();
   });
 

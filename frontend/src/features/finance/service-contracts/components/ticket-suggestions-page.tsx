@@ -476,7 +476,7 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
           {!loadingFirst ? (
             <div className="flex flex-col items-start gap-2 md:flex-row md:items-center md:justify-between">
               <p className="text-sm text-muted-foreground">
-                {nextCursor === null ? SUGGESTION_TEXTS.allLoaded : `${formatCount(rows.length)} tickets carregados`}
+                {nextCursor === null ? SUGGESTION_TEXTS.allLoaded : rows.length === 1 ? "1 ticket carregado" : `${formatCount(rows.length)} tickets carregados`}
               </p>
               {nextCursor !== null ? (
                 <PendingButton
@@ -521,7 +521,7 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
         open={discarding}
         onOpenChange={setDiscarding}
         title={SUGGESTION_TEXTS.discardTitle}
-        description={`Você marcou ${formatCount(chosen.size)} tickets. Eles não serão vinculados.`}
+        description={chosen.size === 1 ? "Você marcou 1 ticket. Ele não será vinculado." : `Você marcou ${formatCount(chosen.size)} tickets. Eles não serão vinculados.`}
         confirmLabel={SUGGESTION_TEXTS.discard}
         cancelLabel={SUGGESTION_TEXTS.keepChoosing}
         onConfirm={() => router.push(serviceContractPath(contract.id))}

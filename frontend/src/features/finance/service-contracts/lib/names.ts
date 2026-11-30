@@ -72,6 +72,10 @@ export function shortPeriodText(from: string, until: string): string {
   return `${formatCalendarDate(from).slice(0, 5)} a ${formatCalendarDate(until)}`;
 }
 
+export function ticketsText(total: number): string {
+  return total === 1 ? "1 ticket" : `${formatCount(total)} tickets`;
+}
+
 export function countText(total: number): string {
   if (total === 0) return "Nenhum contrato";
   return total === 1 ? "1 contrato" : `${formatCount(total)} contratos`;

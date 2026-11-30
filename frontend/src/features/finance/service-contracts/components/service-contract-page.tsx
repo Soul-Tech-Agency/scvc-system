@@ -450,18 +450,19 @@ function TicketsSection({ contract, onCount }: { contract: ServiceContract; onCo
     helper.display({
       id: "weighing",
       header: "Pesagem",
+      meta: { className: "whitespace-normal" },
       cell: (info) => <DateTime value={info.row.original.ticket?.second_weighing_at ?? null} />,
     }),
     helper.display({
       id: "net",
       header: basis === "net_before_discounts" ? "Peso líquido (cobrado)" : "Peso líquido",
-      meta: { align: "right" },
+      meta: { align: "right", className: "whitespace-normal" },
       cell: (info) => <KilosOverSacks grams={info.row.original.ticket ? info.row.original.ticket.net_weight_kg * 1000 : null} />,
     }),
     helper.display({
       id: "final",
       header: basis === "final_after_discounts" ? "Peso final (cobrado)" : "Peso final",
-      meta: { align: "right" },
+      meta: { align: "right", className: "whitespace-normal" },
       cell: (info) => <KilosOverSacks grams={info.row.original.ticket?.final_weight_grams ?? null} />,
     }),
     ...(drying

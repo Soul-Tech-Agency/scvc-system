@@ -164,6 +164,54 @@ describe("StatementPage", () => {
     expect(screen.queryByText(/desta medição foi alterado depois dela/)).not.toBeInTheDocument();
   });
 
+  it("gives the focus back to Estornar medição after Cancelar or Esc", async () => {
+    const user = userEvent.setup();
+    serveServiceContract(aServiceContract());
+    serveStatement(aStatement());
+    serveCategory();
+    renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />);
+    const trigger = await screen.findByRole("button", { name: "Estornar medição" });
+    await user.click(trigger);
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await user.click(trigger);
+    await screen.findByRole("alertdialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("links a member without service_contract:read back to the list when the statement is not found", async () => {
+    serveStatement(aStatement({ service_contract_id: "other" }));
+    renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />, {
+      membership: restrictedTo("service_statement:read"),
+    });
+    expect(await screen.findByRole("link", { name: "Voltar para contratos de serviço" })).toHaveAttribute(
+      "href",
+      "/comercial/contratos/servico",
+    );
+  });
+
+  it("retries only the statement for a member without service_contract:read", async () => {
+    const user = userEvent.setup();
+    const contract = serveServiceContract(aServiceContract());
+    let calls = 0;
+    server.use(
+      http.get("/service-statements/{id}", ({ response }) => {
+        calls += 1;
+        return calls === 1
+          ? response(500).json(apiError("internal", "Erro interno. Tente novamente.") as never)
+          : response(200).json({ data: aStatement() });
+      }),
+    );
+    serveCategory();
+    renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />, {
+      membership: restrictedTo("service_statement:read"),
+    });
+    await user.click(await screen.findByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Medição de 24/11/2026" })).toBeInTheDocument();
+    expect(contract.queries).toHaveLength(0);
+  });
+
   it("needs service_statement:read", async () => {
     renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />, { membership: restrictedTo("service_contract:read") });
     expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
