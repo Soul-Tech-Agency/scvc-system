@@ -49,7 +49,7 @@ Rows checked in order. "Camera ok" = exists and isn't removed. "Codec cooldown" 
 | 12 | read | rtsp | `in/<id>…` | `remuxer`, camera ok | allow (401 with no credential) | none |
 | 12a | read | any | `in/…` | anyone else | 403 | none |
 | 13 | playback | | `cam/<id>` | from MediaMTX's own user (its playback server stays off, ADR 0036 R2), and every playback in slice 1 | 403 | none |
-| 14 | playback | | `cam/<id>` | slice 2: from the `player` user, its password matches, with a `viewer` token `act = playback` checked as row 8; any other action from `player` is 403 | allow, `expireAt` = token `exp` + 1 h | none |
+| 14 | playback | | `cam/<id>` | slice 2: from the `player` user, its password matches, with a `viewer` token `act = playback` checked as row 8 and `du` ≤ 3600; any other action from `player` is 403 | allow, answering `{ expireAt: token exp + 1 h, camera_id, start, duration }` from the token's claims; the player serves only that window | none |
 | 15 | api | | | excluded in MediaMTX (Q-P7); if it arrives | 403 | none |
 | 16 | metrics, pprof, anything else | | | | 403 | none |
 
@@ -68,7 +68,7 @@ Rows checked in order. "Camera ok" = exists and isn't removed. "Codec cooldown" 
 - **Live session: 15 minutes** (Q2). The media server ends it at `expireAt`; the player asks a new token and reconnects before then. A removed member or a revoked permission stops watching within 15 minutes.
 - **The view start is recorded before the answer** (Q3, B5, AC-11): `app` writes this route's request record (user, camera id, time, IP) **before** responding; if the write fails the answer is 500 `internal` and no token is issued. No view-session table (B5); readable by the owner and `request_record:read`.
 - No write and no `ActionPerformed` of its own.
-- **`action`** is a string: `read` in slice 1; any other string is 422 `invalid`, `field: action`, "Ação inválida." (provisional); missing or not a string is 400. Slice 2 adds `playback` (with `camera_recording:read`, `docs/recordings.md`).
+- **`action`** is a string: `read` in slice 1; any other string is 422 `invalid`, `field: action`, "Ação inválida." (provisional); missing or not a string is 400. Slice 2 adds `playback` (with `camera_recording:read`, `docs/recordings.md`; ADR 0036 R4): the body also takes `start` and an optional `duration` in seconds (default and maximum 3600; above 3600 or below 1 is 422 `invalid`); the playback token's payload adds `st` (start, Unix seconds) and `du` (duration) under the same HMAC; the answer's URL is `https://media.<domínio>/playback/get?vt=<token>`, carrying nothing but the token (any other query parameter is ignored); the view-start record carries the camera id, `start` and `duration`.
 - The player: WebRTC (WHEP) first, < 2 s latency; HLS fallback when WHEP fails or ICE isn't connected 5 s after the answer (AC-9; ADR D2); full screen.
 
 ## Codecs (Q7, Q-P2, B13, AC-5)

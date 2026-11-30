@@ -144,6 +144,14 @@ Per camera: `bit/s × 86 400 × days ÷ 8` bytes, before the motion deletion (wh
 
 Recordings live in the recordings bucket (Contabo Object Storage, EU, Q-R1), bought in 250 GB steps (~€2.50–3 each, ~€10 per TB, list prices of 2026-11-30): at 80%, about 20 cameras per TB for 7 days of continuous recording, ~65 when 80% of the segments are deleted for having no motion, ~5 for 30 days (ADR 0036 R11). Capacity grows by buying more, with no downtime. The media server's 100 GB disk keeps only a 50 GB encrypted buffer (40 GB for segments waiting for upload, up to 10 GB of playback cache), which rides out an outage of the bucket for ~6.5 days with 1 camera, ~1.3 days with 5. If the image is not good enough to identify, the retention days or the capacity are revisited, never the bitrate (Q7, first answer). The estimate (AC-51) and the usage checks (AC-52) warn before it fills. Upload on the site is separate and metered: ~165 GB/month per camera at 512 kbps, 24/7, whether or not anyone watches; the same ~166 GB/month goes from the media server to the bucket (ADR 0036 R7).
 
+## LGPD notes for the company lawyer (slice 2)
+
+For the lawyer's opinion on recording upload (AC-61, Q-R3); the user decides after it. From ADR 0036.
+
+- **Contabo is a processor (operador).** It stores the recordings for the company in the EU, so the transfer needs a basis under LGPD Art. 33: a data processing agreement (DPA) with Contabo, or the standard contractual clauses. What Contabo offers there is for the lawyer to check.
+- **The videos leave Brazil encrypted**: Contabo only ever holds ciphertext, and the key that opens them never leaves the company's control (AC-57).
+- **The object names leave Brazil unencrypted**: each holds the camera's UUID, the segment's start time and its duration (`cam/<camera_id>/<start>_<duration_ms>.mp4.age`); no company, name, or place. Because segments without motion are deleted after 24 h, the segments that remain show when there was motion in front of each camera. Encrypting the names is possible at a modest cost (more work on the timeline and the cleanups); whether to do it is the user's call after the lawyer's opinion.
+
 ## Decisions
 
 Answered by the user on 2026-11-23, 2026-11-24, and 2026-11-25 ([decisions](../../delivery/decisions.md)).
@@ -245,14 +253,14 @@ The questions are in [0036, Answered 2026-11-30 (night)](../../adr/0036-camera-r
 | Q164 | The camera permissions stay in the permission catalog and the permissions screen while the video server isn't configured, with the badge "Ainda não ligadas" (AC-60). Why: admins can grant ahead of time; a removed or broken configuration must not hide grants that still exist; the catalog isn't tied to the runtime configuration. Rejected: leaving `camera:*` out of `GET /permissions` (security QA's INFO-1 option) |
 | Q164-a | No: with the feature off (`FEATURE_CAMERAS` off, the system doesn't have the feature) the camera permissions stay hidden, as the service contracts' are; only "feature on, video server not configured yet" shows them with the badge (AC-60) |
 | Q163-b | Yes: the implication is applied before the assistant's permission cut, like every other path; a member with only `camera:watch` sees the cameras through a read-only assistant connection (AC-55, AC-59) |
+| Q163-a | Settled by the architect in ADR 0033 D17, as the user preferred: member answers carry `permissions` (granted) and `effective_permissions` (granted plus implied), and `GET /permissions` carries `implied`, so the screen locks "Ver câmeras" without holding the rule (AC-59) |
+| Q164-b | Settled in ADR 0033 D17: `GET /permissions` carries `not_configured`, the codes whose module is on but whose external service isn't configured; the screen shows "Ainda não ligadas" on them (AC-60) |
 
 ### Still open
 
 - **Q-D1 The disk estimate's warning (AC-51).** The user said the system "warns the admin" when a new camera or a retention change would pass ~80%. Read here as the platform's operator (B12), with the camera still saved. Also show the person registering or changing it a notice ("O espaço de gravações está quase cheio; avise o suporte.")? Recommendation: yes, a notice, never blocking. Needed before slice 2.
 - **A9 / Q7** wait for the user's field test (a check before go-live).
-- **The lawyer's OK on the international transfer (AC-61, Q-R3).** Recording upload stays off in production until the user confirms it.
-- **Q164-b How the screen knows the video server isn't configured yet (AC-60).** `GET /permissions` answers codes only, and nothing tells the frontend whether the video server is configured. For the Software Architect when the camera code starts.
-- **Q163-a Granted and effective permissions (AC-59).** For the Software Architect when the camera code starts. The user's preference: the API returns both the granted and the effective permissions explicitly (in the member answers, `GET /members/{id}` and `membership` in `GET /company`), so the permissions screen shows "Ver câmeras" locked without deriving the rule again in the frontend.
+- **The lawyer's OK on the international transfer (AC-61, Q-R3).** Recording upload stays off in production until the user confirms it. What the lawyer should look at: [LGPD notes for the company lawyer](#lgpd-notes-for-the-company-lawyer-slice-2), including whether to encrypt the object names.
 
 ## Future: AI detection
 
