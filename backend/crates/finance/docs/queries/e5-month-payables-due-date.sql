@@ -22,8 +22,13 @@
 -- Read only: one READ ONLY transaction, rolled back at the end; no writes, no DDL, no temporary
 -- tables.
 --
--- How to run (as a user that can read the finance schema):
---   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f e5-month-payables-due-date.sql
+-- How to run: read-only, so nothing can be written even by mistake. Use a read-only role (one
+-- with only SELECT on the finance schema), or force read-only on the session:
+--   PGOPTIONS='-c default_transaction_read_only=on' \
+--     psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f e5-month-payables-due-date.sql
+--
+-- The output is internal company data (companies, taxes, amounts by month): keep it inside the
+-- team and the user, never in tickets, chats, or public places, and delete local copies when done.
 
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '60s';

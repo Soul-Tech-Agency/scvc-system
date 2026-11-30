@@ -684,6 +684,11 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             return Err(conflict("withholding_taxes"));
         }
     }
+    for read in &changes.withholding_taxes_read {
+        if !state.withholding_taxes.iter().any(|stored| stored == read) {
+            return Err(conflict("withholding_taxes"));
+        }
+    }
     for change in &changes.withholding_taxes {
         let tax = change.entity();
         if tax.is_removed()
@@ -937,6 +942,7 @@ impl UnitOfWork for FakeFinance {
             employee_payments,
             freights,
             withholding_taxes,
+            withholding_taxes_read: _,
             producer_withholdings,
             cleared_producer_withholdings,
             monthly_withholdings: _,

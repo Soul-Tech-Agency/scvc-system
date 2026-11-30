@@ -27,6 +27,7 @@ use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::competence::CompetenceSource;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::freight_method::FreightMethod;
@@ -1824,8 +1825,16 @@ struct WithholdingTaxRow {
     active: bool,
     payee_id: Uuid,
     due_day: i16,
+    due_day_adjustment: String,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+}
+
+fn due_day_adjustment_label(adjustment: &str) -> Result<&'static str, RepositoryError> {
+    match adjustment.parse().map_err(corrupt)? {
+        DueDayAdjustment::PreviousBusinessDay => Ok("Antecipa para o dia útil anterior"),
+        DueDayAdjustment::None => Ok("Mantém o dia"),
+    }
 }
 
 async fn withholding_taxes(
@@ -1840,13 +1849,14 @@ async fn withholding_taxes(
         "Ativo",
         "Id do favorecido",
         "Dia de vencimento",
+        "Ajuste do vencimento",
         "Criado em",
         "Removido em",
     ]);
     each_row(
         conn,
-        "SELECT id, name, rate, withheld_by_default, active, payee_id, due_day, created_at,
-                deleted_at
+        "SELECT id, name, rate, withheld_by_default, active, payee_id, due_day,
+                due_day_adjustment, created_at, deleted_at
          FROM finance.withholding_taxes
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1863,6 +1873,7 @@ async fn withholding_taxes(
                 CsvField::boolean(row.active),
                 CsvField::uuid(row.payee_id),
                 CsvField::integer(i64::from(row.due_day)),
+                CsvField::text(due_day_adjustment_label(&row.due_day_adjustment)?),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
             ]);

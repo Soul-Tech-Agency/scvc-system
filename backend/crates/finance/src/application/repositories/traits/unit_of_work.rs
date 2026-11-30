@@ -124,14 +124,16 @@ impl SalaryMonthGuard {
     }
 }
 
-/// A tax whose due day or adjustment changed, with the months its update read and recalculated
-/// from. The unit of work checks them under the tax's row lock: a month of that tax committed
-/// meanwhile, still on the old rule, makes the commit a conflict.
+/// A tax whose due day or adjustment changed, with the months and the live month payables its
+/// update read and recalculated from. The unit of work checks them under the tax's row lock: a
+/// month or a month payable of that tax committed meanwhile, still on the old rule, makes the
+/// commit a conflict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecalculatedTax {
     pub company_id: Uuid,
     pub tax_id: Uuid,
     pub month_ids: Vec<Uuid>,
+    pub title_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +186,9 @@ pub struct Changes {
     pub employee_payments: Vec<Stored<EmployeePayment>>,
     pub freights: Vec<Stored<Freight>>,
     pub withholding_taxes: Vec<Stored<WithholdingTax>>,
+    /// The stored copies of the `Changed` taxes the use case read: the unit of work locks each
+    /// row `FOR UPDATE` and refuses the commit as a conflict when it differs from its copy.
+    pub withholding_taxes_read: Vec<WithholdingTax>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub cleared_producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholdingChange>,

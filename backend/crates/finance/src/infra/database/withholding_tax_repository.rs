@@ -60,6 +60,23 @@ struct ProducerTaxRow {
     setting: Option<bool>,
 }
 
+pub(super) async fn lock_tax(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<Option<WithholdingTax>, RepositoryError> {
+    sqlx::query_as::<_, TaxRow>(concat!(
+        select_taxes!(),
+        " WHERE t.company_id = $1 AND t.id = $2 FOR UPDATE"
+    ))
+    .bind(company_id)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(TaxRow::into_tax)
+    .transpose()
+}
+
 pub struct PgWithholdingTaxRepository {
     pool: PgPool,
 }

@@ -20,6 +20,7 @@ use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
 use super::title_repository::{TitleRow, assemble};
+use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard,
@@ -1299,11 +1300,11 @@ pub(super) async fn apply_months(
         else {
             continue;
         };
-        let (_, payee_id, due_day, adjustment) = settings
+        let (_, payee_id, ..) = settings
             .iter()
             .find(|(id, ..)| id == tax_id)
             .ok_or_else(|| conflict("withholding_taxes"))?;
-        let due_on = adjusted_due_date(*month, *due_day, adjustment.parse().map_err(corrupt)?);
+        let due_on = setting_due_on(&settings, *tax_id, *month)?;
         sqlx::query(
             "INSERT INTO finance.monthly_withholdings
                (id, company_id, tax_id, month, payee_id, due_on)
@@ -1386,6 +1387,19 @@ pub(super) async fn apply_months(
                     .iter()
                     .find_map(|change| change.payable.as_ref())
                     .ok_or_else(|| conflict("titles"))?;
+                let due_on = setting_due_on(&settings, month.tax_id(), month.month())?;
+                if month.due_on() != due_on {
+                    sqlx::query(
+                        "UPDATE finance.monthly_withholdings SET due_on = $3
+                         WHERE id = $1 AND company_id = $2",
+                    )
+                    .bind(month.id())
+                    .bind(company_id)
+                    .bind(due_on)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(write_error)?;
+                }
                 Stored::New(
                     Title::new(TitleDraft {
                         company_id,
@@ -1395,7 +1409,7 @@ pub(super) async fn apply_months(
                         category_id: payable.category_id,
                         origin: TitleOrigin::MonthlyWithholding(month.id()),
                         installments: vec![InstallmentDraft {
-                            due_on: month.due_on(),
+                            due_on,
                             amount: delta,
                         }],
                     })
@@ -1406,6 +1420,22 @@ pub(super) async fn apply_months(
         write_title(conn, &change).await?;
     }
     Ok(())
+}
+
+fn setting_due_on(
+    settings: &[(Uuid, Uuid, i16, String)],
+    tax_id: Uuid,
+    month: NaiveDate,
+) -> Result<NaiveDate, RepositoryError> {
+    let (_, _, due_day, adjustment) = settings
+        .iter()
+        .find(|(id, ..)| *id == tax_id)
+        .ok_or_else(|| conflict("withholding_taxes"))?;
+    Ok(adjusted_due_date(
+        month,
+        *due_day,
+        adjustment.parse().map_err(corrupt)?,
+    ))
 }
 
 async fn check_recalculated_months(
@@ -1436,6 +1466,22 @@ async fn check_recalculated_months(
     .await?;
     if unseen {
         return Err(conflict("monthly_withholdings"));
+    }
+    let unseen_payable: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.titles t
+           JOIN finance.monthly_withholdings m
+             ON m.id = t.origin_id AND m.company_id = t.company_id
+           WHERE t.company_id = $1 AND m.tax_id = $2 AND t.origin = 'monthly_withholding'
+             AND t.deleted_at IS NULL AND NOT (t.id = ANY($3)))",
+    )
+    .bind(recalculated.company_id)
+    .bind(recalculated.tax_id)
+    .bind(&recalculated.title_ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if unseen_payable {
+        return Err(conflict("titles"));
     }
     Ok(())
 }
@@ -2083,6 +2129,15 @@ impl PgUnitOfWork {
         }
         for change in &changes.categories {
             write_category(&mut tx, change).await?;
+        }
+        for read in &changes.withholding_taxes_read {
+            if lock_tax(&mut tx, read.company_id(), read.id())
+                .await?
+                .as_ref()
+                != Some(read)
+            {
+                return Err(conflict("withholding_taxes"));
+            }
         }
         for change in &changes.withholding_taxes {
             write_withholding_tax(&mut tx, change).await?;

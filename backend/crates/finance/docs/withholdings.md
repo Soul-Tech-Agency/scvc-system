@@ -184,11 +184,13 @@ A tax `update` that changes `due_day` or `due_day_adjustment` also recalculates,
 
 - **Which months:** those whose live payable never had a settlement row, reversed ones included (DD-9), and has a single installment. Months past their due date count too.
 - **What changes:** the month's `due_on` and its installment's due date both become the date The due date gives with the new setting, overwriting a date the clerk moved by hand (DD-2). Nothing else changes: not the amount, the installments, the payee, or any other month.
-- A month whose payable ever had a settlement row keeps its date. A month whose payable has several installments keeps its dates too (user, 2026-11-27, DD-11; rejected: shift every installment, move only the last). A month whose payable was removed is left as it is.
+- A month whose payable ever had a settlement row keeps its date. A month whose payable has several installments keeps its dates too (user, 2026-11-27, DD-11; rejected: shift every installment, move only the last). A month with no live payable (removed, e.g. emptied by a move) gets the computed `due_on`, counted in neither `months_recalculated` nor `months_kept`; its removed payable is left as it is.
 - A month payable is a title like any other: each recalculated title gets its audit record (`finance.title.update`, the title before and after, with `after.cause` = `{ action: "finance.withholding_tax.update", withholding_tax_id }`; see Audit in `docs/integration.md`).
 - The update answers, in `meta`, `months_recalculated` (the months whose dates it rewrote) and `months_kept` (the months it left because their payable ever had a settlement row or has several installments); a month already on the computed date counts in neither.
 - A payee change reaches only new months (above).
-- **At the same time as a new month:** a month is created with the payee, due day, and adjustment read under a shared lock on the tax's row, and the tax update checks, under its row lock, that no month of the tax appeared since it read them (else 409 `conflict`, writing nothing). So no month is left on the old rule.
+- **A payable for a month with none:** when a purchase gives a payable to an existing month that has no live one, the payable's installment and the month's `due_on` take the date The due date gives with the tax's current setting, read under the shared lock below.
+- **At the same time as a new month or payable:** a month is created with the payee, due day, and adjustment read under a shared lock on the tax's row, and the tax update checks, under its row lock, that no month of the tax and no live month payable appeared since it read them (else 409 `conflict`, writing nothing). So no month is left on the old rule.
+- **Two updates at the same time:** the update locks the tax's row and compares it with the copy it read; when another update changed it meanwhile, it answers 409 `conflict`, writing nothing (no version column).
 
 ### Existing months (operational, 2026-11-27)
 
@@ -200,7 +202,7 @@ At the release, the existing months whose due date differs from The due date (ea
 | several installments | no settlement row, more than one installment (DD-3) | decides by hand; listed apart |
 | ever settled | a settlement row exists, reversed or not (DD-9) | nothing by default; listed apart |
 
-Each row: company, tax, competence, the installment's current date, the computed date; never a producer's data. The query applies the same calendar (the banking holidays of the years it covers); it lives in `docs/queries/e5-month-payables-due-date.sql`, with how to run it. The clerk's corrections start only after the user's "pode aplicar" on the list.
+Each row: company, tax, competence, the installment's current date, the computed date; never a producer's data. The query applies the same calendar (the banking holidays of the years it covers); it lives in `docs/queries/e5-month-payables-due-date.sql`, with how to run it read-only (a read-only role or `default_transaction_read_only`); its output is internal data. The clerk's corrections start only after the user's "pode aplicar" on the list.
 
 ### The owners are told
 
