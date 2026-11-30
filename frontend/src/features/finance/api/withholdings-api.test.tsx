@@ -143,11 +143,18 @@ describe("withholding writes", () => {
       }),
     );
     const client = createTestQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
     const { result } = renderHook(() => useUpdateWithholdingTax(), { wrapper: wrapperWith(client) });
+    await result.current.mutateAsync({ id: FUNRURAL_ID, body: { name: "Funrural PF" } });
+    expect(invalidatedKeys(invalidate)).not.toContainEqual(titleKeys.all);
     const answer = await result.current.mutateAsync({ id: FUNRURAL_ID, body: { due_day_adjustment: "none" } });
-    expect(bodies).toEqual([{ due_day_adjustment: "none" }]);
+    expect(bodies).toEqual([{ name: "Funrural PF" }, { due_day_adjustment: "none" }]);
     expect(answer.meta).toEqual({ months_recalculated: 3, months_kept: 2 });
     expect(client.getQueryData(withholdingTaxKeys.detail(FUNRURAL_ID))).toMatchObject({ due_day_adjustment: "none" });
+    expect(invalidatedKeys(invalidate)).toContainEqual(titleKeys.all);
+    invalidate.mockClear();
+    await result.current.mutateAsync({ id: FUNRURAL_ID, body: { due_day: 18 } });
+    expect(invalidatedKeys(invalidate)).toContainEqual(titleKeys.all);
   });
 
   it("saves a producer's settings into the cache the purchase form reads", async () => {

@@ -195,6 +195,7 @@ describe("WithholdingTaxEditPage: sending only what changed", () => {
     const day = screen.getByRole("textbox", { name: "Dia do vencimento" });
     await userEvent.clear(day);
     await userEvent.type(day, "05");
+    expect(screen.queryByText(/Ao salvar, os meses deste imposto/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();

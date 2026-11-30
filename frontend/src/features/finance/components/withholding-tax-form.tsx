@@ -205,7 +205,7 @@ function redoesDueDates(body: UpdateWithholdingTaxBody): boolean {
 function RedoWarning({ tax }: { tax: WithholdingTax }) {
   const dueDay = useWatch<WithholdingTaxFormInput, "dueDay">({ name: "dueDay" });
   const adjustment = useWatch<WithholdingTaxFormInput, "dueDayAdjustment">({ name: "dueDayAdjustment" });
-  const changed = dueDay.trim() !== String(tax.due_day) || adjustment !== dueDayAdjustmentOf(tax.due_day_adjustment);
+  const changed = Number(dueDay) !== tax.due_day || adjustment !== dueDayAdjustmentOf(tax.due_day_adjustment);
   if (!changed) return null;
   return (
     <Alert variant="warning" role="status">
@@ -227,7 +227,7 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
   const [conflict, setConflict] = useState<string | null>(null);
   const formId = useId();
   const [redo, setRedo] = useState<{ id: string; body: UpdateWithholdingTaxBody } | null>(null);
-  const redoFailure = useRef<{ target: FormTarget; conflict: string | null } | null>(null);
+  const redoFailure = useRef<{ target: FormTarget; conflict: boolean } | null>(null);
   const editing = current !== null;
   const payeeEditable = canReadPartners;
   const schema = useMemo(
@@ -264,10 +264,9 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
       notify.success(redoneToast(result));
       router.push(LIST_PATH);
     } catch (error) {
-      redoFailure.current = {
-        target: applyApiError(form, error, API_ERRORS),
-        conflict: isApiError(error) && error.code === "conflict" ? error.message : null,
-      };
+      const conflicted = isApiError(error) && error.code === "conflict";
+      if (conflicted) setConflict(error.message);
+      redoFailure.current = { target: applyApiError(form, error, API_ERRORS), conflict: conflicted };
     }
   };
 
@@ -277,7 +276,7 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
     redoFailure.current = null;
     const root = document.getElementById(formId);
     if (failure?.conflict) {
-      setConflict(failure.conflict);
+      alertRef.current?.focus();
       return;
     }
     if (failure && failure.target !== "none" && failure.target !== "toast" && failure.target !== "alert") {

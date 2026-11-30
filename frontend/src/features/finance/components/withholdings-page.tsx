@@ -43,7 +43,7 @@ import {
   withholdingCountText,
   withholdingLabel,
 } from "../lib/withholdings";
-import { OverdueBadge, TitleStatusBadge, WithholdingStatusBadge } from "./finance-badges";
+import { TitleBadges, WithholdingStatusBadge } from "./finance-badges";
 import { FilteredEmpty } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -165,10 +165,7 @@ function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today:
           <span className="inline-flex flex-wrap items-center gap-x-1">{sentence}</span>
         )}
         {row.title_id !== null && row.title_status ? (
-          <span className="flex flex-wrap items-center gap-1">
-            <TitleStatusBadge status={row.title_status} kind="payable" />
-            {overdue ? <OverdueBadge /> : null}
-          </span>
+          <TitleBadges status={row.title_status} overdue={overdue} kind="payable" />
         ) : null}
       </span>
       {row.competence_pending ? <PendingMark month={row.competence_pending} phone={phone} /> : null}

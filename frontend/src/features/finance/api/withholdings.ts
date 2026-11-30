@@ -14,6 +14,7 @@ import type { components } from "@/lib/api/schema";
 import {
   producerWithholdingKeys,
   purchaseWithholdingKeys,
+  titleKeys,
   withholdingTaxKeys,
   type PurchaseWithholdingListParams,
   type WithholdingTaxListParams,
@@ -167,9 +168,13 @@ export function useUpdateWithholdingTax() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateWithholdingTaxBody }) => updateWithholdingTax(id, body),
-    onSuccess: ({ data: tax }) => {
+    onSuccess: ({ data: tax }, { body }) => {
       queryClient.setQueryData(withholdingTaxKeys.detail(tax.id), tax);
-      return refreshTaxes(queryClient);
+      const redone = body.due_day != null || body.due_day_adjustment != null;
+      return Promise.all([
+        refreshTaxes(queryClient),
+        redone ? queryClient.invalidateQueries({ queryKey: titleKeys.all }) : undefined,
+      ]);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
