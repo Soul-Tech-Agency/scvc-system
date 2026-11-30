@@ -28,7 +28,7 @@ A formula (Caixa projetado):
 
 ```
 O que mostrar
-1.            [ Saldo das contas ................ v ]   Conta [ Todas as contas v ]
+1.            [ Saldo das contas ................ v ]   Conta bancária ou caixa [ Todas as contas e caixas v ]
 2.  [+ mais ] [ A receber em aberto ............. v ]   Vencimento até [ dd/mm/aaaa ]
 3.  [− menos] [ A pagar em aberto ............... v ]   Vencimento até [ dd/mm/aaaa ]
                                         [Subir][Descer][Remover]  (each row)
@@ -42,7 +42,7 @@ Saldo das contas + A receber em aberto − A pagar em aberto
 
 - A `fieldset` with the `legend` "O que mostrar". The rows are an ordered list (`ol`); each row is a block with the **operation** (rows 2 and on), the **term** (a measure, a fixed number, or a group), the term's fields under or beside it, and the row's three icon buttons.
 - **Operation** (`Select`, 140 px, never on the first row): "+ mais", "− menos", "× vezes", "÷ dividido por". The accessible name is "Operação antes do número 2". The default for a new row is "+ mais".
-- **Term types:** "Número do sistema" (a measure, below), "Valor fixo" (a typed number), "Grupo ( )" (rows inside, indented, with a left border; the same row anatomy, one level deeper).
+- **Term types:** "Número do sistema" (a measure, below), "Valor fixo" (a typed number), "Grupo entre parênteses" (rows inside, indented, with a left border; the same row anatomy, one level deeper).
 - **"Combinar com…"** is a `DropdownMenu` button (`outline`) with three items: "Outro número do sistema", "Valor fixo", "Grupo entre parênteses". It adds a row at the end of the current group (or of the card) with "+ mais" and moves focus to the new row's first control (the measure picker, the fixed-number input, or the group's first row's picker). Inside a group, a button "Combinar com…" at the group's end does the same for that group.
 - **Row buttons:** `Subir` (`ChevronUp`), `Descer` (`ChevronDown`) and `Remover` (`Trash2`), `ghost` icon buttons named "Subir o número 2", "Descer o número 2", "Remover o número 2" (and "… do grupo 3" inside a group), with a `Tooltip` on desktop; the first row cannot go up and the last cannot go down; the first row's operation is not shown, and when the first row is moved, the operation of the row that becomes first is hidden and the operation of the row that left the top keeps the default "+ mais". Removing sends focus to the next row, or to "Combinar com…" when it was the last. **No confirmation** to remove a row (quick to add again; as 6.21). Removing the last remaining row leaves one empty measure row (the card is never without a term). A polite status says "Número 2 movido para a posição 1 de 3."
 - **The readout "Como a conta é lida"** (`FieldDescription`, `text-sm`) appears from two rows on: the whole account in the member's words, with the group parentheses and the **implicit parentheses of the precedence** added ("Saldo das contas + (Estoque × 2)"), the same sentence the card shows under its value (`card.md`). It is the member's check that the account is what they meant. Showing the precedence parentheses is decided (Q-H8, the user).
@@ -72,7 +72,7 @@ The fields appear **under the picker**, in this order, only the ones the measure
 
 | Measure | Fields (label · control · default) |
 |---|---|
-| Saldo das contas | **Conta** · `Select` · "Todas as contas" (`account_id` absent) |
+| Saldo das contas | **Conta bancária ou caixa** · `Select` · "Todas as contas e caixas" (`account_id` absent) |
 | A receber em aberto, A pagar em aberto | **Vencimento até** · `DateInput` (dd/mm/aaaa, optional; help: "Deixe em branco para somar tudo que está em aberto.") · empty |
 | Vencidos a receber, a pagar; Saldos negativos; Contratos sem via assinada | none (the line "Sem filtros." in muted text) |
 | Estoque | **Produto** · `ProductCombobox` · none, **required** ("Escolha o produto.") · then, for a grain product: **Safra**, **Tipo da safra** · then **De quem é o estoque** · `Select` "Da companhia" / "De terceiros" · "Da companhia" · then, for a grain product: **Unidade** · `Select` "Sacas (sc)", "Quilos (kg)", "Toneladas (t)" · "Sacas (sc)" |
@@ -97,7 +97,7 @@ A product that is **not grain** (diesel, adubo) has no "Safra" nor "Tipo da safr
 | "Todas as safras em andamento" | the card lists one line per harvest in progress (AC-8a) | **only** while the card has **a single term** (a one-measure card). It is the default there |
 | "1ª safra (verão)" | `season: first` | always |
 | "2ª safra (safrinha)" | `season: second` | always |
-| "3ª safra" | `season: third` | always |
+| "3ª safra (inverno)" | `season: third` | always |
 | "Sem tipo" | `season: none`: the harvest of the crop with no type (most harvests in production) | always |
 
 - Under the field, a muted line resolves **today**: "Hoje: Soja 2026/27." / "Hoje: nenhuma safra em andamento." (from the catalog's `current` flag and `season`, so the member sees what the card will read; for "Todas…" it lists the harvests in progress: "Hoje: Milho 2026/27 e Milho safrinha 2027."). This line is information, not a promise: the harvest moves with the calendar.
@@ -113,11 +113,11 @@ A product that is **not grain** (diesel, adubo) has no "Safra" nor "Tipo da safr
 
 - `Input` `inputMode="decimal"`, label "Valor fixo", placeholder "0,00", right-aligned, `tabular-nums`; pt-BR: the comma is the separator, the dot groups thousands (typed dots are dropped); an optional leading minus; up to **13 digits before the comma and 6 after** (D2).
 - Examples in the help line: "Por exemplo 0,10 para dez por cento, ou 2 para dobrar."
-- Messages: invalid ("1,2,3", letters): "Digite um número, por exemplo 0,10."; too long: "Use até 13 dígitos antes da vírgula e até 6 depois."; empty: "Digite o valor fixo."
+- Messages: invalid ("1,2,3", letters): "Digite um número, por exemplo 0,10."; too long: "Use até 13 dígitos antes da vírgula e até 6 depois."; empty: "Informe o valor fixo."
 - Sent as the decimal string with a dot (`{ "const": "0.10" }`), no float, never rounded by the screen.
 - A fixed number has no unit: × or ÷ by it keeps the other term's unit; + or − of a fixed number with another unit is the mixed-units case (the warning, not an error).
 
-## The groups ("Grupo ( )")
+## The groups ("Grupo entre parênteses")
 
 A group is a row whose term is a list of rows (the same anatomy, indented). It exists to change the order of the account: "(Saldo das contas + A receber em aberto) ÷ Estoque da companhia". Rules:
 

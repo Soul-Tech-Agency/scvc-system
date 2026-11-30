@@ -1,6 +1,6 @@
 # #80 Dashboard: every pt-BR text
 
-One table of the texts the member reads on the home, the cards, the editor, and the suggestions. **Source** says where the text already exists: **user** = given by the user's decisions of 2026-11-26 (use exactly), **spec** = in `custom-dashboard.md`, **adr** = in ADR 0030 or its OpenAPI fragment (provisional there: "the Designer finalizes"), **system** = existing standard string, **new** = written by the designer and **needs the user's approval** (marked "approve"). The voice follows `voice-tone.md`: short, direct, the business's words, a period at the end of sentences, no exclamation marks.
+One table of the texts the member reads on the home, the cards, the editor, and the suggestions. **Source** says where the text already exists: **user** = given by the user's decisions of 2026-11-26 (use exactly), **spec** = in `custom-dashboard.md`, **adr** = in ADR 0030 or its OpenAPI fragment (provisional there: "the Designer finalizes"), **system** = existing standard string, **new** = written by the designer and **needs the user's approval** (marked "approve"). Under the policy of `docs/ops/delivery-and-resources.md` §4 the PO approves the texts of secondary screens: the editor, the formula builder and the suggestions are marked "approved (PO, 2026-12-01)" (`docs/product/reviews/2026-12-01-text-approvals.md`, section 1); the home and the card are main screens and wait for the user. The voice follows `voice-tone.md`: short, direct, the business's words, a period at the end of sentences, no exclamation marks.
 
 ## The home
 
@@ -86,77 +86,81 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 
 | Where | Text | Source |
 |---|---|---|
-| Page title | Novo card · Editar card | approve |
-| Description (new) | Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta. | approve |
-| Description (edit) | Mude o que o card mostra ou como ele aparece. | approve |
-| Title field | Título · 21/60 | approve |
-| Title help | Os títulos dos cards entram na exportação dos dados da companhia. | approve (the note the user asked for) |
-| Title errors | Dê um título ao card. · O título pode ter até 60 caracteres. | approve |
-| Suggested title link | Usar o título sugerido | approve |
-| Block | O que mostrar | approve |
-| Size | Tamanho · Pequeno (1 de 3 colunas) · Médio (2 de 3 colunas) · Largo (a linha toda) | approve |
-| Size phone hint | No celular, todos os cards ocupam a linha toda. | approve |
-| Format | Formato · Automático (pela unidade) · Número · Número inteiro · Porcentagem | approve |
-| Percent help | Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade. | approve |
-| Preview heading | Prévia | approve |
-| Preview waiting | Preencha o que falta para ver o resultado. | approve |
-| Preview announce | Prévia: R$ 182.340,55 | approve |
+| Page title | Novo card · Editar card | approved (PO, 2026-12-01) |
+| Description (new) | Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta. | approved (PO, 2026-12-01) |
+| Description (edit) | Mude o que o card mostra ou como ele aparece. | approved (PO, 2026-12-01) |
+| Title field | Título · 21/60 | approved (PO, 2026-12-01) |
+| Title help | Os títulos dos cards entram na exportação dos dados da companhia. | approved (PO, 2026-12-01) (the note the user asked for) |
+| Title errors | Informe o título do card. · O título pode ter até 60 caracteres. | approved (PO, 2026-12-01) |
+| Suggested title link | Usar o título sugerido | approved (PO, 2026-12-01) |
+| Block | O que mostrar | approved (PO, 2026-12-01) |
+| Size | Tamanho · Pequeno (1 de 3 colunas) · Médio (2 de 3 colunas) · Largo (a linha toda) | approved (PO, 2026-12-01) |
+| Size phone hint | No celular, todos os cards ocupam a linha toda. | approved (PO, 2026-12-01) |
+| Appearance fieldset | Aparência | approved (PO, 2026-12-01) |
+| Format | Formato · Automático (pela unidade) · Número · Número inteiro · Porcentagem | approved (PO, 2026-12-01) |
+| Percent help | Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade. | approved (PO, 2026-12-01) |
+| Preview heading | Prévia | approved (PO, 2026-12-01) |
+| Preview region name | Prévia do card | approved (PO, 2026-12-01) |
+| Preview time | Calculado às {HH:MM} | approved (PO, 2026-12-01) |
+| Preview waiting | Preencha o que falta para ver o resultado. | approved (PO, 2026-12-01) |
+| Preview announce | Prévia: R$ 182.340,55 | approved (PO, 2026-12-01) |
 | Save · pending · toast | Salvar card · Salvando… · Card salvo. | system pattern |
-| Dirty summary | Há alterações não salvas | approve |
-| Discard dialog | Descartar as alterações? · O que você mudou neste card não será salvo. · Continuar editando · Descartar | approve |
+| Dirty summary | Há alterações não salvas | approved (PO, 2026-12-01) |
+| Discard dialog | Descartar as alterações? · O que você mudou neste card não será salvo. · Continuar editando · Descartar | approved (PO, 2026-12-01) |
 | Invalid fields (status) | Corrija os campos marcados. | system |
-| Save failed (toast) | Não foi possível salvar o card. Tente de novo. | approve |
+| Save failed (toast) | Não foi possível salvar o card. Tente de novo. | approved (PO, 2026-12-01) |
 | Not found | Card não encontrado · Ele pode ter sido removido. Volte ao painel e tente de novo. · Voltar ao painel | system pattern (6.7) |
-| Editor conflict | O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approve |
-| Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do painel. | approve |
-| Gone product / harvest | Este produto não existe mais. Escolha outro. · Esta safra não existe mais. Escolha outra. | approve |
+| Editor conflict | O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approved (PO, 2026-12-01) |
+| Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do painel. | approved (PO, 2026-12-01) |
+| Gone product / harvest | Este produto não existe mais. Escolha outro. · Esta safra não existe mais. Escolha outra. | approved (PO, 2026-12-01) |
 
 ## The formula builder
 
 | Where | Text | Source |
 |---|---|---|
-| Measure trigger | Escolha o número | approve |
-| Measure required | Escolha o número que o card mostra. | approve |
-| Groups | Dinheiro · Estoque · Contratos · Posição da safra · Recebimento e lousa | approve |
-| Combine menu | Combinar com… · Outro número do sistema · Valor fixo · Grupo entre parênteses | approve |
-| Operations | + mais · − menos · × vezes · ÷ dividido por | approve |
-| Readout | Como a conta é lida | approve |
-| Counter | 3 de 12 números · A conta chegou ao máximo de 12 números. | approve |
-| Group limit | A conta chegou ao máximo de níveis de grupo. | approve |
+| Term types | Número do sistema · Valor fixo · Grupo entre parênteses | approved (PO, 2026-12-01) |
+| Measure trigger | Escolha o número | approved (PO, 2026-12-01) |
+| Measure required | Escolha o número que o card mostra. | approved (PO, 2026-12-01) |
+| Groups | Dinheiro · Estoque · Contratos · Posição da safra · Recebimento e lousa | approved (PO, 2026-12-01) |
+| Combine menu | Combinar com… · Outro número do sistema · Valor fixo · Grupo entre parênteses | approved (PO, 2026-12-01) |
+| Operations | + mais · − menos · × vezes · ÷ dividido por | approved (PO, 2026-12-01) |
+| Readout | Como a conta é lida | approved (PO, 2026-12-01) |
+| Counter | 3 de 12 números · A conta chegou ao máximo de 12 números. | approved (PO, 2026-12-01) |
+| Group limit | A conta chegou ao máximo de níveis de grupo. | approved (PO, 2026-12-01) |
 | Row buttons | Subir o número 2 · Descer o número 2 · Remover o número 2 | system pattern |
 | Row status | Número 2 movido para a posição 1 de 3. | system pattern |
-| Account | Conta · Todas as contas | approve |
-| Due until | Vencimento até · Deixe em branco para somar tudo que está em aberto. | approve |
-| Product | Produto · Escolha o produto. | system / approve |
-| Capacity product | Produto (opcional) · Sem produto, mostra o total em reais. Com produto, mostra as sacas. | approve |
-| Harvest | Safra · Safra atual · Muda sozinha quando a safra seguinte começa. · Escolha a safra. | approve |
-| Type | Tipo da safra · Todas as safras em andamento · 1ª safra (verão) · 2ª safra (safrinha) · 3ª safra · Sem tipo | spec / approve |
-| Type, today | Hoje: Soja 2026/27. · Hoje: nenhuma safra em andamento. | approve |
+| Account | Conta bancária ou caixa · Todas as contas e caixas | approved (PO, 2026-12-01) |
+| Due until | Vencimento até · Deixe em branco para somar tudo que está em aberto. | approved (PO, 2026-12-01) |
+| Product | Produto · Escolha o produto. | system / approved (PO, 2026-12-01) |
+| Capacity product | Produto (opcional) · Sem produto, mostra o total em reais. Com produto, mostra as sacas. | approved (PO, 2026-12-01) |
+| Harvest | Safra · Safra atual · Muda sozinha quando a safra seguinte começa. · Escolha a safra. | approved (PO, 2026-12-01) |
+| Type | Tipo da safra · Todas as safras em andamento · 1ª safra (verão) · 2ª safra (safrinha) · 3ª safra (inverno) · Sem tipo | spec / approved (PO, 2026-12-01) |
+| Type, today | Hoje: Soja 2026/27. · Hoje: nenhuma safra em andamento. | approved (PO, 2026-12-01) |
 | Type required | Escolha o tipo de safra para {produto}. | user |
-| "Sem tipo" help | Para a safra cadastrada sem tipo. O card continua lendo essa safra mesmo quando começar outra do mesmo produto. | approve |
-| Owner | De quem é o estoque · Da companhia · De terceiros | approve |
-| Unit | Unidade · Sacas (sc) · Quilos (kg) · Toneladas (t) | approve |
-| Non-grain unit | Em {unit_label}. | approve |
-| No filters | Sem filtros. | approve |
-| No product permission | Você não tem permissão para escolher produtos. | approve |
-| Stored measure, no permission | Você não pode ver este dado agora. | approve |
-| Fixed number | Valor fixo · Por exemplo 0,10 para dez por cento, ou 2 para dobrar. | approve |
-| Fixed number errors | Digite o valor fixo. · Digite um número, por exemplo 0,10. · Use até 13 dígitos antes da vírgula e até 6 depois. | approve |
-| Incomplete | Fórmula incompleta: falta um número depois de ×. · Fórmula incompleta: o grupo está vazio. | spec (shape) / approve |
-| Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approve (the API's example "A conta tem números demais." is provisional; the "5 níveis" was dropped because the limit is the tree's depth, not a count of groups) |
+| "Sem tipo" help | Para a safra cadastrada sem tipo. O card continua lendo essa safra mesmo quando começar outra do mesmo produto. | approved (PO, 2026-12-01) |
+| Owner | De quem é o estoque · Da companhia · De terceiros | approved (PO, 2026-12-01) |
+| Unit | Unidade · Sacas (sc) · Quilos (kg) · Toneladas (t) | approved (PO, 2026-12-01) |
+| Non-grain unit | Em {unit_label}. | approved (PO, 2026-12-01) |
+| No filters | Sem filtros. | approved (PO, 2026-12-01) |
+| No product permission | Você não tem permissão para escolher produtos. | approved (PO, 2026-12-01) |
+| Stored measure, no permission | Você não pode ver este dado agora. | approved (PO, 2026-12-01) |
+| Fixed number | Valor fixo · Por exemplo 0,10 para dez por cento, ou 2 para dobrar. | approved (PO, 2026-12-01) |
+| Fixed number errors | Informe o valor fixo. · Digite um número, por exemplo 0,10. · Use até 13 dígitos antes da vírgula e até 6 depois. | approved (PO, 2026-12-01) |
+| Incomplete | Fórmula incompleta: falta um número depois de ×. · Fórmula incompleta: o grupo está vazio. | spec (shape) / approved (PO, 2026-12-01) |
+| Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approved (PO, 2026-12-01) (the API's example "A conta tem números demais." is provisional; the "5 níveis" was dropped because the limit is the tree's depth, not a count of groups) |
 | No harvest on this product (API 422 backup) | Este produto não tem safra. | adr (D3) |
 
 ## The suggestions
 
 | Where | Text | Source |
 |---|---|---|
-| Pending | Montando seu painel… | approve |
-| Done (toast) | {n} cards adicionados. · 1 card adicionado. | approve |
-| Not all fit | Nem todas as sugestões couberam: o painel tem limite de cards e de dados. Remova alguns cards para adicionar outros. | approve (the notice the spec leaves to the designer; changed in the reconciliation: `truncated` also covers the 48-read cap, so no "24") |
-| Dismiss | Entendi | approve |
-| Nothing | Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel. | approve |
-| Not empty (toast) | Seu painel já tem cards. | approve |
-| Failed (toast) | Não foi possível montar o painel. Tente de novo. | approve |
+| Pending | Montando seu painel… | approved (PO, 2026-12-01) |
+| Done (toast) | {n} cards adicionados. · 1 card adicionado. | approved (PO, 2026-12-01) |
+| Not all fit | Nem todas as sugestões couberam: o painel tem limite de cards e de dados. Remova alguns cards para adicionar outros. | approved (PO, 2026-12-01) (the notice the spec leaves to the designer; changed in the reconciliation: `truncated` also covers the 48-read cap, so no "24") |
+| Dismiss | Entendi | approved (PO, 2026-12-01) |
+| Nothing | Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel. | approved (PO, 2026-12-01) |
+| Not empty (toast) | Seu painel já tem cards. | approved (PO, 2026-12-01) |
+| Failed (toast) | Não foi possível montar o painel. Tente de novo. | approved (PO, 2026-12-01) |
 
 ## New or changed in the reconciliation with ADR 0030 Delta 3 (numbered for approval)
 
@@ -164,11 +168,11 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 |---|---|---|
 | D1 | Card `unavailable`, `not_served` | Este dado não é usado pela sua companhia. Troque o número do card ou remova-o. |
 | D2 | Card `unavailable`, `no_board_price` without `product:read` | Falta a lousa deste produto. |
-| D3 | Editor, format "Porcentagem" refused (field error and the option's description) | Use porcentagem só em uma divisão entre valores da mesma unidade. |
-| D4 | Formula limit (changed: "O máximo é 5 níveis." removed) | A conta tem grupos demais dentro de grupos. |
-| D5 | Suggestions, not all fit (changed: "até 24 cards" removed) | Nem todas as sugestões couberam: o painel tem limite de cards e de dados. Remova alguns cards para adicionar outros. |
+| D3 | Editor, format "Porcentagem" refused (field error and the option's description) | Use porcentagem só em uma divisão entre valores da mesma unidade. (approved (PO, 2026-12-01)) |
+| D4 | Formula limit (changed: "O máximo é 5 níveis." removed) | A conta tem grupos demais dentro de grupos. (approved (PO, 2026-12-01)) |
+| D5 | Suggestions, not all fit (changed: "até 24 cards" removed) | Nem todas as sugestões couberam: o painel tem limite de cards e de dados. Remova alguns cards para adicionar outros. (approved (PO, 2026-12-01)) |
 
-Every other row marked "approve" above is still waiting for the user, as before.
+Every row still marked "approve" (home and card, the main screens) waits for the user.
 
 ## Texts the user gave (do not change)
 
