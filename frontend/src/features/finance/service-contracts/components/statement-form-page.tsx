@@ -176,7 +176,8 @@ const LINKS_PER_PAGE = 100;
 
 export function previewAnnouncement(preview: StatementPreview): string {
   const tickets = new Set(preview.items.map((item) => item.ticket_id)).size;
-  return `Prévia calculada: ${ticketsText(tickets)}, ${formatMoney(preview.total)}. ${formatCount(preview.flagged.length)} ficaram de fora.`;
+  const out = preview.flagged.length === 1 ? "1 ficou de fora" : `${formatCount(preview.flagged.length)} ficaram de fora`;
+  return `Prévia calculada: ${ticketsText(tickets)}, ${formatMoney(preview.total)}. ${out}.`;
 }
 
 export function echoLine(contract: ServiceContract, total: number, issuedOn: string): string {

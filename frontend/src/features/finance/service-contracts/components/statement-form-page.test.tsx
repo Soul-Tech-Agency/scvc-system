@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 import { renderPage } from "../../test/helpers";
 import { CATEGORY_ID, CONTRACT_ID, aLink, aPreview, aServiceContract, aStatement, anItem } from "../test/factories";
 import { apiError, serveLinks, servePreview, serveServiceContract } from "../test/serve";
-import { StatementFormPage, echoLine } from "./statement-form-page";
+import { StatementFormPage, echoLine, previewAnnouncement } from "./statement-form-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -188,5 +188,24 @@ describe("StatementFormPage", () => {
       "A conta a receber de Porto Cereais, de R$ 1,00, vence em 24/11/2026.",
     );
     expect(echo(contract, 0, "2026-11-24")).toBe("Com total de R$ 0,00 não é criada conta a receber.");
+  });
+});
+
+describe("previewAnnouncement", () => {
+  const flag = (n: number) => ({
+    ticket_id: `01960000-0000-7000-8000-00000000020${n}`,
+    code: "ticket_without_moisture" as const,
+    scale_code: `4830${n}`,
+    second_weighing_at: "2026-11-14T18:02:00Z",
+  });
+  const plain = (text: string) => text.replace(/\u00a0/g, " ");
+
+  it("says 1 ficou de fora for one ticket left out", () => {
+    expect(plain(previewAnnouncement(aPreview({ flagged: [flag(1)] })))).toBe("Prévia calculada: 1 ticket, R$ 3.012,00. 1 ficou de fora.");
+  });
+
+  it("keeps the plural for none or several left out", () => {
+    expect(plain(previewAnnouncement(aPreview({ flagged: [] })))).toMatch(/\. 0 ficaram de fora\.$/);
+    expect(plain(previewAnnouncement(aPreview({ flagged: [flag(1), flag(2)] })))).toMatch(/\. 2 ficaram de fora\.$/);
   });
 });

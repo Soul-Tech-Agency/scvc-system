@@ -180,7 +180,7 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 ## Accessibility
 
 - The three parts are `h2`s ("O que cobrar", "Prévia", "Confirmar"); the preview table has its caption; "Tirar da medição" is named by its ticket.
-- The result of "Calcular prévia" is announced politely once: "Prévia calculada: {n} tickets, {total}. {m} ficaram de fora." The focus goes to the preview's `h2`. A stale preview is announced ("A prévia está desatualizada.") and the disabled button says why (`aria-describedby` to the stale alert).
+- The result of "Calcular prévia" is announced politely once: "Prévia calculada: {n} tickets, {total}. {m} ficaram de fora." (singular for 1: "1 ticket", "1 ficou de fora"; see `service-contract-messages.md`) The focus goes to the preview's `h2`. A stale preview is announced ("A prévia está desatualizada.") and the disabled button says why (`aria-describedby` to the stale alert).
 - Badges are words with icons. The total in the bar is text, and its change after a recalculation is a polite status.
 - The "Ficaram de fora" list is a `ul`; every action names its ticket ("Corrigir o ticket 48271").
 - Dates are typed first (the calendar is the alternative), as 7.5.

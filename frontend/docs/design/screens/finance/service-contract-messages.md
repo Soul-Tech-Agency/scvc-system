@@ -91,6 +91,7 @@ Decided 2026-11-30 (Maestro, the rule the user set for the Funrural message): a 
 | "Você tirou {n} tickets desta medição" | "Você tirou 1 ticket desta medição" | "Tirar da medição" chip (`service-statement-form.md`) |
 | "{n} tickets · {peso} · {valor}" | "1 ticket · {peso} · {valor}" | statement header (`service-statement.md`) and the preview's summary (`service-statement-form.md`) |
 | "Prévia calculada: {n} tickets, {valor}. …" | "Prévia calculada: 1 ticket, {valor}. …" | preview announcement (`service-statement-form.md`) |
+| "… {m} ficaram de fora." | "… 1 ficou de fora." | preview announcement (`service-statement-form.md`) |
 | "{n} tickets carregados" | "1 ticket carregado" | suggestions footer (`service-contract-ticket-suggestions.md`) |
 | "Você marcou {n} tickets. Eles não serão vinculados." | "Você marcou 1 ticket. Ele não será vinculado." | leave-with-selection confirmation (`service-contract-ticket-suggestions.md`) |
 
