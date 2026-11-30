@@ -558,3 +558,372 @@ async fn a_month_created_from_a_stale_tax_read_takes_the_setting_committed_befor
 
     assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
 }
+
+async fn e5_rows(pool: &PgPool) -> Vec<(String, NaiveDate, NaiveDate)> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(E5_QUERY))
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row.get("part"),
+                row.get("competence"),
+                row.get("computed_on"),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_e5_query_leaves_out_a_month_on_the_computed_date_and_a_removed_payable(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-10").await;
+    case.purchase("2026-10-10").await;
+    case.purchase("2026-11-10").await;
+    let september = case.month("2026-09-01").await.unwrap();
+    case.installments(&september, &[("2026-10-20", FUNRURAL)])
+        .await;
+    let october = case.month("2026-10-01").await.unwrap();
+    sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE id = $1")
+        .bind(october.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let november = case.month("2026-11-01").await.unwrap();
+    case.installments(&november, &[("2026-12-18", FUNRURAL)])
+        .await;
+
+    assert_eq!(e5_rows(&pool).await, []);
+
+    case.installments(&november, &[("2026-12-20", FUNRURAL)])
+        .await;
+
+    assert_eq!(
+        e5_rows(&pool).await,
+        [(
+            "to_correct".to_string(),
+            date("2026-11-01"),
+            date("2026-12-18")
+        )]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_e5_query_is_read_only_and_leaves_the_data_and_the_session_as_they_were(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-10-10").await;
+    case.purchase("2026-11-10").await;
+    let code: Vec<&str> = E5_QUERY
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("--"))
+        .collect();
+    assert_eq!(code.first().copied(), Some("BEGIN READ ONLY;"));
+    assert_eq!(code.last().copied(), Some("ROLLBACK;"));
+    let words: Vec<String> = code
+        .iter()
+        .flat_map(|line| line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_'))
+        .map(str::to_ascii_uppercase)
+        .collect();
+    for forbidden in [
+        "INSERT", "UPDATE", "DELETE", "TRUNCATE", "CREATE", "DROP", "ALTER", "GRANT", "REVOKE",
+        "COPY", "VACUUM", "REINDEX", "COMMIT",
+    ] {
+        assert!(!words.iter().any(|word| word == forbidden), "{forbidden}");
+    }
+    let snapshot = |pool: PgPool| async move {
+        sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM finance.titles),
+                    (SELECT count(*) FROM finance.installments),
+                    (SELECT count(*) FROM finance.monthly_withholdings),
+                    (SELECT count(*) FROM finance.withholding_taxes),
+                    (SELECT COALESCE(sum(amount), 0)::bigint FROM finance.installments)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = snapshot(pool.clone()).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(E5_QUERY))
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+
+    let read_only: String = sqlx::query_scalar("SHOW transaction_read_only")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(read_only, "off");
+    drop(conn);
+    assert_eq!(snapshot(pool.clone()).await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_e5_query_computes_the_same_date_as_the_rule_for_every_due_day_and_month(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-10-10").await;
+    let origin = case.month("2026-10-01").await.unwrap();
+    let _ = purchase;
+    let month_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.monthly_withholdings WHERE company_id = $1 AND tax_id = $2",
+    )
+    .bind(case.docs.company_id())
+    .bind(case.funrural.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let months = "INSERT INTO finance.monthly_withholdings
+         SELECT (jsonb_populate_record(NULL::finance.monthly_withholdings,
+                  to_jsonb(o) || jsonb_build_object('id', md5(g.m::text || 'm')::uuid,
+                                                    'month', g.m::date))).*
+         FROM finance.monthly_withholdings o,
+              generate_series(date '2024-01-01', date '2031-12-01', interval '1 month') g (m)
+         WHERE o.id = $1 AND g.m::date <> o.month";
+    let titles = "INSERT INTO finance.titles
+         SELECT (jsonb_populate_record(NULL::finance.titles,
+                  to_jsonb(o) || jsonb_build_object('id', md5(g.m::text || 't')::uuid,
+                                                    'origin_id', md5(g.m::text || 'm')::uuid))).*
+         FROM finance.titles o,
+              generate_series(date '2024-01-01', date '2031-12-01', interval '1 month') g (m)
+         WHERE o.id = $1 AND g.m::date <> (SELECT month FROM finance.monthly_withholdings
+                                           WHERE id = o.origin_id)";
+    let installments = "INSERT INTO finance.installments
+           (title_id, number, due_on, amount, settled, company_id)
+         SELECT md5(g.m::text || 't')::uuid, o.number, o.due_on, o.amount, o.settled, o.company_id
+         FROM finance.installments o,
+              generate_series(date '2024-01-01', date '2031-12-01', interval '1 month') g (m)
+         WHERE o.title_id = $1 AND g.m::date <> (SELECT m.month FROM finance.monthly_withholdings m
+                                                 JOIN finance.titles t ON t.origin_id = m.id
+                                                 WHERE t.id = o.title_id)";
+    for (statement, bound) in [
+        (months, month_id),
+        (titles, origin.id()),
+        (installments, origin.id()),
+    ] {
+        sqlx::query(statement)
+            .bind(bound)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE finance.installments SET due_on = date '1900-01-01'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.monthly_withholdings")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(total, 96);
+
+    for due_day in 1..=31_i16 {
+        sqlx::query("UPDATE finance.withholding_taxes SET due_day = $1 WHERE id = $2")
+            .bind(due_day)
+            .bind(case.funrural.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let rows = e5_rows(&pool).await;
+
+        assert_eq!(rows.len(), 96, "due day {due_day}");
+        for (part, competence, computed) in rows {
+            assert_eq!(part, "to_correct");
+            assert_eq!(
+                computed,
+                crate::enterprise::entities::monthly_withholding::adjusted_due_date(
+                    competence,
+                    due_day,
+                    DueDayAdjustment::PreviousBusinessDay
+                ),
+                "due day {due_day}, competence {competence}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_release_migration_adds_the_column_without_rewriting_the_table(pool: PgPool) {
+    migrate(&pool).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(DOWN))
+        .execute(&pool)
+        .await
+        .unwrap();
+    for number in 0..3 {
+        sqlx::query(
+            "INSERT INTO finance.withholding_taxes
+               (id, company_id, name, rate, withheld_by_default, active, payee_id, due_day,
+                created_at, deleted_at)
+             VALUES ($1, $2, $3, 163, true, true, $4, 20, now(), NULL)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(format!("Tax {number}"))
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let file_before: i64 =
+        sqlx::query_scalar("SELECT pg_relation_filenode('finance.withholding_taxes')::bigint")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let rows_before: Vec<(Uuid, String, i32, i16)> =
+        sqlx::query_as("SELECT id, name, rate, due_day FROM finance.withholding_taxes ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(UP))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let file_after: i64 =
+        sqlx::query_scalar("SELECT pg_relation_filenode('finance.withholding_taxes')::bigint")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let rows_after: Vec<(Uuid, String, i32, i16)> =
+        sqlx::query_as("SELECT id, name, rate, due_day FROM finance.withholding_taxes ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let adjustments: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT due_day_adjustment FROM finance.withholding_taxes")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(file_after, file_before);
+    assert_eq!(rows_after, rows_before);
+    assert_eq!(adjustments, ["previous_business_day"]);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(DOWN))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(UP))
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+async fn wait_until_a_commit_waits_on_a_lock(pool: &PgPool) {
+    for _ in 0..500 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("no commit waited on a lock");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_update_waits_for_a_month_being_created_and_then_answers_conflict(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let creating_month = MonthlyWithholding::new(&case.funrural, date("2026-10-01"));
+    let mut creating = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.withholding_taxes WHERE id = $1 FOR SHARE")
+        .bind(case.funrural.id())
+        .fetch_one(&mut *creating)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.monthly_withholdings (id, company_id, tax_id, month, payee_id, due_on)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(creating_month.id())
+    .bind(case.docs.company_id())
+    .bind(case.funrural.id())
+    .bind(creating_month.month())
+    .bind(creating_month.payee_id())
+    .bind(creating_month.due_on())
+    .execute(&mut *creating)
+    .await
+    .unwrap();
+    let mut changed = case.funrural.clone();
+    changed.set_due_day_adjustment(DueDayAdjustment::PreviousBusinessDay);
+    let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+        &shared_kernel::Caller::system(None),
+        "finance.withholding_tax.update",
+        "withholding_tax",
+        changed.id(),
+    ));
+    changes.withholding_taxes.push(Stored::Changed(changed));
+    changes.recalculated_tax = Some(RecalculatedTax {
+        company_id: case.docs.company_id(),
+        tax_id: case.funrural.id(),
+        month_ids: Vec::new(),
+    });
+    let unit_of_work = case.docs.repositories.unit_of_work.clone();
+    let update = tokio::spawn(async move { unit_of_work.commit(changes).await });
+
+    wait_until_a_commit_waits_on_a_lock(&pool).await;
+    creating.commit().await.unwrap();
+
+    assert!(matches!(
+        update.await.unwrap(),
+        Err(shared_kernel::RepositoryError::Conflict(_))
+    ));
+    let stored = case
+        .docs
+        .repositories
+        .withholding_taxes
+        .find(case.docs.company_id(), case.funrural.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.due_day_adjustment(), DueDayAdjustment::None);
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-20"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_created_while_a_tax_update_is_open_waits_and_takes_the_committed_setting(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let stale = MonthlyWithholding::new(&case.funrural, date("2026-10-01"));
+    assert_eq!(stale.due_on(), date("2026-11-20"));
+    let mut updating = pool.begin().await.unwrap();
+    sqlx::query(
+        "UPDATE finance.withholding_taxes SET due_day_adjustment = 'previous_business_day'
+         WHERE id = $1 AND company_id = $2",
+    )
+    .bind(case.funrural.id())
+    .bind(case.docs.company_id())
+    .execute(&mut *updating)
+    .await
+    .unwrap();
+    let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+        &shared_kernel::Caller::system(None),
+        "finance.test",
+        "test",
+        stale.id(),
+    ));
+    changes.monthly_withholdings.push(MonthlyWithholdingChange {
+        month: stale,
+        delta: FUNRURAL,
+        payable: Some(MonthPayable {
+            description: describe("Funrural", stale.month()),
+            category_id: case.category().await,
+        }),
+    });
+    let unit_of_work = case.docs.repositories.unit_of_work.clone();
+    let creation = tokio::spawn(async move { unit_of_work.commit(changes).await });
+
+    wait_until_a_commit_waits_on_a_lock(&pool).await;
+    updating.commit().await.unwrap();
+
+    assert!(creation.await.unwrap().unwrap());
+    assert_eq!(case.month_due_on("2026-10-01").await, date("2026-11-19"));
+}

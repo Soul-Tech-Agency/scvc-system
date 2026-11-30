@@ -179,6 +179,74 @@ mod tests {
     }
 
     #[test]
+    fn a_leap_february_carnival_tuesday_moves_back_to_the_friday_before() {
+        assert_eq!(due_on(31, PREVIOUS, "2028-01-01"), date("2028-02-25"));
+        assert_eq!(due_on(31, NONE, "2028-01-01"), date("2028-02-29"));
+    }
+
+    #[test]
+    fn a_due_day_on_good_friday_moves_to_the_thursday_before() {
+        assert_eq!(due_on(26, PREVIOUS, "2027-02-01"), date("2027-03-25"));
+        assert_eq!(due_on(26, NONE, "2027-02-01"), date("2027-03-26"));
+    }
+
+    #[test]
+    fn the_20th_of_november_is_a_holiday_only_from_2024() {
+        assert_eq!(due_on(20, PREVIOUS, "2023-10-01"), date("2023-11-20"));
+        assert_eq!(due_on(20, PREVIOUS, "2024-10-01"), date("2024-11-19"));
+    }
+
+    #[test]
+    fn christmas_moves_to_the_day_before() {
+        assert_eq!(due_on(25, PREVIOUS, "2026-11-01"), date("2026-12-24"));
+        assert_eq!(due_on(25, NONE, "2026-11-01"), date("2026-12-25"));
+    }
+
+    #[test]
+    fn every_due_day_of_every_month_lands_on_a_banking_day_in_the_month_after_its_competence() {
+        for year in 2024..=2031 {
+            for month_number in 1..=12 {
+                let competence = NaiveDate::from_ymd_opt(year, month_number, 1).unwrap();
+                let next = first_of_month(due_date(competence, 1));
+                for due_day in 1..=31 {
+                    let base = due_date(competence, due_day);
+                    let due = adjusted_due_date(competence, due_day, PREVIOUS);
+                    let context = format!("{competence} day {due_day}: {due}");
+                    assert!(due >= next, "{context}");
+                    assert!(
+                        crate::enterprise::value_objects::due_day_adjustment::is_banking_day(due),
+                        "{context}"
+                    );
+                    let banking = |day: &NaiveDate| {
+                        crate::enterprise::value_objects::due_day_adjustment::is_banking_day(*day)
+                    };
+                    if due <= base {
+                        assert!(
+                            due.iter_days()
+                                .skip(1)
+                                .take_while(|day| *day <= base)
+                                .all(|day| !banking(&day)),
+                            "{context}"
+                        );
+                    } else {
+                        assert!(
+                            next.iter_days()
+                                .take_while(|day| *day <= base)
+                                .all(|day| !banking(&day)),
+                            "{context}"
+                        );
+                    }
+                    assert_eq!(
+                        adjusted_due_date(competence, due_day, NONE),
+                        base,
+                        "{context}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_month_recalculated_for_a_new_setting_takes_the_date_the_rule_gives() {
         let tax = adjusted_tax(20, PREVIOUS);
         let mut month = MonthlyWithholding::new(&tax, date("2026-11-01"));
