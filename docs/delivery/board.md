@@ -10,8 +10,9 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 |---|---|---|---|---|---|
 | #84 S1-C receiving capacity (AC-6a) | — | specified (ADR 0034 D14) | — | code slot | backend-dev |
 | #85 S0 docs, S1-U auth | — | S1-U integrated; S0 in agent/c85po (merged into c85a) | agent/c85po 1c855283 | — | with S1-A |
-| #85 S1-F web, UX | Product Designer Cameras (Claude 3) | designed (5 screen specs in frontend/docs/design/screens/monitoring/, design-system updates, Q161–Q172) | agent/ux85 ce851362 | user: Q163, Q164, texts in camera-messages.md; camera code waits for Phase 1; media server and MEDIA_* settings (user) | merge the design docs with the next delivery; code after Phase 1 |
-| #84 service-contract screens | Frontend Dev sc84 (account 3, tmux scvc-system-sc84) | implemented 7409b111; QA [Security] APPROVED 598d82dd (0 findings); Code Reviewer CHANGES 598d82dd (1 medium fixed at 7409b111, re-check running); QA Frontend running (tmux scvc-system-sc84-qa, account 3) | agent/sc84 7409b111 | — | verdicts; then full Vitest and e2e, "pode aplicar" |
+| #85 S1-F camera screens, stage 1 | — (sessions closed 2026-11-30 after approval; reopen cam85w for integration defects) | module part reviewed: QA Frontend APPROVED a8d2cbdd (133 Vitest, 28/28 e2e, axe), Code Reviewer APPROVED c194d302, QA [Security] APPROVED c194d302 (after one round: stale-attempt leak, edit overwrite, 409 reset, start timeouts, renew origin check, key URL cache) | agent/cam85w a8d2cbdd; contract agent/camc 6bab0871 | backend D17 waits for the second code slot (after agent/sc84 merges). Integration list adds: conventions.test allowances (NEXT_PUBLIC_MEDIA_URL, fetch in player/whep.ts, player colours or a dark video token), FormActions sticky only while dirty, CAM-AUD-01..06 texts in change-records | Integration task (after agent/sc84 merges and D17 backend) |
+| #85 slice 2 recordings design (ADR 0036) | Software Architect arch85 (account 2) | APPROVED by Code Reviewer and QA [Security] (76e8835e, minors folded at 5323b2d1); PO docs done (agent/w312 9d39cd4a); Database Architect APPROVED b55ff4ff (7 items folded: DDL, removed cameras, idempotency, unconfigured storage, indexes, migration, audit); design complete | agent/arch85 b55ff4ff | code slot; user: lawyer OK before turning upload on | backend slice 2 when a code slot frees |
+| #84 service-contract screens | Frontend Dev sc84 (account 3, the only open agent session) | QA Frontend APPROVED 708bbebc (e2e 72/72 on a production build), Code Reviewer APPROVED (final delta, 1 nit fixed at 302c88f8), QA [Security] APPROVED 598d82dd (frontend only, 0 findings); conventions fix 964cb65f approved by QA; full Vitest and full e2e on 964cb65f running (QA account 3) | agent/sc84 964cb65f | — | "pode aplicar" (user) after full runs |
 | #85 S1-G licence gate | — | integrated in port branch (d8cdc9a0): Code Reviewer approved fada2a33, QA [Security] lows closed, script tests 87/87 | port d8cdc9a0 | watch the first push run after it reaches build/first-round | — |
 | Chunked upload (ADR 0029) and custom dashboard (ADR 0030), rebuilt | ux-ui-designer | ADRs and specs approved by the user (2026-11-26 night); designs reconciled and decisions recorded (agent/ux80 4d82e355, agent/ux81 c67fa1b6) | agent/w190, agent/w198, agent/ux80, agent/ux81 | screen texts on the review page (artifact JUL3xTKVT8F32g67xp2jZT); formula depth (Architect) | backend after texts |
 | Printable forms #87 (template builder) | ux-ui-designer | spec v5 and ADR 0035 approved by the user (2026-11-26 night); design reconciled, Q-D1..Q-D7 decided (agent/ux87 95241a4f) | agent/fa-po, agent/fa-arch, agent/ux87 | screen texts on the review page; Q-D7 name rule to record in spec/ADR | DBA slice 1, backend slice 2 |
@@ -22,13 +23,30 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | Phase 1 e2e follow-up (1.F-13) | — | found 2026-11-30: e2e failing on main too (shared-accounts-delta contrast, finance-commerce-*, finance-brokerage, contract-buyers-qa:99 Escape race, popover-closing race in brokerage world :291 and qa-h4) | — | WIP slot | test-only fix branch after fdue |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
+## Tracks and step times (policy [docs/ops/delivery-and-resources.md](../ops/delivery-and-resources.md), 2026-11-30)
+
+Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · implementation · review · fixes · integration · suite · GO.
+
+| Item | Track | Why | Request | Spec | Impl | Review | Fixes | Integration | Suite | GO |
+|---|---|---|---|---|---|---|---|---|---|---|
+| #84 service-contract screens (sc84) | Full | money (service contracts) | before 11-30 | done | 11-30 10:39→15:06 | 11-30 13:12→17:06 | 11-30 →17:06 | — | pending | — |
+| #85 S1-F camera screens (cam85w) | Full | permissions, stream keys | 11-30 night | done (texts approved) | 11-30 15:29→16:32 | 11-30 18:01→18:39 | 11-30 18:24→18:33 | after #84 + D17 | — | — |
+| #85 D17 backend (permissions) | Full | authorization, company isolation | 11-30 | ADR 0033 D17 approved 15:37 | — (code slot) | — | — | — | — | — |
+| #85 slice 2 recordings (ADR 0036) | Full | secrets, migration, international transfer | 11-30 | done 18:5x (DBA approved) | — (code slot) | — | — | — | — | — |
+| #84 S1-C receiving capacity | Full | likely migration (in doubt: Full) | — | ADR 0034 D14 | — | — | — | — | — | — |
+| Chunked upload (0029), custom dashboard (0030) | Full | migrations, external input | — | ADRs approved, texts pending | — | — | — | — | — | — |
+| #87 printable forms | Full | migration (DBA slice 1) | — | spec v5, ADR 0035 | — | — | — | — | — | — |
+| 1.F-13 e2e races | Fast | tests only | 11-30 | — | — | — | — | — | — | — |
+| #89 SEC-04 (parked) | Full | authentication | — | — | done | QA verified | — | — | — | — |
+| Module rules (PO, waiting answers) | Fast | docs only | 11-27 | — | — | — | — | — | — | — |
+
 ## Open with the user
 
 Single list (user directive R-2). Directive compliance: [directive-tracker.md](directive-tracker.md). The answers of the 2026-11-27 morning are in [decisions.md](decisions.md).
 
 **Deviations from the directive** (tracker, Deviations table): DEV-8 accepted with conditions (CI merged while red). None open.
 
-**GitHub Actions billing (2026-11-29)**: no CI job starts. The user will look at it later and said to go on without it; local full runs on 1.99.1 are the proof meanwhile (decisions.md).
+**GitHub Actions (2026-11-30)**: the user will not pay; Phase 1 closed with local full runs on 1.99.1 as the proof (decisions.md). The Deploy button refuses until GitHub runs go green; deploy stays manual in Easypanel.
 
 **Phase 0**
 - Answered 2026-11-27 (decisions.md, "Phase 0 review answers"): PO questions, branch proposals, the 121 provisional rows (11 NO rows are now tracker items 4.9..4.19).
