@@ -87,7 +87,7 @@ describe("StatementPage", () => {
     renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />);
     await user.click(await screen.findByRole("button", { name: "Estornar medição" }));
     const dialog = await screen.findByRole("alertdialog", { name: /Estornar a medição de 24\/11\/2026, de R\$\s3\.012,00\?/ });
-    expect(within(dialog).getByText(/Os 1 tickets voltam a poder ser cobrados/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/O ticket volta a poder ser cobrado\./)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() => expect(reversed).toBe(true));
     expect(success).toHaveBeenCalledWith("Medição estornada.");
@@ -131,6 +131,8 @@ describe("StatementPage", () => {
       await screen.findByText("A conta a receber desta medição já tem baixa. Para estornar a medição, estorne antes as baixas."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Estornar medição" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: /Estornar medição/ })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("treats a statement of another contract as not found", async () => {

@@ -93,7 +93,7 @@ Phone (360 px): the title takes two lines, the badge under it; "Estornar mediç�
 | Notice | Shown when | Text |
 |---|---|---|
 | Changed after billing | the contract's `flagged_tickets` has tickets of this statement (the page reads the contract's flags and keeps the ones whose `statement_id` is this one) | `warning`: "{n} ticket(s) desta medição foi(ram) alterado(s) depois dela. Estorne a medição e cobre de novo. Esta medição não muda sozinha." The tickets in the table carry **Ticket alterado depois da medição** (`warning`, `TriangleAlert`) |
-| Reversed | `status` is `reversed` | `info`: "Esta medição foi estornada em {data e hora}. Os {n} tickets estão livres para uma nova medição." With `service_statement:create` and an open contract, the button "Gerar nova medição" (goes to `/comercial/contratos/servico/{id}/medicoes/nova`). On a closed contract: "O contrato está encerrado: para cobrar de novo, reabra o contrato." with "Reabrir contrato" (`service_contract:update`; **Provisório, #84 Q-5**; under (a) the "Gerar nova medição" button stays) |
+| Reversed | `status` is `reversed` | `info`: "Esta medição foi estornada em {data e hora}. Os {n} tickets estão livres para uma nova medição." (one ticket: "O ticket está livre para uma nova medição.") With `service_statement:create` and an open contract, the button "Gerar nova medição" (goes to `/comercial/contratos/servico/{id}/medicoes/nova`). On a closed contract: "O contrato está encerrado: para cobrar de novo, reabra o contrato." with "Reabrir contrato" (`service_contract:update`; **Provisório, #84 Q-5**; under (a) the "Gerar nova medição" button stays) |
 | The conta has a baixa | confirmed, and the conta is `Parcial` or `Recebida` (the page knows it from the conta's situation) | `info`: "A conta a receber desta medição já tem baixa. Para estornar a medição, estorne antes as baixas." with "Ver a conta a receber" (`title:read`) and no "Estornar medição" button; the item is disabled with that line in the menu |
 
 ## A medição
@@ -131,7 +131,7 @@ A `Table`, caption "Tickets cobrados na medição de {data}" (hidden), grouped b
 `ConfirmDialog` `simple`, the estorno form of 6.5 (the API takes no reason: no body).
 
 - **Title:** "Estornar a medição de 24/11/2026, de R$ 22.845,00?"
-- **Text:** "A conta a receber de R$ 22.845,00 é removida e a medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." For a zero total: "A medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita."
+- **Text:** "A conta a receber de R$ 22.845,00 é removida e a medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." For a zero total: "A medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." With one ticket the sentence is "O ticket volta a poder ser cobrado." (singular for 1, plural otherwise).
 - **Under it, only on a closed contract:** "O contrato está encerrado. Para cobrar estes tickets de novo, será preciso reabri-lo."
 - **Buttons:** "Cancelar" and "Estornar" (`destructive`; pending "Estornando…"). The dialog closes by its buttons and Esc.
 - **Success:** toast "Medição estornada." and the page reads the statement and the contract again (the notice "Reversed" appears; the focus goes to the `h1`).

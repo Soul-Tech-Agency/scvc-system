@@ -92,6 +92,7 @@ import {
   SERVICE_DIALOG_TEXTS,
 } from "./service-contract-dialogs";
 import { ServiceNumberDialog, ServiceWaiverDialog } from "./service-contract-edit-dialogs";
+import { STATEMENT_TEXTS, hasSettlements } from "./statement-page";
 import { ReverseStatementDialog, ticketCount } from "./statement-reverse-dialog";
 import { KilosOverSacks, MoistureCell, NotBillableMark, TicketCode, TitleSituation } from "./ticket-parts";
 
@@ -635,7 +636,12 @@ function StatementsSection({
       actions.push({ kind: "link", label: SERVICE_PAGE_TEXTS.seeTitle, href: receivablePath(statement.title_id) });
     }
     if (canReverse && statement.status === "confirmed") {
-      actions.push({ kind: "destructive", label: SERVICE_PAGE_TEXTS.reverse, onSelect: () => setReversing(statement) });
+      actions.push({
+        kind: "destructive",
+        label: SERVICE_PAGE_TEXTS.reverse,
+        onSelect: () => setReversing(statement),
+        disabledHint: hasSettlements(statement) ? STATEMENT_TEXTS.settled : null,
+      });
     }
     return actions;
   };

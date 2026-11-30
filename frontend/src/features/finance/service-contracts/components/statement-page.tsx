@@ -75,7 +75,9 @@ export function statementTitle(statement: ServiceStatement, contract: ServiceCon
 }
 
 export function reversedNotice(statement: ServiceStatement): string {
-  return `Esta medição foi estornada em ${formatDateTime(statement.reversed_at)}. Os ${formatCount(ticketCount(statement))} tickets estão livres para uma nova medição.`;
+  const count = ticketCount(statement);
+  const tickets = count === 1 ? "O ticket está livre" : `Os ${formatCount(count)} tickets estão livres`;
+  return `Esta medição foi estornada em ${formatDateTime(statement.reversed_at)}. ${tickets} para uma nova medição.`;
 }
 
 export function changedNotice(count: number): string {
@@ -86,7 +88,7 @@ export function changedNotice(count: number): string {
   return `${head} Estorne a medição e cobre de novo. Esta medição não muda sozinha.`;
 }
 
-function hasSettlements(statement: ServiceStatement): boolean {
+export function hasSettlements(statement: ServiceStatement): boolean {
   return (
     statement.status === "confirmed" &&
     (statement.title_has_settlements === true || statement.title_status === "partial" || statement.title_status === "settled")
@@ -196,6 +198,14 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
                 {canHistory ? (
                   <DropdownMenuItem onSelect={() => router.push(historyPath("service_statement", statement.id))}>
                     {STATEMENT_TEXTS.history}
+                  </DropdownMenuItem>
+                ) : null}
+                {canReverse && confirmed && settled ? (
+                  <DropdownMenuItem disabled aria-describedby="estorno-bloqueado" className="flex-col items-start">
+                    {STATEMENT_TEXTS.reverse}
+                    <span id="estorno-bloqueado" className="text-xs text-muted-foreground">
+                      {STATEMENT_TEXTS.settled}
+                    </span>
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuContent>

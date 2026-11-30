@@ -5,10 +5,13 @@ import { Ban, CircleAlert, Info, Link2, Link2Off, Receipt, TriangleAlert, XCircl
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
+import { useForm } from "react-hook-form";
 
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { Form } from "@/components/shared/form";
+import { FormActions } from "@/components/shared/form-actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { FieldErrorMessage } from "@/components/shared/form-field";
@@ -394,6 +397,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const previewMutation = usePreviewStatement();
   const register = useRegisterStatement();
+  const barForm = useForm<Record<string, never>>();
   const categories = useCategories({ kind: "income", per_page: 100 });
   const suggestedName = defaultCategoryName(contract);
   const suggestedCategory =
@@ -483,7 +487,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
     null;
 
   const confirm = async () => {
-    if (!preview || stale || register.isPending) return;
+    if (!preview || stale) return;
     const errors = confirmErrors();
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !chosenCategory) return;
@@ -700,7 +704,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
               </p>
               {takenOut.size > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border px-3 py-1 text-sm">{`Você tirou ${formatCount(takenOut.size)} tickets desta medição`}</span>
+                  <span className="rounded-full border px-3 py-1 text-sm">{takenOut.size === 1 ? "Você tirou 1 ticket desta medição" : `Você tirou ${formatCount(takenOut.size)} tickets desta medição`}</span>
                   <Button type="button" variant="link" size="sm" onClick={includeBack}>
                     {STATEMENT_FORM_TEXTS.includeBack}
                   </Button>
@@ -797,31 +801,26 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
 
       {confirmAlert}
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between">
-        <p className="text-sm tabular-nums">
-          {preview ? `${formatCount(ticketsInPreview)} tickets · ${formatMoney(preview.total)}` : null}
-        </p>
-        <p role="status" className="sr-only">
-          {politeTotal}
-        </p>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={() => router.push(serviceContractPath(contract.id))} className="max-md:h-11 max-md:flex-1">
-            {STATEMENT_FORM_TEXTS.cancel}
-          </Button>
-          <PendingButton
-            type="button"
-            variant={calcPrimary ? "outline" : "default"}
-            pending={register.isPending}
-            pendingLabel={STATEMENT_FORM_TEXTS.confirming}
-            disabled={!canConfirm}
-            aria-describedby={stale ? "previa-desatualizada" : undefined}
-            onClick={() => void confirm()}
-            className="max-md:h-11 max-md:flex-1"
-          >
-            {STATEMENT_FORM_TEXTS.confirm}
-          </PendingButton>
-        </div>
-      </div>
+      <Form form={barForm} onSubmit={confirm} warnOnLeave={false}>
+        <FormActions
+          submitLabel={STATEMENT_FORM_TEXTS.confirm}
+          pendingLabel={STATEMENT_FORM_TEXTS.confirming}
+          cancelLabel={STATEMENT_FORM_TEXTS.cancel}
+          onCancel={() => router.push(serviceContractPath(contract.id))}
+          submitDisabled={!canConfirm}
+          submitDescribedBy={stale ? "previa-desatualizada" : undefined}
+          summary={
+            <>
+              <p className="text-sm tabular-nums">
+                {preview ? `${formatCount(ticketsInPreview)} tickets · ${formatMoney(preview.total)}` : null}
+              </p>
+              <p role="status" className="sr-only">
+                {politeTotal}
+              </p>
+            </>
+          }
+        />
+      </Form>
       <ReopenServiceContractDialog
         target={contract}
         open={reopening}

@@ -30,7 +30,7 @@ export function ticketCount(statement: Pick<ServiceStatement, "items">): number 
 }
 
 function ticketsText(count: number): string {
-  return `Os ${formatCount(count)} tickets voltam a poder ser cobrados.`;
+  return count === 1 ? "O ticket volta a poder ser cobrado." : `Os ${formatCount(count)} tickets voltam a poder ser cobrados.`;
 }
 
 export function reverseTitle(statement: Pick<ServiceStatement, "issued_on" | "total">): string {

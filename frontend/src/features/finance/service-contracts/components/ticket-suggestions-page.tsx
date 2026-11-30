@@ -5,8 +5,11 @@ import { CircleAlert, Info, SearchX, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useForm } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { Form } from "@/components/shared/form";
+import { FormActions } from "@/components/shared/form-actions";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -115,6 +118,7 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
   const canScaleCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
   const suggestions = useSuggestions(contract.id, contract.status === "open");
   const link = useLinkTickets(contract.id);
+  const barForm = useForm<Record<string, never>>();
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -203,7 +207,7 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
   };
 
   const submit = async () => {
-    if (chosen.size === 0 || link.isPending) return;
+    if (chosen.size === 0) return;
     setRefusal(null);
     const ids = selectedRows.map((row) => row.id);
     try {
@@ -490,35 +494,29 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
           ) : null}
         </div>
       )}
-      <div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-col gap-1">
-          <p className="text-sm tabular-nums">{counter}</p>
-          {full ? <p className="text-sm text-muted-foreground">{SUGGESTION_TEXTS.max}</p> : null}
-          {chosen.size > 0 ? (
-            <Button type="button" variant="link" size="sm" className="self-start px-0" onClick={() => setSelected(new Set())}>
-              {SUGGESTION_TEXTS.clear}
-            </Button>
-          ) : null}
-          <p role="status" className="sr-only">
-            {politeCounter}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={cancel} className="max-md:h-11 max-md:flex-1">
-            {SUGGESTION_TEXTS.cancel}
-          </Button>
-          <PendingButton
-            type="button"
-            pending={link.isPending}
-            pendingLabel={SUGGESTION_TEXTS.linking}
-            disabled={chosen.size === 0}
-            onClick={() => void submit()}
-            className="max-md:h-11 max-md:flex-1"
-          >
-            {linkButtonText(chosen.size)}
-          </PendingButton>
-        </div>
-      </div>
+      <Form form={barForm} onSubmit={submit} warnOnLeave={false}>
+        <FormActions
+          submitLabel={linkButtonText(chosen.size)}
+          pendingLabel={SUGGESTION_TEXTS.linking}
+          cancelLabel={SUGGESTION_TEXTS.cancel}
+          onCancel={cancel}
+          submitDisabled={chosen.size === 0}
+          summary={
+            <div className="flex flex-col gap-1">
+              <p className="text-sm tabular-nums">{counter}</p>
+              {full ? <p className="text-sm text-muted-foreground">{SUGGESTION_TEXTS.max}</p> : null}
+              {chosen.size > 0 ? (
+                <Button type="button" variant="link" size="sm" className="self-start px-0" onClick={() => setSelected(new Set())}>
+                  {SUGGESTION_TEXTS.clear}
+                </Button>
+              ) : null}
+              <p role="status" className="sr-only">
+                {politeCounter}
+              </p>
+            </div>
+          }
+        />
+      </Form>
       <ConfirmDialog
         open={discarding}
         onOpenChange={setDiscarding}

@@ -151,7 +151,7 @@ describe("StatementFormPage", () => {
       service_contract_id: CONTRACT_ID,
       ticket_ids: ["01960000-0000-7000-8000-000000000101"],
     });
-    expect(await screen.findByText("Você tirou 1 tickets desta medição")).toBeInTheDocument();
+    expect(await screen.findByText("Você tirou 1 ticket desta medição")).toBeInTheDocument();
   });
 
   it("asks to link tickets first", async () => {

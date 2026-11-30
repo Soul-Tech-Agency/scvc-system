@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import type { Membership } from "@/lib/permissions";
 
 import {
+  NAV_ITEMS,
+  activeNavHref,
   homeHref,
   isActiveHref,
   visibleNavigation,
@@ -127,7 +129,7 @@ describe("visibleNavigation", () => {
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
       ["/estoque/safras", "harvest:read"],
-      ["/comercial/contratos", "contract:read"],
+      ["/comercial/contratos", ["contract:read", "service_contract:read"]],
       ["/comercial/lousa", "board_price:read"],
       ["/comercial/capacidade-de-recebimento", "receiving_capacity:read"],
       ["/comercial/compras", ["purchase:read", "purchase_request:read"]],
@@ -309,6 +311,29 @@ describe("visibleNavigation", () => {
     expect(
       labels(visibleNavigation("grain_merchant", restricted("partner:read"), [codes])),
     ).toEqual([]);
+  });
+});
+
+describe("the entry Contratos", () => {
+  const contracts = (kind: "grain_merchant" | "farm", ...permissions: string[]) =>
+    visibleNavigation(kind, restricted(...permissions))
+      .flatMap((section) => section.items)
+      .filter((item) => item.label === "Contratos")
+      .map((item) => item.href);
+
+  it("shows to a cerealista member who reads either list", () => {
+    expect(contracts("grain_merchant", "contract:read")).toEqual(["/comercial/contratos"]);
+    expect(contracts("grain_merchant", "service_contract:read")).toEqual(["/comercial/contratos"]);
+  });
+
+  it("shows on a farm only with contract:read", () => {
+    expect(contracts("farm", "contract:read")).toEqual(["/comercial/contratos"]);
+    expect(contracts("farm", "service_contract:read")).toEqual([]);
+  });
+
+  it("is active below /comercial/contratos but not for the partner contracts", () => {
+    expect(activeNavHref("/comercial/contratos/servico/abc/medicoes/nova", NAV_ITEMS)).toBe("/comercial/contratos");
+    expect(activeNavHref("/comercial/contratos-de-socios/abc", NAV_ITEMS)).not.toBe("/comercial/contratos");
   });
 });
 
