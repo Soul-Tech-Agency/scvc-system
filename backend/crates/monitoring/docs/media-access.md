@@ -6,6 +6,7 @@ Who may publish to and read from the media server, the viewer token, codecs, and
 
 - **The API decides every `publish`, `read`, and `playback`** (A7, AC-4): MediaMTX asks `POST /internal/media/auth` over Tailscale for each one; **deny by default**. Video then flows from the media server to the browser, never through the API (AC-10).
 - The media server's own Control API (`api` action: list and kick connections) stays outside this authorization, protected by the private network only, each control a deploy-checklist item (Q-P7, ADR D4); an `api` request that reaches the route anyway is denied.
+- **`camera:watch` implies `camera:read`** (Q163, AC-59): a member granted watch also lists and opens the cameras, through every path (screens, API, assistant), with no `camera:read` stored. The implication is the kernel's (Implied permissions in `backend/docs/authorization.md`); no camera usecase checks both. The camera permissions stay in the catalog while `MEDIA_*` is missing (Q164, AC-60).
 - **No audio anywhere** (Q6, B6, AC-15, AC-53): a camera that sends audio is accepted; the media server drops the audio on ingest (a video-only remux from `in/<id>` to `cam/<id>`), so audio is never relayed, played, nor recorded. The microphone is switched off at installation (field checklist). The camera's detail warns while `audio_detected`; the player is muted with no unmute control.
 
 ## The internal route

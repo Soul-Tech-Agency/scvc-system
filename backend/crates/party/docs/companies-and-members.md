@@ -36,7 +36,7 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 ### Value objects
 
 - `Role`: `Owner` or `Restricted`. Stored as `owner` / `restricted`.
-- `Permission`: from `shared_kernel`; only permissions in the catalog `app` builds can be granted.
+- `Permission`: from `shared_kernel`; only permissions in the catalog `app` builds can be granted. `permissions` holds what was granted, never a permission it implies: granting `camera:watch` stores `camera:watch` only, and `camera:read` is derived when authorization is checked (Q163, Implied permissions in `backend/docs/authorization.md`). A permission held through an implication counts as held for the privilege-escalation rules.
 - `CompanyKind`: from `shared_kernel`, because every module declares the kinds it serves; stored as `farm` or `grain_merchant`.
 - `Contact`: the e-mail or phone that identifies a user when adding a member. An input with `@` is an e-mail (the kernel's `Email`); anything else is a phone (`Phone`). An invalid one is `DomainError::Invalid` on `contact` ("Informe um e-mail ou telefone válido.").
 

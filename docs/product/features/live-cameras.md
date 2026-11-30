@@ -1,6 +1,6 @@
 # Live security cameras per company
 
-**Status:** ready for slice 1, decided (A1–A14 and B1–B15 answered on 2026-11-23; ADR questions Q1–Q9, Q-S1, G1–G3 and the publish secret's form on 2026-11-24; ADR 0033's Q-P1 to Q-P13 and the Q1 read-back on 2026-11-25; [decisions](../../delivery/decisions.md)); ported 2026-11-24 from the archived lineage (`archive-main-2026-11-20`, old backlog #55) and adapted to this lineage. The cameras ADR ([0033](../../adr/0033-live-cameras-media.md)) approved 2026-11-25. The user's field test (A9, Q7) is a check before go-live; Q-D1 (slice 2) open · **Backlog:** #85 · **Modules:** new `monitoring`, `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, the media authorization route, jobs, new environment variables, assistant classification), `shared_kernel` (events), the infrastructure (a separate media server, linked to the API by Tailscale), CI (license gate) · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready for slice 1, decided (A1–A14 and B1–B15 answered on 2026-11-23; ADR questions Q1–Q9, Q-S1, G1–G3 and the publish secret's form on 2026-11-24; ADR 0033's Q-P1 to Q-P13 and the Q1 read-back on 2026-11-25; Q163 and Q164 on 2026-11-30; [decisions](../../delivery/decisions.md)); ported 2026-11-24 from the archived lineage (`archive-main-2026-11-20`, old backlog #55) and adapted to this lineage. The cameras ADR ([0033](../../adr/0033-live-cameras-media.md)) approved 2026-11-25. The user's field test (A9, Q7) is a check before go-live; Q-D1 (slice 2) open · **Backlog:** #85 · **Modules:** new `monitoring`, `party` (permission catalog), `notification` (slice 3), `audit`, `app` (wiring, the media authorization route, jobs, new environment variables, assistant classification), `shared_kernel` (events), the infrastructure (a separate media server, linked to the API by Tailscale), CI (license gate) · **Company kinds:** `Farm`, `GrainMerchant`
 
 Source: the user's request of 2026-11-23 ("comprei câmeras para adicionar na fazenda e na cerealista"), version 3 (AI event detection is future work, not in this project: slices 1–3 only prepare the ground), written with names from another project; and the user's answers. The module's rules go into `backend/crates/monitoring/CLAUDE.md`, created with the module from [Decisions](#decisions) below and the ADR.
 
@@ -75,6 +75,11 @@ Texts in pt-BR are provisional: the `ux-ui-designer` writes the screens' texts a
 - **AC-15** No audio is played (B6, Q6).
 - **AC-55** (Q-P3) Given the assistant (Claude, through MCP) on a member's connection, then it may list and read the company's cameras (name, location, Online/Offline status) only when the member has `camera:read`; registering, updating, removing a camera, generating a new key, and asking a viewer token stay closed to it (they show the publish secret or open the video) (ADR 0033 D9).
 - **AC-56** (Q-P12) No response shows the IP a camera connected from, to the owner or anyone: the camera list and detail carry no IP; the IP lives only on the stream events (AC-19).
+
+### Slice 1: permissions screen (frontend, with the server rules it shows)
+
+- **AC-59** (Q163) Given a member granted `camera:watch` ("Assistir às câmeras"), then the server treats them as also holding `camera:read` ("Ver câmeras"): the implication is derived when authorization is checked, on every path (the screens, the API, the assistant), and `camera:read` is never stored as a separate grant. In the permissions screen, while "Assistir às câmeras" is checked, "Ver câmeras" shows checked and locked; unchecking "Assistir às câmeras" unlocks it and shows it as it is stored. Granting `camera:watch` through any path (the member form, the API, the SCVC MCP connector, a role import or copy) gives the same access, with no step that adds `camera:read`.
+- **AC-60** (Q164) Given the video server isn't configured (the `MEDIA_*` variables missing), then the camera permissions stay in the permission catalog (`GET /permissions`) and in the permissions screen, with a "not enabled yet" badge (text by the designer), so an admin can grant them ahead of time, and a removed or broken configuration never hides grants that still exist. The catalog doesn't depend on the runtime configuration. Whether the feature flag `FEATURE_CAMERAS` off also keeps them is open (Still open, Q164-a).
 
 ### Slice 1: lifecycle and LGPD
 
@@ -165,7 +170,7 @@ Answered by the user on 2026-11-23, 2026-11-24, and 2026-11-25 ([decisions](../.
 
 | # | Decision |
 |---|---|
-| B1 | Permissions `camera:create`, `camera:read` (grid, status, detail), `camera:update` (name, location, retention, alert settings, a new key; no codec field, Q-P2), `camera:delete`, `camera:watch` (live), `camera_recording:read` (playback). Owners have all; `Restricted` members those granted |
+| B1 | Permissions `camera:create`, `camera:read` (grid, status, detail), `camera:update` (name, location, retention, alert settings, a new key; no codec field, Q-P2), `camera:delete`, `camera:watch` (live), `camera_recording:read` (playback). Owners have all; `Restricted` members those granted. `camera:watch` implies `camera:read` (Q163) |
 | B2 | `COMPANY_KINDS`: `Farm`, `GrainMerchant` |
 | B3 | Watching another company's camera = being its member with `camera:watch`; no sharing between companies |
 | B4 | `location`: optional, up to 100 characters |
@@ -221,10 +226,21 @@ The questions are in [0033, Questions for the user](../../adr/0033-live-cameras-
 | Q1 | Confirmed: the URL with the publish secret is shown only at registration and on key rotation (AC-1, AC-3, AC-6) |
 | Q-P13 | **Changed:** automatic unlock of the recordings disk: the media server fetches the passphrase from the system server over the private network at boot; manual unlock would leave hours without recording after a night restart. Conditions: single-use fetch window, an alert on every fetch, the passphrase never in the API's environment (AC-57) |
 
+### E. Permissions (2026-11-30)
+
+| # | Decision |
+|---|---|
+| Q163 | `camera:watch` implies `camera:read`, derived by the server when authorization is checked and never stored; the permissions screen shows "Ver câmeras" checked and locked while "Assistir às câmeras" is checked (AC-59). Why: checking it only in the screen leaves a gap on every other path that grants permissions (the API, the SCVC MCP connector, a role import or copy). Rejected: the screen's auto-check alone; a hint alone |
+| Q164 | The camera permissions stay in the permission catalog and the permissions screen while the video server isn't configured, with a "not enabled yet" badge (AC-60). Why: admins can grant ahead of time; a removed or broken configuration must not hide grants that still exist; the catalog isn't tied to the runtime configuration. Rejected: leaving `camera:*` out of `GET /permissions` (security QA's INFO-1 option) |
+
 ### Still open
 
 - **Q-D1 The disk estimate's warning (AC-51).** The user said the system "warns the admin" when a new camera or a retention change would pass ~80%. Read here as the platform's operator (B12), with the camera still saved. Also show the person registering or changing it a notice ("O disco de gravações está quase cheio; avise o suporte.")? Recommendation: yes, a notice, never blocking. Needed before slice 2.
 - **A9 / Q7** wait for the user's field test (a check before go-live).
+- **Q164-a The feature flag (AC-60).** Q164 keeps the camera permissions in the catalog when `MEDIA_*` is missing, and says the catalog isn't tied to the runtime configuration. Today, with `FEATURE_CAMERAS` off (the default), `GET /permissions` lists no camera permission, as `FEATURE_SERVICE_CONTRACTS` does for its own (`backend/app/CLAUDE.md`, `backend/app/docs/startup.md`). Does Q164 also cover the flag off, or only the flag on with `MEDIA_*` missing?
+- **Q164-b How the screen knows the cameras are off (AC-60).** `GET /permissions` answers codes only, and nothing tells the frontend whether the video server is configured. The architect proposes the signal (e.g. the camera routes' 404, or a field in an existing answer).
+- **Q163-a The stored list (AC-59).** The member's `permissions` in the API answers (`GET /members/{id}`, `membership` in `GET /company`) list what is stored, so a member with only `camera:watch` shows no `camera:read` there; the frontend's menu and grid then apply the same implication. Confirm, or should those answers carry the derived `camera:read`?
+- **Q163-b The assistant (AC-55, AC-59).** A `read` assistant connection acts with the member's permissions ∩ the scope (`backend/crates/auth/docs/assistant.md`), and `camera:watch` is in no scope. For a member with only `camera:watch`, should the assistant list and read the cameras (the implication applied to the member's permissions before the scope)? Recommendation: yes, the same access as the screens, as Q163 asks for every path.
 
 ## Future: AI detection
 
