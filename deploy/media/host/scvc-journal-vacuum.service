@@ -1,0 +1,6 @@
+[Unit]
+Description=SCVC: rotate the journal and delete entries older than 88 days
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/journalctl --rotate --vacuum-time=88d

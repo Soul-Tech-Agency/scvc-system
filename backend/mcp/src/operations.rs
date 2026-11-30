@@ -124,8 +124,8 @@ mod tests {
     fn the_embedded_copy_equals_the_api_classification() {
         assert!(
             FILE == include_str!("../../assistant-operations.txt"),
-            "mcp/src/fixtures/assistant-operations.txt differs from backend/assistant-operations.txt: \
-             resync the copy with `cp backend/assistant-operations.txt backend/mcp/src/fixtures/assistant-operations.txt`"
+            "operations::FILE differs from backend/assistant-operations.txt: \
+             it must embed that file directly with include_str!, never a copy"
         );
     }
 

@@ -19,6 +19,7 @@ mod inventory_company_data;
 mod inventory_harvest_catalog;
 mod inventory_product_catalog;
 mod inventory_stock_directory;
+mod monitoring_company_data;
 mod party_assistant_company_directory;
 mod party_auth_actor_directory;
 mod party_company_data;
@@ -66,6 +67,7 @@ pub use inventory_company_data::InventoryCompanyData;
 pub use inventory_harvest_catalog::InventoryHarvestCatalog;
 pub use inventory_product_catalog::InventoryProductCatalog;
 pub use inventory_stock_directory::InventoryStockDirectory;
+pub use monitoring_company_data::MonitoringCompanyData;
 pub use party_assistant_company_directory::PartyAssistantCompanyDirectory;
 pub use party_auth_actor_directory::PartyAuthActorDirectory;
 pub use party_company_data::PartyCompanyData;
@@ -113,6 +115,7 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(StaffCompanyData::new(pool.clone())),
         Arc::new(PayrollCompanyData::new(pool.clone())),
         Arc::new(DryingCompanyData::new(pool.clone())),
+        Arc::new(MonitoringCompanyData::new(pool.clone())),
         Arc::new(AuditCompanyData::new(pool.clone())),
     ]
 }
@@ -142,6 +145,7 @@ mod tests {
                 "funcionarios",
                 "folha",
                 "secagem",
+                "cameras",
                 "auditoria"
             ]
         );

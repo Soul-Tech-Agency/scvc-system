@@ -16,6 +16,7 @@ Guia para quem publica o SCVC Sistemas pela primeira vez. O que roda e como o MC
 | `backup` + `backup-role` | backup diário do Postgres, criptografado, para um bucket privado do Cloudflare R2 (imagem `itbm/postgres-backup-s3`, com o papel só de leitura `backup`); o `backup-role` só cria ou atualiza esse papel e sai (veja "Backups") | não, nenhuma porta; só fala com o `postgres` pela rede interna e com o R2 pela internet |
 | `backup-gate` | roda **a cada Deploy**: faz o backup do Postgres para o R2 (mesma imagem e script do `backup`, modo `gate`) e só então deixa a `api` iniciar; `Exited (0)` é normal. Se falhar, a `api` não inicia e nenhuma migração roda (veja "Backup automático no Deploy") | não, nenhuma porta; fala com o `postgres` e com o R2 |
 | `backup-files` | cópia diária, criptografada, do bucket de arquivos (fotos, vídeos, PDFs, exportações) para o mesmo bucket do R2, guardando por 30 dias o que foi apagado ou trocado (imagem `rclone/rclone`; veja "Backups") | não, nenhuma porta; lê o `rustfs` pela rede interna |
+| `tailscale` | câmeras ao vivo: liga a `api` ao servidor de vídeo pela rede privada Tailscale (imagem `tailscale/tailscale`). Ativo só com `media` em `COMPOSE_PROFILES` (veja "Câmeras") | não, nenhuma porta nem domínio; fica só na rede `media-link`, com a `api` |
 
 Nenhuma porta é publicada no host: o proxy do EasyPanel (Traefik) encontra os serviços pelo nome e cuida do HTTPS.
 
@@ -69,6 +70,7 @@ Todas ficam só na aba Environment do EasyPanel. Nada disso vai para o Git, para
 | `CLIENT_IP_HEADER`, `CLOUDFLARE_IP_RANGES` | só se o Cloudflare estiver na frente (nuvem laranja): `CLIENT_IP_HEADER=cf-connecting-ip` e as faixas publicadas em cloudflare.com/ips, separadas por vírgula. |
 | `ASSISTANT_MULTI_COMPANY` | opcional, `false` por padrão. `true` para conectar o assistente a várias empresas. |
 | `SCALE_APP_DOWNLOAD_BASE_URL` | opcional, vazio por padrão. `https://github.com/LvDias/scvc-balanca-releases/releases` para o botão de download do app da balança. |
+| `FEATURE_SERVICE_CONTRACTS` | opcional, `false` por padrão (a API e o MCP leem a mesma variável; use o mesmo valor nos dois serviços). Liga os contratos de serviço (#84); deixe `false` até o usuário aprovar a funcionalidade. |
 | `AWAITING_ALERT_MODE` | opcional, `hourly` (padrão) ou `immediate`. Só é lido a partir da int-wave2; antes disso é ignorado. |
 | `BACKUP_S3_ENDPOINT` | endpoint S3 da conta do R2: `https://<id da conta>.r2.cloudflarestorage.com` (veja "Backups"). |
 | `BACKUP_S3_BUCKET` | o bucket **privado** só de backups no R2, por exemplo `scvc-backups` (não use o bucket de arquivos da API). |
@@ -91,6 +93,12 @@ Todas ficam só na aba Environment do EasyPanel. Nada disso vai para o Git, para
 | `BACKUP_FILES_S3_PREFIX` | opcional, `files` (padrão): a "pasta" da cópia dos arquivos no bucket. |
 | `BACKUP_FILES_SOURCE_ENDPOINT` | opcional, `http://rustfs:9000` (padrão, o RustFS pela rede interna). Com um bucket S3 externo, o mesmo valor de `S3_ENDPOINT`. O bucket e a chave lidos são os da API (`S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). |
 | `BACKUP_STATUS_ACCESS_KEY_ID`, `BACKUP_STATUS_SECRET_ACCESS_KEY` | opcionais (as duas ou nenhuma): um **segundo** token do R2, só **Object Read**, no mesmo bucket de backups. É o único token que o `api` recebe, para mostrar o estado dos backups no painel administrativo; o `api` também recebe `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET` e os dois prefixos, nunca o token de escrita nem as senhas de criptografia. |
+| `FEATURE_CAMERAS` | opcional, `false` (padrão): as câmeras ao vivo (#85) ficam desligadas no `api` e no `mcp`. Só mude para `true` depois que o usuário aprovar a funcionalidade; com `false`, nenhuma `MEDIA_*` é lida. |
+| `MEDIA_INTERNAL_BIND_ADDRESS`, `MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`, `MEDIA_PUBLIC_URL`, `MEDIA_RTMP_URL`, `MEDIA_API_URL` | opcionais, vazias por padrão; só lidas com `FEATURE_CAMERAS=true`, e então as sete juntas ou nenhuma. Formatos em `backend/app/CLAUDE.md` ("Environment variables"); os três segredos com `openssl rand -hex 32`, todos diferentes. |
+| `MEDIA_PROXY_URL` | opcional, vazia por padrão; com as câmeras ligadas, obrigatória: o proxy do Tailscale (`http://tailscale:1055`). |
+| `MEDIA_ALERT_URL`, `MEDIA_AUTH_ALERT_PER_MINUTE` | opcionais: monitor externo (`https://`) avisado quando a rota interna passa de `MEDIA_AUTH_ALERT_PER_MINUTE` chamadas por minuto (`600` por padrão). |
+| `MEDIA_H265_ENABLED` | opcional, `false` (padrão): aceitar H.265 além de H.264. |
+| `MEDIA_INTERNAL_READER_ENABLED`, `MEDIA_INTERNAL_READER_TOKEN`, `MEDIA_INTERNAL_NETWORKS` | opcionais, desligadas por padrão: o leitor interno de vídeo; ligado (`true`), o token (`openssl rand -hex 32`) e as redes (endereços únicos, separados por vírgula) são obrigatórios. |
 
 Para gerar um valor: `openssl rand -base64 48` em qualquer terminal (inclusive o console do EasyPanel). Para a `MCP_INTROSPECTION_SECRET`, a mínima é 32 caracteres. Se faltar uma variável obrigatória, o compose (ou a API) para dizendo qual.
 
@@ -538,14 +546,73 @@ Faça uma vez, na ordem, e marque cada item:
 - [ ] **Chave restrita do RustFS (L-1):** a API começa com a chave de administrador. Ligue o console do RustFS por pouco tempo (`RUSTFS_CONSOLE_ENABLE=true` e um acesso só seu, por exemplo túnel SSH, nunca um domínio público), crie uma chave só para o bucket, troque `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` no `api`, desligue o console de novo e redeploy. Teste enviando uma foto.
 - [ ] **Datas de renovação das raízes ICP-Brasil:** v5 vence em **2029-03-02**; v10 e v11 em **2032-07-01** (v12 em 2037-10-22, v13 em 2045-02-14). Anote no calendário a revisão da pasta `backend/crates/fiscal/certs/icp-brasil/` seis meses antes de cada data.
 
+## Câmeras
+
+As câmeras ao vivo (ADR 0033) chegam **desligadas**: sem as variáveis `MEDIA_*` a API não monta as rotas das câmeras (404), não abre a porta interna e não consulta o servidor de vídeo; sem `media` em `COMPOSE_PROFILES` o `tailscale` não sobe. O vídeo nunca passa por este servidor: ele roda num servidor de vídeo separado ([media.md](media.md)), e os dois só conversam pela rede privada Tailscale.
+
+**Como o EasyPanel fica:**
+
+- A `api` está em duas redes: `default` (a de sempre, onde o Traefik a encontra pelo domínio `api.<domínio>`) e `media-link`, com o endereço fixo `172.31.255.2`. A porta interna das câmeras (8082) escuta **só** nesse endereço (`MEDIA_INTERNAL_BIND_ADDRESS=172.31.255.2:8082`) e não tem domínio.
+- A rede `media-link` (no Docker, `<projeto>_media-link`, por exemplo `scvc_media-link`) tem a faixa `172.31.255.0/29`; os endereços automáticos saem de `172.31.255.4/30`, então o `.2` é sempre da `api`. Nela ficam só a `api` e o `tailscale`: `web`, `mcp`, `rustfs` e os backups não alcançam nem a porta 8082 nem o proxy do `tailscale`.
+- O `tailscale` (perfil `media`) fica só na `media-link`, sem porta e sem domínio. Ele entrega a porta 8082 da `api` à rede privada (só TCP 8082, Funnel desligado) e oferece à `api` um proxy de saída para essa rede (`http://tailscale:1055`). O estado dele fica no volume `tsstate`.
+- Num Deploy, enquanto a `api` está parada (backup e migrações), o servidor de vídeo não consegue autorizar: quem abrir uma câmera nesse tempo e câmeras que reconectarem são recusados; o que já está passando continua. Quando a `api` volta, tudo se ajusta sozinho.
+
+**Ordem para ligar (obrigatória):**
+
+1. **Primeiro, um Deploy sem nenhuma `MEDIA_*`.** Esta versão do compose já cria a rede `media-link` e põe a `api` em `172.31.255.2`. Confira:
+   - `docker network inspect scvc_media-link --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'` mostra a `api` em `172.31.255.2/29`;
+   - a faixa `172.31.255.0/29` não se sobrepõe a nenhuma outra rede do servidor: `docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'` não mostra outra rede dentro de `172.31.255.0/29` (se mostrar, pare e avise: a faixa é decisão do ADR 0033);
+   - de fora do servidor, `curl https://api.<domínio>/health` continua respondendo 200 (o Traefik ainda chega à `api` pela rede `default`).
+
+   Se as `MEDIA_*` forem preenchidas antes disso e a `api` não estiver em `172.31.255.2`, a porta interna não abre e **a API inteira não inicia**, inclusive as rotas públicas.
+2. **Tailscale:** a política da rede privada como em [media.md](media.md) ("Tailscale"), e uma chave de autenticação de uso único, pré-aprovada, com a tag `tag:scvc-api`.
+3. **Segredos e `tailscale`, ainda sem nenhuma `MEDIA_*`:** gere os três segredos (`openssl rand -hex 32` cada, todos diferentes) e guarde-os no cofre: `MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`. No Environment, só `TS_AUTHKEY` (a chave do passo 2) e `COMPOSE_PROFILES=rustfs,media`. **Deploy.** Quando o `tailscale` aparecer conectado no painel do Tailscale, leia o endereço dele: `docker exec scvc-tailscale tailscale ip -4` (`100.x.y.z`). Esse endereço é o `MEDIA_API_AUTH_HOST` do servidor de vídeo. Ele não muda enquanto o volume `tsstate` existir; se o `tailscale` virar um nó novo (volume perdido ou apagado), leia de novo e troque no `.env` do servidor de vídeo ([media.md](media.md), "Tailscale").
+4. **Servidor de vídeo** de pé, como em [media.md](media.md), com esse endereço e os mesmos `MEDIA_AUTH_SECRET` e `MEDIA_REMUX_SECRET`.
+5. **Variáveis** na aba Environment (tabela abaixo). **Deploy.**
+6. As verificações abaixo e a lista de [media.md](media.md) ("Antes de liberar").
+
+**Variáveis das câmeras** (todas só no Environment; as sete primeiras vão todas juntas ou nenhuma, senão a API não inicia):
+
+| Variável | Como obter |
+|---|---|
+| `MEDIA_INTERNAL_BIND_ADDRESS` | `172.31.255.2:8082` (sempre esse valor) |
+| `MEDIA_AUTH_SECRET` | `openssl rand -hex 32`; o mesmo valor no `.env` do servidor de vídeo |
+| `MEDIA_REMUX_SECRET` | `openssl rand -hex 32`, diferente da anterior; o mesmo valor no `.env` do servidor de vídeo |
+| `MEDIA_VIEWER_TOKEN_SECRET` | `openssl rand -hex 32`, diferente das outras (fica só aqui) |
+| `MEDIA_PUBLIC_URL` | `https://media.<domínio>`; também vai para o build do `web` |
+| `MEDIA_RTMP_URL` | `rtmp://media.<domínio>:1935` |
+| `MEDIA_API_URL` | `http://<IP Tailscale do servidor de vídeo, 100.x.y.z>:9997` |
+| `MEDIA_PROXY_URL` | `http://tailscale:1055` (obrigatória em produção) |
+| `TS_AUTHKEY` | a chave do passo 2 (preenchida já no passo 3); só é usada na primeira subida do `tailscale` (depois vale o estado do volume `tsstate`). Pode ser apagada do Environment depois que o `tailscale` aparecer conectado |
+| `MEDIA_ALERT_URL` | opcional: URL `https://` de um monitor externo, chamada com `/fail` quando a porta interna recebe chamadas demais por minuto |
+| `MEDIA_AUTH_ALERT_PER_MINUTE` | opcional, `600` por padrão |
+| `MEDIA_H265_ENABLED` | opcional, `false` por padrão; `true` só depois do teste de campo ([media.md](media.md)) |
+| `MEDIA_INTERNAL_READER_ENABLED`, `MEDIA_INTERNAL_READER_TOKEN`, `MEDIA_INTERNAL_NETWORKS` | deixe vazias: o leitor interno (detecção futura) fica desligado |
+
+Os três segredos (`MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`) vão para o cofre de senhas; dois iguais impedem a API de iniciar.
+
+**Verificações no EasyPanel** (depois do Deploy com o perfil `media`):
+
+- [ ] `docker network inspect scvc_media-link` mostra **só** a `api` (em `172.31.255.2`) e o `tailscale` (dentro de `172.31.255.4/30`), mesmo quando o `tailscale` subiu antes da `api`.
+- [ ] `docker inspect scvc-tailscale --format '{{json .NetworkSettings.Networks}}'` mostra só a `media-link`.
+- [ ] De dentro de `web`, `mcp`, `rustfs` e `backup` (`docker exec <contêiner> ...`, com o que a imagem tiver: `curl`, `wget` ou `node`), nenhum destes responde: `http://tailscale:1055`, `http://172.31.255.2:8082`, `http://api:8082`.
+- [ ] Dentro da `api`, a porta 8082 escuta só em `172.31.255.2` (`docker exec <api> cat /proc/net/tcp`: o endereço local da porta `1F92` é `02FF1FAC`, nunca `00000000`).
+- [ ] `docker exec scvc-tailscale tailscale serve status` mostra só TCP 8082, e o Funnel está desligado (`tailscale funnel status`).
+- [ ] O servidor de vídeo alcança `/internal/media/auth` pela rede privada; uma chamada sem a senha recebe 401.
+- [ ] Nenhum domínio do EasyPanel aponta para a porta 8082 nem para o `tailscale`.
+- [ ] Depois de um Deploy com o perfil `media`: `backup-gate` ok, `api` saudável, `tailscale` de pé, e as câmeras voltam a ficar Online depois que a `api` reinicia.
+
 ## Atualizar para uma nova versão
 
 1. Leia o registro de entrega da versão (`docs/delivery/`) e as notas de lançamento.
-2. **Confira que o R2 dos backups está de pé** (`BACKUP_*` preenchidas, token válido, bucket acessível): o Deploy faz o backup sozinho e **não inicia a `api` se ele falhar**. Não há passo manual de backup (exceção: voltar para um commit sem o `backup-gate`; veja "Voltar para uma versão anterior").
-3. Antes de versões que o pedem, rode as verificações em produção (por exemplo `docs/ops/weighing-stale-kg.sql` antes da migração que remove as colunas `*_kg`: os dois números têm de ser 0, senão a migração para sem apagar nada). Só importam quando já há dados.
-4. No EasyPanel: atualize a branch/tag (ou faça o pull) do serviço Compose e **Deploy**. O build roda no servidor; o Compose recria a `api` (o contêiner antigo cai com `SIGTERM`, até 45 s para terminar as requisições), o `backup-gate` faz o backup e só com `backup gate: ok` a `api` nova inicia e aplica as migrações. **A `api` fica fora do ar durante o backup (`took Ns`) mais as migrações.** Acompanhe o log do `backup-gate` e anote o `took Ns` e o tamanho do dump no registro de entrega. Se ele falhar, o sistema fica fora do ar até um Deploy que passe: use a tabela de "Backup automático no Deploy".
-5. Confira `/health`, o login e o `mcp` como no primeiro boot.
-6. Se algo falhar: voltar o código não desfaz migrações; corrija com um novo commit (a regra do projeto é só avançar) ou restaure o backup do Deploy (o dump de antes da migração). Se o problema for o próprio backup, veja "Emergência: Deploy com o backup falhando".
+2. **CI verde:** só faça o Deploy de um commit cujas execuções `Backend` e `Frontend` do GitHub Actions passaram para aquele SHA exato (veja `docs/deploy/ci.md`). O botão **Deploy** do passo 6 confere isso sozinho e não faz o Deploy se não estiver verde. Mudanças em `.github/**` (inclusive `.github/migration-gate/allow.txt`) só valem com a aprovação do usuário registrada em `docs/delivery/decisions.md`.
+3. **Confira que o "License gate" está verde no commit exato que vai subir:** no GitHub, aba Actions, workflow "License gate", há pelo menos uma execução de `push` desse commit (o mesmo hash que o EasyPanel vai usar) que terminou com sucesso em todos os jobs, e nenhuma execução desse hash está vermelha. Uma execução duplicada cancelada não bloqueia. Sem execução verde para esse hash, ou com alguma vermelha: não faça o Deploy. Uma dependência com licença GPL, AGPL ou SSPL, ou fora da lista de licenças permitidas, precisa da aprovação do usuário antes; avisos de LGPL/MPL não bloqueiam.
+4. **Confira que o R2 dos backups está de pé** (`BACKUP_*` preenchidas, token válido, bucket acessível): o Deploy faz o backup sozinho e **não inicia a `api` se ele falhar**. Não há passo manual de backup (exceção: voltar para um commit sem o `backup-gate`; veja "Voltar para uma versão anterior").
+5. Antes de versões que o pedem, rode as verificações em produção (por exemplo `docs/ops/weighing-stale-kg.sql` antes da migração que remove as colunas `*_kg`: os dois números têm de ser 0, senão a migração para sem apagar nada). Só importam quando já há dados.
+6. **Deploy pelo GitHub:** Actions → **Deploy** → **Run workflow**, com "Use workflow from" em `build/first-round` (outra branch é recusada). O workflow confere que `Backend` e `Frontend` estão verdes para o SHA atual de `build/first-round` (ou, num commit só de `docs/`, para o commit anterior com execuções e código idêntico) e só então chama o webhook de Deploy do EasyPanel; se algo não estiver verde, ou a API do GitHub falhar, ele para com o motivo no log e nada sobe. Ele também exige a suíte completa verde para esse código: uma execução de **Tests nightly** com o job `Full suites green at <sha>` com sucesso. Se não houver, o erro manda rodar à mão: Actions → **Tests nightly** → **Run workflow** em `build/first-round`; espere ficar verde e rode o Deploy de novo. Não faça push em `build/first-round` enquanto ele roda (o EasyPanel sobe a ponta da branch). Uma vez, **antes do primeiro Deploy**: no GitHub → Settings → Environments, crie o ambiente `production`; em "Deployment branches and tags" escolha "Selected branches and tags" e deixe só `build/first-round`; se quiser aprovar cada Deploy, marque "Required reviewers" com o seu usuário; e, dentro desse ambiente, cadastre o segredo `EASYPANEL_WEBHOOK` com a URL do webhook de Deploy do serviço Compose (copiada no EasyPanel). Tem de ser segredo **do ambiente**, não do repositório (um segredo do repositório pode ser lido por qualquer workflow de qualquer branch). O Auto Deploy do EasyPanel continua desligado. O build roda no servidor; o Compose recria a `api` (o contêiner antigo cai com `SIGTERM`, até 45 s para terminar as requisições), o `backup-gate` faz o backup e só com `backup gate: ok` a `api` nova inicia e aplica as migrações. **A `api` fica fora do ar durante o backup (`took Ns`) mais as migrações.** Acompanhe o log do `backup-gate` e anote o `took Ns` e o tamanho do dump no registro de entrega. Se ele falhar, o sistema fica fora do ar até um Deploy que passe: use a tabela de "Backup automático no Deploy".
+7. Confira `/health`, o login e o `mcp` como no primeiro boot.
+8. Confira no EasyPanel o SHA que subiu (tem de ser o do resumo da execução Deploy) e atualize a variável do repositório `PRODUCTION_REF` (GitHub → Settings → Secrets and variables → Actions → Variables) para o SHA que acabou de ir para produção: é dele que o `migration-gate` parte no próximo push.
+9. Se algo falhar: voltar o código não desfaz migrações; corrija com um novo commit (a regra do projeto é só avançar) ou restaure o backup do Deploy (o dump de antes da migração). Se o problema for o próprio backup, veja "Emergência: Deploy com o backup falhando".
 
 ## Segurança em resumo
 

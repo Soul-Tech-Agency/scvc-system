@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::FinanceState;
+use super::purchase::CompetenceWarningData;
 use crate::application::repositories::traits::purchase_withholding_repository::{
     WithheldEntry, WithheldTotal,
 };
@@ -22,6 +23,9 @@ use crate::application::usecases::producer_withholding::update::{
 };
 use crate::application::usecases::purchase_withholding::list::{
     ListPurchaseWithholdingsRequest, ListPurchaseWithholdingsUseCase,
+};
+use crate::application::usecases::withholding_competence::recompute::{
+    RecomputeCompetenceRequest, RecomputeCompetenceUseCase, RecomputeMode, RecomputeResult,
 };
 use crate::application::usecases::withholding_tax::get::{
     GetWithholdingTaxRequest, GetWithholdingTaxUseCase,
@@ -39,6 +43,7 @@ use crate::application::usecases::withholding_tax::update::{
     UpdateWithholdingTaxRequest, UpdateWithholdingTaxUseCase,
 };
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::competence::NoteRef;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterWithholdingTaxBody {
@@ -51,6 +56,10 @@ pub struct RegisterWithholdingTaxBody {
     payee_id: Uuid,
     #[schema(minimum = 1, maximum = 31, example = 20)]
     due_day: i16,
+    /// `previous_business_day` (the default) or `none`: what happens when the due day is not a
+    /// business day (banking calendar, Monday to Friday)
+    #[schema(example = "previous_business_day")]
+    due_day_adjustment: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -64,6 +73,9 @@ pub struct UpdateWithholdingTaxBody {
     payee_id: Option<Uuid>,
     #[schema(minimum = 1, maximum = 31)]
     due_day: Option<i16>,
+    /// `previous_business_day` or `none`
+    #[schema(example = "none")]
+    due_day_adjustment: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -80,6 +92,9 @@ pub struct WithholdingTaxData {
     payee_name: Option<String>,
     #[schema(example = 20)]
     due_day: i16,
+    /// `previous_business_day` or `none`
+    #[schema(example = "previous_business_day")]
+    due_day_adjustment: String,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -98,6 +113,7 @@ impl WithholdingTaxData {
                 .and_then(|labels| labels.partner(tax.payee_id()))
                 .map(str::to_string),
             due_day: tax.due_day(),
+            due_day_adjustment: tax.due_day_adjustment().as_str().to_string(),
             created_at: tax.created_at(),
             deleted_at: tax.deleted_at(),
         }
@@ -107,6 +123,24 @@ impl WithholdingTaxData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WithholdingTaxBody {
     data: WithholdingTaxData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingTaxUpdateMeta {
+    /// The tax's months whose due date this update recalculated (never settled, one installment)
+    #[schema(example = 2)]
+    months_recalculated: usize,
+    /// The tax's months whose dates this update kept off the new rule: their payable ever had a
+    /// settlement, or has several installments; a month already on the computed date counts in
+    /// neither
+    #[schema(example = 1)]
+    months_kept: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingTaxUpdateBody {
+    data: WithholdingTaxData,
+    meta: WithholdingTaxUpdateMeta,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -213,6 +247,21 @@ pub struct WithheldAmountData {
     title_id: Option<Uuid>,
     #[schema(required = true, example = "open")]
     title_status: Option<String>,
+    #[schema(example = "2026-10-01")]
+    competence: NaiveDate,
+    #[schema(example = "fiscal_invoice")]
+    competence_source: String,
+    #[schema(required = true, example = "2026-11-01")]
+    competence_pending: Option<NaiveDate>,
+    /// Why the move to `competence_pending` waits: `held_leaving_settled`,
+    /// `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
+    /// `awaiting_recompute`; null exactly when `competence_pending` is
+    #[schema(required = true, example = "held_leaving_settled")]
+    competence_pending_reason: Option<String>,
+    /// The month's payable's own date: its earliest installment still open, or its last one when
+    /// all are settled; null while the month has no payable
+    #[schema(required = true, example = "2026-12-18")]
+    due_on: Option<NaiveDate>,
 }
 
 impl WithheldAmountData {
@@ -234,6 +283,13 @@ impl WithheldAmountData {
             status: entry.status.as_str().to_string(),
             title_id: entry.title_id,
             title_status: entry.title_status.map(|status| status.as_str().to_string()),
+            competence: entry.competence,
+            competence_source: entry.competence_source.as_str().to_string(),
+            competence_pending: entry.competence_pending,
+            competence_pending_reason: entry
+                .competence_pending_reason
+                .map(|reason| reason.as_str().to_string()),
+            due_on: entry.due_on,
         }
     }
 }
@@ -289,6 +345,10 @@ pub struct PurchaseWithholdingListQuery {
     producer_id: Option<Uuid>,
     #[param(example = "reverted")]
     status: Option<String>,
+    /// `competence` (the default: the purchases' competence month, as the DARF) or
+    /// `purchased_on`.
+    #[param(example = "competence")]
+    period: Option<String>,
 }
 
 #[utoipa::path(
@@ -299,7 +359,7 @@ pub struct PurchaseWithholdingListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterWithholdingTaxBody,
-        description = "A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`\"1.63\"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due"
+        description = "A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`\"1.63\"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due; `due_day_adjustment` (`previous_business_day` by default, or `none`) moves a due day without bank service to the previous business day, never into the competence month (then the next business day)"
     ),
     responses(
         (status = 201, description = "The tax", body = WithholdingTaxBody),
@@ -308,7 +368,7 @@ pub struct PurchaseWithholdingListQuery {
         (status = 403, description = "Missing `withholding_tax:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The payee doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or one was registered with it at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -328,6 +388,7 @@ pub async fn register(
                     active: body.active,
                     payee_id: body.payee_id,
                     due_day: body.due_day,
+                    due_day_adjustment: body.due_day_adjustment,
                 },
             )
             .await?;
@@ -420,16 +481,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The tax's id")),
     request_body(
         content = UpdateWithholdingTaxBody,
-        description = "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate"
+        description = "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners"
     ),
     responses(
-        (status = 200, description = "The tax", body = WithholdingTaxBody),
+        (status = 200, description = "The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept dates off the new rule because their payable ever had a settlement or has several installments (`months_kept`); a month already on the computed date counts in neither", body = WithholdingTaxUpdateBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or it changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`)", body = ErrorBody),
+        (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -438,7 +499,7 @@ pub async fn update(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateWithholdingTaxBody>,
-) -> Result<Json<WithholdingTaxBody>, UseCaseError> {
+) -> Result<Json<WithholdingTaxUpdateBody>, UseCaseError> {
     let response =
         UpdateWithholdingTaxUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
@@ -451,11 +512,16 @@ pub async fn update(
                     active: body.active,
                     payee_id: body.payee_id,
                     due_day: body.due_day,
+                    due_day_adjustment: body.due_day_adjustment,
                 },
             )
             .await?;
-    Ok(Json(WithholdingTaxBody {
+    Ok(Json(WithholdingTaxUpdateBody {
         data: WithholdingTaxData::new(&response.data, Some(&response.labels)),
+        meta: WithholdingTaxUpdateMeta {
+            months_recalculated: response.months_recalculated,
+            months_kept: response.months_kept,
+        },
     }))
 }
 
@@ -578,11 +644,11 @@ pub async fn producer_update(
     security(("session" = []), ("integration_key" = [])),
     params(PurchaseWithholdingListQuery),
     responses(
-        (status = 200, description = "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases with `purchased_on` in the period (both dates required), latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`", body = WithheldAmountListBody),
+        (status = 200, description = "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`", body = WithheldAmountListBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page or period, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")", body = ErrorBody),
+        (status = 422, description = "Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -603,6 +669,7 @@ pub async fn purchase_list(
                     tax_id: query.tax_id,
                     producer_id: query.producer_id,
                     status: query.status,
+                    period: query.period,
                 },
             )
             .await?;
@@ -622,5 +689,247 @@ pub async fn purchase_list(
                 .map(WithheldTotalData::from)
                 .collect(),
         },
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecomputeCompetenceBody {
+    #[schema(example = "dry_run")]
+    mode: String,
+    #[schema(example = "2026-09-01")]
+    from: Option<NaiveDate>,
+    #[schema(example = "2026-10-31")]
+    to: Option<NaiveDate>,
+    purchase_ids: Option<Vec<Uuid>>,
+    #[serde(default)]
+    force: bool,
+    #[schema(example = "Notas de outubro conferidas com o contador.")]
+    note: Option<String>,
+    plan_digest: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeAmountData {
+    tax_id: Uuid,
+    #[schema(required = true, example = "Funrural")]
+    tax_name: Option<String>,
+    #[schema(example = 48_900)]
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeItemData {
+    purchase_id: Uuid,
+    purchased_on: NaiveDate,
+    producer_id: Uuid,
+    #[schema(required = true, example = "João da Silva")]
+    producer_name: Option<String>,
+    #[schema(example = "2026-09-01")]
+    competence: NaiveDate,
+    #[schema(required = true, example = "2026-10-01")]
+    resolved: Option<NaiveDate>,
+    #[schema(required = true, example = "fiscal_invoice")]
+    source: Option<String>,
+    warnings: Vec<CompetenceWarningData>,
+    amounts: Vec<RecomputeAmountData>,
+    #[schema(example = "move")]
+    outcome: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeMonthData {
+    tax_id: Uuid,
+    #[schema(required = true, example = "Funrural")]
+    tax_name: Option<String>,
+    #[schema(example = "2026-09-01")]
+    month: NaiveDate,
+    withheld_before: i64,
+    withheld_after: i64,
+    #[schema(required = true)]
+    payable_id: Option<Uuid>,
+    payable_before: i64,
+    payable_after: i64,
+    settled: i64,
+    overpaid_after: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IgnoredNoteData {
+    purchase_id: Uuid,
+    #[schema(required = true)]
+    document_id: Option<Uuid>,
+    #[schema(required = true)]
+    invoice_id: Option<Uuid>,
+    #[schema(example = "out_of_range")]
+    reason: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeSummaryData {
+    moves: usize,
+    forced: usize,
+    held: usize,
+    emptying: usize,
+    held_installments: usize,
+    competence_only: usize,
+    issue_date_unknown: usize,
+    pending_cleared: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeCompetenceData {
+    #[schema(example = "dry_run")]
+    mode: String,
+    plan_digest: String,
+    items: Vec<RecomputeItemData>,
+    months: Vec<RecomputeMonthData>,
+    ignored_notes: Vec<IgnoredNoteData>,
+    link_suggestions: Vec<Uuid>,
+    summary: RecomputeSummaryData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeCompetenceResultBody {
+    data: RecomputeCompetenceData,
+}
+
+impl RecomputeCompetenceData {
+    fn new(result: &RecomputeResult, labels: &Labels) -> Self {
+        let tax_name = |id: &Uuid| result.tax_names.get(id).cloned();
+        let plan = &result.planned.plan;
+        let summary = result.summary;
+        Self {
+            mode: match result.mode {
+                RecomputeMode::DryRun => "dry_run",
+                RecomputeMode::Apply => "apply",
+            }
+            .to_string(),
+            plan_digest: result.planned.digest.clone(),
+            items: plan
+                .items
+                .iter()
+                .filter_map(|item| {
+                    let outcome = item.outcome?;
+                    Some(RecomputeItemData {
+                        purchase_id: item.purchase_id,
+                        purchased_on: item.purchased_on,
+                        producer_id: item.producer_id,
+                        producer_name: labels.partner(item.producer_id).map(str::to_string),
+                        competence: item.competence,
+                        resolved: item.resolved,
+                        source: item.source.map(|source| source.as_str().to_string()),
+                        warnings: item
+                            .warnings
+                            .iter()
+                            .map(CompetenceWarningData::of)
+                            .collect(),
+                        amounts: item
+                            .amounts
+                            .iter()
+                            .map(|(tax_id, amount)| RecomputeAmountData {
+                                tax_id: *tax_id,
+                                tax_name: tax_name(tax_id),
+                                amount: *amount,
+                            })
+                            .collect(),
+                        outcome: outcome.as_str().to_string(),
+                    })
+                })
+                .collect(),
+            months: plan
+                .months
+                .iter()
+                .map(|month| RecomputeMonthData {
+                    tax_id: month.tax_id,
+                    tax_name: tax_name(&month.tax_id),
+                    month: month.month,
+                    withheld_before: month.withheld_before,
+                    withheld_after: month.withheld_after,
+                    payable_id: month.payable_id,
+                    payable_before: month.payable_before,
+                    payable_after: month.payable_after,
+                    settled: month.settled,
+                    overpaid_after: month.overpaid_after,
+                })
+                .collect(),
+            ignored_notes: result
+                .planned
+                .ignored
+                .iter()
+                .map(|(purchase_id, note)| {
+                    let (document_id, invoice_id) = match note.note {
+                        NoteRef::Document(id) => (Some(id), None),
+                        NoteRef::Invoice(id) => (None, Some(id)),
+                    };
+                    IgnoredNoteData {
+                        purchase_id: *purchase_id,
+                        document_id,
+                        invoice_id,
+                        reason: note.reason.as_str().to_string(),
+                    }
+                })
+                .collect(),
+            link_suggestions: Vec::new(),
+            summary: RecomputeSummaryData {
+                moves: summary.moves,
+                forced: summary.forced,
+                held: summary.held,
+                emptying: summary.emptying,
+                held_installments: summary.held_installments,
+                competence_only: summary.competence_only,
+                issue_date_unknown: summary.issue_date_unknown,
+                pending_cleared: summary.pending_cleared,
+            },
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-withholdings/recompute-competence",
+    operation_id = "finance_purchase_withholding_recompute_competence",
+    tag = "finance",
+    security(("session" = [])),
+    request_body(
+        content = RecomputeCompetenceBody,
+        description = "`mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 200 characters, no control characters)"
+    ),
+    responses(
+        (status = 200, description = "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending", body = RecomputeCompetenceResultBody),
+        (status = 400, description = "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "A purchase in `purchase_ids` that the company doesn't have (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The data changed since the dry run (`recompute_plan_changed`, \"Os dados mudaram desde a simulação. Simule de novo antes de aplicar.\"), or a lock wait or a concurrent change (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn recompute_competence(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RecomputeCompetenceBody>,
+) -> Result<Json<RecomputeCompetenceResultBody>, UseCaseError> {
+    let response = RecomputeCompetenceUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        finance.competence.clone(),
+    )
+    .handle(
+        &actor,
+        RecomputeCompetenceRequest {
+            mode: body.mode,
+            from: body.from,
+            to: body.to,
+            purchase_ids: body.purchase_ids,
+            force: body.force,
+            note: body.note,
+            plan_digest: body.plan_digest,
+        },
+    )
+    .await?;
+    Ok(Json(RecomputeCompetenceResultBody {
+        data: RecomputeCompetenceData::new(&response.data, &response.labels),
     }))
 }

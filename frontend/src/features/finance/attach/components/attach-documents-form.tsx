@@ -240,7 +240,7 @@ export function AttachDocumentsForm({
   const polite = sent > 0 && !busy ? ATTACH_TEXTS.progress(sent, rows.length) : "";
 
   useEffect(() => {
-    if (rows.length > 0 && sent === rows.filter((row) => row.status !== "refused").length && sent > 0 && !busy) {
+    if (sent > 0 && sent === rows.filter((row) => row.kept).length && !busy) {
       const documents = rows.flatMap((row) => (row.document ? [row.document] : []));
       onDone({ documents, names: rows.filter((row) => row.status === "sent").map((row) => row.file.name) });
     }

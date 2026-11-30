@@ -452,6 +452,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cameras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["monitoring_camera_list"];
+        put?: never;
+        post: operations["monitoring_camera_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["monitoring_camera_get"];
+        put?: never;
+        post?: never;
+        delete: operations["monitoring_camera_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["monitoring_camera_update"];
+        trace?: never;
+    };
+    "/cameras/{id}/rotate-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["monitoring_camera_rotate_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{id}/viewer-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["monitoring_camera_issue_viewer_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/categories": {
         parameters: {
             query?: never;
@@ -4198,6 +4262,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-withholdings/recompute-competence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_purchase_withholding_recompute_competence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchases": {
         parameters: {
             query?: never;
@@ -4436,6 +4516,246 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["tasks_sector_update"];
+        trace?: never;
+    };
+    "/service-contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_contract_list"];
+        put?: never;
+        post: operations["finance_service_contract_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/next-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_contract_next_number"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_contract_get"];
+        put?: never;
+        post?: never;
+        delete: operations["finance_service_contract_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["finance_service_contract_update"];
+        trace?: never;
+    };
+    "/service-contracts/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_service_contract_attachment_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_contract_attachment_file"];
+        put?: never;
+        post?: never;
+        delete: operations["finance_service_contract_attachment_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}/attachments/{attachment_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_contract_attachment_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_service_contract_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_service_contract_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}/ticket-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_contract_ticket_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_ticket_link_list"];
+        put?: never;
+        post: operations["finance_service_ticket_link_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-contracts/{id}/tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_service_ticket_link_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_statement_list"];
+        put?: never;
+        post: operations["finance_service_statement_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-statements/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_service_statement_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-statements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_service_statement_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-statements/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_service_statement_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/settlements": {
@@ -5810,6 +6130,40 @@ export interface components {
              */
             version?: number | null;
         };
+        CameraBody: {
+            data: components["schemas"]["CameraData"];
+        };
+        CameraData: {
+            audio_detected: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** Format: uuid */
+            id: string;
+            last_rejection: components["schemas"]["LastRejectionData"] | null;
+            location: string | null;
+            name: string;
+            /** Format: int32 */
+            retention_days: number;
+            status: components["schemas"]["CameraStatusData"];
+        };
+        CameraListBody: {
+            data: components["schemas"]["CameraData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        CameraStatusData: {
+            /** @example H264 */
+            codec: string | null;
+            /** Format: date-time */
+            since: string | null;
+            /** @example online */
+            state: string;
+        };
+        CameraWithPublishBody: {
+            data: components["schemas"]["CameraData"];
+            publish: components["schemas"]["PublishUrlsData"];
+        };
         CancelBody: {
             /** @example Não precisa mais */
             reason?: string | null;
@@ -6463,6 +6817,14 @@ export interface components {
         };
         /** @enum {string} */
         CompanyPurgeStatus: "awaiting_code" | "scheduled" | "canceled" | "exporting";
+        /** @description A note about how the competence was resolved, with its pt-BR text (ADR 0028 Delta 1 §6). */
+        CompetenceWarningData: {
+            /** @example notes_in_different_months */
+            code: string;
+            /** @example Esta compra tem notas fiscais de meses diferentes (09/2026 e 10/2026). A competência usa a mais antiga. */
+            message: string;
+            months: string[];
+        };
         ConfirmCompanyPurgeBody: {
             /** @example 012345 */
             code: string;
@@ -7769,6 +8131,16 @@ export interface components {
             data: components["schemas"]["FixationData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        FlaggedTicketData: {
+            /** @example ticket_changed_after_billing */
+            code: string;
+            /** @example T-0042 */
+            scale_code: string;
+            /** Format: uuid */
+            statement_id: string;
+            /** Format: uuid */
+            ticket_id: string;
+        };
         FreightBody: {
             data: components["schemas"]["FreightData"];
         };
@@ -8103,6 +8475,16 @@ export interface components {
         HealthData: {
             /** @example ok */
             status: string;
+        };
+        IgnoredNoteData: {
+            /** Format: uuid */
+            document_id: string | null;
+            /** Format: uuid */
+            invoice_id: string | null;
+            /** Format: uuid */
+            purchase_id: string;
+            /** @example out_of_range */
+            reason: string;
         };
         ImportBody: {
             data: Record<string, never>;
@@ -8586,6 +8968,13 @@ export interface components {
             additional_info?: string | null;
             /** Format: uuid */
             sale_id: string;
+        };
+        LastRejectionData: {
+            codec: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /** @example invalid_credential */
+            reason: string;
         };
         LaunchedMonthData: {
             /**
@@ -9869,6 +10258,16 @@ export interface components {
              */
             price_per_sack: number | null;
         };
+        PreviewServiceStatementBody: {
+            /** Format: date */
+            from?: string | null;
+            /** Format: uuid */
+            service_contract_id: string;
+            /** @description 1 to 500 tickets; or a period (`from` and `until`), one of the two */
+            ticket_ids?: string[] | null;
+            /** Format: date */
+            until?: string | null;
+        };
         PreviewTakenData: {
             /** @description `resulting` < 0. */
             below_zero: boolean;
@@ -10184,6 +10583,12 @@ export interface components {
         ProvisionStatementBody: {
             data: components["schemas"]["StatementRowData"][];
         };
+        PublishUrlsData: {
+            /** @example rtmp://media.exemplo.com.br:1935/in/0a000000-0000-4000-8000-000000000001/<secret> */
+            path_form_url: string;
+            /** @example rtmp://media.exemplo.com.br:1935/in/0a000000-0000-4000-8000-000000000001?user=scvc&pass=<secret> */
+            url: string;
+        };
         PunchMarkData: {
             adjusted: boolean;
             /** Format: date-time */
@@ -10210,6 +10615,21 @@ export interface components {
         };
         PurchaseData: components["schemas"]["ContractSummaryData"] & components["schemas"]["TitleSummaryData"] & {
             commission: components["schemas"]["DeliveryCommissionData"] | null;
+            /**
+             * Format: date
+             * @example 2026-10-01
+             */
+            competence: string;
+            /**
+             * Format: date
+             * @example 2026-11-01
+             */
+            competence_pending: string | null;
+            /** @example held_leaving_settled */
+            competence_pending_reason: string | null;
+            /** @example fiscal_invoice */
+            competence_source: string;
+            competence_warnings: components["schemas"]["CompetenceWarningData"][];
             /** Format: date-time */
             created_at: string;
             /**
@@ -10559,6 +10979,110 @@ export interface components {
             terms: components["schemas"]["PaymentTermsData"] | null;
             third_party: components["schemas"]["ThirdPartyGrainData"][];
         };
+        RecomputeAmountData: {
+            /**
+             * Format: int64
+             * @example 48900
+             */
+            amount: number;
+            /** Format: uuid */
+            tax_id: string;
+            /** @example Funrural */
+            tax_name: string | null;
+        };
+        RecomputeCompetenceBody: {
+            force?: boolean;
+            /**
+             * Format: date
+             * @example 2026-09-01
+             */
+            from?: string | null;
+            /** @example dry_run */
+            mode: string;
+            /** @example Notas de outubro conferidas com o contador. */
+            note?: string | null;
+            plan_digest?: string | null;
+            purchase_ids?: string[] | null;
+            /**
+             * Format: date
+             * @example 2026-10-31
+             */
+            to?: string | null;
+        };
+        RecomputeCompetenceData: {
+            ignored_notes: components["schemas"]["IgnoredNoteData"][];
+            items: components["schemas"]["RecomputeItemData"][];
+            link_suggestions: string[];
+            /** @example dry_run */
+            mode: string;
+            months: components["schemas"]["RecomputeMonthData"][];
+            plan_digest: string;
+            summary: components["schemas"]["RecomputeSummaryData"];
+        };
+        RecomputeCompetenceResultBody: {
+            data: components["schemas"]["RecomputeCompetenceData"];
+        };
+        RecomputeItemData: {
+            amounts: components["schemas"]["RecomputeAmountData"][];
+            /**
+             * Format: date
+             * @example 2026-09-01
+             */
+            competence: string;
+            /** @example move */
+            outcome: string;
+            /** Format: uuid */
+            producer_id: string;
+            /** @example João da Silva */
+            producer_name: string | null;
+            /** Format: uuid */
+            purchase_id: string;
+            /** Format: date */
+            purchased_on: string;
+            /**
+             * Format: date
+             * @example 2026-10-01
+             */
+            resolved: string | null;
+            /** @example fiscal_invoice */
+            source: string | null;
+            warnings: components["schemas"]["CompetenceWarningData"][];
+        };
+        RecomputeMonthData: {
+            /**
+             * Format: date
+             * @example 2026-09-01
+             */
+            month: string;
+            /** Format: int64 */
+            overpaid_after: number;
+            /** Format: int64 */
+            payable_after: number;
+            /** Format: int64 */
+            payable_before: number;
+            /** Format: uuid */
+            payable_id: string | null;
+            /** Format: int64 */
+            settled: number;
+            /** Format: uuid */
+            tax_id: string;
+            /** @example Funrural */
+            tax_name: string | null;
+            /** Format: int64 */
+            withheld_after: number;
+            /** Format: int64 */
+            withheld_before: number;
+        };
+        RecomputeSummaryData: {
+            competence_only: number;
+            emptying: number;
+            forced: number;
+            held: number;
+            held_installments: number;
+            issue_date_unknown: number;
+            moves: number;
+            pending_cleared: number;
+        };
         ReconciliationBody: {
             data: components["schemas"]["ReconciliationRowData"][];
         };
@@ -10702,6 +11226,18 @@ export interface components {
             price_per_sack: number;
             /** Format: uuid */
             product_id: string;
+        };
+        RegisterCameraBody: {
+            /** @example Silo 2 */
+            location?: string | null;
+            /** @example Portaria */
+            name: string;
+            /**
+             * Format: int64
+             * @default 7
+             * @example 7
+             */
+            retention_days: number | null;
         };
         RegisterCategoryBody: {
             /** @example expense */
@@ -11255,6 +11791,84 @@ export interface components {
             /** @example Telhado, goteiras e sacos de adubo */
             what_to_look_at?: string | null;
         };
+        RegisterServiceContractBody: {
+            additional_buyer_ids?: Record<string, never> | null;
+            barter?: Record<string, never> | null;
+            /** @example net_before_discounts */
+            billing_basis?: string | null;
+            brokerage?: Record<string, never> | null;
+            /**
+             * Format: date
+             * @example 2026-11-01
+             */
+            delivery_from: string;
+            /**
+             * Format: date
+             * @example 2026-12-31
+             */
+            delivery_until: string;
+            /**
+             * Format: int64
+             * @example 60000000
+             */
+            estimated_quantity?: number | null;
+            /** Format: uuid */
+            harvest_id: string;
+            lines: components["schemas"]["ServiceLineBody"][];
+            notes?: string | null;
+            /** @example 001/2026 */
+            number?: string | null;
+            on_fixation?: Record<string, never> | null;
+            /** Format: uuid */
+            partner_id: string;
+            /** Format: date */
+            payment_due_on?: string | null;
+            /** @example term */
+            payment_modality: string;
+            /**
+             * Format: int32
+             * @example 30
+             */
+            payment_term_days?: number | null;
+            premium?: Record<string, never> | null;
+            price_per_sack?: Record<string, never> | null;
+            pricing?: Record<string, never> | null;
+            /** Format: uuid */
+            product_id: string;
+            quality_items?: Record<string, never> | null;
+            quantity?: Record<string, never> | null;
+            waives_withdrawal_fee?: boolean;
+            /**
+             * Format: date
+             * @example 2027-01-31
+             */
+            waives_withdrawal_fee_until?: string | null;
+        };
+        RegisterServiceStatementBody: {
+            /** Format: uuid */
+            category_id: string;
+            /**
+             * Format: int64
+             * @description The preview's `contract_version`
+             */
+            contract_version: number;
+            /**
+             * Format: date
+             * @example 2026-11-30
+             */
+            issued_on: string;
+            /** Format: uuid */
+            service_contract_id: string;
+            ticket_ids: string[];
+            /**
+             * Format: int64
+             * @description The preview's total, in cents
+             */
+            total: number;
+        };
+        RegisterServiceTicketLinksBody: {
+            ticket_ids: string[];
+        };
         RegisterSessionBody: {
             /** @example 012345 */
             code: string;
@@ -11454,6 +12068,12 @@ export interface components {
              * @example 20
              */
             due_day: number;
+            /**
+             * @description `previous_business_day` (the default) or `none`: what happens when the due day is not a
+             *     business day (banking calendar, Monday to Friday)
+             * @example previous_business_day
+             */
+            due_day_adjustment?: string | null;
             /** @example Funrural */
             name: string;
             /** Format: uuid */
@@ -12273,6 +12893,146 @@ export interface components {
             /** Format: date-time */
             server_time: string;
         };
+        ServiceContractBody: {
+            data: components["schemas"]["ServiceContractData"];
+        };
+        ServiceContractData: {
+            /** @description `get` and write answers only: every signed copy, removed ones included, in the order sent */
+            attachments?: components["schemas"]["ContractAttachmentData"][] | null;
+            /** @example net_before_discounts */
+            billing_basis: string;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** Format: date */
+            delivery_from: string;
+            /** Format: date */
+            delivery_until: string;
+            /** Format: int64 */
+            estimated_quantity: number | null;
+            figures: components["schemas"]["ServiceFiguresData"];
+            /**
+             * @description `get` and write answers only: the billed tickets changed after billing, among the first
+             *     1 000 billed links
+             */
+            flagged_tickets?: components["schemas"]["FlaggedTicketData"][] | null;
+            flagged_truncated?: boolean | null;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Soja 2026/27 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example Contrato de prestação de serviço */
+            label: string;
+            lines: components["schemas"]["ServiceLineData"][];
+            notes: string | null;
+            /** @example 001/2026 */
+            number: string;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Porto Cereais */
+            partner_name: string | null;
+            /** Format: date */
+            payment_due_on: string | null;
+            /** @example term */
+            payment_modality: string;
+            /** Format: int32 */
+            payment_term_days: number | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            signed: boolean;
+            /** @example open */
+            status: string;
+            /** Format: int64 */
+            version: number;
+            waives_withdrawal_fee: boolean;
+            /** Format: date */
+            waives_withdrawal_fee_until: string | null;
+        };
+        ServiceContractListBody: {
+            data: components["schemas"]["ServiceContractData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        ServiceContractNumberBody: {
+            data: components["schemas"]["ServiceContractNumberData"];
+        };
+        ServiceContractNumberData: {
+            /** @example Contrato de prestação de serviço */
+            label: string;
+            /** @example 005/2026 */
+            number: string;
+        };
+        ServiceContractVersionBody: {
+            /** Format: int64 */
+            version: number;
+        };
+        ServiceFiguresData: {
+            /** Format: int64 */
+            billed_amount: number;
+            /** Format: int64 */
+            billed_grams: number;
+            /** Format: int64 */
+            open: number;
+            /** @example 0.5 */
+            progress: string | null;
+            /** Format: int64 */
+            received: number;
+        };
+        ServiceLineBody: {
+            /** @example 14 */
+            base_moisture?: string | null;
+            /**
+             * Format: int64
+             * @example 150
+             */
+            price: number;
+            /** @example per_sack */
+            pricing: string;
+            /** @example cleaning */
+            service_type: string;
+        };
+        ServiceLineData: {
+            /** @example 14 */
+            base_moisture: string | null;
+            /**
+             * Format: int64
+             * @example 100
+             */
+            price: number;
+            /** @example per_sack_per_moisture_point */
+            pricing: string;
+            /** @example drying */
+            service_type: string;
+        };
+        ServiceTicketLinkData: {
+            changed_after_billing: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            statement_id: string | null;
+            ticket: components["schemas"]["TicketSummaryData"] | null;
+            /** Format: uuid */
+            ticket_id: string;
+        };
+        ServiceTicketLinkListBody: {
+            data: components["schemas"]["ServiceTicketLinkData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        ServiceTicketLinksBody: {
+            data: components["schemas"]["ServiceTicketLinkData"][];
+        };
+        ServiceTicketSuggestionsBody: {
+            data: components["schemas"]["TicketSummaryData"][];
+            next_cursor: string | null;
+        };
         SessionBody: {
             data: components["schemas"]["SessionData"];
         };
@@ -12632,6 +13392,83 @@ export interface components {
              */
             premium: number;
         };
+        StatementBody: {
+            data: components["schemas"]["StatementData"];
+        };
+        StatementData: components["schemas"]["TitleSummaryData"] & {
+            /** Format: uuid */
+            category_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            issued_on: string;
+            items: components["schemas"]["StatementItemData"][];
+            /** Format: uuid */
+            partner_id: string;
+            /** Format: int64 */
+            received_amount: number;
+            /** Format: date-time */
+            reversed_at: string | null;
+            /** Format: uuid */
+            service_contract_id: string;
+            /** @example confirmed */
+            status: string;
+            /** Format: int64 */
+            total: number;
+        };
+        StatementFlagData: {
+            /** @example ticket_without_moisture */
+            code: string;
+            /** @description Only for a ticket linked to this contract; `null` for any other id */
+            scale_code: string | null;
+            /** Format: date-time */
+            second_weighing_at: string | null;
+            /** Format: uuid */
+            ticket_id: string;
+        };
+        StatementItemData: {
+            /** @example 14 */
+            base_moisture: string | null;
+            /** Format: int64 */
+            basis_weight_grams: number;
+            /** @example 18.5 */
+            measured_moisture: string | null;
+            /** @example 4.5 */
+            moisture_points: string | null;
+            /** Format: int64 */
+            price: number;
+            /** @example per_sack_per_moisture_point */
+            pricing: string;
+            /** @example T-0042 */
+            scale_code: string;
+            /** Format: date-time */
+            second_weighing_at: string;
+            /** @example drying */
+            service_type: string;
+            /** Format: uuid */
+            ticket_id: string;
+            /** Format: int64 */
+            value: number;
+        };
+        StatementListBody: {
+            data: components["schemas"]["StatementData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        StatementPreviewBody: {
+            data: components["schemas"]["StatementPreviewData"];
+        };
+        StatementPreviewData: {
+            billable_ticket_ids: string[];
+            /** Format: int64 */
+            contract_version: number;
+            flagged: components["schemas"]["StatementFlagData"][];
+            items: components["schemas"]["StatementItemData"][];
+            /** Format: int64 */
+            total: number;
+            truncated: boolean;
+        };
         StatementRowData: {
             amounts: components["schemas"]["AmountsData"];
             balance: components["schemas"]["AmountsData"];
@@ -12947,6 +13784,23 @@ export interface components {
             /** @example 540.5 */
             weight_kg: string;
         };
+        TicketErrorBody: {
+            error: components["schemas"]["TicketErrorDetail"];
+        };
+        TicketErrorDetail: {
+            /** @example ticket_not_linkable */
+            code: string;
+            /** @description An `invalid` names its field */
+            field?: string;
+            /** @description A non-ticket error at a list position names its index */
+            index?: number;
+            message: string;
+            /**
+             * Format: uuid
+             * @description Only on a per-ticket code
+             */
+            ticket_id?: string;
+        };
         TicketListBody: {
             data: components["schemas"]["TicketData"][];
             meta: components["schemas"]["PageMeta"];
@@ -12990,6 +13844,23 @@ export interface components {
             product_subcategory: string | null;
             /** @example kilogram */
             product_unit: string | null;
+        };
+        TicketSummaryData: {
+            /** Format: int64 */
+            final_weight_grams: number | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The `measured_value` of each discount marked moisture, as decimal strings */
+            moisture_values: string[];
+            /**
+             * Format: int32
+             * @example 30000
+             */
+            net_weight_kg: number;
+            /** @example T-0042 */
+            scale_code: string;
+            /** Format: date-time */
+            second_weighing_at: string;
         };
         TimePunchBody: {
             data: components["schemas"]["TimePunchData"];
@@ -13484,6 +14355,16 @@ export interface components {
             /** @example Balança e Recepção */
             name?: string | null;
         };
+        UpdateCameraBody: {
+            location?: string | null;
+            /** @example Portaria */
+            name?: string | null;
+            /**
+             * Format: int64
+             * @example 14
+             */
+            retention_days?: number | null;
+        };
         UpdateCategoryBody: {
             /**
              * @description "Categoria de folha": its accounts' documents follow the Folha permission; only the
@@ -13888,6 +14769,44 @@ export interface components {
             name?: string | null;
             what_to_look_at?: string | null;
         };
+        UpdateServiceContractBody: {
+            additional_buyer_ids?: Record<string, never> | null;
+            barter?: Record<string, never> | null;
+            billing_basis?: string | null;
+            brokerage?: Record<string, never> | null;
+            /** Format: date */
+            delivery_from?: string | null;
+            /** Format: date */
+            delivery_until?: string | null;
+            /** Format: int64 */
+            estimated_quantity?: number | null;
+            /** Format: uuid */
+            harvest_id?: string | null;
+            lines?: components["schemas"]["ServiceLineBody"][] | null;
+            notes?: string | null;
+            /** @example CT-7781 */
+            number?: string | null;
+            on_fixation?: Record<string, never> | null;
+            /** Format: uuid */
+            partner_id?: string | null;
+            /** Format: date */
+            payment_due_on?: string | null;
+            payment_modality?: string | null;
+            /** Format: int32 */
+            payment_term_days?: number | null;
+            premium?: Record<string, never> | null;
+            price_per_sack?: Record<string, never> | null;
+            pricing?: Record<string, never> | null;
+            /** Format: uuid */
+            product_id?: string | null;
+            quality_items?: Record<string, never> | null;
+            quantity?: Record<string, never> | null;
+            /** Format: int64 */
+            version: number;
+            waives_withdrawal_fee?: boolean | null;
+            /** Format: date */
+            waives_withdrawal_fee_until?: string | null;
+        };
         UpdateSettingsBody: {
             /**
              * Format: int32
@@ -14086,6 +15005,11 @@ export interface components {
             active?: boolean | null;
             /** Format: int32 */
             due_day?: number | null;
+            /**
+             * @description `previous_business_day` or `none`
+             * @example none
+             */
+            due_day_adjustment?: string | null;
             name?: string | null;
             /** Format: uuid */
             payee_id?: string | null;
@@ -14155,6 +15079,27 @@ export interface components {
             source: string;
             void: boolean;
         };
+        ViewerTokenBody: {
+            data: components["schemas"]["ViewerTokenData"];
+        };
+        ViewerTokenData: {
+            /** Format: date-time */
+            expires_at: string;
+            hls_url: string;
+            /**
+             * Format: int64
+             * @example 900
+             */
+            session_seconds: number;
+            status: components["schemas"]["CameraStatusData"];
+            /** @example v1.eyJjYW0iOiIwYTAwIn0.c2lnbmF0dXJl */
+            token: string;
+            whep_url: string;
+        };
+        ViewerTokenRequestBody: {
+            /** @example read */
+            action: string;
+        };
         WarningData: {
             /** @example totals_differ */
             code: string;
@@ -14215,6 +15160,7 @@ export interface components {
             ticket_id: string | null;
             /** @example 000123 */
             ticket_scale_code: string | null;
+            waived_by_service_contract: components["schemas"]["WithdrawalWaiverData"] | null;
             /** Format: date */
             withdrawn_on: string;
         };
@@ -14230,12 +15176,44 @@ export interface components {
             /** @example 004/2026 */
             number: string;
         };
+        WithdrawalWaiverData: {
+            /** Format: uuid */
+            id: string;
+            /** @example 005/2026 */
+            number: string;
+        };
         WithheldAmountData: {
             /**
              * Format: int64
              * @example 48900
              */
             amount: number;
+            /**
+             * Format: date
+             * @example 2026-10-01
+             */
+            competence: string;
+            /**
+             * Format: date
+             * @example 2026-11-01
+             */
+            competence_pending: string | null;
+            /**
+             * @description Why the move to `competence_pending` waits: `held_leaving_settled`,
+             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
+             *     `awaiting_recompute`; null exactly when `competence_pending` is
+             * @example held_leaving_settled
+             */
+            competence_pending_reason: string | null;
+            /** @example fiscal_invoice */
+            competence_source: string;
+            /**
+             * Format: date
+             * @description The month's payable's own date: its earliest installment still open, or its last one when
+             *     all are settled; null while the month has no payable
+             * @example 2026-12-18
+             */
+            due_on: string | null;
             /**
              * Format: int64
              * @example 3000000
@@ -14316,6 +15294,11 @@ export interface components {
              * @example 20
              */
             due_day: number;
+            /**
+             * @description `previous_business_day` or `none`
+             * @example previous_business_day
+             */
+            due_day_adjustment: string;
             /** Format: uuid */
             id: string;
             /** @example Funrural */
@@ -14331,6 +15314,24 @@ export interface components {
         WithholdingTaxListBody: {
             data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        WithholdingTaxUpdateBody: {
+            data: components["schemas"]["WithholdingTaxData"];
+            meta: components["schemas"]["WithholdingTaxUpdateMeta"];
+        };
+        WithholdingTaxUpdateMeta: {
+            /**
+             * @description The tax's months whose dates this update kept off the new rule: their payable ever had a
+             *     settlement, or has several installments; a month already on the computed date counts in
+             *     neither
+             * @example 1
+             */
+            months_kept: number;
+            /**
+             * @description The tax's months whose due date this update recalculated (never settled, one installment)
+             * @example 2
+             */
+            months_recalculated: number;
         };
         XmlPreviewBody: {
             data: components["schemas"]["XmlPreviewData"];
@@ -17379,6 +18380,607 @@ export interface operations {
                 };
             };
             /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    monitoring_camera_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's cameras not removed, newest first (`created_at DESC, id DESC`); never a secret nor an IP */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `camera:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company does not exist or its kind has no cameras (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    monitoring_camera_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterCameraBody"];
+            };
+        };
+        responses: {
+            /** @description The camera, and its publish URLs, shown only this once (both forms; the query form is the default) */
+            201: {
+                headers: {
+                    /** @description `no-store`: the publish secret is never kept by a cache */
+                    "Cache-Control"?: string;
+                    /** @description `no-cache` */
+                    Pragma?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraWithPublishBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `camera:create` (`forbidden`); an integration key never holds it */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company does not exist or its kind has no cameras (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another camera of the company, not removed, has the name (`camera_name_in_use`); a race gets `conflict` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `name`, `location` or `retention_days` (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    monitoring_camera_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The camera */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The camera, with its derived status; never a secret nor an IP */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `camera:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No camera of the company with this id, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    monitoring_camera_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The camera */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The camera with `deleted_at`; its secret stops working at once and its live publish is cut (best effort) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `camera:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No camera of the company with this id, or already removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The camera changed meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    monitoring_camera_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The camera */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; `location: null` clears it. A change of nothing writes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCameraBody"];
+            };
+        };
+        responses: {
+            /** @description The camera as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `camera:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No camera of the company with this id, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another camera of the company has the name (`camera_name_in_use`); a race gets `conflict` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `name`, `location` or `retention_days` (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    monitoring_camera_rotate_key: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The camera */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The camera and its new publish URLs, shown only this once; the old secret stops working at once and the live publish is cut (best effort) */
+            200: {
+                headers: {
+                    /** @description `no-store`: the publish secret is never kept by a cache */
+                    "Cache-Control"?: string;
+                    /** @description `no-cache` */
+                    Pragma?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraWithPublishBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `camera:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No camera of the company with this id, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The camera changed meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    monitoring_camera_issue_viewer_token: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The camera */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `action`: `read` (slice 1); any other string is 422 on `action` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewerTokenRequestBody"];
+            };
+        };
+        responses: {
+            /** @description A 60 s viewer token and where to use it; the media server ends the session 15 min after it starts. Issued for an offline camera too. The request record of this route is written before the response */
+            200: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    /** @description `no-cache` */
+                    Pragma?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewerTokenBody"];
+                };
+            };
+            /** @description Malformed body, unknown field, `action` missing or not a string (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `camera:watch`, or the caller is an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No camera of the company with this id, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `action` other than `read` (`invalid`, field `action`, "Ação inválida.") */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error, or the view start could not be recorded (`internal`); no token was issued */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -45643,6 +47245,12 @@ export interface operations {
                 producer_id?: string;
                 /** @example reverted */
                 status?: string;
+                /**
+                 * @description `competence` (the default: the purchases' competence month, as the DARF) or
+                 *     `purchased_on`.
+                 * @example competence
+                 */
+                period?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -45653,7 +47261,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases with `purchased_on` in the period (both dates required), latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
+            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -45689,7 +47297,99 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page or period, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is "Situação inválida.") */
+            /** @description Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is "Situação inválida.") */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_purchase_withholding_recompute_competence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 200 characters, no control characters) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecomputeCompetenceBody"];
+            };
+        };
+        responses: {
+            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecomputeCompetenceResultBody"];
+                };
+            };
+            /** @description Malformed body or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner, an integration key, or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A purchase in `purchase_ids` that the company doesn't have (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The data changed since the dry run (`recompute_plan_changed`, "Os dados mudaram desde a simulação. Simule de novo antes de aplicar."), or a lock wait or a concurrent change (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` ("Informe o motivo para mover meses já pagos.") or a missing `plan_digest` ("Simule antes de aplicar.") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -47731,6 +49431,1831 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`): both `caretakers` and `caretaker_ids`, a 4th caretaker, an added caretaker who isn't a current member or employee of the company (a kept one may have left) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                partner_id?: string;
+                product_id?: string;
+                harvest_id?: string;
+                /** @example open */
+                status?: string;
+                /** @example 001/2026 */
+                number?: string;
+                signed?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's service contracts not removed, latest first (`created_at`, then `id`), with their names, lines, `signed`, and figures, without `flagged_tickets` and `attachments`; `status` is `open` or `closed`; `number` finds the whole number, trimmed and without case; `signed` filters by a signed copy not removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or status (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The client (a partner of the company), a `Grain` product, a harvest of its crop, the period, the payment (`term` with days or a date, or `on_delivery`), the billing basis (default `net_before_discounts`), the waiver with its end date `waives_withdrawal_fee_until` (required while on, not before `delivery_from`), notes, and 1 or 2 lines (one per `service_type`; `per_sack_per_moisture_point` only for `drying`, with `base_moisture`). Without `number`, the next of the service contracts' own sequence is taken when saved. A trading field (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, `on_fixation`), even `null`, is 422 on it; any other unknown field is 400. The company's first service contract ever also creates the categories "Receita de limpeza" and "Receita de secagem" if missing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterServiceContractBody"];
+            };
+        };
+        responses: {
+            /** @description A service contract (contrato de prestação de serviço, ADR 0034): cleaning and drying of a client's grain, which stays the client's. `label` is always "Contrato de prestação de serviço"; `number` has its own sequence. Weights in grams, money in cents, moisture as decimal strings. `figures` are computed: `billed_grams` (each billed ticket's basis weight once), `billed_amount` (confirmed statements), `received` (settled on their receivables), `open`, and `progress` (billed over `estimated_quantity`, `null` without an estimate). A partner, product, or harvest no longer found has its name `null` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The client, the product, or the harvest doesn't exist in the company, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another service contract, not removed, has the typed number (`service_contract_number_in_use`, "Já existe um contrato de serviço com o número {número}."), or the suggested number kept being taken (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data or a trading field (`invalid`, with `field`), a product outside `Grain` (`product_not_grain`), or a harvest of another crop (`harvest_crop_mismatch`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_next_number: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion for a new service contract's number: the highest `NNN/AAAA` of this year (Brasília) among the company's service contracts, removed ones included, plus 1, `001/{ano}` when there is none. Read-only: the number saved may be a later one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractNumberBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contract with its figures, its signed copies, and `flagged_tickets`: the billed tickets changed after billing (not found, no longer posted, or another basis weight), named by the scale code copied into the statement, among the first 1 000 billed links (`flagged_truncated` when it stopped early) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contract with `deleted_at`; its signed copies are removed with it. Names and figures are not read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, already removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract has linked tickets or statements, reversed ones included (`service_contract_in_use`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `version` is the contract's current one; then only the fields that change (`null` clears the optional ones; `number` never `null`). `lines`, when sent, is the whole new set. The waiver's rules hold on the contract as it would be saved: `waives_withdrawal_fee_until` set only while the waiver is on (turning it off clears it) and not before `delivery_from`. The same trading-field and unknown-field rules as the register */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateServiceContractBody"];
+            };
+        };
+        responses: {
+            /** @description The contract as saved. An update that changes nothing writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, a client, product or harvest not found, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract changed since `version` (`conflict`), or the number is another service contract's (`service_contract_number_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data or a trading field (`invalid`, with `field`); on a closed contract, a changed field other than the number and the waiver (`service_contract_closed`, with `field`); with a confirmed statement, a changed field other than the number, notes, `delivery_until`, `estimated_quantity` and the waiver (`service_contract_billed`, with `field`); the client or the product with linked tickets (`service_contract_in_use`, with `field`); `product_not_grain`; `harvest_crop_mismatch` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_attachment_send: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send` */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SendContractAttachmentForm"];
+            };
+        };
+        responses: {
+            /** @description The same bytes are already attached and not removed: that attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractAttachmentBody"];
+                };
+            };
+            /** @description The attachment, stored; the contract is now `signed` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractAttachmentBody"];
+                };
+            };
+            /** @description Not a multipart form, an unknown part, a body cut midway, or a malformed id (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:update` (`forbidden`), or an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    finance_service_contract_attachment_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+                /** @description The attachment's id */
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file as stored, with the headers of `finance_contract_attachment_file` and `filename="contrato-<número>-<n>.<ext>"` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description `If-None-Match` holds the file's `ETag`: no body */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or attachment in the company, removed, another contract's, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_attachment_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+                /** @description The attachment's id */
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:update` (`forbidden`), or an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or attachment in the company, already removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_attachment_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+                /** @description The attachment's id */
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A photo's preview: a JPEG of 320 px on the long side */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `If-None-Match` holds the preview's `ETag`: no body */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or attachment, removed, another contract's, a PDF (no preview), or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_close: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contract, closed: no new links or statements until reopened; its statements can still be reversed. Closing a closed contract changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_reopen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The contract's current `version` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceContractVersionBody"];
+            };
+        };
+        responses: {
+            /** @description The contract, open again ("Reabrir contrato"), with a new `version`; audited with who reopened. Nothing already written changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract changed since `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_contract_ticket_suggestions: {
+        parameters: {
+            query?: {
+                /** @description The opaque cursor of `next_cursor` */
+                after?: string;
+                /** @example 50 */
+                limit?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The client's posted inbound tickets of the product, linked to no service contract, weighed in the contract's period (Brasília dates), by weighing time. A page may hold fewer than `limit`; `next_cursor` is `null` only at the end. Changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceTicketSuggestionsBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A malformed cursor (`invalid` on `after`) or a `limit` outside 1 to 100 (`invalid` on `limit`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_ticket_link_list: {
+        parameters: {
+            query?: {
+                billed?: boolean;
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contract's linked tickets by when they were linked, with each ticket's summary (weights, moisture, weighing time; shown without `ticket:read`), its `statement_id`, and `changed_after_billing` (billed tickets only); `billed` filters by `statement_id` set or empty */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceTicketLinkListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_ticket_link_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description 1 to 500 ticket ids, all or none: each an inbound ticket of the company, not `third_party`, posted in the stock, of the client and of the contract's product, linked to no service contract */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterServiceTicketLinksBody"];
+            };
+        };
+        responses: {
+            /** @description The new links */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceTicketLinksBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time, such as the same ticket linked by another request (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The first refused ticket, with `error.ticket_id`: `ticket_not_linkable` (also another company's, a removed, and a nonexistent ticket, with identical bodies) or `ticket_already_linked`; a closed contract (`service_contract_closed`); 0 or more than 500 ids (`invalid` on `ticket_ids`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_ticket_link_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The service contract's id */
+                id: string;
+                /** @description The linked ticket's id */
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link is deleted; the ticket can be linked again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_contract:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, the ticket not linked to it, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket is on a confirmed statement (`ticket_billed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_statement_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                service_contract_id?: string;
+                partner_id?: string;
+                /** @example confirmed */
+                status?: string;
+                from?: string;
+                until?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's statements, latest first (`issued_on`, then `id`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_statement:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or status (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_statement_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The preview's `contract_version`, billable `ticket_ids` (1 to 500) and `total`, the date (`issued_on`, not in the future), and an income category of the company */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterServiceStatementBody"];
+            };
+        };
+        responses: {
+            /** @description A statement (medição): the frozen bill of linked tickets, per ticket and line, with the ticket's scale code and weighing time copied at confirmation. Its receivable is summarized in the `title_*` fields (all `null` without one, with total 0 or once reversed) and `received_amount` (cents settled on it), shown without `title:read` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_statement:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract or category in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract, its links or its statements changed since the preview, or the total differs (`statement_changed`); nothing is billed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A refused ticket, with `error.ticket_id`: `ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`; a closed contract (`service_contract_closed`); an expense category (`category_kind_mismatch`); invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_statement_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The contract and either `ticket_ids` (1 to 500) or a period: the contract's linked unbilled tickets weighed in it (Brasília dates), at most 500 by weighing time */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewServiceStatementBody"];
+            };
+        };
+        responses: {
+            /** @description The statement as confirm would compute it, writing nothing: `contract_version` to send back, the items, the refused tickets in `flagged` (`ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`), the billable ids, the total, and `truncated` when the period had more than 500 tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementPreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_statement:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Both or neither of the tickets and the period, a period that ends before it starts, or 0 or more than 500 ids (`invalid`, with `field`); a closed contract (`service_contract_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_statement_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The statement's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A statement (medição): the frozen bill of linked tickets, per ticket and line, with the ticket's scale code and weighing time copied at confirmation. Its receivable is summarized in the `title_*` fields (all `null` without one, with total 0 or once reversed) and `received_amount` (cents settled on it), shown without `title:read` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_statement:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such statement in the company, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_service_statement_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The statement's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statement, reversed (kept): its receivable is removed and its tickets can be billed again; allowed on a closed contract */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `service_statement:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such statement in the company, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract or the receivable changed at the same time, such as a settlement (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already reversed (`statement_reversed`, "Esta medição já foi estornada."), or the receivable has a settlement (`title_has_settlements`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53616,7 +57141,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`"1.63"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due */
+        /** @description A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`"1.63"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due; `due_day_adjustment` (`previous_business_day` by default, or `none`) moves a due day without bank service to the previous business day, never into the competence month (then the next business day) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterWithholdingTaxBody"];
@@ -53677,7 +57202,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53873,20 +57398,20 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate */
+        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateWithholdingTaxBody"];
             };
         };
         responses: {
-            /** @description The tax */
+            /** @description The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept dates off the new rule because their payable ever had a settlement or has several installments (`months_kept`); a month already on the computed date counts in neither */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WithholdingTaxBody"];
+                    "application/json": components["schemas"]["WithholdingTaxUpdateBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
@@ -53925,7 +57450,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another tax has this name (`withholding_tax_name_in_use`), or it changed at the same time (`conflict`) */
+            /** @description Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -53934,7 +57459,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`) */
             422: {
                 headers: {
                     [name: string]: unknown;

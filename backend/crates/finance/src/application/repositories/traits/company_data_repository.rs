@@ -46,6 +46,12 @@ pub struct CompanyFinanceCounts {
     pub account_offers: i64,
     /// The payment rows where the company is a side.
     pub intercompany_payments: i64,
+    pub service_contracts: i64,
+    pub service_lines: i64,
+    pub service_ticket_links: i64,
+    pub service_statements: i64,
+    pub service_statement_items: i64,
+    pub service_contract_attachments: i64,
 }
 
 impl CompanyFinanceCounts {

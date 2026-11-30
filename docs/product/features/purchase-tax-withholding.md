@@ -26,7 +26,7 @@ Their closing procedure (POP-ORG-001): gross = sacas × price per saca; Funrural
 | Producer's payable | the net value; installments add up to the net | Withholding on a purchase, Titles |
 | Fixing a mistake | a priced purchase's taxes can change while its payable has no settlement | Changing them |
 | A tax deactivated later | an update may keep it on a purchase that already has it (with its copied rate), never add it | Changing them |
-| Owed to the government | one payable per tax and month (by the purchase's date), growing with each purchase, to the tax's payee, due on the tax's day of the next month, in the system category `Impostos retidos`, so the report by category shows the taxes paid: it matches the monthly DARF | MonthlyWithholding, The payable to the government |
+| Owed to the government | one payable per tax and month (by the purchase's date; from slice 4, by its competence), growing with each purchase, to the tax's payee, due on the tax's day of the next month, in the system category `Impostos retidos`, so the report by category shows the taxes paid: it matches the monthly DARF | MonthlyWithholding, The payable to the government |
 | A purchase undone or changed after its month was paid (proposed, no real choice left) | canceled: its amount leaves the month's payable, or, when that month was already paid with it, stays there marked "revertido" for the accountant to compensate; the system never takes it off another month by itself. Reverted (the producer already paid): its withholdings stay, as the producer's payable does. A change of taxes that would lower a paid month is refused | Changing them, Undoing |
 | Sales | the Funrural that buyers withhold from the farm's sales is a separate feature (backlog #41) | — |
 
@@ -37,6 +37,7 @@ Their closing procedure (POP-ORG-001): gross = sacas × price per saca; Funrural
 | 1 | the registry; the taxes on each purchase, from each tax's "retido por padrão"; the net payable; the list of withheld amounts per period, tax, and producer |
 | 2 | each producer's setting ("Funrural na folha"); changing a priced purchase's taxes |
 | 3 | the month's payable to the government, with its growth, undoing, and changes |
+| 4 | the month follows the competence: the issue date of the producer's NF, with fallbacks; guards on paid months; the owner's recompute with dry run. Spec: [withholding-competence-by-nf](withholding-competence-by-nf.md) (ready; it replaces "by the purchase's date" below and in AC-19 to AC-23 by the purchase's competence, and the period of the list in AC-14 is by competence by default) |
 
 ## User stories
 

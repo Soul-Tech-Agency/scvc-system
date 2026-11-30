@@ -815,10 +815,14 @@ describe("TicketPage on a phone", () => {
 
 describe("TicketPage dialogs", () => {
   it("shows 'Desfazendo…' while the undo runs and does not close until the API answers", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     show(aTicket());
     server.use(
       http.post("/tickets/{id}/revert", async ({ response }) => {
-        await delay(300);
+        await hold;
         return response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) });
       }),
     );
@@ -830,6 +834,7 @@ describe("TicketPage dialogs", () => {
     expect(await within(dialog).findByRole("button", { name: "Desfazendo…" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    release();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
 
@@ -1033,10 +1038,14 @@ describe("TicketPage relaunch dialog", () => {
   });
 
   it("shows 'Relançando…' while it runs", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     show(aTicket({ stock_status: "reverted" }), { membership: restrictedTo("ticket:read", "ticket:update") });
     server.use(
       http.post("/tickets/{id}/repost", async ({ response }) => {
-        await delay(300);
+        await hold;
         return response(200).json({ data: aTicket({ stock_status: "requested" }) });
       }),
     );
@@ -1047,6 +1056,7 @@ describe("TicketPage relaunch dialog", () => {
 
     expect(await within(dialog).findByRole("button", { name: "Relançando…" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    release();
   });
 
   it("shows the API's refusal inside the dialog with a refresh, and disables the confirm", async () => {

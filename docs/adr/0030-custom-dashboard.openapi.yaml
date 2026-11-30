@@ -169,13 +169,22 @@ paths:
     post:
       operationId: dashboard_preview
       tags: [dashboard]
-      description: Evaluates one unsaved card from the editor; stores nothing; same caps as values.
+      description: >-
+        Evaluates one card - an unsaved card from the editor, or a stored card by card_id (the card's "Tentar de novo",
+        ADR 0030 Delta 3); exactly one of the two (else 422 invalid); a card_id not in the member's layout is 404. Stores
+        nothing; same caps as values.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, additionalProperties: false, required: [card], properties: { card: { $ref: '#/components/schemas/Card' } } }
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                card: { $ref: '#/components/schemas/Card' }
+                card_id: { type: string, format: uuid, description: A stored card of the member's layout. }
+              oneOf: [ { required: [card] }, { required: [card_id] } ]
       responses:
         '200':
           description: The card's value.
@@ -183,6 +192,7 @@ paths:
             application/json:
               schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/CardValue' } } }
               example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja } ], lines: null } }
+        '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 components:
@@ -249,7 +259,7 @@ components:
         kind: { type: string, enum: [number], description: "Charts come with S2 (spec S2)." }
         title: { type: string, minLength: 1, maxLength: 60 }
         width: { type: integer, enum: [1, 2, 3] }
-        format: { type: string, enum: [auto, number, percent, integer] }
+        format: { type: string, enum: [auto, number, percent, integer], description: "auto - per unit, with the unit; number - as auto, without the unit; integer - 0 decimals, with the unit; percent - x 100, 2 decimals, '%', only on a unitless result (else 422 invalid, field cards/n/format)." }
         formula: { $ref: '#/components/schemas/Formula' }
     DashboardInput:
       type: object
@@ -300,7 +310,18 @@ components:
           description: >-
             From the leaves in this order - no_permission, unavailable, failed, no_current_harvest (any leaf, a formula
             included), then division_by_zero or too_large, else ok. With lines, state is ok.
-        value: { type: [string, 'null'], description: Decimal string rounded per unit; present only with ok and no lines (with lines, null). }
+        value: { type: [string, 'null'], description: "Decimal string already in the card's format (auto and number per unit, integer 0 decimals, percent the value x 100 with 2 decimals), rounded once by the API; the client only groups digits, uses the decimal comma and adds the unit or %. Present only with ok and no lines (with lines, null)." }
+        reason:
+          description: >-
+            Only with unavailable or failed (else null), from the first leaf that gave the state. unavailable - not_found
+            (no id ever), no_board_price (with the leaf's product_id), not_served; failed - source_failed, deadline.
+          oneOf:
+            - type: object
+              required: [code]
+              properties:
+                code: { type: string, enum: [not_found, no_board_price, not_served, source_failed, deadline] }
+                product_id: { type: string, format: uuid, description: Only with no_board_price. }
+            - type: 'null'
         unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
         warnings:
           type: array

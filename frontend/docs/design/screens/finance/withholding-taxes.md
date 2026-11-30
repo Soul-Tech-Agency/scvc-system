@@ -32,7 +32,7 @@ Desktop:
 +------------------------------------------------------------------------------------------------+
 ```
 
-"Vence" is "dia {n}" with the full sentence in the `title`: "Vence no dia {n} do mês seguinte ao das compras." "Nas compras novas" is the badge **Retido** or **Não retido** (outline, with `CheckCircle2` or `CircleSlash`): the default a new purchase starts with, which each producer's setting and each purchase can override. An inactive row is `text-muted-foreground` with the badge **Inativo**.
+"Vence" is "dia {n}" with the full sentence in the `title`: "Vence no dia {n} do mês seguinte à competência. Em dia sem expediente, antecipa para o dia útil anterior." (or "…Em dia sem expediente, mantém o dia." for `none`; from `due_day_adjustment`, which the list response carries) "Nas compras novas" is the badge **Retido** or **Não retido** (outline, with `CheckCircle2` or `CircleSlash`): the default a new purchase starts with, which each producer's setting and each purchase can override. An inactive row is `text-muted-foreground` with the badge **Inativo**.
 
 Phone (360 px): the situation `Select` inline; each tax is a list item:
 

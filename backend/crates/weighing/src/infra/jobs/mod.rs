@@ -237,10 +237,13 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn a_backlog_beyond_a_batch_weighed_at_the_same_time_is_sent_once_each(pool: PgPool) {
         let pg = std::sync::Arc::new(PgWorld::new(pool.clone()).await);
+        let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
         let imports: Vec<_> = (0..130)
             .map(|index| {
                 let pg = pg.clone();
+                let connections = connections.clone();
                 tokio::spawn(async move {
+                    let _connection = connections.acquire_owned().await.unwrap();
                     let mut request = pg.request();
                     request.external_id = format!("{}", 7000 + index);
                     pg.import(request).await;

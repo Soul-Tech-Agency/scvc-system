@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
@@ -61,5 +63,47 @@ impl MonthlyWithholdingRepository for PgMonthlyWithholdingRepository {
         .fetch_optional(&self.pool)
         .await?
         .map(MonthRow::into_month))
+    }
+
+    async fn of_tax(
+        &self,
+        company_id: Uuid,
+        tax_id: Uuid,
+    ) -> Result<Vec<MonthlyWithholding>, RepositoryError> {
+        Ok(sqlx::query_as::<_, MonthRow>(
+            "SELECT id, company_id, tax_id, month, payee_id, due_on
+             FROM finance.monthly_withholdings
+             WHERE company_id = $1 AND tax_id = $2
+             ORDER BY month, id",
+        )
+        .bind(company_id)
+        .bind(tax_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(MonthRow::into_month)
+        .collect())
+    }
+
+    async fn titles_ever_settled(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        if title_ids.is_empty() {
+            return Ok(HashSet::new());
+        }
+        Ok(sqlx::query_scalar::<_, Uuid>(
+            "SELECT DISTINCT s.title_id
+             FROM finance.settlements s
+             JOIN finance.titles t ON t.id = s.title_id AND t.company_id = $1
+             WHERE s.title_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(title_ids)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect())
     }
 }

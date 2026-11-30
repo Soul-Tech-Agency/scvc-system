@@ -19,6 +19,7 @@ use crate::middleware::request_id::RequestId;
 
 const ANONYMIZED: &str = "[anonymized]";
 const ANONYMIZED_PARAMS: [&str; 2] = ["search", "document"];
+pub const VIEW_START_ROUTE: &str = "/cameras/{id}/viewer-tokens";
 
 #[derive(Clone)]
 pub struct Audit {
@@ -115,6 +116,7 @@ pub async fn record(
 
     let response = next.run(request).await;
 
+    let recorded_before_answer = is_recorded_before_answer(&method, &route);
     let actor = slot.actor();
     let event = RequestHandled {
         request_id,
@@ -135,13 +137,17 @@ pub async fn record(
         Ok(()) => response,
         Err(error) => {
             tracing::error!(error = %error, "could not record the request");
-            if method == Method::GET {
+            if recorded_before_answer {
                 UseCaseError::Repository(error).into_response()
             } else {
                 response
             }
         }
     }
+}
+
+fn is_recorded_before_answer(method: &Method, route: &str) -> bool {
+    method == Method::GET || (method == Method::POST && route == VIEW_START_ROUTE)
 }
 
 async fn write(pool: &PgPool, envelope: EventEnvelope) -> Result<(), RepositoryError> {
@@ -215,6 +221,21 @@ mod tests {
         assert_eq!(assistant.assistant_connection_id(), Some(connection_id));
         assert_eq!(screen.assistant_connection_id(), None);
         assert_eq!(RecordSlot::default().assistant_connection_id(), None);
+    }
+
+    #[test]
+    fn reads_and_the_view_start_are_recorded_before_the_answer() {
+        assert!(is_recorded_before_answer(&Method::GET, "/cameras"));
+        assert!(is_recorded_before_answer(&Method::POST, VIEW_START_ROUTE));
+        assert!(!is_recorded_before_answer(&Method::POST, "/cameras"));
+        assert!(!is_recorded_before_answer(
+            &Method::POST,
+            "/cameras/{id}/rotate-key"
+        ));
+        assert!(!is_recorded_before_answer(
+            &Method::DELETE,
+            VIEW_START_ROUTE
+        ));
     }
 
     #[test]

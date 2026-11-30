@@ -10,7 +10,7 @@ import { resetNavigation, setLocation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { lastQuery, renderPage } from "../test/helpers";
-import { FUNRURAL_ID, PIS_ID, aWithholdingTax, serveWithholdingTaxes } from "../test/withholdings";
+import { FUNRURAL_ID, PIS_ID, aWithholdingTax, anUpdate, serveWithholdingTaxes } from "../test/withholdings";
 import { WithholdingTaxesPage } from "./withholding-taxes-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -39,7 +39,7 @@ function capturePatch() {
   server.use(
     http.patch("/withholding-taxes/{id}", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(200).json({ data: aWithholdingTax({ active: false }) });
+      return response(200).json(anUpdate(aWithholdingTax({ active: false })));
     }),
   );
   return bodies;
