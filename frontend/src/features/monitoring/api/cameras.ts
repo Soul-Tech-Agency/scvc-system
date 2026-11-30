@@ -12,6 +12,7 @@ export type CameraPage = components["schemas"]["CameraListBody"];
 export type PublishUrls = components["schemas"]["PublishUrlsData"];
 export type ViewerToken = components["schemas"]["ViewerTokenData"];
 export type UpdateCameraBody = components["schemas"]["UpdateCameraBody"];
+type RegisterCameraBody = components["schemas"]["RegisterCameraBody"];
 export type RegisterCameraInput = { name: string; location?: string };
 
 export const CAMERAS_PAGE_SIZE = 100;
@@ -29,11 +30,8 @@ export async function fetchCamera(id: string, signal?: AbortSignal): Promise<Cam
 }
 
 export async function registerCamera(input: RegisterCameraInput) {
-  return dataOf(
-    await api.POST("/cameras", {
-      body: { name: input.name, ...(input.location ? { location: input.location } : {}), retention_days: null },
-    }),
-  );
+  const body = { name: input.name, ...(input.location ? { location: input.location } : {}) } as RegisterCameraBody;
+  return dataOf(await api.POST("/cameras", { body }));
 }
 
 export async function updateCamera(id: string, body: UpdateCameraBody): Promise<Camera> {

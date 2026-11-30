@@ -42,7 +42,7 @@ describe("CameraRegisterPage", () => {
     await user.click(screen.getByRole("button", { name: "Cadastrar câmera" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Câmera cadastrada" });
-    expect(registered.bodies).toEqual([{ name: "Portaria", retention_days: null }]);
+    expect(registered.bodies).toEqual([{ name: "Portaria" }]);
     expect(dialog).toHaveAccessibleDescription(/Esta URL aparece só agora/);
     expect(within(dialog).getByText("Portaria · Entrada da fazenda")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("URL da câmera")).toHaveTextContent(publishUrlsFor().url);
