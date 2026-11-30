@@ -3,8 +3,9 @@ name: Deploy
 # Manual deploy to production: Actions > Deploy > Run workflow, on build/first-round only.
 # Calls the EasyPanel deploy webhook only when the "Backend" (backend.yml) and "Frontend" (frontend.yml)
 # runs are green for this exact SHA on build/first-round, or, for a docs-only SHA, for the closest earlier
-# SHA with runs and identical code (docs/deploy/ci.md, "Deploy and change rules"). Anything else, including
-# any API error, fails closed: no webhook call. PRODUCTION_REF and the manual preconditions stay with the
+# SHA with runs and identical code (docs/deploy/ci.md, "Deploy and change rules"), and when "Tests nightly"
+# (tests-nightly.yml) has a green "Full suites green at <sha>" job for a SHA with the same code. Anything else,
+# including any API error, fails closed: no webhook call. The webhook is a secret of the "production" environment. PRODUCTION_REF and the manual preconditions stay with the
 # user (docs/deploy/easypanel.md, "Atualizar para uma nova versão").
 
 on:
@@ -27,6 +28,7 @@ jobs:
     name: Deploy build/first-round to production (EasyPanel)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: production
     env:
       LINEAGE: build/first-round
     steps:
@@ -99,6 +101,39 @@ jobs:
             echo "- Frontend: $f_url"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check that the full suites are green for this code (Tests nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          WORKFLOW_FILE: tests-nightly.yml
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1 Nothing was deployed."; echo "Not deployed: $1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          howto="Run it by hand: Actions > Tests nightly > Run workflow, Use workflow from: $LINEAGE; wait for it to go green, then run Deploy again."
+
+          same_code=()
+          while read -r cand; do
+            git diff --quiet "$cand" "$SHA" -- . ':!docs' && same_code+=("$cand")
+          done < <(git rev-list --first-parent --max-count=50 "$SHA")
+          oldest="${same_code[-1]}"
+          since="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "$oldest")"
+          echo "Commits with the same code as $SHA (outside docs/): ${same_code[*]}"
+
+          ids="$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_FILE/runs" -f status=success -f created=">=$since" -F per_page=100               --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success" and (.path | sub("@.*$"; "")) == (".github/workflows/" + env.WORKFLOW_FILE) and (.event == "schedule" or (.event == "workflow_dispatch" and .head_branch == env.LINEAGE))) | .id')"             || fail "The Actions API could not be read for $WORKFLOW_FILE."
+          for id in $ids; do
+            names="$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name')"               || fail "The Actions API could not read the jobs of run $id of $WORKFLOW_FILE."
+            for cand in "${same_code[@]}"; do
+              if grep -qxF "Full suites green at $cand" <<< "$names"; then
+                url="https://github.com/$REPO/actions/runs/$id"
+                echo "Full suites green at $cand in $url"
+                echo "- Tests nightly (full suites) green at \`$cand\`: $url" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            done
+          done
+          fail "No green full-suite run of Tests nightly ($WORKFLOW_FILE, job "Full suites green at <sha>") for $SHA or a commit with the same code. $howto"
+
       - name: Check that build/first-round still points at this SHA
         env:
           GH_TOKEN: ${{ github.token }}
@@ -121,5 +156,10 @@ jobs:
             echo "::error::The repository secret EASYPANEL_WEBHOOK is not set. Nothing was deployed."
             exit 1
           fi
-          curl -fsS --max-time 60 -X POST "$EASYPANEL_WEBHOOK"
+          code=0
+          curl -fsS --max-time 60 -o /dev/null -X POST "$EASYPANEL_WEBHOOK" 2>/dev/null || code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "::error::The EasyPanel webhook call failed (curl exit $code: 22 is an HTTP error, 28 a timeout, 6 or 7 a network error). The deploy may not have started: check EasyPanel before trying again."
+            exit 1
+          fi
           echo "EasyPanel deploy requested for \`$SHA\`. Follow the build and the \`backup-gate\` log in EasyPanel, then set PRODUCTION_REF to \`$SHA\`." >> "$GITHUB_STEP_SUMMARY"
