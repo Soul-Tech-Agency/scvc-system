@@ -70,8 +70,9 @@ export const STATEMENT_TEXTS = {
   noTitlePermission: "Você não tem permissão para ver a conta a receber.",
 };
 
-export function statementTitle(statement: ServiceStatement, contract: ServiceContract): string {
-  return `Medição de ${formatCalendarDate(statement.issued_on)} · ${fullName(contract)}`;
+export function statementTitle(statement: ServiceStatement, contract: ServiceContract | null): string {
+  const date = `Medição de ${formatCalendarDate(statement.issued_on)}`;
+  return contract ? `${date} · ${fullName(contract)}` : date;
 }
 
 export function reversedNotice(statement: ServiceStatement): string {
@@ -130,7 +131,7 @@ function TitleBlock({ statement }: { statement: ServiceStatement }) {
   );
 }
 
-function StatementView({ statement, contract }: { statement: ServiceStatement; contract: ServiceContract }) {
+function StatementView({ statement, contract }: { statement: ServiceStatement; contract: ServiceContract | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const canReverse = useCan("service_statement:delete");
@@ -143,15 +144,16 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
   const [dialog, setDialog] = useState<"reverse" | "reopen" | null>(null);
   const confirmed = statement.status === "confirmed";
   const settled = hasSettlements(statement);
-  const contractOpen = contract.status === "open";
+  const contractOpen = contract?.status === "open";
+  const contractClosed = contract?.status === "closed";
   const changed = new Set(
-    (contract.flagged_tickets ?? []).filter((each) => each.statement_id === statement.id).map((each) => each.ticket_id),
+    (contract?.flagged_tickets ?? []).filter((each) => each.statement_id === statement.id).map((each) => each.ticket_id),
   );
   const title = statementTitle(statement, contract);
   const dateText = formatCalendarDate(statement.issued_on);
   const refresh = () =>
     void Promise.all([
-      refreshContract(queryClient, contract.id),
+      refreshContract(queryClient, statement.service_contract_id),
       queryClient.invalidateQueries({ queryKey: ["finance", "service-statements"] }),
     ]);
 
@@ -161,13 +163,15 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
       <PageHeader
         title={title}
         breadcrumb={
-          <PageBreadcrumb
-            trail={[
-              { label: "Contratos de serviço", href: SERVICE_CONTRACTS_PATH },
-              { label: contract.number, href: serviceContractPath(contract.id) },
-            ]}
-            current={`Medição de ${dateText}`}
-          />
+          contract ? (
+            <PageBreadcrumb
+              trail={[
+                { label: "Contratos de serviço", href: SERVICE_CONTRACTS_PATH },
+                { label: contract.number, href: serviceContractPath(contract.id) },
+              ]}
+              current={`Medição de ${dateText}`}
+            />
+          ) : undefined
         }
         badges={<StatementStatusBadge status={statement.status} />}
         description={`${formatCount(ticketCount(statement))} tickets · ${formatQuantity(billedGrams(statement.items), "sc")} · ${formatMoney(statement.total)}`}
@@ -187,9 +191,11 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => router.push(serviceContractPath(contract.id))}>
-                  {STATEMENT_TEXTS.seeContract}
-                </DropdownMenuItem>
+                {contract ? (
+                  <DropdownMenuItem onSelect={() => router.push(serviceContractPath(contract.id))}>
+                    {STATEMENT_TEXTS.seeContract}
+                  </DropdownMenuItem>
+                ) : null}
                 {canTitles && confirmed && statement.title_id ? (
                   <DropdownMenuItem onSelect={() => router.push(receivablePath(statement.title_id ?? ""))}>
                     {STATEMENT_TEXTS.seeTitle}
@@ -226,13 +232,13 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
               <Info aria-hidden="true" />
               <AlertDescription className="flex flex-col items-start gap-3">
                 <p>{reversedNotice(statement)}</p>
-                {!contractOpen ? <p>{STATEMENT_TEXTS.closedLine}</p> : null}
-                {contractOpen && canCreate ? (
+                {contractClosed ? <p>{STATEMENT_TEXTS.closedLine}</p> : null}
+                {contract && contractOpen && canCreate ? (
                   <Button asChild variant="outline">
                     <Link href={newStatementPath(contract.id)}>{STATEMENT_TEXTS.newStatement}</Link>
                   </Button>
                 ) : null}
-                {!contractOpen && canUpdate ? (
+                {contractClosed && canUpdate ? (
                   <Button type="button" variant="outline" onClick={() => setDialog("reopen")}>
                     {STATEMENT_TEXTS.reopen}
                   </Button>
@@ -260,8 +266,12 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
           </h2>
           <LabeledValueList>
             <LabeledValue label="Data" value={dateText} />
-            <LabeledValue label="Contrato" value={<TextLink href={serviceContractPath(contract.id)}>{fullName(contract)}</TextLink>} />
-            <LabeledValue label="Peso cobrado" value={basisLabel(contract.billing_basis)} />
+            {contract ? (
+              <>
+                <LabeledValue label="Contrato" value={<TextLink href={serviceContractPath(contract.id)}>{fullName(contract)}</TextLink>} />
+                <LabeledValue label="Peso cobrado" value={basisLabel(contract.billing_basis)} />
+              </>
+            ) : null}
             <LabeledValue label="Categoria" value={category.data?.name ?? null} />
             <LabeledValue label="Total" value={<Money value={statement.total} />} />
             {statement.reversed_at ? <LabeledValue label="Estornada em" value={formatDateTime(statement.reversed_at)} /> : null}
@@ -278,7 +288,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
           total={statement.total}
           caption={`Tickets cobrados na medição de ${dateText}`}
           serviceTypes={[...new Set(statement.items.map((item) => item.service_type))]}
-          showMoisture={hasPointLine(contract) || statement.items.some((item) => item.pricing === "per_sack_per_moisture_point")}
+          showMoisture={(contract !== null && hasPointLine(contract)) || statement.items.some((item) => item.pricing === "per_sack_per_moisture_point")}
           canTickets={canTickets}
           pageSize={50}
           marks={(ticketId) => (changed.has(ticketId) ? <ChangedAfterBillingBadge /> : null)}
@@ -289,7 +299,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
         statement={statement}
         open={dialog === "reverse"}
         onOpenChange={(next) => setDialog(next ? "reverse" : null)}
-        contractClosed={!contractOpen}
+        contractClosed={contractClosed}
         onDone={refresh}
         onGone={refresh}
         onRefresh={refresh}
@@ -300,7 +310,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
       />
       <ReopenServiceContractDialog
         target={contract}
-        open={dialog === "reopen"}
+        open={contract !== null && dialog === "reopen"}
         onOpenChange={(next) => setDialog(next ? "reopen" : null)}
         onDone={() => undefined}
         onGone={refresh}
@@ -316,12 +326,13 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
 
 function Loader({ contractId, id }: { contractId: string; id: string }) {
   const statement = useStatement(id);
-  const contract = useServiceContract(contractId);
+  const canReadContract = useCan("service_contract:read");
+  const contract = useServiceContract(contractId, { enabled: canReadContract });
   const back = <NotFoundState listName="o contrato" listHref={serviceContractPath(contractId)} />;
   if (isForbidden(statement.error) || isForbidden(contract.error)) return <ForbiddenState />;
   if (isNotFound(statement.error) || isNotFound(contract.error)) return back;
   if (statement.data && statement.data.service_contract_id !== contractId) return back;
-  if (statement.isPending || contract.isPending) {
+  if (statement.isPending || (canReadContract && contract.isPending)) {
     return (
       <div className="mx-auto w-full max-w-3xl">
         <TitleSkeleton />
@@ -329,7 +340,7 @@ function Loader({ contractId, id }: { contractId: string; id: string }) {
       </div>
     );
   }
-  if (!statement.data || !contract.data) {
+  if (!statement.data || (canReadContract && !contract.data)) {
     const error = statement.error ?? contract.error;
     return (
       <div className="mx-auto w-full max-w-3xl">
@@ -340,7 +351,7 @@ function Loader({ contractId, id }: { contractId: string; id: string }) {
       </div>
     );
   }
-  return <StatementView statement={statement.data} contract={contract.data} />;
+  return <StatementView statement={statement.data} contract={canReadContract ? (contract.data ?? null) : null} />;
 }
 
 function Gate({ contractId, id }: { contractId: string; id: string }) {

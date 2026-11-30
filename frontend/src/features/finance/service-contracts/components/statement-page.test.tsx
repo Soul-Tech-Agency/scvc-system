@@ -142,6 +142,28 @@ describe("StatementPage", () => {
     expect(await screen.findByText("Registro não encontrado")).toBeInTheDocument();
   });
 
+  it("opens with service_statement:read alone, without reading the contract", async () => {
+    const contract = serveServiceContract(
+      aServiceContract({
+        flagged_tickets: [
+          { ticket_id: "01960000-0000-7000-8000-000000000101", scale_code: "48213", statement_id: STATEMENT_ID, code: "ticket_changed_after_billing" },
+        ],
+      }),
+    );
+    serveStatement(aStatement({ status: "reversed", reversed_at: "2026-11-25T17:05:00Z" }));
+    serveCategory();
+    renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />, {
+      membership: restrictedTo("service_statement:read", "service_statement:create"),
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Medição de 24/11/2026" })).toBeInTheDocument();
+    expect(screen.getByText(/Esta medição foi estornada em 25\/11\/2026 14:05/)).toBeInTheDocument();
+    expect(contract.queries).toHaveLength(0);
+    expect(screen.queryByRole("link", { name: /Contrato de serviço 001\/2026/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Contratos de serviço" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Gerar nova medição" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/desta medição foi alterado depois dela/)).not.toBeInTheDocument();
+  });
+
   it("needs service_statement:read", async () => {
     renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />, { membership: restrictedTo("service_contract:read") });
     expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();

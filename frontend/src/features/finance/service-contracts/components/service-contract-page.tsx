@@ -5,7 +5,7 @@ import { Info, Link2, MoreHorizontal, Receipt, TriangleAlert } from "lucide-reac
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsInteger, useQueryState } from "nuqs";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -766,6 +766,7 @@ function ContractView({ contract }: { contract: ServiceContract }) {
   const [linksTotal, setLinksTotal] = useState<number | undefined>(undefined);
   const [statementsTotal, setStatementsTotal] = useState<number | undefined>(undefined);
   const copiesHeading = useRef<HTMLHeadingElement>(null);
+  const copies = useMemo(() => serviceSignedCopies(contract), [contract]);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const open = contract.status === "open";
   const hasLinks = (linksTotal ?? 0) > 0;
@@ -881,7 +882,7 @@ function ContractView({ contract }: { contract: ServiceContract }) {
       <TicketsSection contract={contract} onCount={setLinksTotal} />
       <StatementsSection contract={contract} hasLinks={hasLinks} billInHeader={open && hasLinks && canBill} onCount={setStatementsTotal} />
       <div className="max-w-3xl">
-        <SignedCopiesSection contract={serviceSignedCopies(contract)} headingRef={copiesHeading} />
+        <SignedCopiesSection contract={copies} headingRef={copiesHeading} />
       </div>
       {canHistory ? (
         <TextLink href={historyPath("service_contract", contract.id)}>{SERVICE_PAGE_TEXTS.seeHistory}</TextLink>

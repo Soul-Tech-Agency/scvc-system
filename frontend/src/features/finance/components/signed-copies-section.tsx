@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, ExternalLink, FileSignature, FileText, FileX2, ImageOff, Plus } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -149,7 +149,7 @@ export function SignedCopiesSection({
   contract: Contract | SignedCopiesSource;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
-  const source = "fetchFile" in contract ? contract : contractSignedCopies(contract);
+  const source = useMemo(() => ("fetchFile" in contract ? contract : contractSignedCopies(contract)), [contract]);
   const isOwner = useIsOwner();
   const canUpdate = useCan(source.updatePermission) || isOwner;
   const queryClient = useQueryClient();
