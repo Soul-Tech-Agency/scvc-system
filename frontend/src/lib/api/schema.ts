@@ -12068,6 +12068,12 @@ export interface components {
              * @example 20
              */
             due_day: number;
+            /**
+             * @description `previous_business_day` (the default) or `none`: what happens when the due day is not a
+             *     business day (banking calendar, Monday to Friday)
+             * @example previous_business_day
+             */
+            due_day_adjustment?: string | null;
             /** @example Funrural */
             name: string;
             /** Format: uuid */
@@ -14999,6 +15005,11 @@ export interface components {
             active?: boolean | null;
             /** Format: int32 */
             due_day?: number | null;
+            /**
+             * @description `previous_business_day` or `none`
+             * @example none
+             */
+            due_day_adjustment?: string | null;
             name?: string | null;
             /** Format: uuid */
             payee_id?: string | null;
@@ -15187,8 +15198,22 @@ export interface components {
              * @example 2026-11-01
              */
             competence_pending: string | null;
+            /**
+             * @description Why the move to `competence_pending` waits: `held_leaving_settled`,
+             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
+             *     `awaiting_recompute`; null exactly when `competence_pending` is
+             * @example held_leaving_settled
+             */
+            competence_pending_reason: string | null;
             /** @example fiscal_invoice */
             competence_source: string;
+            /**
+             * Format: date
+             * @description The month's payable's own date: its earliest installment still open, or its last one when
+             *     all are settled; null while the month has no payable
+             * @example 2026-12-18
+             */
+            due_on: string | null;
             /**
              * Format: int64
              * @example 3000000
@@ -15269,6 +15294,11 @@ export interface components {
              * @example 20
              */
             due_day: number;
+            /**
+             * @description `previous_business_day` or `none`
+             * @example previous_business_day
+             */
+            due_day_adjustment: string;
             /** Format: uuid */
             id: string;
             /** @example Funrural */
@@ -15284,6 +15314,24 @@ export interface components {
         WithholdingTaxListBody: {
             data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        WithholdingTaxUpdateBody: {
+            data: components["schemas"]["WithholdingTaxData"];
+            meta: components["schemas"]["WithholdingTaxUpdateMeta"];
+        };
+        WithholdingTaxUpdateMeta: {
+            /**
+             * @description The tax's months whose dates this update kept off the new rule: their payable ever had a
+             *     settlement, or has several installments; a month already on the computed date counts in
+             *     neither
+             * @example 1
+             */
+            months_kept: number;
+            /**
+             * @description The tax's months whose due date this update recalculated (never settled, one installment)
+             * @example 2
+             */
+            months_recalculated: number;
         };
         XmlPreviewBody: {
             data: components["schemas"]["XmlPreviewData"];
@@ -47213,7 +47261,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source` and `competence_pending`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
+            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -57093,7 +57141,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`"1.63"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due */
+        /** @description A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`"1.63"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due; `due_day_adjustment` (`previous_business_day` by default, or `none`) moves a due day without bank service to the previous business day, never into the competence month (then the next business day) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterWithholdingTaxBody"];
@@ -57154,7 +57202,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57350,20 +57398,20 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate */
+        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateWithholdingTaxBody"];
             };
         };
         responses: {
-            /** @description The tax */
+            /** @description The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept dates off the new rule because their payable ever had a settlement or has several installments (`months_kept`); a month already on the computed date counts in neither */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WithholdingTaxBody"];
+                    "application/json": components["schemas"]["WithholdingTaxUpdateBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
@@ -57402,7 +57450,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another tax has this name (`withholding_tax_name_in_use`), or it changed at the same time (`conflict`) */
+            /** @description Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -57411,7 +57459,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`) */
             422: {
                 headers: {
                     [name: string]: unknown;

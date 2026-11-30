@@ -97,17 +97,18 @@ describe("WithholdingsPage: the list of the period", () => {
     expect(within(row).getByText("Produto removido")).toBeInTheDocument();
   });
 
-  it("shows a dash for the month with no conta and the real link to purchases and conta in the row menu", async () => {
+  it("shows the competence alone for the month with no conta and the real link to purchases and conta in the row menu", async () => {
     servePurchaseWithholdings(
-      () => [aWithheldAmount({ title_id: null, title_status: null }), aWithheldAmount({ tax_id: PIS_ID, tax_name: "PIS", rate: "0.2" })],
+      () => [aWithheldAmount({ title_id: null, title_status: null, due_on: null }), aWithheldAmount({ tax_id: PIS_ID, tax_name: "PIS", rate: "0.2" })],
       [aTotal(), aTotal({ tax_id: PIS_ID, name: "PIS" })],
     );
     serveWithholdingTaxes([aWithholdingTax()]);
     renderPage(<WithholdingsPage />);
     const table = await screen.findByRole("table", { name: "Impostos retidos no período" });
     const rows = within(table).getAllByRole("row");
-    expect(within(rows[1]).queryByRole("link", { name: /Conta de/ })).not.toBeInTheDocument();
-    expect(within(rows[1]).getAllByText("—").length).toBeGreaterThan(0);
+    expect(within(rows[1]).queryByRole("link", { name: /Competência/ })).not.toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("Competência 03/2026").length).toBeGreaterThan(0);
+    expect(within(rows[1]).queryByText("—")).not.toBeInTheDocument();
 
     await userEvent.click(within(rows[2]).getByRole("button", { name: "Ações do imposto PIS da compra de Pedro" }));
     const menu = await screen.findByRole("menu");

@@ -8,6 +8,7 @@ use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, load_labels, require_partner,
 };
 use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
+use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
 pub struct RegisterWithholdingTaxRequest {
@@ -17,6 +18,7 @@ pub struct RegisterWithholdingTaxRequest {
     pub active: bool,
     pub payee_id: Uuid,
     pub due_day: i16,
+    pub due_day_adjustment: Option<String>,
 }
 
 pub struct RegisterWithholdingTaxResponse {
@@ -52,6 +54,12 @@ impl RegisterWithholdingTaxUseCase {
             active: request.active,
             payee_id: request.payee_id,
             due_day: request.due_day,
+            due_day_adjustment: request
+                .due_day_adjustment
+                .as_deref()
+                .map(str::parse::<DueDayAdjustment>)
+                .transpose()?
+                .unwrap_or_default(),
         })?;
         require_partner(&self.ports, actor.company_id(), tax.payee_id()).await?;
         if self
@@ -102,6 +110,7 @@ mod tests {
             active: true,
             payee_id: kit.government,
             due_day: 20,
+            due_day_adjustment: None,
         }
     }
 
@@ -159,6 +168,54 @@ mod tests {
             );
         }
         assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_new_withholding_tax_moves_its_due_date_to_the_previous_business_day_by_default() {
+        let kit = Kit::new();
+        let usecase =
+            RegisterWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let default = usecase.handle(&kit.owner(), funrural(&kit)).await.unwrap();
+        let none = usecase
+            .handle(
+                &kit.owner(),
+                RegisterWithholdingTaxRequest {
+                    name: "Senar".to_string(),
+                    due_day_adjustment: Some("none".to_string()),
+                    ..funrural(&kit)
+                },
+            )
+            .await
+            .unwrap();
+        let unknown = usecase
+            .handle(
+                &kit.owner(),
+                RegisterWithholdingTaxRequest {
+                    name: "Outro".to_string(),
+                    due_day_adjustment: Some("next_business_day".to_string()),
+                    ..funrural(&kit)
+                },
+            )
+            .await;
+
+        assert_eq!(
+            default.data.due_day_adjustment(),
+            DueDayAdjustment::PreviousBusinessDay
+        );
+        assert_eq!(none.data.due_day_adjustment(), DueDayAdjustment::None);
+        match unknown {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "due_day_adjustment");
+                assert_eq!(
+                    message,
+                    "Escolha como ajustar o vencimento em dia sem expediente."
+                );
+            }
+            Err(other) => panic!("expected invalid due_day_adjustment, got {other:?}"),
+            Ok(_) => panic!("expected invalid due_day_adjustment, got a tax"),
+        }
+        assert_eq!(kit.store.commits(), 2);
     }
 
     #[tokio::test]

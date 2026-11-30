@@ -102,6 +102,8 @@ pub enum Content {
         payee_name: Option<String>,
         previous_due_day: i16,
         due_day: i16,
+        previous_due_day_adjustment: Option<String>,
+        due_day_adjustment: Option<String>,
     },
 }
 
@@ -384,18 +386,31 @@ impl Content {
                     payee_name,
                     previous_due_day,
                     due_day,
+                    previous_due_day_adjustment,
+                    due_day_adjustment,
                 },
                 _,
-            ) => (
-                format!("Pagamento do imposto {tax_name} alterado"),
-                format!(
-                    "{changed_by_name} alterou o pagamento do imposto {tax_name}. Antes, ele era pago a {}, com vencimento no dia {}. Agora, é pago a {}, com vencimento no dia {}. Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse imposto.",
-                    payee(previous_payee_name.as_deref()),
-                    checked_due_day(*previous_due_day)?,
-                    payee(payee_name.as_deref()),
-                    checked_due_day(*due_day)?
-                ),
-            ),
+            ) => {
+                let (previous_adjustment, adjustment) = match (
+                    previous_due_day_adjustment.as_deref(),
+                    due_day_adjustment.as_deref(),
+                ) {
+                    (Some(previous), Some(current)) => {
+                        (adjustment_text(previous)?, adjustment_text(current)?)
+                    }
+                    _ => ("", ""),
+                };
+                (
+                    format!("Pagamento do imposto {tax_name} alterado"),
+                    format!(
+                        "{changed_by_name} alterou o pagamento do imposto {tax_name}. Antes, ele era pago a {}, com vencimento no dia {}{previous_adjustment}. Agora, é pago a {}, com vencimento no dia {}{adjustment}. Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse imposto.",
+                        payee(previous_payee_name.as_deref()),
+                        checked_due_day(*previous_due_day)?,
+                        payee(payee_name.as_deref()),
+                        checked_due_day(*due_day)?
+                    ),
+                )
+            }
         };
 
         Ok(Text {
@@ -638,6 +653,19 @@ fn when(days_left: i64) -> Result<String, DomainError> {
 
 fn payee(name: Option<&str>) -> &str {
     name.unwrap_or(REMOVED_PAYEE)
+}
+
+fn adjustment_text(adjustment: &str) -> Result<&'static str, DomainError> {
+    match adjustment {
+        "previous_business_day" => {
+            Ok(", antecipado para o dia útil anterior quando não há expediente")
+        }
+        "none" => Ok(", mantido mesmo quando não há expediente"),
+        _ => Err(invalid(
+            "due_day_adjustment",
+            "Ajuste do vencimento inválido.",
+        )),
+    }
 }
 
 fn checked_due_day(day: i16) -> Result<i16, DomainError> {
@@ -1454,7 +1482,49 @@ mod tests {
             payee_name: payee_name.map(String::from),
             previous_due_day,
             due_day,
+            previous_due_day_adjustment: None,
+            due_day_adjustment: None,
         }
+    }
+
+    #[test]
+    fn a_due_day_adjustment_change_names_the_old_and_the_new_rule() {
+        let content = Content::WithholdingTaxPaymentChanged {
+            tax_name: "Funrural".to_string(),
+            changed_by_name: "Ana".to_string(),
+            previous_payee_name: Some("Receita Federal".to_string()),
+            payee_name: Some("Receita Federal".to_string()),
+            previous_due_day: 20,
+            due_day: 20,
+            previous_due_day_adjustment: Some("previous_business_day".to_string()),
+            due_day_adjustment: Some("none".to_string()),
+        };
+        let expected_body = "Ana alterou o pagamento do imposto Funrural. Antes, ele era pago a Receita Federal, com vencimento no dia 20, antecipado para o dia útil anterior quando não há expediente. Agora, é pago a Receita Federal, com vencimento no dia 20, mantido mesmo quando não há expediente. Se você não reconhece essa alteração, confira no Safra antes de pagar esse imposto.";
+
+        assert_eq!(whatsapp_text(&content), expected_body);
+        assert_eq!(email(&content).1, expected_body);
+    }
+
+    #[test]
+    fn rejects_an_unknown_due_day_adjustment() {
+        let content = Content::WithholdingTaxPaymentChanged {
+            tax_name: "Funrural".to_string(),
+            changed_by_name: "Ana".to_string(),
+            previous_payee_name: Some("A".to_string()),
+            payee_name: Some("B".to_string()),
+            previous_due_day: 20,
+            due_day: 20,
+            previous_due_day_adjustment: Some("previous_business_day".to_string()),
+            due_day_adjustment: Some("next_business_day".to_string()),
+        };
+
+        assert!(matches!(
+            content.render(Channel::Email, APP),
+            Err(DomainError::Invalid {
+                field: "due_day_adjustment",
+                ..
+            })
+        ));
     }
 
     #[test]

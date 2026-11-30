@@ -20,10 +20,11 @@ use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
 use super::title_repository::{TitleRow, assemble};
-use super::{INBOX, conflict, write_error};
+use super::withholding_tax_repository::lock_tax;
+use super::{INBOX, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthlyWithholdingChange, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
-    Stored, UnitOfWork,
+    Changes, MonthlyWithholdingChange, RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard,
+    SettingsChange, Stored, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -39,7 +40,7 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
-use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, adjusted_due_date};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
@@ -1125,8 +1126,8 @@ async fn write_withholding_tax(
             sqlx::query(
                 "INSERT INTO finance.withholding_taxes
                    (id, company_id, name, rate, withheld_by_default, active, payee_id, due_day,
-                    created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    created_at, deleted_at, due_day_adjustment)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
             )
             .bind(tax.id())
             .bind(tax.company_id())
@@ -1138,6 +1139,7 @@ async fn write_withholding_tax(
             .bind(tax.due_day())
             .bind(tax.created_at())
             .bind(tax.deleted_at())
+            .bind(tax.due_day_adjustment().as_str())
             .execute(&mut *conn)
             .await?;
         }
@@ -1166,7 +1168,7 @@ async fn write_withholding_tax(
             let updated = sqlx::query(
                 "UPDATE finance.withholding_taxes
                  SET name = $3, rate = $4, withheld_by_default = $5, active = $6, payee_id = $7,
-                     due_day = $8, deleted_at = $9
+                     due_day = $8, deleted_at = $9, due_day_adjustment = $10
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(tax.id())
@@ -1178,6 +1180,7 @@ async fn write_withholding_tax(
             .bind(tax.payee_id())
             .bind(tax.due_day())
             .bind(tax.deleted_at())
+            .bind(tax.due_day_adjustment().as_str())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "withholding_taxes")?;
@@ -1278,6 +1281,18 @@ pub(super) async fn apply_months(
         .collect();
     keys.sort();
     keys.dedup();
+    let mut locked_tax_ids: Vec<Uuid> = keys.iter().map(|(tax_id, _)| *tax_id).collect();
+    locked_tax_ids.dedup();
+    let settings: Vec<(Uuid, Uuid, i16, String)> = sqlx::query_as(
+        "SELECT id, payee_id, due_day, due_day_adjustment FROM finance.withholding_taxes
+         WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY id
+         FOR SHARE",
+    )
+    .bind(company_id)
+    .bind(&locked_tax_ids)
+    .fetch_all(&mut *conn)
+    .await?;
     for (tax_id, month) in &keys {
         let Some(change) = changes
             .iter()
@@ -1285,6 +1300,11 @@ pub(super) async fn apply_months(
         else {
             continue;
         };
+        let (_, payee_id, ..) = settings
+            .iter()
+            .find(|(id, ..)| id == tax_id)
+            .ok_or_else(|| conflict("withholding_taxes"))?;
+        let due_on = setting_due_on(&settings, *tax_id, *month)?;
         sqlx::query(
             "INSERT INTO finance.monthly_withholdings
                (id, company_id, tax_id, month, payee_id, due_on)
@@ -1295,8 +1315,8 @@ pub(super) async fn apply_months(
         .bind(company_id)
         .bind(tax_id)
         .bind(month)
-        .bind(change.month.payee_id())
-        .bind(change.month.due_on())
+        .bind(payee_id)
+        .bind(due_on)
         .execute(&mut *conn)
         .await
         .map_err(write_error)?;
@@ -1367,6 +1387,19 @@ pub(super) async fn apply_months(
                     .iter()
                     .find_map(|change| change.payable.as_ref())
                     .ok_or_else(|| conflict("titles"))?;
+                let due_on = setting_due_on(&settings, month.tax_id(), month.month())?;
+                if month.due_on() != due_on {
+                    sqlx::query(
+                        "UPDATE finance.monthly_withholdings SET due_on = $3
+                         WHERE id = $1 AND company_id = $2",
+                    )
+                    .bind(month.id())
+                    .bind(company_id)
+                    .bind(due_on)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(write_error)?;
+                }
                 Stored::New(
                     Title::new(TitleDraft {
                         company_id,
@@ -1376,7 +1409,7 @@ pub(super) async fn apply_months(
                         category_id: payable.category_id,
                         origin: TitleOrigin::MonthlyWithholding(month.id()),
                         installments: vec![InstallmentDraft {
-                            due_on: month.due_on(),
+                            due_on,
                             amount: delta,
                         }],
                     })
@@ -1385,6 +1418,97 @@ pub(super) async fn apply_months(
             }
         };
         write_title(conn, &change).await?;
+    }
+    Ok(())
+}
+
+fn setting_due_on(
+    settings: &[(Uuid, Uuid, i16, String)],
+    tax_id: Uuid,
+    month: NaiveDate,
+) -> Result<NaiveDate, RepositoryError> {
+    let (_, _, due_day, adjustment) = settings
+        .iter()
+        .find(|(id, ..)| *id == tax_id)
+        .ok_or_else(|| conflict("withholding_taxes"))?;
+    Ok(adjusted_due_date(
+        month,
+        *due_day,
+        adjustment.parse().map_err(corrupt)?,
+    ))
+}
+
+async fn check_recalculated_months(
+    conn: &mut PgConnection,
+    recalculated: &RecalculatedTax,
+) -> Result<(), RepositoryError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM finance.withholding_taxes
+         WHERE id = $1 AND company_id = $2
+         FOR UPDATE",
+    )
+    .bind(recalculated.tax_id)
+    .bind(recalculated.company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if locked.is_none() {
+        return Err(conflict("withholding_taxes"));
+    }
+    let unseen: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.monthly_withholdings
+           WHERE company_id = $1 AND tax_id = $2 AND NOT (id = ANY($3)))",
+    )
+    .bind(recalculated.company_id)
+    .bind(recalculated.tax_id)
+    .bind(&recalculated.month_ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if unseen {
+        return Err(conflict("monthly_withholdings"));
+    }
+    let unseen_payable: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.titles t
+           JOIN finance.monthly_withholdings m
+             ON m.id = t.origin_id AND m.company_id = t.company_id
+           WHERE t.company_id = $1 AND m.tax_id = $2 AND t.origin = 'monthly_withholding'
+             AND t.deleted_at IS NULL AND NOT (t.id = ANY($3)))",
+    )
+    .bind(recalculated.company_id)
+    .bind(recalculated.tax_id)
+    .bind(&recalculated.title_ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if unseen_payable {
+        return Err(conflict("titles"));
+    }
+    Ok(())
+}
+
+async fn write_month_due_dates(
+    conn: &mut PgConnection,
+    months: &[MonthlyWithholding],
+) -> Result<(), RepositoryError> {
+    let Some(first) = months.first() else {
+        return Ok(());
+    };
+    let ids: Vec<Uuid> = months.iter().map(MonthlyWithholding::id).collect();
+    let due_dates: Vec<NaiveDate> = months.iter().map(MonthlyWithholding::due_on).collect();
+    let updated = sqlx::query(
+        "UPDATE finance.monthly_withholdings m
+         SET due_on = k.due_on
+         FROM unnest($2::uuid[], $3::date[]) AS k (id, due_on)
+         WHERE m.id = k.id AND m.company_id = $1",
+    )
+    .bind(first.company_id())
+    .bind(&ids)
+    .bind(&due_dates)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    if updated.rows_affected() != months.len() as u64 {
+        return Err(conflict("monthly_withholdings"));
     }
     Ok(())
 }
@@ -2006,8 +2130,20 @@ impl PgUnitOfWork {
         for change in &changes.categories {
             write_category(&mut tx, change).await?;
         }
+        for read in &changes.withholding_taxes_read {
+            if lock_tax(&mut tx, read.company_id(), read.id())
+                .await?
+                .as_ref()
+                != Some(read)
+            {
+                return Err(conflict("withholding_taxes"));
+            }
+        }
         for change in &changes.withholding_taxes {
             write_withholding_tax(&mut tx, change).await?;
+        }
+        if let Some(recalculated) = &changes.recalculated_tax {
+            check_recalculated_months(&mut tx, recalculated).await?;
         }
         write_producer_withholdings(
             &mut tx,
@@ -2118,6 +2254,7 @@ impl PgUnitOfWork {
             write_title(&mut tx, change).await?;
         }
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
+        write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
         for title in &changes.purged_titles {
             purge_title(&mut tx, title, &changes.purged_title_links).await?;
         }

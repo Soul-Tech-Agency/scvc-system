@@ -56,6 +56,8 @@ struct EntryRow {
     competence: NaiveDate,
     competence_source: String,
     competence_pending: Option<NaiveDate>,
+    competence_pending_reason: Option<String>,
+    due_on: Option<NaiveDate>,
 }
 
 impl EntryRow {
@@ -82,6 +84,13 @@ impl EntryRow {
             competence: self.competence,
             competence_source: self.competence_source.parse().map_err(corrupt)?,
             competence_pending: self.competence_pending,
+            competence_pending_reason: self
+                .competence_pending_reason
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .map_err(corrupt)?,
+            due_on: self.due_on,
         })
     }
 }
@@ -119,7 +128,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
                     w.status, t.id AS title_id, s.amount AS title_amount,
                     s.settled AS title_settled, c.month AS competence,
                     COALESCE(p.competence_source, 'purchased_on') AS competence_source,
-                    p.competence_pending",
+                    p.competence_pending, p.competence_pending_reason, s.due_on",
             withheld_from!(),
             " LEFT JOIN finance.monthly_withholdings m
                 ON m.company_id = p.company_id AND m.tax_id = w.tax_id
@@ -128,7 +137,9 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
                 ON t.origin = 'monthly_withholding' AND t.origin_id = m.id
                AND t.deleted_at IS NULL
               LEFT JOIN LATERAL (
-                SELECT SUM(n.amount)::bigint AS amount, SUM(n.settled)::bigint AS settled
+                SELECT SUM(n.amount)::bigint AS amount, SUM(n.settled)::bigint AS settled,
+                       COALESCE(MIN(n.due_on) FILTER (WHERE n.settled < n.amount),
+                                (array_agg(n.due_on ORDER BY n.number DESC))[1]) AS due_on
                 FROM finance.installments n WHERE n.title_id = t.id
               ) s ON t.id IS NOT NULL",
             withheld_where!(),

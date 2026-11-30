@@ -1148,6 +1148,131 @@ mod tests {
         assert_eq!(kit.store.state().monthly_withholdings.len(), 1);
     }
 
+    fn month_due_dates(kit: &Kit) -> Vec<(String, NaiveDate, NaiveDate)> {
+        let titles = kit.month_payables();
+        let state = kit.store.state();
+        titles
+            .iter()
+            .map(|title| {
+                let month = state
+                    .monthly_withholdings
+                    .iter()
+                    .find(|month| {
+                        title.origin()
+                            == crate::enterprise::value_objects::title_origin::TitleOrigin::MonthlyWithholding(month.id())
+                    })
+                    .unwrap();
+                (
+                    title.description().to_string(),
+                    month.due_on(),
+                    title.installments()[0].due_on(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn funrural_for_november_is_due_on_december_20th() {
+        use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
+
+        let kit = withholding_kit();
+        let mut funrural = kit.withholding_tax("Funrural", 163, true);
+        funrural.set_due_day_adjustment(DueDayAdjustment::None);
+        kit.store_tax(&funrural);
+
+        register(&kit, at_60(&kit, 500, "2026-11-10")).await;
+
+        assert_eq!(
+            month_due_dates(&kit),
+            [(
+                "Funrural retido em 11/2026".to_string(),
+                date("2026-12-20"),
+                date("2026-12-20")
+            )]
+        );
+        assert_eq!(kit.month_payables()[0].installments().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn funrural_due_on_a_weekend_or_holiday_moves_to_the_previous_business_day() {
+        let kit = withholding_kit();
+        kit.withholding_tax("Funrural", 163, true);
+
+        register(&kit, at_60(&kit, 500, "2026-11-10")).await;
+
+        assert_eq!(
+            month_due_dates(&kit),
+            [(
+                "Funrural retido em 11/2026".to_string(),
+                date("2026-12-18"),
+                date("2026-12-18")
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn funrural_due_day_comes_from_the_company_setting() {
+        use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
+
+        let kit = withholding_kit();
+        kit.withholding_tax("Funrural", 163, true);
+        let mut senar = kit.withholding_tax("Senar", 20, true);
+        senar.set_due_day(15).unwrap();
+        senar.set_due_day_adjustment(DueDayAdjustment::None);
+        kit.store_tax(&senar);
+
+        register(&kit, at_60(&kit, 500, "2026-11-10")).await;
+
+        assert_eq!(
+            month_due_dates(&kit),
+            [
+                (
+                    "Senar retido em 11/2026".to_string(),
+                    date("2026-12-15"),
+                    date("2026-12-15")
+                ),
+                (
+                    "Funrural retido em 11/2026".to_string(),
+                    date("2026-12-18"),
+                    date("2026-12-18")
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_month_payable_due_date_stays_when_purchases_grow_or_shrink_it() {
+        use crate::application::usecases::purchase::update::{
+            UpdatePurchaseRequest, UpdatePurchaseUseCase,
+        };
+
+        let kit = withholding_kit();
+        kit.withholding_tax("Funrural", 163, true);
+        register(&kit, at_60(&kit, 500, "2026-11-10")).await;
+        let due = |kit: &Kit| {
+            let (_, month, installment) = month_due_dates(kit).remove(0);
+            (kit.month_payables()[0].amount(), month, installment)
+        };
+        assert_eq!(due(&kit), (48_900, date("2026-12-18"), date("2026-12-18")));
+
+        let second = register(&kit, at_60(&kit, 500, "2026-11-20")).await;
+        assert_eq!(due(&kit), (97_800, date("2026-12-18"), date("2026-12-18")));
+
+        UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequest {
+                    id: second.id(),
+                    withholding_tax_ids: Some(Vec::new()),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(due(&kit), (48_900, date("2026-12-18"), date("2026-12-18")));
+    }
+
     #[tokio::test]
     async fn the_month_payable_grows_with_each_purchase_and_the_next_month_starts_its_own() {
         let kit = withholding_kit();

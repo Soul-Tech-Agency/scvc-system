@@ -13,12 +13,20 @@ export const WITHHOLDING_TAX_MESSAGES = {
 export const WITHHELD_BY_DEFAULT = ["true", "false"] as const;
 export type WithheldByDefaultChoice = (typeof WITHHELD_BY_DEFAULT)[number];
 
+export const DUE_DAY_ADJUSTMENTS = ["previous_business_day", "none"] as const;
+export type DueDayAdjustment = (typeof DUE_DAY_ADJUSTMENTS)[number];
+
+export function dueDayAdjustmentOf(value: string): DueDayAdjustment {
+  return value === "none" ? "none" : "previous_business_day";
+}
+
 export type WithholdingTaxFormInput = {
   name: string;
   rate: PercentFieldValue;
   withheldByDefault: WithheldByDefaultChoice | null;
   payee: string | null;
   dueDay: string;
+  dueDayAdjustment: DueDayAdjustment;
   active: boolean;
 };
 
@@ -28,6 +36,7 @@ export type WithholdingTaxFormValues = {
   withheld_by_default: boolean;
   payee_id: string | null;
   due_day: number;
+  due_day_adjustment: DueDayAdjustment;
   active: boolean;
 };
 
@@ -50,6 +59,7 @@ export function withholdingTaxFormSchema({ payeeRequired }: { payeeRequired: boo
       withheldByDefault: z.enum(WITHHELD_BY_DEFAULT).nullable(),
       payee: z.string().nullable(),
       dueDay: z.string(),
+      dueDayAdjustment: z.enum(DUE_DAY_ADJUSTMENTS),
       active: z.boolean(),
     })
     .transform((values, context): WithholdingTaxFormValues => {
@@ -74,6 +84,7 @@ export function withholdingTaxFormSchema({ payeeRequired }: { payeeRequired: boo
         withheld_by_default: values.withheldByDefault === "true",
         payee_id: values.payee,
         due_day: dueDay,
+        due_day_adjustment: values.dueDayAdjustment,
         active: values.active,
       };
     });

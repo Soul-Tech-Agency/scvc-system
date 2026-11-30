@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { WITHHELD_TAX_HINTS, generatedTitleHint, titleOriginLabel } from "./labels";
 import {
-  monthTitleText,
+  competenceText,
+  monthsRedoneText,
+  pendingCompetenceHint,
+  pendingCompetenceText,
   monthWithholdingsPath,
   ratesReachWhole,
   sameTaxes,
@@ -57,8 +60,29 @@ describe("withholdings lib", () => {
     expect(sameTaxes([], [{ tax_id: "a" }])).toBe(false);
   });
 
-  it("names the month's conta and links the month's withholdings", () => {
-    expect(monthTitleText("2026-03-10")).toBe("Conta de 03/2026");
+  it("names the competence, its pending move, and the months a due date change redid", () => {
+    expect(competenceText("2026-11-01")).toBe("Competência 11/2026");
+    expect(pendingCompetenceText("2026-12-01")).toBe("Passa para 12/2026");
+    expect(pendingCompetenceHint("2026-12-01")).toBe(
+      "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
+    );
+  });
+
+  it.each([
+    [1, 0, "Alterações salvas. Vencimentos refeitos em 1 mês."],
+    [2, 0, "Alterações salvas. Vencimentos refeitos em 2 meses."],
+    [1, 1, "Alterações salvas. Vencimentos refeitos em 1 mês. 1 mês pago ou parcelado manteve a data."],
+    [2, 1, "Alterações salvas. Vencimentos refeitos em 2 meses. 1 mês pago ou parcelado manteve a data."],
+    [1, 2, "Alterações salvas. Vencimentos refeitos em 1 mês. 2 meses pagos ou parcelados mantiveram a data."],
+    [2, 2, "Alterações salvas. Vencimentos refeitos em 2 meses. 2 meses pagos ou parcelados mantiveram a data."],
+    [0, 0, "Alterações salvas. Nenhum vencimento precisou ser refeito."],
+    [0, 1, "Alterações salvas. Nenhum vencimento precisou ser refeito. 1 mês pago ou parcelado manteve a data."],
+    [0, 2, "Alterações salvas. Nenhum vencimento precisou ser refeito. 2 meses pagos ou parcelados mantiveram a data."],
+  ])("says what a due date change redid: %i recalculated, %i kept", (recalculated, kept, text) => {
+    expect(monthsRedoneText(recalculated, kept)).toBe(text);
+  });
+
+  it("links the month's withholdings", () => {
     expect(monthWithholdingsPath("2026-02-10")).toBe(
       "/financeiro/impostos-retidos?periodo=personalizado&de=2026-02-01&ate=2026-02-28",
     );

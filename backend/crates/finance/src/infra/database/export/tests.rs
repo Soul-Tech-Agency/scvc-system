@@ -1358,6 +1358,16 @@ async fn withholdings(pool: &PgPool, s: &Ids) {
     exec(
         pool,
         sqlx::query(
+            "UPDATE finance.withholding_taxes SET due_day_adjustment = 'none'
+             WHERE id = $1 AND company_id = $2",
+        )
+        .bind(s.senar)
+        .bind(s.company),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
             "INSERT INTO finance.producer_withholdings (company_id, producer_id, tax_id, withheld)
              VALUES ($1, $2, $3, false)",
         )
@@ -1742,7 +1752,8 @@ const SETTINGS_HEADER: &str = "Id da companhia;Acréscimo na compra para retirad
                                Prazo do comprador (dias úteis);Prazo do produtor (dias úteis)";
 const SHAREHOLDERS_HEADER: &str = "Id do sócio";
 const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;Ativo;\
-                                        Id do favorecido;Dia de vencimento;Criado em;Removido em";
+                                        Id do favorecido;Dia de vencimento;Ajuste do vencimento;\
+                                        Criado em;Removido em";
 const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido";
 const PURCHASE_WITHHOLDINGS_HEADER: &str =
     "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
@@ -2134,11 +2145,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![format!("{};10,00;2,50;2;3", s.company)],
         vec![
             format!(
-                "{};Funrural;1,63;Sim;Sim;{};20;01/03/2026 09:00;",
+                "{};Funrural;1,63;Sim;Sim;{};20;Antecipa para o dia útil anterior;\
+                 01/03/2026 09:00;",
                 s.funrural, s.government
             ),
             format!(
-                "{};Senar;0,2;Não;Não;{};31;01/03/2026 09:05;02/03/2026 09:00",
+                "{};Senar;0,2;Não;Não;{};31;Mantém o dia;01/03/2026 09:05;02/03/2026 09:00",
                 s.senar, s.government
             ),
         ],
