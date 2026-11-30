@@ -517,16 +517,37 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
           }
         />
       </Form>
-      <ConfirmDialog
+      <DiscardSelectionDialog
         open={discarding}
         onOpenChange={setDiscarding}
-        title={SUGGESTION_TEXTS.discardTitle}
-        description={chosen.size === 1 ? "Você marcou 1 ticket. Ele não será vinculado." : `Você marcou ${formatCount(chosen.size)} tickets. Eles não serão vinculados.`}
-        confirmLabel={SUGGESTION_TEXTS.discard}
-        cancelLabel={SUGGESTION_TEXTS.keepChoosing}
+        count={chosen.size}
         onConfirm={() => router.push(serviceContractPath(contract.id))}
       />
     </div>
+  );
+}
+
+function DiscardSelectionDialog({
+  open,
+  onOpenChange,
+  count,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  count: number;
+  onConfirm: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={SUGGESTION_TEXTS.discardTitle}
+      description={count === 1 ? "Você marcou 1 ticket. Ele não será vinculado." : `Você marcou ${formatCount(count)} tickets. Eles não serão vinculados.`}
+      confirmLabel={SUGGESTION_TEXTS.discard}
+      cancelLabel={SUGGESTION_TEXTS.keepChoosing}
+      onConfirm={onConfirm}
+    />
   );
 }
 
