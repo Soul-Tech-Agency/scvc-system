@@ -90,7 +90,7 @@ The header says, in one sentence tied to the contract: "Entradas de {produto} de
 | **Vincular {n} tickets** (primary; pending "Vinculando…"; disabled with none selected) | links the selection, all or none | `POST /service-contracts/{id}/tickets` with `{ ticket_ids }` (`finance_service_ticket_link_register`; 201 with `data[]`) |
 | Cancelar | back to the contract; asks "Descartar a seleção?" ("Você marcou {n} tickets. Eles não serão vinculados.", for 1 "Você marcou 1 ticket. Ele não será vinculado.", "Descartar" / "Continuar escolhendo") when something is selected | none |
 
-**On 201:** the toast "{n} tickets vinculados." (singular: "1 ticket vinculado.") and the page goes to `/comercial/contratos/servico/{id}#tickets`. Focus goes to the "Tickets vinculados" heading.
+**On 201:** the toast "{n} tickets vinculados." (singular: "1 ticket vinculado."), with the second line "Taxas de retirada a cobrar: {n} cancelada(s), {m} reduzida(s). O saldo voltou." when the answer reports pending charges canceled or reduced (Q-W15) (#84 AC-20k, `service-contract-waiver.md` section 3) and the page goes to `/comercial/contratos/servico/{id}#tickets`. Focus goes to the "Tickets vinculados" heading.
 
 **The refusals** (`service-contract-messages.md` has every text). The link is **all or none**: the API answers the first refused ticket's code with `error.ticket_id`, so on any 422 about a ticket **nothing was linked**, and the page says so.
 

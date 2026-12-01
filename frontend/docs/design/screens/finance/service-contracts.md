@@ -77,7 +77,6 @@ Phone (360 px): "Situação" is the one inline filter; the others are in the "Fi
 | [Serviço] 001/2026          [..]|
 | Porto Cereais                   |
 | [Aberto] [Sem via assinada]     |
-| [Isenta até 31/12/2026]         |
 | Soja · Soja 2025/26             |
 | 01/11/2026 a 31/12/2026         |
 | Limpeza R$ 1,50 / sc            |
@@ -125,7 +124,7 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 | Valor cobrado | `Money`: the sum of the confirmed statements | right | `figures.billed_amount` |
 | Recebido | `Money`: what was settled on their contas | right | `figures.received` |
 | A receber | `Money`: valor cobrado minus recebido | right | `figures.open` |
-| Situação | **Aberto** or **Encerrado** (6.9), and under it **Assinado** or **Sem via assinada** (`contract-signed-copies.md`; the same badges, the same `title`s). While the waiver is on (`waives_withdrawal_fee`), a third line: the `outline` neutral `Badge` "Isenta até 31/12/2026" (`ReceiptText` icon, date `tabular-nums`), **always visible, also on a closed contract** (#84 Q-9; the waiver outlives the contract). It stays when the date has passed (the contract's page says "A isenção terminou em …"). Not shown when "Não isenta". `title`: "A taxa de secagem e limpeza não é cobrada nas retiradas até esta data." | left | `status`, `signed`, `waives_withdrawal_fee`, `waives_withdrawal_fee_until` |
+| Situação | **Aberto** or **Encerrado** (6.9), and under it **Assinado** or **Sem via assinada** (`contract-signed-copies.md`; the same badges, the same `title`s). No waiver badge (W1, #84: the waiver is automatic and its balance lives on the contract's page) | left | `status`, `signed` |
 | (Ações) | `MoreHorizontal` menu | right | none |
 
 \* the list item carries the names the way `contracts.md` does (flat names: `partner_name`, `product_name`, `harvest_name`); the ADR fragment's `ServiceContract` lists the ids only, so the names are an addition the backend confirms (see `service-contract-messages.md`, "What the screens need from the API").

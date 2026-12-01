@@ -85,7 +85,7 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Corretor · Contrato | the broker's name as a link to `/parceiros/{broker_id}` (with `partner:read`; "Parceiro removido" when `broker_name` is `null`); below it the kind badge, the contract's partner, and "{produto} · {safra}", as a link to `/comercial/contratos/{contract_id}` (with `contract:read`) | left | `broker_id`, `broker_name`, `contract_id`, `contract_number`, `contract_kind`, `contract_partner_name`, `product_name`, `harvest_name` |
-| Entrega | "Compra" (a link to `/comercial/compras/{origin_id}`), "Venda" (`/comercial/vendas/{origin_id}`), or "Valor fixo do contrato" (plain text); below it `earned_on` | left | `origin`, `origin_id`, `earned_on` |
+| Entrega | "Compra" (a link to `/comercial/compras/{origin_id}`), "Venda" (`/comercial/vendas/{origin_id}`), "Venda" for `sale_allocation` too (#121: the commission of one contract's part of a ticket; link `/comercial/vendas/{origin_sale_id}`, requested from the API, plain text until it exists; below the word, the allocation's quantity "981,67 sc deste contrato" when the ticket is split), or "Valor fixo do contrato" (plain text); below it `earned_on` | left | `origin`, `origin_id`, `earned_on` |
 | Comissão | the rate it was valued with: "R$ 0,10 / sc" (`per_sack`), "0,50%" (`percentage`), or "Valor fixo" | right, `tabular-nums` | `rate` (`kind`, `value`) |
 | Valor | `Money`; "—" while the commission waits for the price | right, `tabular-nums` | `value` |
 | Situação / pagamento | the badge of 6.9 and, under it, the payment line | left | `status`, `due_on`, `title_status` |
@@ -120,7 +120,7 @@ After the dialog the list and the totals are fetched again.
 
 ## What the response carries
 
-As the module documents it (`brokerage.md`, Routes; Q118, answered by the docs): `id`, `brokerage_id`, `contract_id`, `contract_number` (`null` for a contract without one), `contract_kind`, `contract_partner_name` (the contract's producer or buyer), `product_name` and `harvest_name` (the contract's), `broker_id`, `broker_name`, `origin` (`purchase`, `sale`, or `fixed`) and `origin_id` (`null` for `fixed`), `earned_on`, `rate` (`{ kind, value }`), `value`, `status`, and, from its brokerage, `due_on`, `title_id`, and `title_status` (all three `null` while the brokerage has no date, which is "a pagar, sem data"). `meta.totals` has `earned`, `without_due_date`, `open`, and `settled`. The payment line, "Ver a conta a pagar", and "Definir a data de pagamento" read `due_on`, `title_id`, and `title_status`.
+As the module documents it (`brokerage.md`, Routes; Q118, answered by the docs): `id`, `brokerage_id`, `contract_id`, `contract_number` (`null` for a contract without one), `contract_kind`, `contract_partner_name` (the contract's producer or buyer), `product_name` and `harvest_name` (the contract's), `broker_id`, `broker_name`, `origin` (`purchase`, `sale`, `sale_allocation` (#121, ADR 0037 D8), or `fixed`) and `origin_id` (`null` for `fixed`), `earned_on`, `rate` (`{ kind, value }`), `value`, `status`, and, from its brokerage, `due_on`, `title_id`, and `title_status` (all three `null` while the brokerage has no date, which is "a pagar, sem data"). `meta.totals` has `earned`, `without_due_date`, `open`, and `settled`. The payment line, "Ver a conta a pagar", and "Definir a data de pagamento" read `due_on`, `title_id`, and `title_status`.
 
 ## States and texts
 

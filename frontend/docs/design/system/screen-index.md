@@ -82,6 +82,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
 | Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
 | Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
+| Dividir a venda entre contratos (the split editor; and "Dividir ticket", a dialog opened from a sale contract; #121) | `/comercial/vendas/{id}/dividir` (`?contrato=&voltar=contrato` from a contract) | `screens/finance/sale-split.md` |
 | Retiradas | `/comercial/retiradas` | `screens/finance/withdrawals.md` |
 | Uma retirada (with "Definir taxa" and "Não cobrar") | `/comercial/retiradas/{id}` | `screens/finance/withdrawal.md` |
 | Contratos de sócios (a sócio's sale of his own grain; never in "Contratos"; #75) | `/comercial/contratos-de-socios` | `screens/finance/partner-contracts.md` |
@@ -89,12 +90,13 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Um contrato de sócio (progress, loads, "Notas do sócio") | `/comercial/contratos-de-socios/{id}` | `screens/finance/partner-contract.md` |
 | Ligar uma carga a um contrato de sócio (dialog and lines on the withdrawal, the withdrawals list and the outbound ticket) | none | `screens/finance/partner-contract-link.md` |
 | Contratos de prestação de serviço (the second tab of "Contratos": cleaning and drying billed to a client; never in "Compra e venda"; #84, provisional) | `/comercial/contratos/servico` | `screens/finance/service-contracts.md` |
-| Cadastrar ou editar contrato de serviço (steps; the lines editor, the waiver of the withdrawal fee) | `/comercial/contratos/servico/novo`, `/comercial/contratos/servico/{id}/editar` | `screens/finance/service-contract-form.md` |
+| Cadastrar ou editar contrato de serviço (steps; the lines editor; the waiver is a line of text since W1) | `/comercial/contratos/servico/novo`, `/comercial/contratos/servico/{id}/editar` | `screens/finance/service-contract-form.md` |
 | Um contrato de serviço (linked tickets, statements, signed copies, close) | `/comercial/contratos/servico/{id}` | `screens/finance/service-contract.md` |
 | Sugerir tickets (choose the client's tickets to link) | `/comercial/contratos/servico/{id}/sugerir-tickets` | `screens/finance/service-contract-ticket-suggestions.md` |
 | Gerar medição (choose, preview, confirm) | `/comercial/contratos/servico/{id}/medicoes/nova` | `screens/finance/service-statement-form.md` |
 | Uma medição (and its estorno) | `/comercial/contratos/servico/{id}/medicoes/{medicao}` | `screens/finance/service-statement.md` |
 | Contratos de serviço: every error text, the provisional register, the API additions the screens need | none | `screens/finance/service-contract-messages.md` |
+| Isenção da taxa de retirada por sacas medidas (the balance block and the shortfall charges on a service contract, approve and dismiss, the unlink warning, the withdrawal's waived and charged sacas; #84 W1) | `/comercial/contratos/servico/{id}#isencao`, `#cobrancas` | `screens/finance/service-contract-waiver.md` |
 
 Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 

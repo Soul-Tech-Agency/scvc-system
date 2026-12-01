@@ -737,3 +737,12 @@ Context: ADR 0037 section 6 (QP-1..QP-6), ADR 0034 D15 (Q-W12..Q-W15), ADR 0037 
 **D. Screen texts approved with changes:** sale status "Alocada", "Parcialmente alocada", "Não alocada", "Acima do contrato"; "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."; "Sacas retiradas isentas"; "Taxas de retirada a cobrar". Everything else as designed (agent/des121 8d9dfd5d, d59166d2).
 
 **Accountant list:** (1) NF-e per split ticket; (2) direct sale vs venda à ordem in (a) cases; (3) how to formalize the Cevamix / Marco Filho settlement with the cerealista.
+
+## 2026-12-01 18:20: contracts 015 and 006, partner withdrawals (user)
+Context: ADR 0038 proposal (agent/arch015 0b52b46b), questions 13 to 18.
+- 13: yes, reclassify 015 and 006 in production when the reclassification is ready ("Reclassificar como venda do produtor"). This is the explicit approval to change those two production contracts. Do not close them in the meantime.
+- 14: Marco Filho is already registered as a shareholder in Settings (with Marco and Carlos), so 006 fits the current partner contract (ADR 0019), as 015 does. Do not widen the partner contract to "Venda do produtor" now; keep it in the backlog for a future non-partner case.
+- 15: yes, the Marco Filho / cerealista settlement is a manual title linked to the producer sale (partner contract); its exact form still waits for the accountant.
+- 16: company policy: partner (shareholder) withdrawals are fee-free. Separate delivery with its own spec. Today the system charges them and the fee is removed by hand.
+- 17: yes, the Maestro/Architect may read contracts 015, 006 and their withdrawals in production, read-only.
+- 18: not applicable, there are no harvest closings in the system.

@@ -69,7 +69,8 @@ The default view is the last 30 days, newest `sold_on` first (the API's order: `
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. No "Sem safra" option: the list takes `harvest_id` only (Q76) | `safra` (an id) | `harvest_id` |
 | Situação | "Situação: Todas" | Todas; Pendentes (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
-| (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
+| Com saldo não alocado (#121 AC-7) | in "Mais filtros" (6.26; until the list is migrated, a `Checkbox` at the end of the bar, inside the "Filtros" sheet on phones): `Checkbox` "Só com peso fora de contrato"; its chip "Com saldo não alocado" | off; on lists only sales with `unallocated_quantity` above 0, not Canceladas (the API's rule; the situation filter still applies) | `nao_alocado=1` | `unallocated=true` |
+| (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract. It matches every sale with an active allocation to the contract (#121), so a split ticket shows in each of its contracts; the chip's name comes from the contract query (`GET /contracts/{id}`), never from the rows | none | `contrato` (the id) | `contract_id` |
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 | (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
 
@@ -86,6 +87,7 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
 | Preço | as described above: the price when every item has the same one; "Vários preços" when they differ; "Por fixação" with "{x} sc sem preço" under it while part waits; "—" when nothing is priced | right, `tabular-nums` | `price_per_sack`, `items[].price_per_sack`, `unpriced_quantity` |
 | Valor | `Money` of the priced part; under it "{x} sc sem preço" when part waits (`unpriced_quantity` above 0) | right, `tabular-nums` | `value`, `unpriced_quantity` |
+| Contrato (#121) | the sale's allocation status badge (approved 2026-12-01 17:40; the badges of `sale.md`, "Contratos"): **Alocada**, **Parcialmente alocada** (with "{x} sc fora de contrato" under it), or **Não alocada**, plus **Acima do contrato** when an allocation passed its contract; under the badge the contract numbers ("008/2026"; "007/2026 e 008/2026"; more than 2: "{n} contratos" with the numbers in the cell's `title` and hidden text; the partner's name for a contract without a number). "—" for a sale to a producer. From 1280 px; below that, the third line of the first column | left | `allocations[]`, `unallocated_quantity` |
 | Origem | "Ticket {ticket_scale_code}" (a link, when `ticket_id` is set), "Transferência" (`movement_kind` is `transfer`), or "Saída manual" (`movement_kind` is `exit`, no ticket) | left | `ticket_id`, `ticket_scale_code`, `movement_kind` |
 | Situação | the badge of 6.9 (Pendente, Precificada, Cancelada, Desfeita) | left | `status` |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -98,6 +100,7 @@ The menu button is named "Ações da venda de {data} para {comprador}".
 |---|---|---|
 | Ver venda | always | goes to `/comercial/vendas/{id}` |
 | Definir comprador e preço | owner or `sale:update`, and the status is Pendente | opens the dialog of `sale.md` |
+| Dividir entre contratos (#121) | owner or `sale:update`, the status is Pendente or Precificada, and not a sale to a producer | goes to `/comercial/vendas/{id}/dividir` (`sale-split.md`) |
 | Cancelar venda | owner or `sale:update`, and the status is Pendente; separated by a `Separator` | the confirmation of `sale.md` |
 | Ver conta a receber | owner or `title:read`, and the sale has one (`title_id` is not `null`); a sale of a contract a fixar has none of its own (its value is in the fixations' contas), so it opens the sale's page, where they are listed | goes to `/financeiro/contas-a-receber/{title_id}` or to the sale |
 | Ver ticket | owner or `ticket:read`, and the sale came from a ticket | goes to `/balanca/tickets/{id}` |
@@ -109,7 +112,7 @@ The menu button is named "Ações da venda de {data} para {comprador}".
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; filter; page | changes the URL, then the query | `GET /sales?page=&per_page=&buyer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=&ticket_id=&movement_id=` (`finance_sale_list`) |
+| Open the list; filter; page | changes the URL, then the query | `GET /sales?page=&per_page=&buyer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=&ticket_id=&movement_id=&unallocated=` (`finance_sale_list`) |
 | The attention strip | one count | `GET /sales?status=pending&per_page=1` |
 | Definir comprador e preço, Cancelar venda | as in `sale.md` | `PATCH /sales/{id}`, `POST /sales/{id}/cancel` |
 | Estornar venda | the stock's estorno | `POST /movements/{id}/reverse` |
@@ -125,6 +128,7 @@ After a row action the list and the count are fetched again.
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty (the default filters) | `Empty` with icon `BadgeDollarSign`, title "Nenhuma venda neste período", text "As vendas nascem sozinhas das saídas do estoque da companhia: um ticket de saída da balança, uma saída com comprador ou uma venda a um produtor. Escolha um período maior para ver mais.", buttons "Mudar o período" and (only with `movement:create`) "Registrar saída", which goes to `/estoque/movimentos/novo?tipo=exit` |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
+| Empty, "Com saldo não alocado" | the filtered one with the text "Todas as vendas do período estão inteiras em contratos ou com preço próprio." |
 | Empty, "Pendentes" | the same as the filtered one, with the text "Nenhuma venda está pendente. Todas as saídas já têm comprador e preço." (a good result, said as such) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in the strip's count | the strip is not drawn; the list works |
