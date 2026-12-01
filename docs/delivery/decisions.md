@@ -713,3 +713,10 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 ## 2026-12-01 16:55: ADR reviews of 0037 and 0034 D15 (Maestro, reversible)
 - The unique keys `(id, company_id)` on `sales` and `contracts` (for composite FKs) are added without asking the user: they include the primary key, so no row can be refused (precedent migration 20261110140000). Code Reviewer asked for approval; the Database Architect said none is needed; the Maestro followed the DBA. Canonical: ADR 0037.
 - On conflicting recommendations for Q-W12, the business-days version (Architect) is the one presented to the user.
+
+## 2026-12-01 17:15: API additions asked by the designer (Maestro, reversible)
+Context: design of #121 (agent/des121 8d9dfd5d) and #84 W1 (d59166d2). Additive response fields, folded into ADR 0037 / 0034 D15 by the slice that builds them:
+- `sale_allocation` titles and commissions also return `origin_sale_id` (link to the sale); the titles filter gets a separate option "Venda por contrato".
+- The sale response returns `allocations[].locked` and `invoice_locked`, computed by the backend (the frontend never re-derives D7.f).
+- A `sale_allocation` commission carries the allocation's quantity.
+- The shortfall charges list returns `created_by_name`, `decided_by_name`, `ticket_scale_code`; the service contract get returns the count of pending charges.
