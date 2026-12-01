@@ -87,7 +87,7 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa (`charge` is `null`) | right, `tabular-nums` | `charge.fee_per_sack` |
 | Valor | `Money`; "—" while Sem taxa; "R$ 0,00" for a fee of zero | right, `tabular-nums` | `charge.value` |
-| Situação | the badge of 6.9 (Sem taxa, Taxa definida, Não cobrada, Desfeita) | left | `status` |
+| Situação | the badge of 6.9 (Sem taxa, Taxa definida, Não cobrada, Desfeita); beside it **Isenta pelo contrato** (`outline` neutral, `FileSignature`) when all the sacas were waived, or **Isenção parcial** (same look) and "{isenta} sc isentas" under the quantity when part was (#84 W1, `service-contract-waiver.md` section 4) | left | `status`, `waived_quantity`, `charged_quantity` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions

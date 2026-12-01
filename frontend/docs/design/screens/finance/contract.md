@@ -149,7 +149,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 |---|---|---|
 | Closed | the contract is closed | `info`: "Este contrato foi encerrado em {data}. Ele não recebe mais entregas, fixações nem ligações. O que foi feito continua aqui." |
 | Fixed date passed | the payment is "A prazo" with a fixed date that is before today, and the contract is open | `info`: "A data de vencimento do contrato ({data}) já passou. As próximas contas vencem no dia de cada {compra\|venda\|fixação}." (the default of Q40) |
-| More than the contract | `delivered` or `fixed` is above `quantity` | `warning`: "As entregas passam do que o contrato prevê em {x} sc." (Q45) |
+| More than the contract | `delivered` or `fixed` is above `quantity` | `warning`: "As entregas passam do que o contrato prevê em {x} sc." (Q45). A sale contract adds the badge **Acima do contrato** in the header (#121 AC-11: an allocation confirmed above the quantity) |
 
 ## Content
 
@@ -237,9 +237,13 @@ Purchase contract a fixar, "Fixações":
 | Valor | `Money` | right | `value` |
 | Situação | the badge of 6.9 (a purchase: Sem preço, Precificada, Cancelada, Desfeita; a sale: Pendente, Precificada, Cancelada, Desfeita) | left | `status` (`pending`, `priced`, `canceled`, `reverted`) |
 
+**A sale contract's "Entregas (vendas)" read the allocations (#121, `sale-split.md`).** Each row is a sale with an active allocation to this contract, and its "Quantidade" and "Valor" are **this contract's part**, never the whole ticket: `Quantity` of the allocation in sacas with the kilos under it, and, when the ticket is split, under that the muted line "de {kg} kg do ticket {código}" (a link to the sale) so the clerk sees the truck. Ticket 832 shows on 007/2026 as "330,33 sc (19.819,8 kg) · de 78.720,0 kg do ticket 832" and on 008/2026 as "981,67 sc (58.900,2 kg)". "Preço" is this contract's price (or the fixations' for a contract a fixar), "Valor" the allocation's `value`. A row whose allocation passed the contract carries **Acima do contrato** (`warning`, `TriangleAlert`) beside the situation. The quantity and value come from the sale's `allocations[]` entry whose `contract_id` is this contract (the `GET /sales?contract_id=` answer carries the allocations).
+
+**Dividir ticket** (`outline`, `Split`; owner or `sale:update` and `sale:read`; open sale contracts only) sits where purchases have "Registrar compra": it opens the dialog of `sale-split.md` ("Dividir ticket from a contract"), which picks an existing sale of this contract's product and harvest, of one of its buyers, and opens the editor with this contract's line. It never creates a sale (AC-28).
+
 A purchase or sale with a fixed price: "Entregas", the same without "Lousa usada" and "Adicional"; a sale shows "Preço" and "Valor" as "—" while Pendente (`value` and the item's `price_per_sack` are `null`). A sale's columns come from `sold_on`, `quantity`, `price_per_sack` (or its items' prices when a fixation priced it), `value`, `status`, and `unpriced_quantity`. When fixations at **different** prices priced one sale, "Preço" shows "—" (a single figure would be wrong; the sale's own page lists each price and the list of sales says "Vários preços"), and "Valor" still shows the total of the priced part. When every priced item has the same price, that price shows. A canceled one stays in the list with its badge (it does not count in "Entregue").
 
-The button "Registrar compra" (or "Registrar fixação") above the table goes to `/comercial/compras/nova?contrato={id}`. Sales have no button: they follow the stock.
+The button "Registrar compra" (or "Registrar fixação") above the table goes to `/comercial/compras/nova?contrato={id}`. Sales are never created here: they follow the stock; the only sale button is "Dividir ticket" (above).
 
 ### Ligações
 

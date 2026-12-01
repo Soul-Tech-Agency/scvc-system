@@ -23,7 +23,7 @@ The drying module is being removed (ADR 0007, `build/remove-drying-fe`): its scr
 |---|---|---|---|---|---|
 | 1 | Contratos (**migrate after #68**) `/comercial/contratos` · `contracts-page.tsx` | search (número) + 8: Situação, Tipo¹, Via assinada, Safra, Produto, Parceiro, Corretor, Pagamento | **Situação, Via assinada, Safra** | Tipo¹, Produto, Parceiro, Corretor, Pagamento (4 on a farm) | Situação, Via assinada |
 | 2 | Compras `/comercial/compras` · `commercial-filters.tsx` | 5: Período, Produtor, Situação, Produto, Safra (+ chip Contrato) | **Período, Produtor, Situação** | Produto, Safra | none |
-| 3 | Vendas `/comercial/vendas` · same | 5: Período, Comprador, Situação, Produto, Safra (+ chips Contrato, Ticket, Movimento) | **Período, Comprador, Situação** | Produto, Safra | none |
+| 3 | Vendas `/comercial/vendas` · same | 6: Período, Comprador, Situação, Produto, Safra, Com saldo não alocado (#121) (+ chips Contrato, Ticket, Movimento) | **Período, Comprador, Situação** | Produto, Safra, Com saldo não alocado | none |
 | 4 | Retiradas `/comercial/retiradas` · same | 5: Período, Produtor, Situação, Produto, Safra (+ chips Ticket, Movimento) | **Período, Produtor, Situação** | Produto, Safra | none |
 | 5 | Comissões `/financeiro/comissoes` · `commissions-page.tsx` | 3: Período, Situação, Corretor | all 3 | none | none |
 | 6 | Fretes `/financeiro/fretes` · `freights-page.tsx` | 3: Período, Transportadora, Quem paga | all 3 | none | none |

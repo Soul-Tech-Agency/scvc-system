@@ -6,11 +6,11 @@ Rules: `docs/product/features/service-contracts.md` (AC-1 to AC-5, AC-7, AC-19, 
 
 ## Purpose
 
-Register what was agreed with a client for cleaning and drying: whose grain, which product and harvest, which services at what price, how the weight is counted, when the client pays, in which period, and whether the withdrawal fee is waived. The form is **much smaller than a purchase or sale contract's**: no kind, no price per saca of grain, no "a fixar", no quantity of grain to deliver, no broker, no classification standard, no other buyers, no barter (AC-4). The API refuses any of those fields, so the form never has them.
+Register what was agreed with a client for cleaning and drying: whose grain, which product and harvest, which services at what price, how the weight is counted, when the client pays, and in which period. There is no waiver field (W1, #84): the withdrawal fee is waived automatically up to the sacas measured on the contract (`service-contract-waiver.md`). The form is **much smaller than a purchase or sale contract's**: no kind, no price per saca of grain, no "a fixar", no quantity of grain to deliver, no broker, no classification standard, no other buyers, no barter (AC-4). The API refuses any of those fields, so the form never has them.
 
 **No price is ever filled in** (AC-3, S1). Every price and the base moisture start empty and are typed by the user, in every state of the form, on a new contract and on an edit. The only defaults are the ones that are not money: the billing weight (the net weight, S3) and the dates.
 
-Two parts are hard and have their own help on screen: **how each service is charged** (per saca, per tonne, or per moisture point) and **what it means to waive the withdrawal fee**. Each shows its own consequence in plain words, so the clerk can check it against the paper before saving.
+Two parts are hard and have their own help on screen: **how each service is charged** (per saca, per tonne, or per moisture point), and **what the contract does to the withdrawal fee** (a line of text, nothing to choose). Each shows its own consequence in plain words, so the clerk can check it against the paper before saving.
 
 ## Steps (new contract)
 
@@ -21,11 +21,11 @@ The new contract has more than 6 questions, so it is a step form (6.20): **5 ste
 | 1 | O contrato | "Número do contrato", "Cliente", "Produto", "Safra" | always | `number` (optional on the API), `partner_id`, `product_id`, `harvest_id` |
 | 2 | Serviços e preços | the lines editor (`ServiceLinesField`: counts as 4), "Peso usado na cobrança" | always | `lines[]`, `billing_basis` |
 | 3 | Período e pagamento | "Período, de", "Período, até", "Pagamento", "Prazo" with "Dias" or "Data de vencimento" | always | `delivery_from`, `delivery_until`, `payment_modality`, `payment_term_days`, `payment_due_on` |
-| 4 | Estimativa e retirada (opcional) | "Quantidade estimada (opcional)", "Isenta taxa de retirada" (with "Isenta até" under it, when checked), "Observações (opcional)" | always | `estimated_quantity`, `waives_withdrawal_fee`, `waives_withdrawal_fee_until`, `notes` |
+| 4 | Estimativa e observações (opcional) | "Quantidade estimada (opcional)", the waiver line (below, text only), "Observações (opcional)" | always | `estimated_quantity`, `notes` |
 | 5 | Conferir | the groups of 1 to 4 with "Editar", and the consequence sentence | always | none |
 
 - Step 4 is entirely optional ("Estes dados são opcionais. Continue se não tiver agora.").
-- **Errors to steps:** `number` (and the 409 `service_contract_number_in_use`), `partner_id`, `product_id`, `harvest_id` to 1; `lines[i].*` and `billing_basis` to 2; `delivery_*`, `payment_*` to 3; `estimated_quantity`, `waives_withdrawal_fee`, `waives_withdrawal_fee_until`, `notes` to 4.
+- **Errors to steps:** `number` (and the 409 `service_contract_number_in_use`), `partner_id`, `product_id`, `harvest_id` to 1; `lines[i].*` and `billing_basis` to 2; `delivery_*`, `payment_*` to 3; `estimated_quantity`, `notes` to 4.
 - **Link parameters** (`cliente`, `produto`, `safra`) answer step 1; a form opened from a link opens on step 2.- **The number's suggestion** is asked as soon as the form opens (`GET /service-contracts/next-number`), see "The number on the form".
 - **Draft:** `formId` is `contrato-de-servico`. Nothing is `sensitive` (no document, no key). The prices are kept in the draft: they are the user's typing, not personal data.
 - **"Cadastrar e adicionar outro"** is not offered: each contract is one client's paper.
@@ -34,7 +34,7 @@ The new contract has more than 6 questions, so it is a step form (6.20): **5 ste
 flowchart TD
     A["Etapa 1: número, cliente, produto, safra"] --> B["Etapa 2: serviços, preços, peso usado"]
     B --> C["Etapa 3: período e pagamento"]
-    C --> D["Etapa 4 (opcional): estimativa, retirada, observações"]
+    C --> D["Etapa 4 (opcional): estimativa, observações"]
     D --> E["Conferir"]
     E -->|"Cadastrar contrato de serviço"| F["POST /service-contracts"]
     F -->|"201"| G["toast e a página do contrato"]
@@ -103,9 +103,8 @@ Review (step 5), desktop:
 | Período e pagamento                                   [ Editar ] |
 |   Período        01/11/2026 a 31/12/2026                         |
 |   Pagamento      Cada medição é cobrada 30 dias depois dela.     |
-| Estimativa e retirada                                 [ Editar ] |
+| Estimativa e observações                              [ Editar ] |
 |   Estimativa     —                                               |
-|   Taxa de retirada  Isenta até 31/12/2026                        |
 |   Observações    —                                               |
 |                                                                  |
 | (i) Ao cadastrar, o contrato fica aberto. Você vincula os tickets|
@@ -115,15 +114,13 @@ Review (step 5), desktop:
 |          [ Voltar ] [ Cadastrar contrato de serviço ]            |
 ```
 
-The edit page keeps one page with four sections (`h2` and a `Separator`): "O contrato", "Serviços e preços", "Período e pagamento", "Estimativa e retirada". `max-w-2xl`. Title "Contrato de serviço {número} · {cliente}"; breadcrumb "Contratos de serviço / {número} / Editar" (the first crumb links to `/comercial/contratos/servico`).
+The edit page keeps one page with four sections (`h2` and a `Separator`): "O contrato", "Serviços e preços", "Período e pagamento", "Estimativa e observações". `max-w-2xl`. Title "Contrato de serviço {número} · {cliente}"; breadcrumb "Contratos de serviço / {número} / Editar" (the first crumb links to `/comercial/contratos/servico`).
 
 ## Components
 
 `PageHeader` with `Breadcrumb`, `StepForm` (6.20: new) and the page with sections (edit), `FieldGroup`, `Field`, `FieldSet`, `Input` (the number, the days), `PartnerCombobox`, `ProductCombobox` (grain), `HarvestSelect`, `ServiceLinesField` (below), `RadioGroup` (bordered options), `MoneyInput`, `DecimalInput` (7.14, the base moisture), `QuantityInput`, `DateInput`, `Checkbox`, `Textarea`, `Alert`, `FormActions`, `ConfirmDialog` (`simple`: the leave guard), `LabeledValue` (the locked parts), `Skeleton`, `Spinner`.
 
 **New local components** (`features/finance`): `ServiceLinesField` (the editor of the lines) and `ServiceContractName`. `DecimalInput` leaves `features/drying` for `components/shared`, because two features use it now (a feature never imports another; `components.md`).
-
-**Why a `Checkbox` and not a `Switch` for "Isenta taxa de retirada":** the form has a Save button, and a `Switch` is only for what applies at once (5.1).
 
 ## The lines editor (`ServiceLinesField`)
 
@@ -181,8 +178,6 @@ Each block is a `FieldSet` with a `Checkbox` as its legend ("Limpeza", "Secagem"
 | Dias | `Input`, text, `inputMode="numeric"`, integer, suffix "dias" (the mask and messages of `contract-form.md`) | when "Dias depois" | empty | "Informe os dias. Use 0 para o mesmo dia." · "Use um número inteiro, de 0 em diante." | `payment_term_days` |
 | Data de vencimento | `DateInput` | when "Numa data fixa" | empty | "Informe a data de vencimento." · "Data inválida. Use dd/mm/aaaa." | `payment_due_on` |
 | Quantidade estimada (opcional) | `QuantityInput`, `sc` by default; helper "Só para acompanhar o andamento. Não limita a cobrança." | no | empty | "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." | `estimated_quantity` (grams) |
-| Isenta taxa de retirada | `Checkbox` with the line under it (below) | no | off (S7) | none | `waives_withdrawal_fee` |
-| Isenta até | `DateInput`, only when the box is checked. It may be after "Período, até" (the waiver does not depend on the contract being open) | yes, when the box is checked | new: the "Período, até" date, kept in step with it until the person types here; edit: the contract's date, and it does not follow the period | "Informe até quando a taxa é isenta." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser antes do início do período." · "A isenção pode valer até 1 ano depois do fim do período." (provisional; the limit is "Período, até" + 1 year, #84 Q-9; the 422 `invalid` of the API shows under the field too) | `waives_withdrawal_fee_until` |
 | Observações (opcional) | `Textarea`, 3 rows | no | empty | none | `notes` |
 
 **The payment sentence** (an `Alert` info, `role="status"`, last element of step 3 and of the edit section; `contract-form.md`, "How the payment is told", with these words; it waits until the days or the date are valid):
@@ -202,10 +197,7 @@ Short form for the lists and the contract's page: "A prazo · {N} dias", "A praz
 - **A typed number already in use** is the 409 `service_contract_number_in_use` under the field, focus on it; nothing is renumbered by itself. Any text up to 30 characters is accepted: `NNN/AAAA` is the suggestion, not a rule.
 - **On edit** the field starts with the contract's number, is required, and says "Não pode ficar em branco depois de definido." A service contract always has a number, so there is no "sem número" case.
 
-**Isenta taxa de retirada.** The line under the checkbox, in `text-muted-foreground`, tied by `aria-describedby`: "O cliente não paga a taxa de secagem e limpeza nas retiradas de {produto} com data entre {início do período} e {Isenta até}, mesmo depois de o contrato ser encerrado. Vale só para as retiradas registradas daqui em diante: as que já existem não mudam." (AC-19, AC-20; `{produto}` is the chosen product, "do produto" while none is chosen; the two dates are the typed ones, and while "Isenta até" is empty the text says "até a data que você informar".)
-- The date field "Isenta até" sits under the box, only while it is checked. Checking the box fills it with the "Período, até" date (and keeps it in step until the person types in it); unchecking clears it, and the request then sends `waives_withdrawal_fee: false` with `waives_withdrawal_fee_until: null`.
-- The date may be after the end of the period, **up to 1 year after it** (`delivery_until` + 1 year; the waiver ends on its own date, open contract or not). Under the field, the helper (it also works as the field's help text) "A isenção pode valer até 1 ano depois do fim do período. Ela não depende de o contrato estar aberto." (provisional). The field's `max` is that date, recomputed when "Período, até" changes; if the period's end moves and the typed date is now past the limit, the error shows at once under the field. The "Isenta até" follows-the-period default (new contract) is always within the limit.
-- The review shows "Isenta até {data}" or "Não isenta".
+**The withdrawal fee (W1, text only).** In step 4, under the estimate, an `Alert` `info` without a field: "Taxa de retirada: as retiradas de {produto} deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período ({até + 30 dias}). O que passar paga a taxa." (`{produto}` is the chosen product, "do produto" while none; the date is computed from "Período, até", or "30 dias depois do fim do período" while it is empty). The review repeats the sentence. The contract's page shows the balance (`service-contract-waiver.md`).
 
 ## Editing
 
@@ -216,11 +208,10 @@ The API lets some things change only while nothing happened to the contract. The
 | Número | always (also when closed, in the dialog of `service-contract.md`); never empty | helper "Não pode ficar em branco depois de definido." |
 | Cliente, Produto | the contract has no linked ticket (`service_contract_in_use` otherwise) | "Há tickets vinculados. Desvincule os tickets para trocar." |
 | Serviços e preços, Peso usado, Safra, Período (início), Pagamento | no confirmed statement (`figures.billed_grams` is 0; `service_contract_billed` otherwise) | "Já há medição confirmada. Estorne as medições para mudar." |
-| Período (fim), Quantidade estimada, Isenta taxa de retirada (and "Isenta até"), Observações | always, while the contract is open | none |
-| Isenta taxa de retirada and "Isenta até" | also on a closed contract, in the dialog of `service-contract.md` ("Mudar a isenção"), never on this page | none |
+| Período (fim), Quantidade estimada, Observações | always, while the contract is open | none |
 
 - **Locked prices** are shown as text ("Limpeza · R$ 1,50 por saca"), not as disabled inputs.
-- **A closed contract:** the edit page is read-only, the values as `LabeledValue`s, with an `Alert` `info` "Este contrato foi encerrado em {data}. Ele não pode mais ser alterado." A closed contract keeps three things open to change, all in dialogs of the contract's page and not on this page: its number, the waiver ("Isenta taxa de retirada" and "Isenta até"), and its signed copies. Any other field changed is refused by the API (422 `service_contract_closed` with that field), and this page never offers it. With `service_contract:update`, the alert carries "Reabrir contrato" (`service-contract.md`).
+- **A closed contract:** the edit page is read-only, the values as `LabeledValue`s, with an `Alert` `info` "Este contrato foi encerrado em {data}. Ele não pode mais ser alterado." A closed contract keeps two things open to change, both on the contract's page and not on this page: its number and its signed copies. Any other field changed is refused by the API (422 `service_contract_closed` with that field), and this page never offers it. With `service_contract:update`, the alert carries "Reabrir contrato" (`service-contract.md`).
 - **What is sent:** only the changed fields, with the contract's `version`. When `lines` changed, the whole set goes (it replaces the old one). A phone's "Cancelar" asks first when something was typed (6.3).
 - **A stale form (409 `conflict`).** Any link, unlink, confirm, reverse, update, or close of this contract changes its `version`, so a person who opened the form before someone linked tickets gets a 409 when saving. The `Alert` (destructive, at the top) says "Este contrato de serviço foi alterado por outra pessoa. Atualize para ver o que mudou e tente de novo." with "Atualizar" (reads the contract again; **what was typed is lost**, and the alert says so: "Ao atualizar, o que você digitou se perde."). The lock texts above are recomputed from the new data. See `service-contract-messages.md`.
 
@@ -228,7 +219,7 @@ The API lets some things change only while nothing happened to the contract. The
 
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar contrato de serviço (pending "Cadastrando…") | 201: toast "Contrato de serviço {número} cadastrado." and goes to the contract's page | `POST /service-contracts` (`finance_service_contract_register`): the body has exactly the fields of the table (`number` only when typed; `waives_withdrawal_fee_until` only with the waiver on), `payment_term_days` or `payment_due_on` as the modality says, `lines[]` with `base_moisture` only for the per-point line; **never a trading field and never a read-only one** (AC-4) |
+| Cadastrar contrato de serviço (pending "Cadastrando…") | 201: toast "Contrato de serviço {número} cadastrado." and goes to the contract's page | `POST /service-contracts` (`finance_service_contract_register`): the body has exactly the fields of the table (`number` only when typed; never `waives_withdrawal_fee` or `waives_withdrawal_fee_until`: the API answers 400 since W1), `payment_term_days` or `payment_due_on` as the modality says, `lines[]` with `base_moisture` only for the per-point line; **never a trading field and never a read-only one** (AC-4) |
 | Salvar alterações (pending "Salvando…") | 200: toast "Alterações salvas." and goes to the contract's page | `PATCH /service-contracts/{id}` (`finance_service_contract_update`) with `{ version, …changed fields }` |
 | Continuar, Voltar, Conferir, Editar (new) | as 6.20 | none |
 | Cancelar | back to the list (new) or to the contract (edit); the leave guard of 6.3 asks first | none |
@@ -264,13 +255,13 @@ The first service contract a company ever registers also makes two ordinary cate
 - Each service block is a `fieldset` whose legend is its checkbox ("Limpeza"); "Como cobrar" is a `fieldset` with real radios and the explanation of each option tied by `aria-describedby`. A block that appears or goes away is announced politely.
 - The price's accessible name includes its addon ("Preço da limpeza, por saca"); the base moisture's includes the unit ("Umidade base da secagem, em porcentagem").
 - The example line is plain text in a polite region, updated at most once per second, never announced at every key.
-- The payment sentence is `role="status"`. "Isenta taxa de retirada" has its consequence tied by `aria-describedby`; the "Isenta até" field appears and goes away politely ("Campo da data da isenção mostrado").
+- The payment sentence is `role="status"`. The waiver line is a static `Alert` (no live region): it changes only with the product and the period's end.
 - Locked parts are text, not disabled inputs; each states why. Focus: the first field on new, the title on edit; after an error, the first invalid field.
 
 ## Acceptance criteria covered
 
-AC-1 (the client, product, harvest, period, estimate, modality, basis, waiver, notes, lines), AC-2 (the lines: types, the three prices, one per type, no moisture table), AC-3 (nothing prefilled: prices, base moisture, even the pricing model start empty), AC-4 (no trading field exists on the form), AC-5 (what is editable while there is no statement, the client and product locked by links, the stale version), AC-7 and AC-7a (the number: suggestion, typed, uniqueness), AC-19 and AC-20 (the waiver's consequence and its end date "Isenta até"), AC-5a (the closed contract's page points to "Reabrir contrato"), AC-27 (the form's list of parts).
+AC-1 (the client, product, harvest, period, estimate, modality, basis, notes, lines), AC-2 (the lines: types, the three prices, one per type, no moisture table), AC-3 (nothing prefilled: prices, base moisture, even the pricing model start empty), AC-4 (no trading field exists on the form), AC-5 (what is editable while there is no statement, the client and product locked by links, the stale version), AC-7 and AC-7a (the number: suggestion, typed, uniqueness), AC-19 (no waiver field; the automatic waiver told in one line), AC-5a (the closed contract's page points to "Reabrir contrato"), AC-27 (the form's list of parts).
 
 ## Open points
 
-- The request and response shapes of `next-number` and of `waives_withdrawal_fee_until` come from `backend/crates/finance/docs/service-contracts.md`; the OpenAPI file of ADR 0034 did not have them yet when this was written (`service-contract-messages.md`, section 4).
+- The request and response shapes of `next-number` come from `backend/crates/finance/docs/service-contracts.md`; the OpenAPI file of ADR 0034 did not have them yet when this was written (`service-contract-messages.md`, section 4).
