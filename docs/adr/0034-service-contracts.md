@@ -10,7 +10,7 @@
 - **Delta 7 (2026-11-25, re-checks of Delta 6):** Code Review (changes requested, medium): M1 (in ADR 0033), M2 (D13.8 validated on the merged contract), M3 (`assistant_scope.rs` owned by #85's S1-U), L1 (D13.6), L4 (D14 tests), L5 (S1-C's base). QA [Security] (approved with changes, low): L4 (new question #84 Q-9), I1 (assistant previews). DBA (approved): DB-1 (as M2), DB-2 (`service_contracts_open_client_idx`), DB-3 (suggested-number retries), DB-4 (`NOT NULL`, named `CHECK`s). Each is marked where it lands. Documentation catching up: S1-F already started with these findings in its brief.
 - **Delta 8 (later 2026-11-25, the user's answers to Q-3.1 and Q-9):** Q-3.1: the receiving capacity's answer and panel list the service clients left out (D14, new field `service_clients`, S1-C now also owns `openapi.json` after S1-A); Q-9 (c): "Isenta até" at most `delivery_until` + 1 year, and always visible (D13.8, D10). **Re-check:** Code Review on D14 and D13.8; QA [Security] on D14's new field; the DBA on the new `CHECK`.
 - **Delta 9 (2026-11-25, QA [Security] re-check of Delta 8, approved with low notes):** L4 the waiver `CHECK` names as built on `agent/s84f` (D10, D13.8); I1 D14's partner-name call and isolation test.
-- **Delta 11 (2026-12-01, D15):** the user replaced the per-contract waiver switch (S7, #84 Q-6, Q-9): a withdrawal of the client is waived automatically up to the final weight of the inbound tickets linked to the client's contracts, until `delivery_until` + 30 days inclusive, FIFO with spill-over across contracts (withdrawal allocations, the pattern of ADR 0036); one withdrawal pays the fee on the charged quantity; an unlink or a downward weight correction that leaves the balance negative creates a pending waiver charge that finance approves (fee and due date editable) or dismisses with a reason, and a relink or an upward correction cancels it; the two waiver columns are dropped in a second release (approved). Decisions of 10:31, 10:38 and 11:43. **Open:** D15.12. D15 replaces D6, D13.8 and the waiver parts of D1, D7, D9 and D10. **Re-check:** Code Review on D15; QA [Security] on D15.3, D15.5, D15.7; the DBA on D15.4, D15.6, D15.9; alarch on D15.4.
+- **Delta 11 (2026-12-01, D15):** the user replaced the per-contract waiver switch (S7, #84 Q-6, Q-9): a withdrawal of the client is waived automatically up to the final weight of the inbound tickets linked to the client's contracts, until `delivery_until` + 30 days inclusive, FIFO with spill-over across contracts (withdrawal allocations, the pattern of ADR 0037); one withdrawal pays the fee on the charged quantity; an unlink or a downward weight correction that leaves the balance negative creates a pending waiver charge that finance approves (fee and due date editable) or dismisses with a reason, and a relink or an upward correction cancels it; the two waiver columns are dropped in a second release (approved). Decisions of 10:31, 10:38 and 11:43. **Open:** D15.12. D15 replaces D6, D13.8 and the waiver parts of D1, D7, D9 and D10. **Re-check:** Code Review on D15; QA [Security] on D15.3, D15.5, D15.7; the DBA on D15.4, D15.6, D15.9; alarch on D15.4.
 - **Delta 10 (2026-11-26, the user's answer on a negative moisture):** a **negative** measured moisture is treated like one above 100: `ticket_moisture_ambiguous`, not billable on the drying line, flagged for correction at the scale (D3). Exactly 0 and exactly 100 are accepted. Rejected: accepting it with the points floored to 0. **For `backend-dev`:** on `agent/s84f` the check is in `backend/crates/finance/src/…/tickets.rs` (around line 95), which today refuses two moisture discounts and a value above 100 on a `per_sack_per_moisture_point` line; it adds `< 0` to the same refusal, with tests for -0.001, 0, 100 and 100.001. **Re-check:** Code Review on D3.
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
@@ -582,7 +582,7 @@ The user changed Q-3 from the recommendation: grain under a service contract (Po
 
 **Replaces** D6, D13.8, the waiver parts of D1 (`PATCH` on a closed contract), D7 (audit of the switch), D9 (the "Isenta até" preview) and D10 (the waiver columns, `CHECK`s and index), and #84 S7, Q-6 and Q-9. **Sources** (`docs/delivery/decisions.md`, 2026-12-01): 10:31 "automatic withdrawal-fee waiver limited to the measured quantity"; 10:38 "Q-W1 to Q-W4"; 11:43 "Q-W5 to Q-W10 and pending-charge rules". Track **Full**. Storage withdrawals of other producers don't change.
 
-**Decided:** every rule below. **Open:** D15.12 (the Settings term field; the alignment with ADR 0036). **Re-check:** Code Review on all of D15; QA [Security] on D15.3, D15.5 and D15.7; the Database Architect on D15.4, D15.6 and D15.9; the Software Architect of ADR 0036 (alarch) on D15.4's alignment.
+**Decided:** every rule below. **Open:** D15.12 (the Settings term field; the alignment with ADR 0037). **Re-check:** Code Review on all of D15; QA [Security] on D15.3, D15.5 and D15.7; the Database Architect on D15.4, D15.6 and D15.9; the Software Architect of ADR 0037 (alarch) on D15.4's alignment.
 
 ### D15.1 The rule
 
@@ -659,9 +659,9 @@ The user changed Q-3 from the recommendation: grain under a service contract (Po
 
 **Purge and export:** in `PURGE_ORDER` after withdrawals and before `service_ticket_links` and `service_contracts`; `CompanyFinanceCounts` includes it. Export `cobrancas_de_isencao.csv` (every column; keyset by `id`).
 
-### D15.4 The withdrawal's allocations (aligned with ADR 0036)
+### D15.4 The withdrawal's allocations (aligned with ADR 0037)
 
-The user asked for **one shared pattern** with the sale split across contracts (ADR 0036, `finance.sale_allocations`, draft on `agent/alarch`, 4be6e89f, Proposed). This table copies its shape, lifecycle and naming. It can't be the same physical table: the parents differ (`sales` / `withdrawals`) and so do the contracts (`contracts` / `service_contracts`), and a shared table would lose both foreign keys.
+The user asked for **one shared pattern** with the sale split across contracts (ADR 0037, `finance.sale_allocations`, `docs/adr/0037-sale-allocations.md` on `agent/alarch`, Proposed; first drafted as 0036). This table copies its shape, lifecycle and naming. It can't be the same physical table: the parents differ (`sales` / `withdrawals`) and so do the contracts (`contracts` / `service_contracts`), and a shared table would lose both foreign keys.
 
 ```sql
 CREATE TABLE finance.withdrawal_allocations (
@@ -686,14 +686,14 @@ CREATE INDEX withdrawal_allocations_contract_idx
 CREATE INDEX withdrawal_allocations_company_idx ON finance.withdrawal_allocations (company_id);
 ```
 
-- **Same as ADR 0036 D1/D2:** a child of the parent aggregate, saved under `withdrawals.version`; grams; never deleted, only ended (`ended_at`, `ended_by`, `end_reason`); active = `ended_at IS NULL`; one active allocation per (parent, contract); `company_id` copied from the parent and filtered in every query; `Σ active quantity ≤ parent.quantity` checked by the domain; the remainder is answered, not stored (`unallocated_quantity` there, `charged_quantity` here).
+- **Same as ADR 0037 D1/D2:** a child of the parent aggregate, saved under `withdrawals.version`; grams; never deleted, only ended (`ended_at`, `ended_by`, `end_reason`); active = `ended_at IS NULL`; one active allocation per (parent, contract); `company_id` copied from the parent and filtered in every query; `Σ active quantity ≤ parent.quantity` checked by the domain; the remainder is answered, not stored (`unallocated_quantity` there, `charged_quantity` here).
 - **Different, on purpose:**
-  - the contract foreign key is composite with `company_id` (`service_contracts` has `UNIQUE (id, company_id)`; `contracts` doesn't, which is why ADR 0036 uses a simple one);
+  - the contract foreign key is composite with `company_id` (`service_contracts` has `UNIQUE (id, company_id)`; `contracts` doesn't, which is why ADR 0037 uses a simple one);
   - `end_reason` has one value: a withdrawal's allocations are fixed at creation (Q-W3), so there is no `replaced` or `corrected`, and no `correction_note`;
   - no items, titles or commissions hang on an allocation: the withdrawal keeps its one charge and title, valued on the charged quantity.
 - **Ending:** a withdrawal `cancel` or a `Reversal` (`movement/apply.rs`) ends its active allocations (`withdrawal_undone`, `ended_by` = the actor, `NULL` for the system) in the same transaction (11:43 item 1).
-- **The sum guard in the database:** if ADR 0036 keeps its deferred constraint trigger (`Σ active ≤ sales.quantity`), this table gets the same one on `withdrawals.quantity`, from the same function pattern; if the Database Architect drops it there, it is dropped here too (D15.12).
-- **`finance.withdrawals.waived_by_service_contract_id`** (exists, D10 migration 2): kept, written once at creation as the **first** allocation's contract (the oldest in FIFO), `NULL` when nothing was waived. It is what the user named, and the screens' "Isenta pelo contrato…" shows it. Unlike ADR 0036's `sales.contract_id` mirror, it isn't dropped later: it never changes, because allocations never change. Invariant (domain, a test, D15.9's check): set ⇔ the withdrawal has allocations, and it equals the allocation of the oldest contract.
+- **The sum guard in the database:** if ADR 0037 keeps its deferred constraint trigger (`Σ active ≤ sales.quantity`), this table gets the same one on `withdrawals.quantity`, from the same function pattern; if the Database Architect drops it there, it is dropped here too (D15.12).
+- **`finance.withdrawals.waived_by_service_contract_id`** (exists, D10 migration 2): kept, written once at creation as the **first** allocation's contract (the oldest in FIFO), `NULL` when nothing was waived. It is what the user named, and the screens' "Isenta pelo contrato…" shows it. Unlike ADR 0037's `sales.contract_id` mirror, it isn't dropped later: it never changes, because allocations never change. Invariant (domain, a test, D15.9's check): set ⇔ the withdrawal has allocations, and it equals the allocation of the oldest contract.
 - **The withdrawal's waived quantity** = the sum of its allocations (ended ones included, so a canceled withdrawal still shows what it had waived); **charged quantity** = `quantity − waived`. Loaded with the withdrawal, not stored on `withdrawals`.
 - **The value:**
   - fully waived: `Priced`, fee 0, value 0, no title, even without a Settings fee;
@@ -727,7 +727,7 @@ CREATE INDEX withdrawal_allocations_company_idx ON finance.withdrawal_allocation
   1. `SELECT id FROM finance.service_contracts WHERE company_id = $co AND partner_id = $p AND product_id = $pr AND deleted_at IS NULL ORDER BY created_at, id FOR UPDATE` (fixed order, no deadlock);
   2. recompute the balances inside the transaction and re-check the write: a withdrawal whose allocation exceeds a balance fails with a retryable error and rolls back, and the dispatcher retries the event (the inbox keeps it idempotent); a link, unlink or correction computes its charges (D15.3) from the recomputed values;
   3. write.
-- Step 1 runs in the withdrawal's commit, the correction handler and the charge approval. Link and unlink already `UPDATE` the contract row (D5's CAS), which takes the same row lock, but they also run step 1 so that a client's other contracts are locked in the same order. A withdrawal or a correction doesn't bump `version`, so a contract form or a statement preview isn't made stale by them. (ADR 0036 bumps the touched contracts' `version` instead: its writes are a user's, and a contract `update` must see the new `delivered`. Here the writer is the system, and bumping would make the office's open forms fail on every withdrawal.)
+- Step 1 runs in the withdrawal's commit, the correction handler and the charge approval. Link and unlink already `UPDATE` the contract row (D5's CAS), which takes the same row lock, but they also run step 1 so that a client's other contracts are locked in the same order. A withdrawal or a correction doesn't bump `version`, so a contract form or a statement preview isn't made stale by them. (ADR 0037 bumps the touched contracts' `version` instead: its writes are a user's, and a contract `update` must see the new `delivered`. Here the writer is the system, and bumping would make the office's open forms fail on every withdrawal.)
 - **Tests (Postgres):** two concurrent withdrawals over a balance that covers one; an unlink and a withdrawal at once; a correction and a withdrawal at once; no deadlock with two contracts.
 
 ### D15.7 Assistant, export, audit
@@ -736,7 +736,7 @@ CREATE INDEX withdrawal_allocations_company_idx ON finance.withdrawal_allocation
 - **Export.**
   - `contratos_de_servico.csv`: `Isenta de taxa de retirada` and `Isenta até` stay in release A and are removed in release B with the columns (D15.9).
   - `retiradas.csv`: `Isenta pelo contrato de serviço` stays; `Quantidade isenta` and `Quantidade cobrada` (grams) are appended after it.
-  - New `alocacoes_das_retiradas.csv` (every column of `withdrawal_allocations`; keyset by `id`), named like ADR 0036's sale allocations file if it adds one.
+  - New `alocacoes_das_retiradas.csv` (every column of `withdrawal_allocations`; keyset by `id`), named like ADR 0037's sale allocations file if it adds one.
   - `tickets_dos_contratos_de_servico.csv` gains `Peso medido` at the end.
   - New `cobrancas_de_isencao.csv` (D15.3).
   - `backend/crates/data_export/docs/contents-and-format.md` by the integration task.
@@ -774,7 +774,7 @@ The user approved dropping `finance.service_contracts.waives_withdrawal_fee` and
    - `CREATE INDEX service_contracts_client_product_idx ON finance.service_contracts (company_id, partner_id, product_id, created_at, id) WHERE deleted_at IS NULL` (tiny table).
    - **Old columns untouched.** Release A's code neither reads nor writes them; inserts leave their defaults (`false`, `NULL`), which every waiver `CHECK` accepts.
    - **Down:** `LOCK … ACCESS EXCLUSIVE`; raises while any charge exists or any withdrawal has allocations other than one of its whole quantity (the old model can't hold them); drops what the up added.
-2. **`add_service_waiver_charge_title_origin`**: widens `titles_origin_check` with `'service_waiver_charge'` by content, like D10 migration 3 (accept only the current 13-value set; rename, add `NOT VALID`, drop the old one). If ADR 0036's `'sale_allocation'` lands first, the accepted set is 14 values: whichever migration runs second takes the other's value into its expected set (D15.12).
+2. **`add_service_waiver_charge_title_origin`**: widens `titles_origin_check` with `'service_waiver_charge'` by content, like D10 migration 3 (accept only the current 13-value set; rename, add `NOT VALID`, drop the old one). If ADR 0037's `'sale_allocation'` lands first, the accepted set is 14 values: whichever migration runs second takes the other's value into its expected set (D15.12).
 3. **`validate_service_waiver_constraints`**: `VALIDATE` `service_ticket_links_measured_grams_check` and `titles_origin_check`; then `ALTER COLUMN measured_grams SET NOT NULL`. Down: `DROP NOT NULL`.
 
 **Release B (contract), its own task, after release A is in production and no previous version runs:**
@@ -804,13 +804,13 @@ Order: D15.12's answers → S0-W, UX-W, the DBA's re-check → S3-W and S3-F1 �
 - **Retries under contention:** a withdrawal losing the race is retried; many exits of one client in seconds could exhaust the retries (the existing failed-event alert covers it).
 - **Charges nobody decides:** no deadline; the list and the contract banner are the only reminders.
 - **Cross-schema backfill** of the links reads `weighing.tickets` from a `finance` migration (one-off; DBA to accept, else a one-off use case).
-- **ADR 0036 is still Proposed:** if its allocation shape changes in review, D15.4 follows it (D15.12).
+- **ADR 0037 is still Proposed:** if its allocation shape changes in review, D15.4 follows it (D15.12).
 - **Two releases:** the old columns live one release longer, unread.
 
 ### D15.12 Still open
 
 - **The Settings default term (for the user).** Settings has no default term for a receivable: `buyer_payment_business_days` and `producer_payment_business_days` exist, but they are documented as "only for the receiving capacity's terms" (`board-price-and-settings.md`). Needed: a new field. **Recommendation:** `waiver_charge_business_days` (0..365 business days, nullable, set on the Settings screen like the other two; the due date is the approval date plus those business days, by `add_business_days`; unset proposes the approval date itself). Alternative: reuse `buyer_payment_business_days`, which changes that field's meaning beyond the receiving capacity.
-- **Alignment with ADR 0036 (for alarch and the DBA, not the user):** (1) the deferred sum trigger: kept or dropped in both; (2) the export file name pattern for allocations; (3) the order of the two `titles_origin_check` widenings (D15.9 migration 2); (4) any later change to `sale_allocations`' columns or lifecycle is mirrored here.
+- **Alignment with ADR 0037 (for alarch and the DBA, not the user):** (1) the deferred sum trigger: kept or dropped in both; (2) the export file name pattern for allocations; (3) the order of the two `titles_origin_check` widenings (D15.9 migration 2); (4) any later change to `sale_allocations`' columns or lifecycle is mirrored here.
 
 ## Consequences
 
@@ -849,7 +849,7 @@ Record: `docs/delivery/decisions.md`, "User decisions (2026-11-25), Funrural wit
 
 Record: `docs/delivery/decisions.md`, 2026-12-01 10:31, 10:38 and 11:43. Folded in D15:
 - **Q-W1** measured = the inbound tickets linked to the contract; **Q-W2** one withdrawal, fee on the charged quantity, waived and charged quantity and the covering contract recorded; **Q-W3** no recalculation, a negative balance warns and creates a pending charge; **Q-W4** final (dry and clean) weight, 60 kg sacks, both sides.
-- **11:43:** a canceled waived withdrawal returns its sacks; the window includes its last day; spill-over across contracts with ADR 0036's allocation pattern; the harvest isn't compared; a downward correction is an unlink, never charged twice; the charge's permissions, fee and due date editable at approval, dismissal with a written reason; automatic cancel on relink or upward correction.
+- **11:43:** a canceled waived withdrawal returns its sacks; the window includes its last day; spill-over across contracts with ADR 0037's allocation pattern; the harvest isn't compared; a downward correction is an unlink, never charged twice; the charge's permissions, fee and due date editable at approval, dismissal with a written reason; automatic cancel on relink or upward correction.
 
 ## Questions for the user
 
