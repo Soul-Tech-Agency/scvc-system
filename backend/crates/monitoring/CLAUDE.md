@@ -63,7 +63,7 @@ camera:create  camera:read  camera:update  camera:delete  camera:watch
 | `camera:read` | the grid, status, and detail; also the assistant's list and get (Q-P3) |
 | `camera:update` | name, location, retention, a new key (`rotate-key`); from slice 3 the alert settings. No codec field (Q-P2) |
 | `camera:delete` | remove a camera (soft) |
-| `camera:watch` | ask a viewer token and watch live; a non-CRUD action, like `shared_account:use`. Implies `camera:read`, derived at the check, never stored (Q163, AC-59; `docs/media-access.md`) |
+| `camera:watch` | ask a viewer token and watch live; a non-CRUD action, like `shared_account:use`. Implies `camera:read`, derived when the actor is built, never stored (Q163, AC-59; `docs/media-access.md`) |
 | `camera_recording:read` | slice 2: playback. Not exported yet |
 
 - Owners have all; `Restricted` members have those granted.

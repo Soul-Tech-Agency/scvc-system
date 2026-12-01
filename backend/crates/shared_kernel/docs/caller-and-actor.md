@@ -55,9 +55,9 @@ pub trait Origin {
 }
 ```
 
-- `is_owner` is true for owners and `System`. `has` is true for owners, `System`, the permissions in the list, and those a permission in the list implies (`IMPLIED_PERMISSIONS`: `camera:watch` implies `camera:read`, Q163; see Implied permissions in `backend/docs/authorization.md`). The implied ones are derived at the check and never added to the stored list.
+- `is_owner` is true for owners and `System`. `has` is true for owners, `System`, the permissions in the list, and those a permission in the list implies (`IMPLIED_PERMISSIONS`: `camera:watch` implies `camera:read`, Q163; see Implied permissions in `backend/docs/authorization.md`). The implied ones are derived once, when `Actor::user` or `Actor::integration` builds the actor (the actor carries the effective list), and never added to the stored list. `Actor::assistant` takes a list already derived and cut by `app` (ADR 0033 D17.3) and does not derive again.
 - `require` returns `UseCaseError::Forbidden(permission)`, and `require_owner` returns `Forbidden("owner")`. `require_user` returns `Unauthenticated` for an anonymous caller and `Forbidden("user")` for an integration or `System`.
-- `assistant_connection_id` is the assistant (MCP) connection a request came through (see `docs/adr/0001-mcp-server.md`, Decision 5); `None` from every constructor. Only `app`'s authentication layer sets it, with `with_assistant_connection`, for an assistant token; the `Actor`'s version sets it on its `Caller`. It changes no permission check.
+- `assistant_connection_id` is the assistant (MCP) connection a request came through (see `docs/adr/0001-mcp-server.md`, Decision 5); `None` from every constructor but `Actor::assistant`. `app`'s authentication layer builds the assistant's actor with `Actor::assistant`, which sets it on its `Caller`; `Caller::with_assistant_connection` sets it on a `Caller`, and `Actor::with_assistant_connection` on an existing actor's `Caller`. It changes no permission check.
 - `Origin` is implemented by `Caller` (no company) and `Actor` (its company). `EventEnvelope::new` and `ActionPerformed::new` take either one.
 - Tests build actors with these constructors, e.g., `Actor::user(None, user_id, company_id, true, BTreeSet::new())` for an owner.
 
