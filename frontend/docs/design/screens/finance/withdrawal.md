@@ -81,6 +81,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Taxa definida, value above zero | "A retirada está registrada: {valor} a receber de {produtor}, com a taxa de {taxa} por saca." and the link "Ver a conta a receber" | "Definir taxa" (`outline`; unless the conta has a baixa) |
 | Taxa definida, value zero | "A taxa é R$ 0,00, então não há cobrança." | "Definir taxa" (`outline`) |
 | Não cobrada | "Esta retirada não é cobrada. A conta a receber foi removida." | none |
+| Isenta pelo contrato de serviço (`charged_quantity` 0, #84 W1) | "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." ("…de um contrato de serviço." without `service_contract:read`) and the link "Ver o contrato". A partly waived retirada keeps its Sem taxa or Taxa definida sentence, on the charged sacas, plus "{isenta} sc saíram com isenção do contrato de serviço {número}." (`service-contract-waiver.md`, section 4) | none (the allocations never change) |
 | Desfeita | `warning`: "O estoque desfez o movimento desta retirada, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
 ## Content below the block
@@ -93,6 +94,8 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null` | `product_id`, `product_name` |
 | Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
+| Isenta (#84 W1) | only when `waived_quantity` is above 0: the sacas that left within a service contract's waiver balance, with " · contrato de serviço {número}" (a link) per allocation for a caller with `service_contract:read` (one line per contract, in `position` order); "por contrato de serviço" without it. Details in `service-contract-waiver.md`, section 4 | `waived_quantity`, `waiver_allocations[]`, `waived_by_service_contract` |
+| Cobrada (#84 W1) | only when `waived_quantity` is above 0: the sacas the fee applies to ("0,00 sc" when all were waived) | `charged_quantity` |
 | Data | `withdrawn_on` | `withdrawn_on` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa | `charge.fee_per_sack` |
 | Valor | `Money` | `charge.value` |

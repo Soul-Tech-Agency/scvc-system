@@ -107,6 +107,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 |---|---|---|---|---|---|
 | Prazo do comprador | `Input` with `inputMode="numeric"`, digits only, up to 3, inside an `InputGroup` with the suffix "dias úteis"; placeholder "Não informado" | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `buyer_payment_business_days` (integer 0 to 365; `null` clears it) |
 | Prazo do produtor | the same | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `producer_payment_business_days` (the same) |
+| Prazo da cobrança por isenção excedida (**provisional, #84 Q-W12**: built only if the user accepts it) | the same; helper "Proposto como vencimento quando o financeiro aprova uma cobrança por isenção excedida. Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `withdrawal_fee_term_business_days` (`service-contract-waiver.md`, section 5) |
 
 - **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel.
 - **Both are needed for the folga:** while either is empty the panel says "Informe os prazos de pagamento nas configurações do financeiro." (`receiving-capacity.md`), and the section says so: "O painel só calcula a folga quando os dois prazos estão informados."

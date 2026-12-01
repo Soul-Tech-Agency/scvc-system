@@ -18,7 +18,7 @@ stateDiagram-v2
     [*] --> Open: Cadastrar
     Open --> Open: vincular, desvincular, medir, estornar
     Open --> Closed: Encerrar contrato
-    Closed --> Closed: estornar medição, vias assinadas, número, isenção da taxa
+    Closed --> Closed: estornar medição, vias assinadas, número
     Closed --> Open: Reabrir contrato
     Open --> [*]: Remover (sem tickets nem medições)
 ```
@@ -49,8 +49,6 @@ Desktop, open, with two statements:
 |   Peso cobrado     Peso líquido, antes dos descontos                         |
 |   Pagamento        Cada medição é cobrada 30 dias depois dela.               |
 |   Estimativa       5.000,00 sc  (300.000 kg)                                 |
-|   Taxa de retirada Isenta: retiradas de Soja de 01/11/2026 a 31/12/2026      |
-|                    (isenta até 31/12/2026)                [ Mudar a isenção ] |
 |   Observações      —                                                         |
 |                                                                              |
 | Andamento                                                                    |
@@ -58,6 +56,14 @@ Desktop, open, with two statements:
 |   Valor cobrado    R$ 1.800,00                                               |
 |   Recebido         R$ 0,00                                                   |
 |   A receber        R$ 1.800,00                                               |
+|                                                                              |
+| Isenção da taxa de retirada  (service-contract-waiver.md, section 1)         |
+|   Sacas medidas                  1.500,00 sc  (90.000 kg)                    |
+|   Sacas retiradas com isenção    1.280,00 sc  (76.800 kg)                    |
+|   Saldo de isenção                 220,00 sc  (13.200 kg)                    |
+|   Isenção vale até               30/12/2026                                  |
+|                                                                              |
+| Cobranças por isenção excedida  (section 2; only when there is one)          |
 |                                                                              |
 | Tickets vinculados (48)                          [ Sugerir tickets ]         |
 | Cobrar não muda o ticket, o estoque nem o saldo do cliente.                  |
@@ -83,7 +89,7 @@ Desktop, open, with two statements:
 
 `max-w-3xl` for the blocks; the two tables may use the full width (`max-w-6xl`). The prices and the amounts in the wireframe are examples: they are what the user typed, never defaults.
 
-**Order of the sections** follows the work: notices, "O contrato", "Andamento", "Tickets vinculados", "Medições", "Vias assinadas".
+**Order of the sections** follows the work: notices, "O contrato", "Andamento", "Isenção da taxa de retirada", "Cobranças por isenção excedida", "Tickets vinculados", "Medições", "Vias assinadas".
 
 Phone (360 px): the pairs stack; the title area takes two lines (the name, then the badges); the primary button goes under it at full width, with "Editar" and the menu side by side below it; each table becomes blocks, one per row.
 
@@ -105,7 +111,7 @@ Phone (360 px): the pairs stack; the title area takes two lines (the name, then 
 
 **Remover is not disabled in advance:** the page knows whether the contract has linked tickets (the links total) and statements (the statements list), so the item is **disabled** with the second line "Tem tickets ou medições." when either exists, and enabled otherwise. The API still decides (`service_contract_in_use`).
 
-On a closed contract there is no "Gerar medição", no "Sugerir tickets", no "Editar", no "Encerrar", and "Reabrir contrato" appears (in the menu and in the notice; to bill again, reopen first). What stays: "Mudar o número", "Mudar a isenção", the signed copies, and the estorno of each statement.
+On a closed contract there is no "Gerar medição", no "Sugerir tickets", no "Editar", no "Encerrar", and "Reabrir contrato" appears (in the menu and in the notice; to bill again, reopen first). What stays: "Mudar o número", the waiver balance and the approval or dismissal of its charges (`service-contract-waiver.md`), the signed copies, and the estorno of each statement.
 
 ## Notices
 
@@ -134,16 +140,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`, 
 | Peso cobrado | "Peso líquido, antes dos descontos" or "Peso final, depois dos descontos" | `billing_basis` |
 | Pagamento | the payment sentence of `service-contract-form.md`, "How the payment is told" | `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Estimativa | `Quantity` in sc with the kilos in parentheses; "—" when none | `estimated_quantity` |
-| Taxa de retirada | "Isenta: retiradas de {produto} de {início do período} a {Isenta até}" or "Não isenta"; the line "Isenta até {dd/mm/aaaa}" is **always visible while the waiver is on, open or closed contract alike** (#84 Q-9), and the header also carries the `outline` `Badge` "Isenta até {dd/mm/aaaa}" beside the situation; with the outline button "Mudar a isenção" (below). When "Isenta até" is before today, the muted line "A isenção terminou em {Isenta até}." (the rule is the date, never the contract being open) | `waives_withdrawal_fee`, `waives_withdrawal_fee_until` |
 | Observações | the text, or "—" | `notes` |
-
-### Mudar a isenção (dialog)
-
-Owner or `service_contract:update`, **open or closed** (AC-20: the waiver is the one commercial term a closed contract still changes). The button is `outline`, in the "Taxa de retirada" row. A `Dialog` with title "Mudar a isenção da taxa de retirada"; the line under the title is the full name of the contract; a `Checkbox` "Isenta taxa de retirada" and, while it is checked, the `DateInput` "Isenta até" (the same field, helper, and messages as `service-contract-form.md`; it starts with the contract's date, or with the period's end when the box was off). The consequence line is the form's, with the dates typed. Unchecking clears the date. Buttons "Cancelar" and "Salvar" (pending "Salvando…", disabled until something changed).
-
-- **Call:** `PATCH /service-contracts/{id}` with `{ version, waives_withdrawal_fee, waives_withdrawal_fee_until }` (`finance_service_contract_update`; on a closed contract the API accepts these two and the number, ADR 0034 D13.8 and D13.9). Success: toast "Isenção da taxa alterada." and the page reads the contract again.
-- **Line in the dialog, always:** "Vale só para as retiradas registradas daqui em diante. As retiradas que já existem não mudam."
-- **Errors:** 422 `invalid` on `waives_withdrawal_fee_until` under the date, with the limit of Q-9 (at most `delivery_until` + 1 year): "A isenção pode valer até 1 ano depois do fim do período." (provisional); 409 `conflict`, the `Alert` of the number dialog with "Atualizar".
 
 ### Mudar o número (dialog)
 
@@ -159,6 +156,10 @@ All of it comes from the API, computed and never stored.
 | Valor cobrado | `Money`: the confirmed statements | `figures.billed_amount` |
 | Recebido | `Money`: what was settled on their contas | `figures.received` |
 | A receber | `Money` | `figures.open` |
+
+## Isenção da taxa de retirada and Cobranças por isenção excedida (AC-20g to AC-20l)
+
+The two sections of `service-contract-waiver.md` (sections 1 and 2): the waiver balance (sacas medidas, retiradas com isenção, saldo, até quando), always shown, open or closed; and the shortfall charges with "Aprovar" and "Dispensar" (owner or `withdrawal:update`; list with `withdrawal:read`). There is no "Taxa de retirada" row, no "Mudar a isenção", and no "Isenta até" badge (W1).
 
 ## Tickets vinculados (AC-8, AC-9, AC-17)
 
@@ -186,7 +187,7 @@ A `Table`, caption "Tickets vinculados ao contrato de serviço {número}" (hidde
 
 ### Desvincular (`simple`)
 
-Title "Desvincular o ticket 48213?". Text "Ele sai deste contrato e deixa de poder ser cobrado nele. O ticket, o estoque e o saldo do cliente não mudam." Buttons "Cancelar" and "Desvincular" (pending "Desvinculando…"). Success: toast "Ticket desvinculado." and the page reads the links and the contract again. Errors: `ticket_billed` shows its message in an `Alert` inside the dialog and the dialog stays open; a 404 (already unlinked) closes it and reads the list again. v1 unlinks one ticket at a time (the API has no bulk call; a question in `service-contract-messages.md`).
+Title "Desvincular o ticket 48213?". Text "Ele sai deste contrato e deixa de poder ser cobrado nele. O ticket, o estoque e o saldo do cliente não mudam." Then the waiver line or warning of `service-contract-waiver.md`, section 3 ("O saldo de isenção fica em {x} sc." or "O saldo de isenção ficará negativo em {x} sc. Será criada uma cobrança pendente…", AC-20h). Buttons "Cancelar" and "Desvincular" (pending "Desvinculando…"). Success: toast "Ticket desvinculado." (or "Ticket desvinculado. Cobrança pendente de {x} sc criada." when the answer carries `shortfall_charge`) and the page reads the links, the contract, and the charges again. Errors: `ticket_billed` shows its message in an `Alert` inside the dialog and the dialog stays open; a 404 (already unlinked) closes it and reads the list again. v1 unlinks one ticket at a time (the API has no bulk call; a question in `service-contract-messages.md`).
 
 ## Medições (AC-11 to AC-14)
 
@@ -242,7 +243,7 @@ The section `contract-signed-copies.md` ("The section", "Open and download", "Ad
 | Mudar o número | `PATCH /service-contracts/{id}` `{ version, number }` |
 | Encerrar contrato | `POST /service-contracts/{id}/close` |
 | Reabrir contrato | `POST /service-contracts/{id}/reopen` with `{ version }` (ADR 0034 D13.7) |
-| Mudar a isenção | `PATCH /service-contracts/{id}` `{ version, waives_withdrawal_fee, waives_withdrawal_fee_until }` |
+| Aprovar / Dispensar cobrança | `POST /waiver-shortfall-charges/{id}/approve` `{ version, fee_per_sack?, due_on }`; `POST /waiver-shortfall-charges/{id}/dismiss` `{ version, reason }`; the list `GET /waiver-shortfall-charges?service_contract_id={id}&status=` (`service-contract-waiver.md`) |
 | Remover | `DELETE /service-contracts/{id}` |
 | Desvincular | `DELETE /service-contracts/{id}/tickets/{ticket_id}` (`finance_service_ticket_link_remove`; 204) |
 | Vias assinadas | as above |
@@ -274,9 +275,9 @@ The section `contract-signed-copies.md` ("The section", "Open and download", "Ad
 
 ## Acceptance criteria covered
 
-AC-5 (close and remove; what the page allows after a statement), AC-5a (reopen, who reopened in the history), AC-12 (a ticket that cannot be billed for its moisture is shown as "Não cobrável" with the reason), AC-20 (the waiver's end date, also changed on a closed contract), AC-7 (number dialog, signed copies, the mark), AC-8 and AC-9 (the linked tickets, paged by 100 at most, unlink only while not billed), AC-10 (the line that says linking and billing change nothing), AC-14 (the statements, their estorno, allowed on a closed contract), AC-15 (the four figures, never computed here), AC-17 (the exact text, the check bounded at 1.000 billed tickets and its notice), AC-20 (the waiver shown), AC-21 (the conta of each statement is a link to the ordinary contas a receber), AC-24 (the permissions per section), AC-27 (the detail's parts: linked tickets, statements, receivables, flagged tickets, signed copies).
+AC-5 (close and remove; what the page allows after a statement), AC-5a (reopen, who reopened in the history), AC-12 (a ticket that cannot be billed for its moisture is shown as "Não cobrável" with the reason), AC-7 (number dialog, signed copies, the mark), AC-8 and AC-9 (the linked tickets, paged by 100 at most, unlink only while not billed), AC-10 (the line that says linking and billing change nothing), AC-14 (the statements, their estorno, allowed on a closed contract), AC-15 (the four figures, never computed here), AC-17 (the exact text, the check bounded at 1.000 billed tickets and its notice), AC-20g to AC-20l (the waiver balance, the unlink warning, the charges: `service-contract-waiver.md`), AC-21 (the conta of each statement is a link to the ordinary contas a receber), AC-24 (the permissions per section), AC-27 (the detail's parts: linked tickets, statements, receivables, flagged tickets, signed copies).
 
 ## Open points
 
-- The `reopen` route and `waives_withdrawal_fee_until` are in the finance doc and ADR 0034 (D13.7, D13.8) but were not yet in the OpenAPI file when this was written.
+- The `reopen` route is in the finance doc and ADR 0034 (D13.7) but was not yet in the OpenAPI file when this was written.
 - API additions the page needs: names and lines in the list item; `scale_code` and `statement_id` on `flagged_tickets`; the conta's situation on the statement; a `billed` filter on the links list (`service-contract-messages.md`).

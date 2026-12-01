@@ -90,12 +90,13 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Um contrato de sócio (progress, loads, "Notas do sócio") | `/comercial/contratos-de-socios/{id}` | `screens/finance/partner-contract.md` |
 | Ligar uma carga a um contrato de sócio (dialog and lines on the withdrawal, the withdrawals list and the outbound ticket) | none | `screens/finance/partner-contract-link.md` |
 | Contratos de prestação de serviço (the second tab of "Contratos": cleaning and drying billed to a client; never in "Compra e venda"; #84, provisional) | `/comercial/contratos/servico` | `screens/finance/service-contracts.md` |
-| Cadastrar ou editar contrato de serviço (steps; the lines editor, the waiver of the withdrawal fee) | `/comercial/contratos/servico/novo`, `/comercial/contratos/servico/{id}/editar` | `screens/finance/service-contract-form.md` |
+| Cadastrar ou editar contrato de serviço (steps; the lines editor; the waiver is a line of text since W1) | `/comercial/contratos/servico/novo`, `/comercial/contratos/servico/{id}/editar` | `screens/finance/service-contract-form.md` |
 | Um contrato de serviço (linked tickets, statements, signed copies, close) | `/comercial/contratos/servico/{id}` | `screens/finance/service-contract.md` |
 | Sugerir tickets (choose the client's tickets to link) | `/comercial/contratos/servico/{id}/sugerir-tickets` | `screens/finance/service-contract-ticket-suggestions.md` |
 | Gerar medição (choose, preview, confirm) | `/comercial/contratos/servico/{id}/medicoes/nova` | `screens/finance/service-statement-form.md` |
 | Uma medição (and its estorno) | `/comercial/contratos/servico/{id}/medicoes/{medicao}` | `screens/finance/service-statement.md` |
 | Contratos de serviço: every error text, the provisional register, the API additions the screens need | none | `screens/finance/service-contract-messages.md` |
+| Isenção da taxa de retirada por sacas medidas (the balance block and the shortfall charges on a service contract, approve and dismiss, the unlink warning, the withdrawal's waived and charged sacas; #84 W1) | `/comercial/contratos/servico/{id}#isencao`, `#cobrancas` | `screens/finance/service-contract-waiver.md` |
 
 Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 
