@@ -32,8 +32,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Ticket vinculado ao contrato de serviço | `ServiceTicketLink` |
 | Medição (fechamento de serviço) / estorno da medição | `ServiceStatement` / `reverse` |
 | Base de cobrança: peso líquido / peso final | `BillingBasis::NetBeforeDiscounts` / `FinalAfterDiscounts` |
-| Isenção da taxa de retirada (saldo: medido, retirado com isenção, restante) | Withdrawal fee waiver in `docs/service-contracts.md`; `Withdrawal.waived_by_service_contract_id`, `waived_quantity` (isenta), `charged_quantity` (cobrada) (W1, 2026-12-01; the old "Isenta taxa de retirada" / "Isenta até" fields were dropped) |
-| Cobrança pendente por isenção excedida (aprovar / dispensar) | `WaiverShortfallCharge` (`docs/service-contracts.md`) |
+| Isenção da taxa de retirada (saldo: medido, retirado com isenção, restante) | Withdrawal fee waiver in `docs/service-contracts.md`; `WithdrawalWaiverAllocation` (a share per covering contract), `Withdrawal.waived_quantity` (isenta), `charged_quantity` (cobrada) (W1, 2026-12-01; the old "Isenta taxa de retirada" / "Isenta até" fields were dropped) |
+| Cobrança pendente por isenção excedida (aprovar / dispensar com motivo / cancelada automaticamente) | `WaiverShortfallCharge` (`docs/service-contracts.md`) |
 | Reabrir contrato (de serviço) | `ReopenServiceContractUseCase` |
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |
