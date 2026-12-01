@@ -154,6 +154,8 @@ The read-only mode, "Salvar" / "Salvando…" / "Alterações salvas.", "Cancelar
 | CAM-URL-16 | camera-form.md | checkbox that enables "Concluir" | Guardei a URL em um lugar seguro | new |
 | CAM-URL-17 | camera-form.md | the dialog's only button | Concluir | new |
 | CAM-URL-18 | camera-form.md | accessible names of the URL blocks | URL da câmera · Servidor · Chave de transmissão · Outro formato da URL | new |
+| CAM-URL-19 | camera-form.md | copy buttons of the two parts (visible text) | Copiar | new (approved by the Maestro 2026-11-30) |
+| CAM-URL-20 | camera-form.md | accessible names of the two parts' copy buttons | Copiar Servidor · Copiar Chave de transmissão | new (approved by the Maestro 2026-11-30) |
 
 ### The field checklist and the LGPD reminders (`PublishUrlDialog` and the tab Configuração)
 
