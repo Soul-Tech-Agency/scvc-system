@@ -58,7 +58,7 @@ Checks while building (the e2e asserts them):
 | NOITE | empty |
 | Produtos | Disperse `100` ml; Ubifol Zn + Multimicros `600` g; Galil `1` L; Match `500` ml; Miravis Pro `1,7` L; Abamectina `200` ml; Aureo `400` ml |
 
-Checks: the **L. BOMBA** column fills as **1 L, 6 kg, 10 L, 5 L, 17 L, 2 L, 4 L** while he types; the page shows the values in blue ink and "Nº ____"; "Emitir" is enabled (no overflow, no required missing) › the ficha page opens "Ficha Nº 0001 emitida." › "Imprimir".
+Checks: the **L. BOMBA** column fills as **1 L, 6 kg, 10 L, 5 L, 17 L, 2 L, 4 L** while he types; the page shows the values in blue ink and "Nº ____"; "Emitir" is enabled (no overflow, no required missing) › the ficha page opens "Ficha Nº 0001 emitida" › "Imprimir".
 
 Then: the PDF is one A4 page with the reference's texts, fonts, sizes, and colors, "Nº 0001" top right under the title, and every text run within ±2 pt (`0035-printable-forms-reference-layout.txt`); the blank print ("Imprimir em branco" in the list) matches the blank reference the same way, with "Nº ____". The user approves the pages side by side once; they become the golden test (ADR D9).
 

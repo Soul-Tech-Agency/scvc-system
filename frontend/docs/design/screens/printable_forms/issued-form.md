@@ -16,7 +16,7 @@ Show an issued ficha as it was filled (read-only), reprint the very same paper, 
 | Ficha de Aplicação · Nº 0041                  [ Imprimir ] [ Baixar PDF ] [ Duplicar ] |
 | [Versão 2] [Duplicado da Nº 0038]                                               |
 |                                                                                 |
-| [ok] Ficha Nº 0041 emitida.   (only right after issuing)                        |
+| [ok] Ficha Nº 0041 emitida    (only right after issuing)                        |
 |      Imprima agora ou baixe o PDF. O número já é desta ficha.                   |
 |                                                                                 |
 | Emissão                                                                         |
@@ -76,7 +76,7 @@ The page does **not** draw the page itself: the stored PDF is the proof; "Imprim
 
 ## After "Emitir" (`?emitida=1`)
 
-A `success` `Alert` (`role="status"`, icon `CheckCircle2`) opens the page: title "Ficha Nº 0041 emitida.", text "Imprima agora ou baixe o PDF. O número já é desta ficha." and two links, "Emitir outra ficha" (the fill page of the same template, empty) and "Ver todas as fichas" (the list). **"Imprimir" takes the focus** when the page loads with the parameter (6.22's one-tap write: the result is in the page, not only in a toast). The parameter is removed from the URL after the first render (`replace`), so a reload shows the normal page.
+A `success` `Alert` (`role="status"`, icon `CheckCircle2`) opens the page: title "Ficha Nº 0041 emitida", text "Imprima agora ou baixe o PDF. O número já é desta ficha." and two links, "Emitir outra ficha" (the fill page of the same template, empty) and "Ver todas as fichas" (the list). **"Imprimir" takes the focus** when the page loads with the parameter (6.22's one-tap write: the result is in the page, not only in a toast). The parameter is removed from the URL after the first render (`replace`), so a reload shows the normal page.
 
 If the print is blocked, the fallback is the new tab of `index.md`, rule 2.
 
