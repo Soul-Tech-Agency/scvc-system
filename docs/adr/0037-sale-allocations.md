@@ -1,4 +1,4 @@
-# ADR 0036: A sale allocated across several sale contracts (`finance.sale_allocations`)
+# ADR 0037: A sale allocated across several sale contracts (`finance.sale_allocations`)
 
 **Status:** **Proposed (2026-12-01, America/Sao_Paulo)**. Draft by the Software Architect (with the Database Architect view), analysis only: nothing is built. Track **Full** (money, receivables, commissions, migration). Open decisions are in Questions for the user (Q-1..Q-8), each with a recommendation; nothing marked "Q" is built before it is answered.
 
