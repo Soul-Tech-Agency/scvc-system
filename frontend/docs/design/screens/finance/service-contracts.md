@@ -133,7 +133,7 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 - "A receber" is the word for the open amount, not "Em aberto": "Aberto" is the contract's situation and two near words in one row would be read as one.
 - No coverage, no margin, no "Entregue" (AC-27, AC-6). No totals row: no new metric (S17).
 - The price in a cell is what the user typed. Nothing in the list suggests, rounds, or fills a price.
-- **Between 768 and 1279 px:** "Volume cobrado" and "Valor cobrado" share one cell (volume on top, valor under it), and "Recebido" and "A receber" share one; "Serviços" moves under "Produto · Safra". From 1280 px each column has its place.
+- **Between 768 and 1535 px:** "Volume cobrado" and "Valor cobrado" share one cell (volume on top, valor under it), and "Recebido" and "A receber" share one; "Serviços" moves under "Produto · Safra", each line wrapping instead of being cut. **Below 1280 px** the "Situação" badges also move under the client in the "Contrato" cell. From 1536 px each column has its place. The sidebar takes up to 256 px, so these widths keep the table inside the content with no sideways scroll at 768, 1024, and 1280 px (6.1).
 
 ## Row actions
 

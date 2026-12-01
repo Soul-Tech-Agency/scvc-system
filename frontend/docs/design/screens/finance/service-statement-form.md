@@ -111,7 +111,7 @@ Appears after the first calculation, with the focus on its `h2`. It is **read-on
 
 - The footer row of the table is the total: "Total da medição" in sc and in R$, equal to the API's `total` (the page shows the API's total, and the sum of the visible items agrees; if it ever did not, the API's is the one shown).
 - **A note under the table:** "Os valores são calculados com o peso em gramas. Os sacas na tela são arredondados." (7.2).
-- **"Tirar da medição":** the clerk leaves a ticket out (a dispute, a doubt). The page asks the preview again with `ticket_ids` = the billable ones minus the taken-out ones (the mode becomes "Tickets escolhidos" with the selection set), and a chip says "Você tirou {n} tickets desta medição" with "Voltar a incluir". The ticket is not unlinked: it stays unbilled for the next medição. The recalculation is automatic and one at a time ("Recalculando…"), and the total changes with it. This is why the confirmation can carry `ticket_ids` and the old total never meets a new list.
+- **"Tirar da medição":** the clerk leaves a ticket out (a dispute, a doubt). The page asks the preview again with `ticket_ids` = the billable ones minus the taken-out ones (the mode becomes "Tickets escolhidos" with the selection set), and a chip says "Você tirou {n} tickets desta medição" ("Você tirou 1 ticket desta medição" for one) with "Voltar a incluir". The ticket is not unlinked: it stays unbilled for the next medição. The recalculation is automatic and one at a time ("Recalculando…"), and the total changes with it. This is why the confirmation can carry `ticket_ids` and the old total never meets a new list.
 - **A truncated period (`truncated: true`):** an `Alert` info above the table: "A medição pega no máximo 500 tickets por vez, pela data de pesagem. Há mais tickets neste período: confirme esta e gere outra medição para o resto."
 - **A zero total:** an `Alert` info under the summary: "O total é R$ 0,00. A medição é registrada e não cria conta a receber."
 - **Nothing billable** (`billable_ticket_ids` is empty): the table is replaced by an `Empty` (`Receipt`, "Nenhum ticket para cobrar", "Nenhum ticket vinculado e ainda não cobrado foi encontrado {no período | na escolha}. Confira o período ou vincule mais tickets.", button "Sugerir tickets" with `service_contract:update`); "Ficaram de fora" still shows if there are any, and "Confirmar medição" is disabled.
@@ -124,7 +124,7 @@ Appears after the first calculation, with the focus on its `h2`. It is **read-on
 |---|---|---|---|
 | `ticket_not_linkable` | **Não pode ser cobrado** (`destructive`, `XCircle`) | "Confira se o ticket é uma entrada lançada no estoque, com peso, do cliente e do produto do contrato." | "Ver ticket" |
 | `ticket_not_linked` | **Fora do contrato** (`warning`, `Link2Off`) | "Este ticket não está vinculado a este contrato de serviço." | "Ver ticket" |
-| `ticket_billed` | **Já cobrado** (`outline` neutral, `Receipt`) | "Este ticket já foi cobrado em uma medição." | "Ver medição" (when the page knows it) |
+| `ticket_billed` | **Já cobrado** (`outline` neutral, `Receipt`) | "Este ticket já foi cobrado em uma medição." | none in v1 ("Ver medição" is not in v1: the preview's flags carry no statement id; follow-up for the API) |
 | `ticket_without_moisture` | **Sem umidade** (`warning`, `TriangleAlert`) | "Este ticket não tem umidade medida. Corrija o ticket, ou marque o código de umidade da balança, para cobrar a secagem." | "Corrigir ticket" (`/balanca/tickets/{id}/corrigir`, `ticket:update`), "Ver códigos de desconto" (`discount_alias:read`) |
 | `ticket_moisture_ambiguous` | **Não cobrável** (`warning`, `Ban`; the same badge as the contract's ticket list) | "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem." (the API sends only the code, so the screen cannot say which of the two causes it is; the contract's ticket list does) | "Ver ticket" (`ticket:read`), "Corrigir ticket" (`/balanca/tickets/{id}/corrigir`, `ticket:update`), "Ver códigos de desconto" (`discount_alias:read`) |
 
@@ -180,7 +180,7 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 ## Accessibility
 
 - The three parts are `h2`s ("O que cobrar", "Prévia", "Confirmar"); the preview table has its caption; "Tirar da medição" is named by its ticket.
-- The result of "Calcular prévia" is announced politely once: "Prévia calculada: {n} tickets, {total}. {m} ficaram de fora." The focus goes to the preview's `h2`. A stale preview is announced ("A prévia está desatualizada.") and the disabled button says why (`aria-describedby` to the stale alert).
+- The result of "Calcular prévia" is announced politely once: "Prévia calculada: {n} tickets, {total}. {m} ficaram de fora." (singular for 1: "1 ticket", "1 ficou de fora"; see `service-contract-messages.md`) The focus goes to the preview's `h2`. A stale preview is announced ("A prévia está desatualizada.") and the disabled button says why (`aria-describedby` to the stale alert).
 - Badges are words with icons. The total in the bar is text, and its change after a recalculation is a polite status.
 - The "Ficaram de fora" list is a `ul`; every action names its ticket ("Corrigir o ticket 48271").
 - Dates are typed first (the calendar is the alternative), as 7.5.

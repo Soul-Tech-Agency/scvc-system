@@ -80,6 +80,21 @@ The form already refuses most of these before it sends (the Zod schema repeats t
 
 `ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous` come as `{ ticket_id, code }`. The screen writes them in `service-statement-form.md` ("Ficaram de fora"), with the badge, the text (the API's text above), and the way to fix it. `ticket_changed_after_billing` is for **billed** tickets only, never for a preview: its text is "Ticket alterado depois da medição" (AC-17) with the line "Estorne a medição e cobre de novo.".
 
+### Ticket counts in sentences
+
+Decided 2026-11-30 (Maestro, the rule the user set for the Funrural message): a count of tickets is singular for 1 and plural otherwise; the rest of the sentence does not change.
+
+| Plural (n ≠ 1) | Singular (n = 1) | Where |
+|---|---|---|
+| "Os {n} tickets voltam a poder ser cobrados." | "O ticket volta a poder ser cobrado." | estorno confirmation (`service-statement.md`) |
+| "Os {n} tickets estão livres para uma nova medição." | "O ticket está livre para uma nova medição." | reversed notice (`service-statement.md`) |
+| "Você tirou {n} tickets desta medição" | "Você tirou 1 ticket desta medição" | "Tirar da medição" chip (`service-statement-form.md`) |
+| "{n} tickets · {peso} · {valor}" | "1 ticket · {peso} · {valor}" | statement header (`service-statement.md`) and the preview's summary (`service-statement-form.md`) |
+| "Prévia calculada: {n} tickets, {valor}. …" | "Prévia calculada: 1 ticket, {valor}. …" | preview announcement (`service-statement-form.md`) |
+| "… {m} ficaram de fora." | "… 1 ficou de fora." | preview announcement (`service-statement-form.md`) |
+| "{n} tickets carregados" | "1 ticket carregado" | suggestions footer (`service-contract-ticket-suggestions.md`) |
+| "Você marcou {n} tickets. Eles não serão vinculados." | "Você marcou 1 ticket. Ele não será vinculado." | leave-with-selection confirmation (`service-contract-ticket-suggestions.md`) |
+
 ## 3. Provisional register (open with the user)
 
 The user decided #84 Q-1 to Q-8 on 2026-11-25; the specs follow the decisions and nothing about them is provisional any more (the number's suggestion, the assistant's rules, "Reabrir contrato", "Isenta até", the moisture rule). What is still provisional is the design's own choices and the texts.

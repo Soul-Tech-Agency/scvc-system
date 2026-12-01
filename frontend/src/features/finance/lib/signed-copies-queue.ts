@@ -5,6 +5,7 @@ import { fileExtension } from "@/lib/files";
 import { MEDIA_MESSAGES, mediaKind, reducePhoto, reducedPhotoProblem } from "@/lib/media";
 
 import { sendContractAttachment } from "../api/contract-attachments";
+import type { SendAttachmentOptions, SignedCopiesSource } from "./signed-copies-source";
 import { CONTRACT_ATTACHMENT_LIMIT_CODE } from "../api/contract-attachments-contract";
 
 export const SIGNED_COPIES_LIMIT = 10;
@@ -107,12 +108,18 @@ export function useSignedCopiesQueue({
   contractId,
   onSent,
   companyId,
+  sendFile,
 }: {
   contractId: string;
   onSent: () => void;
   companyId?: string;
+  sendFile?: SignedCopiesSource["send"];
 }) {
   const [items, dispatch] = useReducer(reducer, []);
+  const sendRef = useRef(sendFile);
+  useEffect(() => {
+    sendRef.current = sendFile;
+  });
   const keys = useRef(0);
   const counters = useRef({ pdf: 0, photo: 0 });
   const inFlight = useRef(new Map<number, AbortController>());
@@ -190,7 +197,7 @@ export function useSignedCopiesQueue({
       const controller = new AbortController();
       inFlight.current.set(key, controller);
       dispatch({ type: "patch", key, patch: { status: "sending", percent: 0, retryAt: null } });
-      sendContractAttachment(contractId, file, {
+      (sendRef.current ?? ((blob: Blob, options: SendAttachmentOptions) => sendContractAttachment(contractId, blob, options)))(file, {
         signal: controller.signal,
         companyId,
         onProgress: ({ loaded, total }) =>

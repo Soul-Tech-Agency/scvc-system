@@ -255,7 +255,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Contratos",
     href: "/comercial/contratos",
     icon: FileSignature,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
+    requires: ["contract:read", "service_contract:read"],
+  },
+  {
+    group: "commercial",
+    label: "Contratos",
+    href: "/comercial/contratos",
+    icon: FileSignature,
+    kinds: ["farm"],
     requires: "contract:read",
   },
   {

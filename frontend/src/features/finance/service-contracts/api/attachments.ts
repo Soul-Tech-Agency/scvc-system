@@ -1,0 +1,68 @@
+import type { QueryClient } from "@tanstack/react-query";
+
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
+import { fileNameFromDisposition } from "@/lib/files";
+
+import type { SignedCopiesSource } from "../../lib/signed-copies-source";
+import { serviceContractKeys } from "./keys";
+import type { ServiceContract, ServiceContractAttachment } from "./types";
+
+export async function fetchServiceAttachmentFile(
+  contractId: string,
+  attachmentId: string,
+  { preview = false, signal }: { preview?: boolean; signal?: AbortSignal } = {},
+) {
+  const options = {
+    params: { path: { id: contractId, attachment_id: attachmentId } },
+    parseAs: "blob" as const,
+    signal,
+  };
+  const result = preview
+    ? await api.GET("/service-contracts/{id}/attachments/{attachment_id}/preview", options)
+    : await api.GET("/service-contracts/{id}/attachments/{attachment_id}", options);
+  return {
+    blob: dataOf(result as { data?: Blob }),
+    fileName: fileNameFromDisposition(result.response.headers.get("Content-Disposition")),
+  };
+}
+
+export async function sendServiceAttachment(
+  contractId: string,
+  file: Blob,
+  options: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal; companyId?: string } = {},
+): Promise<ServiceContractAttachment> {
+  const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(
+    `/service-contracts/${contractId}/attachments`,
+    file,
+    options,
+  );
+  return body.data;
+}
+
+export async function removeServiceAttachment(contractId: string, attachmentId: string): Promise<void> {
+  await api.DELETE("/service-contracts/{id}/attachments/{attachment_id}", {
+    params: { path: { id: contractId, attachment_id: attachmentId } },
+  });
+}
+
+export function refreshAfterServiceAttachment(queryClient: QueryClient, contractId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: serviceContractKeys.detail(contractId) }),
+    queryClient.invalidateQueries({ queryKey: serviceContractKeys.lists() }),
+  ]);
+}
+
+export function serviceSignedCopies(contract: ServiceContract): SignedCopiesSource {
+  return {
+    id: contract.id,
+    number: contract.number,
+    attachments: contract.attachments ?? [],
+    updatePermission: "service_contract:update",
+    fetchFile: (attachmentId, options) => fetchServiceAttachmentFile(contract.id, attachmentId, options),
+    send: (file, options) => sendServiceAttachment(contract.id, file, options),
+    remove: (attachmentId) => removeServiceAttachment(contract.id, attachmentId),
+    refresh: (queryClient) => refreshAfterServiceAttachment(queryClient, contract.id),
+  };
+}
