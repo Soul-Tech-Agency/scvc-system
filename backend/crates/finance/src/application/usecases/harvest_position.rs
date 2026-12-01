@@ -537,7 +537,7 @@ mod tests {
 
     fn typed_sale(kit: &Kit, count: i64, price: i64) -> Sale {
         let mut sale = kit.sale(kit.buyer, count, "2026-03-11T12:00:00Z");
-        sale.price_typed(price).unwrap();
+        sale.price_typed(price, None).unwrap();
         sale
     }
 
@@ -564,7 +564,9 @@ mod tests {
         store_purchase(kit, spot(kit, 3_000, 11_600));
         kit.store_sale(&typed_sale(kit, 1_500, 11_900));
         let mut delivered = kit.sale(kit.buyer, 1_500, "2026-03-12T12:00:00Z");
-        delivered.price_by_fixed_contract(v1.id(), 12_100).unwrap();
+        delivered
+            .price_by_fixed_contract(v1.id(), 12_100, None)
+            .unwrap();
         kit.store_sale(&delivered);
         kit.stock.set(
             kit.company_id,
@@ -703,7 +705,7 @@ mod tests {
             None,
         );
         let mut waiting = kit.sale(kit.buyer, 300, "2026-03-13T12:00:00Z");
-        waiting.allocate_to_be_fixed(to_fix.id()).unwrap();
+        waiting.allocate_to_be_fixed(to_fix.id(), None).unwrap();
         kit.store_sale(&waiting);
 
         let figures = soybean(&position(&kit).await);

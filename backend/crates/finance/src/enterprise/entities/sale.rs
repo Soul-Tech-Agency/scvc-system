@@ -3,6 +3,9 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::MovementKind;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::allocation::{
+    Allocation, AllocationChange, AllocationLine, AllocationSource, Allocations,
+};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::money::{cents, value_of};
@@ -93,6 +96,18 @@ impl SaleItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaleShares;
+
+impl AllocationSource for SaleShares {
+    const MAX_ALLOCATIONS: usize = 20;
+    const EXCEEDS_CODE: &'static str = "allocation_exceeds_sale";
+    const EXCEEDS_MESSAGE: &'static str = "A soma das alocações passa do peso do ticket.";
+}
+
+pub type SaleAllocation = Allocation;
+pub type SaleAllocations = Allocations<SaleShares>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sale {
     id: Uuid,
     company_id: Uuid,
@@ -107,6 +122,7 @@ pub struct Sale {
     harvest_id: Option<Uuid>,
     price_per_sack: Option<i64>,
     contract_id: Option<Uuid>,
+    allocations: SaleAllocations,
     items: Vec<SaleItem>,
     status: CommercialStatus,
     version: i64,
@@ -139,6 +155,7 @@ pub struct SaleRecord {
     pub harvest_id: Option<Uuid>,
     pub price_per_sack: Option<i64>,
     pub contract_id: Option<Uuid>,
+    pub allocations: Vec<SaleAllocation>,
     pub items: Vec<SaleItem>,
     pub status: CommercialStatus,
     pub version: i64,
@@ -182,6 +199,7 @@ impl Sale {
             harvest_id: draft.harvest_id,
             price_per_sack: None,
             contract_id: None,
+            allocations: SaleAllocations::empty(),
             items: vec![SaleItem::unpriced(draft.quantity)],
             status: CommercialStatus::Pending,
             version: 0,
@@ -202,6 +220,7 @@ impl Sale {
                 "Os itens não somam a quantidade da venda.",
             ));
         }
+        let allocations = SaleAllocations::restore(record.allocations, record.quantity)?;
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -216,6 +235,7 @@ impl Sale {
             harvest_id: record.harvest_id,
             price_per_sack: record.price_per_sack,
             contract_id: record.contract_id,
+            allocations,
             items: record.items,
             status: record.status,
             version: record.version,
@@ -273,6 +293,22 @@ impl Sale {
 
     pub fn contract_id(&self) -> Option<Uuid> {
         self.contract_id
+    }
+
+    pub fn allocations(&self) -> &SaleAllocations {
+        &self.allocations
+    }
+
+    pub fn whole_allocation_id(&self) -> Option<Uuid> {
+        match self.allocations.active() {
+            [only]
+                if only.quantity() == self.quantity
+                    && Some(only.target_id()) == self.contract_id =>
+            {
+                Some(only.id())
+            }
+            _ => None,
+        }
     }
 
     pub fn items(&self) -> &[SaleItem] {
@@ -369,7 +405,28 @@ impl Sale {
         self.contract_id = None;
     }
 
-    pub fn price_typed(&mut self, price_per_sack: i64) -> Result<(), DomainError> {
+    fn allocate_whole(
+        &mut self,
+        contract_id: Option<Uuid>,
+        by: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        let lines: Vec<AllocationLine> = contract_id
+            .map(|target_id| AllocationLine {
+                target_id,
+                quantity: self.quantity,
+            })
+            .into_iter()
+            .collect();
+        self.allocations
+            .replace(&lines, self.quantity, AllocationChange::replaced(by))?;
+        Ok(())
+    }
+
+    pub fn price_typed(
+        &mut self,
+        price_per_sack: i64,
+        by: Option<Uuid>,
+    ) -> Result<(), DomainError> {
         self.check_pending()?;
         if price_per_sack <= 0 {
             return Err(invalid(
@@ -380,6 +437,7 @@ impl Sale {
         self.clear_pricing();
         self.items = vec![SaleItem::priced(self.quantity, price_per_sack, None, None)?];
         self.price_per_sack = Some(price_per_sack);
+        self.allocate_whole(None, by)?;
         self.refresh_status();
         Ok(())
     }
@@ -388,20 +446,26 @@ impl Sale {
         &mut self,
         contract_id: Uuid,
         price_per_sack: i64,
+        by: Option<Uuid>,
     ) -> Result<(), DomainError> {
         self.check_pending()?;
         self.clear_pricing();
         self.items = vec![SaleItem::priced(self.quantity, price_per_sack, None, None)?];
         self.contract_id = Some(contract_id);
+        self.allocate_whole(Some(contract_id), by)?;
         self.refresh_status();
         Ok(())
     }
 
-    pub fn allocate_to_be_fixed(&mut self, contract_id: Uuid) -> Result<(), DomainError> {
+    pub fn allocate_to_be_fixed(
+        &mut self,
+        contract_id: Uuid,
+        by: Option<Uuid>,
+    ) -> Result<(), DomainError> {
         self.check_pending()?;
         self.clear_pricing();
         self.contract_id = Some(contract_id);
-        Ok(())
+        self.allocate_whole(Some(contract_id), by)
     }
 
     pub fn price_at_board(
@@ -419,6 +483,7 @@ impl Sale {
             None,
             Some(board_price_id),
         )?];
+        self.allocate_whole(None, None)?;
         self.refresh_status();
         Ok(())
     }
@@ -525,7 +590,7 @@ mod tests {
     #[test]
     fn a_typed_price_prices_it_only_with_a_buyer() {
         let mut sale = sale(MovementKind::Exit, None, 30_000_000);
-        sale.price_typed(6_500).unwrap();
+        sale.price_typed(6_500, None).unwrap();
         assert_eq!(sale.status(), CommercialStatus::Pending);
 
         sale.set_buyer(Uuid::now_v7()).unwrap();
@@ -533,7 +598,7 @@ mod tests {
         assert_eq!(sale.status(), CommercialStatus::Priced);
         assert_eq!(sale.value(), Some(3_250_000));
         assert!(matches!(
-            sale.price_typed(1),
+            sale.price_typed(1, None),
             Err(DomainError::Rule {
                 code: "sale_not_pending",
                 ..
@@ -545,7 +610,7 @@ mod tests {
     fn fixations_price_the_unpriced_part_in_portions() {
         let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
         let contract_id = Uuid::now_v7();
-        sale.allocate_to_be_fixed(contract_id).unwrap();
+        sale.allocate_to_be_fixed(contract_id, None).unwrap();
         let first = Uuid::now_v7();
         let second = Uuid::now_v7();
 

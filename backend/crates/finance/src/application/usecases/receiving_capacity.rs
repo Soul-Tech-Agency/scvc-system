@@ -527,7 +527,9 @@ mod tests {
             None,
         );
         let mut delivered = kit.sale(kit.buyer, 1_500, "2026-03-12T12:00:00Z");
-        delivered.price_by_fixed_contract(v1.id(), 12_100).unwrap();
+        delivered
+            .price_by_fixed_contract(v1.id(), 12_100, None)
+            .unwrap();
         kit.store_sale(&delivered);
         let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         kit.partners.set(kit.company_id, marco, "Marco");
