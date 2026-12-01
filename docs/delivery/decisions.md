@@ -746,3 +746,7 @@ Context: ADR 0038 proposal (agent/arch015 0b52b46b), questions 13 to 18.
 - 16: company policy: partner (shareholder) withdrawals are fee-free. Separate delivery with its own spec. Today the system charges them and the fee is removed by hand.
 - 17: yes, the Maestro/Architect may read contracts 015, 006 and their withdrawals in production, read-only.
 - 18: not applicable, there are no harvest closings in the system.
+
+## 2026-12-01 18:40: ADR 0038 and the 12-01 ADR updates approved (Maestro record)
+ADR 0037 (Q-9 (b), Q-10 (a)), ADR 0034 D15 (Q-W12..Q-W15, reductions) and the new ADR 0038 (015/006 reclassification, partner contract link, settlement title) approved at agent/arch015 1be600fd by DBA, Code Reviewer and QA [Security]; merged to main. Low findings carried into the build slices: DBA-R3-L1 (lock the partner contract FOR SHARE on reclassify and title link), R3-N1/N2, CR L7 (title partner change while linked is refused). Security I3: ADR 0038 cites internal business data of contracts 015/006 (ids, amounts, company names, partners' first names; no documents): accepted by the Maestro as internal, reversible.
+Leveling (Q-W15) runs on every drop of the uncovered quantity, a cancelled waived withdrawal included (the user's "whatever the cause").
