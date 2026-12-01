@@ -60,7 +60,7 @@ A grain merchant's feature on the screens: see `docs/company-kinds.md`.
 
 A producer taking his own grain out of the warehouse. He pays only the drying and cleaning fee.
 
-**Sócios (decided, not built):** company policy decided by the user on 2026-12-01 18:20 (backlog #123): a withdrawal of a sócio (a partner in Settings `shareholder_ids`) is fee-free. Not built: until its own spec is approved, a sócio's withdrawal still gets the Settings fee, and the office removes it by hand (`PATCH` with `fee_per_sack` 0, or cancel). See Pending in `CLAUDE.md`.
+**Sócios (decided, not built):** company policy decided by the user on 2026-12-01 18:20 (backlog #123): a withdrawal of a sócio (a partner in Settings `shareholder_ids`) is fee-free. Not built (spec `docs/product/features/shareholder-withdrawals-fee-free.md`, questions open): until then, a sócio's withdrawal still gets the Settings fee, and the office removes it by hand (`PATCH` with `fee_per_sack` 0, or cancel). See Pending in `CLAUDE.md`.
 
 | Field | Type | Rules |
 |---|---|---|
