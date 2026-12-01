@@ -104,7 +104,7 @@ async fn the_camera_routes_are_not_mounted_when_the_cameras_are_off(pool: PgPool
         .await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(body["error"]["code"], "not_found");
+    assert_eq!(body["error"]["code"], "route_not_found");
 }
 
 fn cameras_flag_off() -> (Config, Gateways) {
@@ -147,7 +147,10 @@ async fn the_monitoring_routes_are_not_served_while_the_cameras_flag_is_off(pool
             .call(method, &path, Some(&token), Some(&company), body)
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
-        assert_eq!(answer["error"]["code"], "not_found", "{method} {path}");
+        assert_eq!(
+            answer["error"]["code"], "route_not_found",
+            "{method} {path}"
+        );
     }
 }
 

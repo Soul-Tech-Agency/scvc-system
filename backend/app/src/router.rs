@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
@@ -202,8 +202,12 @@ pub async fn assistant_companies(
 
 const ASSISTANT_COMPANIES_PATH: &str = "/assistant/companies";
 
-async fn not_found() -> Response {
-    UseCaseError::NotFound("route").into_response()
+pub(crate) async fn not_found() -> Response {
+    error_response(
+        StatusCode::NOT_FOUND,
+        "route_not_found",
+        "Endereço não encontrado.",
+    )
 }
 
 async fn method_not_allowed() -> Response {
@@ -241,34 +245,12 @@ pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
         .collect()
 }
 
-const SERVICE_CONTRACT_PERMISSIONS: [&str; 2] = ["service_contract:", "service_statement:"];
-
-pub(crate) fn served_permission_catalog(
-    service_contracts_enabled: bool,
-    cameras_enabled: bool,
-) -> Arc<[&'static str]> {
-    let catalog = permission_catalog(cameras_enabled);
-    if service_contracts_enabled {
-        return catalog;
-    }
-    catalog
-        .iter()
-        .filter(|permission| {
-            !SERVICE_CONTRACT_PERMISSIONS
-                .iter()
-                .any(|prefix| permission.starts_with(prefix))
-        })
-        .copied()
-        .collect()
-}
-
 fn api_routes(
     pool: PgPool,
     config: &Config,
     gateways: &Gateways,
 ) -> Result<Router, crate::BoxError> {
-    let catalog =
-        served_permission_catalog(config.service_contracts_enabled, config.cameras_enabled);
+    let catalog = permission_catalog(config.cameras_enabled);
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
     let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
@@ -433,24 +415,20 @@ fn api_routes(
             gateways.file_storage.clone(),
         ));
 
-    let routes = if config.service_contracts_enabled {
-        routes.merge(company_kind::serving(
-            finance::service_contracts_router(
-                pool.clone(),
-                partners.clone(),
-                products.clone(),
-                harvests.clone(),
-                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                gateways.file_storage.clone(),
-            ),
-            finance::SERVICE_COMPANY_KINDS,
-        ))
-    } else {
-        routes
-    };
+    let routes = routes.merge(company_kind::serving(
+        finance::service_contracts_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+            Arc::new(InventoryStockDirectory::new(pool.clone())),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            gateways.file_storage.clone(),
+        ),
+        finance::SERVICE_COMPANY_KINDS,
+    ));
 
     let routes = match &config.assistant {
         Some(settings) => routes
@@ -570,7 +548,7 @@ mod tests {
     mod qa_fix_invoice_detail;
     mod qa_partner_incomplete;
     mod qa_s2_small_upload;
-    mod service_contracts_flag;
+    mod service_contracts_served;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -610,7 +588,6 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
-            service_contracts_enabled: true,
             cameras_enabled: false,
             media: None,
         }
@@ -790,7 +767,10 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         assert!(response.headers().contains_key("x-request-id"));
-        assert_eq!(body_of(response).await["error"]["code"], "not_found");
+        assert_eq!(
+            body_of(response).await,
+            json!({ "error": { "code": "route_not_found", "message": "Endereço não encontrado." } })
+        );
     }
 
     #[sqlx::test]
@@ -5471,7 +5451,7 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(body["error"]["code"], "not_found");
+        assert_eq!(body["error"]["code"], "route_not_found");
     }
 
     #[sqlx::test]

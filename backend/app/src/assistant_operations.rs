@@ -172,22 +172,7 @@ pub struct Operations {
 }
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
-const SERVICE_CONTRACT_PATHS: [&str; 2] = ["/service-contracts", "/service-statements"];
 const CAMERAS_TAG: &str = "monitoring";
-
-pub fn is_service_contract_path(path: &str) -> bool {
-    SERVICE_CONTRACT_PATHS.iter().any(|prefix| {
-        path.strip_prefix(prefix)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    })
-}
-
-pub fn without_service_contracts(mut spec: Value) -> Value {
-    if let Some(paths) = spec["paths"].as_object_mut() {
-        paths.retain(|path, _| !is_service_contract_path(path));
-    }
-    spec
-}
 
 pub fn without_cameras(mut spec: Value) -> Value {
     if let Some(paths) = spec["paths"].as_object_mut() {
