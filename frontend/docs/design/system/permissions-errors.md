@@ -7,6 +7,7 @@ The member's role and permissions in the active company (see Q1 in section 14 ab
 - `useCan('partner:create')` is true for an owner and for a member holding the permission.
 - **Hide, don't disable,** what the member can never do in this company: the "Novo parceiro" button without `partner:create`, the row's "Remover" without `partner:delete`, a menu item without its `:read`.
 - **Disable with a reason** what depends on a state: a checkbox of the matrix the editor does not hold (tooltip + helper text), the confirm button until the typed text matches.
+- **A permission that includes another** (decided by the user, 2026-11-30, Q163): `camera:watch` includes `camera:read`. The server derives it at the check and never stores it; the interface does the same, so `useCan('camera:read')` is true for a member holding `camera:watch` (the menu entry, the grid, the camera's page), and the matrix shows the included cell checked and locked (6.10, Cameras).
 - **Owner-only actions** (removing the company, making someone an owner, asking for the company to be erased and cancelling that request, the fiscal profile and its certificate) are hidden from everyone who is not an owner.
 - A page the member may not open shows `ForbiddenState`. A 403 from the API on a page's first query does the same; a 403 on an action shows the API's message in a toast ("Você não tem permissão para esta ação.") and the interface refreshes the member's permissions.
 - Members without `:read` of a list never see its menu item, even though the API would answer 403.

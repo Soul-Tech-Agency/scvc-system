@@ -130,6 +130,8 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `silo` | Silo |
 | `shift` | Turno de secagem (its readings are changed through it) |
 | `cost_items` | O que entra no custo da secagem |
+| `camera` | Câmera |
+| `camera_stream_event` | Evento da transmissão da câmera |
 | `user` | Conta de acesso (the entity of an anonymization of a person; `audit.records.anonymize`, which is also recorded with `partner` and `company` as the entity when a partner or a company is erased) |
 
 An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} de {entity in lowercase}":
@@ -185,6 +187,11 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `procurement.purchase_request.record_expense` | Despesa registrada |
 | `procurement.settings.update` | Alteração das configurações dos pedidos de compra |
 | `procurement.company_purged` | Apagamento dos dados dos pedidos de compra |
+| `monitoring.camera.rotate_key` | Nova chave de câmera |
+| `monitoring.camera_stream_event.register` | Evento da transmissão da câmera (the record never holds the camera's IP, Q-P1) |
+| `monitoring.camera_stream_event.prune` | Limpeza dos eventos da transmissão das câmeras |
+| `monitoring.company_removed` | Remoção das câmeras da companhia |
+| `monitoring.company_purged` | Apagamento dos dados das câmeras |
 | `tasks.task.change_status` | Mudança de status de tarefa |
 | `tasks.daily_report.send` | Envio do relatório do dia |
 | `staff.employee.register` | Cadastro de funcionário |

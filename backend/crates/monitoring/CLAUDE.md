@@ -2,7 +2,7 @@
 
 The company's security cameras (backlog #85): registering a camera and its publish key, the media server's authorization of every publish and view, the viewer token for live view, the camera's Online/Offline status from stream events, and (slice 2) its recordings. The cameras push RTMP out to a separate media server (MediaMTX on its own VPS, behind Starlink CGNAT at the sites); video never passes through the API. The camera is the first entity; the module leaves room for other monitoring devices (GPS trackers) later.
 
-Spec: `docs/product/features/live-cameras.md` (AC-n, decisions A1–A14, B1–B15, Q1–Q9, Q-S1, Q-P1–Q-P12). Architecture and contracts: `docs/adr/0033-live-cameras-media.md` (D1–D16; cited below as "ADR D<n>"). The ADR owns the infrastructure (topology, Tailscale, Caddy, MediaMTX config, deploy checklist); this file and `docs/` own the module's rules.
+Spec: `docs/product/features/live-cameras.md` (AC-n, decisions A1–A14, B1–B15, Q1–Q9, Q-S1, Q-P1–Q-P12, Q163, Q163-b, Q164, Q164-a). Architecture and contracts: `docs/adr/0033-live-cameras-media.md` (D1–D16; cited below as "ADR D<n>"). The ADR owns the infrastructure (topology, Tailscale, Caddy, MediaMTX config, deploy checklist); this file and `docs/` own the module's rules.
 
 **Not this module's responsibility:**
 - Members, permissions catalog, the active company, company removal and purge: `party` module (`CompanyRemoved`, `CompanyPurged`)
@@ -63,12 +63,12 @@ camera:create  camera:read  camera:update  camera:delete  camera:watch
 | `camera:read` | the grid, status, and detail; also the assistant's list and get (Q-P3) |
 | `camera:update` | name, location, retention, a new key (`rotate-key`); from slice 3 the alert settings. No codec field (Q-P2) |
 | `camera:delete` | remove a camera (soft) |
-| `camera:watch` | ask a viewer token and watch live; a non-CRUD action, like `shared_account:use` |
+| `camera:watch` | ask a viewer token and watch live; a non-CRUD action, like `shared_account:use`. Implies `camera:read`, derived at the check, never stored (Q163, AC-59; `docs/media-access.md`) |
 | `camera_recording:read` | slice 2: playback. Not exported yet |
 
 - Owners have all; `Restricted` members have those granted.
 - **Integration keys never hold `camera:*` nor `camera_recording:*`** (B11, AC-14): `auth` refuses them on a key's register and update, and every camera usecase also refuses an integration caller (403 `forbidden`).
-- **The assistant** reaches only list and get, with the member's `camera:read` (Q-P3, AC-55): register, update, remove, rotate, and viewer token are `closed` (they show the publish secret or open the video); the viewer-token usecase refuses an assistant connection too. Lines in `backend/assistant-operations.txt` (ADR D9).
+- **The assistant** reaches only list and get, with the member's `camera:read`, held or implied by `camera:watch` (Q-P3, Q163-b, AC-55): register, update, remove, rotate, and viewer token are `closed` (they show the publish secret or open the video); the viewer-token usecase refuses an assistant connection too. Lines in `backend/assistant-operations.txt` (ADR D9).
 
 ## Routes
 
