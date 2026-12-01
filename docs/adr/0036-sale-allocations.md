@@ -3,6 +3,7 @@
 **Status:** **Proposed (2026-12-01, America/Sao_Paulo)**. Draft by the Software Architect (with the Database Architect view), analysis only: nothing is built. Track **Full** (money, receivables, commissions, migration). Open decisions are in Questions for the user (Q-1..Q-8), each with a recommendation; nothing marked "Q" is built before it is answered.
 
 - **Request:** the user, 2026-12-01: a truck (outbound ticket → `Sale`) is split between contracts (ticket 832: 19,819.8 kg to contract 007 and 58,900.2 kg to contract 008; ticket 876 across three), but `finance.sales.contract_id` holds one contract, so the contracts' delivered totals are wrong.
+- **Delta 1 (2026-12-01):** the user wants **one shared allocation pattern** for this ADR and for the withdrawal-fee waiver covered by several service contracts (ADR 0034 D15, `agent/wfarch` @ `3354a10b`, Q-W5 (b)). D0 defines it; D1, D2, D3 and D7.f follow it (a `position` column; undoing the record no longer ends its allocations, the status filter of the record decides what counts).
 - **Related:** ADR 0003 (barter offset), ADR 0011 (contracts totals), ADR 0012 (several buyers, receivable following the note), ADR 0001/0004/0005 (assistant writes), `docs/product/features/sale-contract-several-buyers.md` (#71).
 - **Module docs read:** `backend/crates/finance/CLAUDE.md`, `docs/purchases-sales-withdrawals.md`, `docs/stock-and-pricing.md`, `docs/contracts.md`, `docs/brokerage.md`, `backend/docs/production-data.md`, `docs/ops/delivery-and-resources.md`, `backend/mcp/CLAUDE.md`.
 - **Production:** not queried. Volumes (sales with a contract, settled sale receivables, authorized notes of contract sales) are unknown; the migration's `DO` checks make it safe whatever they are.
@@ -88,9 +89,51 @@ A priced sale never changes its contract today (`sale_not_pending`). The request
 
 ## 2. Decisions
 
+### D0. The shared allocation pattern (Delta 1)
+
+An **allocation** splits the quantity of one finance record (the *source*: a sale, a withdrawal) among several *targets* (sale contracts, service contracts), each share a quantity in grams. Every allocation in `finance` follows this pattern; this ADR's `sale_allocations` is its first use and ADR 0034 D15's waiver (several service contracts per withdrawal, Q-W5 (b)) its second, `finance.withdrawal_waiver_allocations`.
+
+**Name.** `finance.<source>_allocations` when the source has one kind of allocation, `finance.<source>_<purpose>_allocations` when it may have more (withdrawals already link partner contracts, so the waiver's is `withdrawal_waiver_allocations`). Rust: `<Source>Allocation`, a child entity of the source's aggregate.
+
+**Columns (all uses identical, only the two FK names change):**
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `UUID PRIMARY KEY` | v7; the `origin_id` of the titles and commissions the share generates |
+| `company_id` | `UUID NOT NULL` | copied from the source by the aggregate; every query filters it |
+| `<source>_id` | `UUID NOT NULL REFERENCES finance.<source>s (id)` | `sale_id`, `withdrawal_id` |
+| `<target>_id` | `UUID NOT NULL REFERENCES finance.<target>s (id)` | `contract_id`, `service_contract_id` |
+| `quantity` | `BIGINT NOT NULL CHECK (quantity > 0)` | grams |
+| `position` | `SMALLINT NOT NULL CHECK (position > 0)` | the order of the shares: the line order typed on a sale; the FIFO order of the covering contracts on a withdrawal |
+| `created_at`, `created_by` | `TIMESTAMPTZ NOT NULL`, `UUID` | `created_by` NULL for the `System` actor and backfills |
+| `ended_at`, `ended_by`, `end_reason` | `TIMESTAMPTZ`, `UUID`, `TEXT` | set when the share is replaced or corrected; `end_reason IN ('replaced', 'corrected')`, extended per use only by adding values; `CHECK ((ended_at IS NULL) = (end_reason IS NULL))` |
+| `correction_note` | `TEXT` | the user's reason, only with `'corrected'` (`CHECK`), ≤ 500 characters, trimmed |
+
+Indexes: unique `(<source>_id, <target>_id) WHERE ended_at IS NULL` (one active share per target), unique `(<source>_id, position) WHERE ended_at IS NULL`, `(<target>_id) WHERE ended_at IS NULL` (the target's sums), `(company_id)` (purge, export).
+
+**Invariants (all uses):**
+
+1. **Never deleted, only ended.** Active = `ended_at IS NULL`. A company purge is the only `DELETE`.
+2. **Source side:** Σ active `quantity` ≤ the source's `quantity`. The remainder (`unallocated` on a sale, `charged` on a withdrawal) is derived, never stored, except as a documented mirror.
+3. **Undoing the source does not end its shares.** What counts on the target side is filtered by the **source's status**, as each use already does: a sale counts unless `canceled`; a withdrawal's waiver counts while `pending` or `priced`. So a reversal gives the quantity back without rewriting the shares, and history is kept.
+4. **Target side:** each use states its target check (sale: kind, product, harvest, buyer, open, and Q-4; waiver: eligibility and `measured − waived ≥ 0`), computed from the active shares, never from a stored counter.
+5. **Mirror columns** on the source (`sales.contract_id`; `withdrawals.waived_by_service_contract_id` = position 1 and `waived_quantity` = Σ) are allowed during a transition or for a decided field; they are written only by the aggregate, from the shares, never read for a rule.
+6. **Shares are replaced as a set** (`set_allocations(list)` on the aggregate): by difference, an unchanged `(target, quantity)` keeps its id, position may be renumbered in place (the only column updated besides the end columns), a changed quantity ends the share and creates a new one.
+
+**Concurrency (all uses):**
+
+- The source aggregate's `version` (optimistic) serializes writes of one source's shares.
+- At commit, the unit of work locks the **targets** touched (old and new) with `SELECT ... FOR UPDATE` in `id` order (no deadlock), recomputes each target's check inside the transaction, and fails when it no longer holds: a user write answers 409 `conflict`; a `System` write (the waiver's exit event) returns a retryable error so the inbox redelivers. Writes that change a target's capacity (contract quantity update, ticket unlink) already update the target row and so wait for that lock.
+- Whether the target's `version` is also bumped is per use: a sale allocation bumps the contract's `version` (the contract form reads `delivered`); the waiver does not (D15.6: a withdrawal must not make the contract form stale).
+- **Database guard:** one shared deferred constraint trigger function, `finance.check_allocations_within_source()`, attached per table with its arguments (`TG_ARGV`: source table, source FK column, source quantity column), raising when the active sum of a source exceeds its quantity. Built once (B1 here), reused by the waiver's table.
+
+**Shared code.** `finance/src/enterprise/value_objects/allocation.rs`: `AllocationLine { target_id, quantity }`, `Allocations<T>` with `replace(lines, source_quantity) -> AllocationDiff { kept, ended, created }` (the sum check, the merge of duplicate targets, positions), pure and unit-tested; `infra/database/allocations.rs`: the write-by-difference and the sum query, parameterized by a `const` table description. Each use adds only its target checks and what a share generates (titles, commissions, fees).
+
+**Migration and export, per use:** a backfill from the mirror column with a `DO` check of counts and sums; the export file `financeiro/<tabela>.csv` with every column; purge order: after whatever references the share (titles by origin, commissions, offsets), before the source.
+
 ### D1. A table of allocations, not a column on the item
 
-`finance.sale_allocations` (a child of the `Sale` aggregate, saved under `sales.version`):
+`finance.sale_allocations` (a child of the `Sale` aggregate, saved under `sales.version`), the first use of D0:
 
 ```sql
 CREATE TABLE finance.sale_allocations (
@@ -100,15 +143,19 @@ CREATE TABLE finance.sale_allocations (
   contract_id UUID NOT NULL REFERENCES finance.contracts (id),
   quantity    BIGINT NOT NULL CHECK (quantity > 0),          -- grams
   created_at  TIMESTAMPTZ NOT NULL,
+  position    SMALLINT NOT NULL CHECK (position > 0),
   created_by  UUID,                                          -- actor; NULL for the backfill
   ended_at    TIMESTAMPTZ,
   ended_by    UUID,
-  end_reason  TEXT CHECK (end_reason IN ('replaced', 'corrected', 'sale_undone')),
+  end_reason  TEXT CHECK (end_reason IN ('replaced', 'corrected')),
   correction_note TEXT,                                      -- the user's reason on a correction
-  CONSTRAINT sale_allocations_end_check CHECK ((ended_at IS NULL) = (end_reason IS NULL))
+  CONSTRAINT sale_allocations_end_check CHECK ((ended_at IS NULL) = (end_reason IS NULL)),
+  CONSTRAINT sale_allocations_note_check CHECK (correction_note IS NULL OR end_reason = 'corrected')
 );
 CREATE UNIQUE INDEX sale_allocations_active_key
   ON finance.sale_allocations (sale_id, contract_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX sale_allocations_position_key
+  ON finance.sale_allocations (sale_id, position) WHERE ended_at IS NULL;
 CREATE INDEX sale_allocations_contract_idx
   ON finance.sale_allocations (contract_id) WHERE ended_at IS NULL;
 CREATE INDEX sale_allocations_company_idx ON finance.sale_allocations (company_id);
@@ -133,7 +180,7 @@ Domain (`Sale::set_allocations`), validated as one unit, the whole list replacin
 4. At most 20 allocations per sale (provisional limit, `invalid`).
 5. A buyer change on a sale with allocations re-checks every allocated contract (`contract_mismatch`).
 
-**Concurrency.** All writes go through the `Sale` aggregate under its `version` (optimistic, 409 `conflict`), so two requests cannot both pass the sum check. Each allocated contract, old and new, is added to `touched_contracts` (its `version` bumped in the same transaction, as `sale update` does today), so a contract `update` of quantity or terms racing an allocation fails with 409 instead of reading a stale `delivered`. Contracts are touched in `id` order to avoid deadlocks. **Database guard** (money and quantity invariant, belt and braces): a `CONSTRAINT TRIGGER ... DEFERRABLE INITIALLY DEFERRED` on `sale_allocations` (insert, update of `quantity`/`ended_at`) raising when the active sum of the sale exceeds `sales.quantity`. It is the codebase's second trigger family (after payroll's); the Database Architect may drop it if the team prefers the domain check alone (it is reversible).
+**Concurrency** (D0's, with the contract `version` bump). All writes go through the `Sale` aggregate under its `version` (optimistic, 409 `conflict`), so two requests cannot both pass the sum check. Each allocated contract, old and new, is added to `touched_contracts` (its `version` bumped in the same transaction, as `sale update` does today), so a contract `update` of quantity or terms racing an allocation fails with 409 instead of reading a stale `delivered`. Contracts are locked `FOR UPDATE` and touched in `id` order to avoid deadlocks. **Database guard:** D0's shared `finance.check_allocations_within_source()` as a `CONSTRAINT TRIGGER ... DEFERRABLE INITIALLY DEFERRED` on `sale_allocations` (insert, update of `quantity`/`ended_at`), arguments `('sales', 'sale_id', 'quantity')`. It is the codebase's second trigger family (after payroll's); dropping it would drop it for every use of D0, so it is the Database Architect's call for the pattern, not per table.
 
 The contract's own quantity is **not** a limit today for sales (an over-delivered contract shows `delivered > quantity`); see Q-4.
 
@@ -142,7 +189,7 @@ The contract's own quantity is **not** a limit today for sales (an over-delivere
 **R1 (expand; behaviour unchanged).** Migration `2026120x_add_sale_allocations.up.sql`:
 
 1. `SET LOCAL lock_timeout = '5s'`; create the table, the indexes, the columns `sale_items.allocation_id` and `offsets.allocation_id`.
-2. Backfill: one allocation per sale with `contract_id IS NOT NULL`, **for the sale's full quantity**, `id = gen_random_uuid()` (uuid v4 is fine for a backfill; new rows are v7), `company_id`, `created_at = sales.created_at`, `created_by NULL`; for a `canceled` sale the allocation is created ended (`end_reason 'sale_undone'`, `ended_at = sales.created_at`) so history matches what `delivered` counted (canceled sales never counted); `reverted` sales keep it active (they count today).
+2. Backfill: one allocation per sale with `contract_id IS NOT NULL`, **for the sale's full quantity**, `id = gen_random_uuid()` (uuid v4 is fine for a backfill; new rows are v7), `company_id`, `created_at = sales.created_at`, `created_by NULL`, `position 1`, active for every status (D0 invariant 3: `canceled` sales stay out of `delivered` by the status filter, as today; `reverted` ones count, as today).
 3. `UPDATE sale_items SET allocation_id` = the sale's allocation, for every item of those sales; `UPDATE offsets SET allocation_id` likewise.
 4. `DO` block: the number of sales with a contract = the number of allocations; Σ `sales.quantity` = Σ `sale_allocations.quantity` per contract; every item of an allocated sale has `allocation_id`; per contract, the delivered sum through allocations equals the delivered sum through `sales.contract_id` (the exact `totals` query, both ways). Any difference raises, nothing changes.
 
@@ -159,7 +206,7 @@ R2 must not overlap an R1 instance (an R1 instance would look for `Sale(id)` tit
 
 **R3 (contract; only with the user's explicit approval, a task of its own, at least one release after R2).** Drop `sales_price_check`, `sales_contract_idx`, then `sales.contract_id`, after a `DO` block proving every non-null `contract_id` equals the sale's single active full allocation. See D5 and Q-7.
 
-**Down migrations (development only; production rolls forward).** R1 down: refuses (`DO` raises) while any sale has more than one allocation, a partial one, or an ended one other than the backfill's; otherwise drops the columns and the table. R2 down: refuses while any sale has more than one active allocation or a `sale_allocation` title/commission that does not map 1:1 to a sale; otherwise re-points them back to `sale` and restores the checks.
+**Down migrations (development only; production rolls forward).** R1 down: refuses (`DO` raises) while any sale has more than one allocation, a partial one, or an ended one; otherwise drops the columns and the table. R2 down: refuses while any sale has more than one active allocation or a `sale_allocation` title/commission that does not map 1:1 to a sale; otherwise re-points them back to `sale` and restores the checks.
 
 ### D4. Reads switch to allocations
 
@@ -195,7 +242,7 @@ R2 writes `sales.contract_id` = the contract of the single active allocation **w
   - a touched receivable **with settlements** is never edited: refused `title_has_settlements` with the existing reversal path (estorno of the settlement) as the way forward. Recommendation Q-2 (a). No silent re-point of money.
   - with an authorized note: allowed only when the sale's **total value does not change** (the note's total and duplicatas would disagree otherwise); a change of value is refused `sale_invoiced_value_change` ("A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor.") (Q-3).
   - accepted: old allocations ended `corrected` with `correction_note`, their unsettled titles removed, new allocations and titles created, audited `finance.sale.allocations.correct` (before/after, note), `ActionPerformed` per contract touched.
-- A ticket's reversal (estorno do movimento) keeps today's rule per allocation: unsettled titles removed, settled ones stay and the sale is `Reverted`; every allocation ends `sale_undone`.
+- A ticket's reversal (estorno do movimento) keeps today's rule per allocation: unsettled titles removed, settled ones stay and the sale is `Reverted`; the allocations stay as they are (D0 invariant 3), and the sale's status decides what the contract counts.
 
 **g. Several buyers (ADR 0012 slice 2).** The re-point of the receivable's debtor to the note's recipient applies to **every** allocation receivable of the sale. The note's recipient must be accepted by every allocated contract: `find_sales.contract_buyer_ids` becomes the intersection (D10). `ToBeFixed` stays out of several buyers, unchanged.
 
@@ -225,7 +272,7 @@ The offset (ADR 0003) is planned on the receivable of the allocation to the bart
 |---|---|---|---|
 | S0 | `product-owner` | spec `docs/product/features/sale-allocations.md` with ACs from the request's 10 points and this ADR; writes the answered Qs into the module docs | answers to Q-1..Q-8 |
 | S0-D | `ux-ui-designer` | split editor on the sale, "Dividir ticket" from the contract, sales list column/filter, title and commission origins | S0 |
-| B1 | `backend-dev` | R1: migration + `DO` checks + down; `SaleAllocation` in the aggregate, load/save, dual-write; repository tests (backfill sums, isolation). No behaviour change | S0 |
+| B1 | `backend-dev` | D0's shared code (`allocation.rs` value object, `infra/database/allocations.rs`, the trigger function) + R1: migration + `DO` checks + down; `SaleAllocation` in the aggregate, load/save, dual-write; repository tests (backfill sums, isolation). No behaviour change | S0 |
 | B2 | `backend-dev` | reads switch (all of 1.b: aggregate, totals, in_use, sale_buyers, sale filter, `of_contract`, `awaiting_fixation`, `awaiting_board_price`, `find_sales`, export, purge, fakes); answers `allocations[]`, `unallocated_quantity` | B1 |
 | B3 | `backend-dev` | R2 migration (origins re-point + checks); `TitleOrigin::SaleAllocation`, `CommissionOrigin::SaleAllocation`; `sale_title`, `undo_sale`, `FixationPool`, barter per allocation; title origin mapping | B2 |
 | B4 | `backend-dev` | `SetSaleAllocationsUseCase`, `PUT /sales/{id}/allocations`, `PATCH` shortcut, remainder price, D2 validations, contract touches, DB guard trigger, audit; OpenAPI | B3 |
@@ -237,7 +284,7 @@ The offset (ADR 0003) is planned on the receivable of the allocation to the bart
 | — | QA per slice (`backend-qa`, `frontend-qa`), `security-qa` on the whole change | | |
 | R3 | `backend-dev` | drop `sales.contract_id` (only after the user's approval, ≥1 release after R2) | approval |
 
-B1–B3 ship as separate releases where possible (R1 alone; R2 = B2+B3), so the backfill is proven in production before the read switch.
+The waiver's `withdrawal_waiver_allocations` (ADR 0034 D15, Q-W5 (b)) starts after B1 is merged, reusing its shared code; until then it does not create the trigger function or the value object on its own (one owner: B1 here, or whichever of the two is built first, decided by the Maestro). B1–B3 ship as separate releases where possible (R1 alone; R2 = B2+B3), so the backfill is proven in production before the read switch.
 
 ## 4. Risks
 
@@ -247,6 +294,7 @@ B1–B3 ship as separate releases where possible (R1 alone; R2 = B2+B3), so the 
 - **R-4 NF-e with two prices.** `fiscal` must build a note from several items of one product; to be confirmed by a `fiscal` test in B2.
 - **R-5 Settled receivables.** The correction never moves money silently; the user must reverse the settlement first (more steps, but auditable).
 - **R-6 Commissions already paid.** Ending an allocation with a settled brokerage payable is refused, which may block corrections; Q-5.
+- **R-8 Two designs drifting.** ADR 0034 D15 (other architect) and this ADR share D0; any change to D0 is made in this ADR and re-checked by both owners.
 - **R-7 Scope.** 10 user points, ~6 backend + 3 frontend days plus QA rounds; R3 later.
 
 ## 5. Questions for the user (each with the recommendation)
