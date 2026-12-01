@@ -6,6 +6,7 @@ import { FieldErrorMessage } from "@/components/shared/form-field";
 import { ExtraPermissionField, NotConfiguredBadge } from "@/components/shared/extra-permission-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Separator } from "@/components/ui/separator";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -405,6 +406,7 @@ export function PermissionsField({
       ) : null}
       {error ? <FieldErrorMessage id={errorId} message={error} /> : null}
       {limited ? <FieldDescription id={helpId}>{NOT_GRANTABLE_HELP}</FieldDescription> : null}
+      {extras.length > 0 || footer ? <Separator /> : null}
       {extras.map((extra) => (
         <ExtraPermissionField
           key={extra.code}

@@ -154,4 +154,16 @@ describe("PermissionsField with implied permissions", () => {
     expect(screen.queryByRole("checkbox", { name: "Assistir às câmeras ao vivo" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Ver Câmeras" })).not.toBeInTheDocument();
   });
+
+  it("puts Assistir under the one separator, above the footer's owner-granted fields", () => {
+    const { container } = renderWithProviders(
+      <PermissionsField catalog={CATALOG} value={[]} onChange={vi.fn()} footer={<p>Usar conta de outra companhia</p>} />,
+    );
+
+    const separators = container.querySelectorAll("[data-slot='separator']");
+    expect(separators).toHaveLength(1);
+    const footer = screen.getByText("Usar conta de outra companhia");
+    expect(separators[0].compareDocumentPosition(watch()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(watch().compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });
