@@ -666,3 +666,11 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - Finding (Maestro): production answers 404 not_found also for an anonymous call and for an unknown route, so /service-contracts is not mounted: FEATURE_SERVICE_CONTRACTS is off in production (default false, docs/deploy/easypanel.md: "deixe false até o usuário aprovar"), or the API service runs a build before #84. Not a handler or migration defect.
 - Fix asked of the user: set FEATURE_SERVICE_CONTRACTS=true on the API and MCP services in EasyPanel and redeploy both from build/first-round (recommended, since the user gave the GO for #84).
 - Code follow-ups (Maestro, reversible): the menu and pages of service contracts follow the permission catalog, hidden when the flag is off, owners included (added to agent/cami); an unknown route answers 404 route_not_found "Endereço não encontrado." instead of not_found (agent/rnf, Normal track). A company kind gate (farm asking a grain-merchant route) keeps not_found.
+
+## 2026-12-01 10:18: service contracts without a feature flag (user)
+
+- Decision: service contracts (#84) are not decided by an environment variable any more; FEATURE_SERVICE_CONTRACTS is removed and the module is always served; the screen is never hidden by the flag or the catalog.
+- Context: the production 404 of the same day (entry above).
+- Rejected: keeping the flag and hiding the menu when off (the Maestro's follow-up, cancelled in agent/cami).
+- Kept: the GrainMerchant-only rule (user, 2026-11-24/25).
+- Owner: backend-dev rnf (flag removal plus route_not_found), Full track. Canonical docs updated in that change: docs/deploy/easypanel.md and the #84 docs that mention the flag.
