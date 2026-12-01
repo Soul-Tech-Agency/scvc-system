@@ -688,3 +688,12 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - Q-W3: a reversal (ticket unlinked or statement reversed) never recalculates past withdrawals; when it leaves the waiver balance negative, the system warns and creates a pending fee charge on the difference, which finance approves or dismisses manually, recording who decided.
 - Q-W4: the same weight on both sides: net dry and clean weight (after moisture and impurity discounts), in 60 kg sacks.
 - Canonical: spec #84 (agent/wfpo) and ADR 0034 addendum (agent/wfarch).
+
+## 2026-12-01 11:43: waiver by measured quantity, Q-W5 to Q-W10 and pending-charge rules (user)
+
+- (1) A cancelled waived withdrawal returns its waived sacks to the balance. (2) The window includes its last day (period until 30/11, waived until 30/12 inclusive). (4) The withdrawal's harvest need not match the contract's; client + product.
+- (3) A withdrawal beyond the oldest contract's balance spills into the next valid contract (FIFO); a withdrawal may be covered by several contracts. Use the SAME allocation structure as the sale split across contracts (one shared pattern, not two). Rejected: (a) the excess pays even with balance left in a newer contract.
+- (5) A linked ticket corrected downward is treated like an unlink: warning plus a pending charge only on the portion actually left uncovered; repeated corrections never double-charge.
+- (6) Pending charge: approve/dismiss with withdrawal update permission, list with withdrawal read; fee copied from Settings, editable at approval; due date = approval date + the default term from Settings (editable at approval); dismissing requires a written reason; who and when recorded.
+- (New) A pending charge not yet approved is cancelled automatically, with a recorded reason, when the ticket is relinked or its weight corrected upward.
+- Canonical: spec #84 (agent/wfpo), ADR 0034 D15 (agent/wfarch), aligned with the sale allocations ADR (agent/alarch).
