@@ -688,3 +688,24 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - Q-W3: a reversal (ticket unlinked or statement reversed) never recalculates past withdrawals; when it leaves the waiver balance negative, the system warns and creates a pending fee charge on the difference, which finance approves or dismisses manually, recording who decided.
 - Q-W4: the same weight on both sides: net dry and clean weight (after moisture and impurity discounts), in 60 kg sacks.
 - Canonical: spec #84 (agent/wfpo) and ADR 0034 addendum (agent/wfarch).
+
+## 2026-12-01 11:43: waiver by measured quantity, Q-W5 to Q-W10 and pending-charge rules (user)
+
+- (1) A cancelled waived withdrawal returns its waived sacks to the balance. (2) The window includes its last day (period until 30/11, waived until 30/12 inclusive). (4) The withdrawal's harvest need not match the contract's; client + product.
+- (3) A withdrawal beyond the oldest contract's balance spills into the next valid contract (FIFO); a withdrawal may be covered by several contracts. Use the SAME allocation structure as the sale split across contracts (one shared pattern, not two). Rejected: (a) the excess pays even with balance left in a newer contract.
+- (5) A linked ticket corrected downward is treated like an unlink: warning plus a pending charge only on the portion actually left uncovered; repeated corrections never double-charge.
+- (6) Pending charge: approve/dismiss with withdrawal update permission, list with withdrawal read; fee copied from Settings, editable at approval; due date = approval date + the default term from Settings (editable at approval); dismissing requires a written reason; who and when recorded.
+- (New) A pending charge not yet approved is cancelled automatically, with a recorded reason, when the ticket is relinked or its weight corrected upward.
+- Canonical: spec #84 (agent/wfpo), ADR 0034 D15 (agent/wfarch), aligned with the sale allocations ADR (agent/alarch).
+
+## 2026-12-01 12:12: sale allocated across several contracts (#89), questions 1-16 (user)
+
+- Accepted as recommended (1-15): (1) unallocated remainder has no receivable until allocated or priced by hand ("venda avulsa"); a ticket with an unpriced part cannot be invoiced; (2) correction on a settled receivable refused until the settlement is reversed; (3) after an authorized NF-e, correction only when the sale's total value does not change; (4) allocation over the contract's remaining quantity: warn, confirm, mark "Acima do contrato"; (5) commission already paid: refuse moving the allocation (today's rule); (6) priced sale without note or settlement: allocations may change freely, titles and commissions redone, audited; (7) sales.contract_id kept as a mirror, dropped in a later release only with the user's OK; (8) permission sale:update; (9) kg on screen with sacks beside; (10) "Dividir ticket" from the contract edits an existing sale, never creates one; (11) receivable description "Venda de {produto} em {data} · contrato {número}"; (12) the NF-e only for a CNPJ that is a buyer of every contract of the sale; (14) a sale to a producer (lousa price) is never allocated; (15) at most 20 allocations per sale.
+- (13) One NF-e per ticket for now, a revisitable decision; the user takes it to the accountant.
+- (16) Acceptance cases: ticket 876 = 008/2026 8,640.0 kg + 009/2026 9,279.6 kg + 010/2026 35,760.4 kg = 53,680.0 kg; ticket 832 = 007/2026 19,819.8 kg + 008/2026 58,900.2 kg = 78,720.0 kg.
+- Open, options requested before implementing: outbound tickets whose grain left a PRODUCER's balance (not company stock) and was delivered to the buyer of a company sale contract (e.g. Hiperagro contract 015, Cevamix 006); today they create no sale and cannot be allocated.
+- Canonical: ADR 0037 (agent/alarch), spec docs/product/features/sale-allocations.md (agent/alpo).
+
+## 2026-12-01 12:13: numbering note
+
+- The sale allocations item is backlog #121 (not #89, already used by SEC-04), and its ADR is 0037 (0036 is the camera recordings ADR). The entry above titled "#89" refers to #121.
