@@ -12,7 +12,7 @@ Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET
 |                                          |
 | 3.000,00 sc                              |   the value: large, tabular, unit after the number
 | Safra atual: Soja 2026/27                |   the filters, in words (muted)
-| Do estoque da companhia                  |
+| Estoque da companhia                     |
 | [!] Atenção: este card combina ...       |   only when there is a warning
 +------------------------------------------+
 ```
@@ -23,12 +23,12 @@ Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET
 
 | Filter | Words |
 |---|---|
-| account all / one | "Todas as contas" / "Conta: Banco do Brasil" |
-| `due_until` | "Vencimento até 31/12/2026" / none: "Sem data limite" |
+| account all / one | "Todas as contas e caixas" / "Conta: Banco do Brasil" |
+| `due_until` | "Vencimento até 31/12/2026" / none: "Todos os vencimentos" |
 | product, harvest current + type | "Safra atual: Soja 2026/27" (the harvest the answer's `harvests` names) |
 | harvest current, no type, with lines | no line of words; the lines name the harvests |
 | harvest fixed | "Safra: Soja 2025/26" |
-| `owner` | "Do estoque da companhia" / "Estoque de terceiros" |
+| `owner` | "Estoque da companhia" / "Estoque de terceiros" |
 | `unit` kg or t | "Em quilos" / "Em toneladas" (sc is the default and says nothing) |
 | capacity with a product | "Capacidade de Soja, em sacas" / without: "Total em reais" |
 | formula (two or more terms) | the readout of the formula, e.g. "Saldo das contas + A receber em aberto − A pagar em aberto" (`formula-builder.md`, "The readout"), up to three lines, then "…" with the full text in the `title` |
@@ -66,7 +66,7 @@ When the answer has `lines` (a one-measure card on a grain product, "Safra atual
 | Estoque · Milho                              ⋯ |
 | Milho 2026/27                    1.200,00 sc   |
 | Milho safrinha 2027                800,00 sc   |
-| Do estoque da companhia                        |
+| Estoque da companhia                           |
 +------------------------------------------------+
 ```
 

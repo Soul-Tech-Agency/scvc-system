@@ -122,7 +122,7 @@ flowchart TD
   H --> A
 ```
 
-- The dialog is an `AlertDialog` titled "O painel foi alterado em outra tela" with the API's text and one button "Recarregar painel".
+- The dialog is an `AlertDialog` titled "O painel foi alterado em outra tela" with the body "Recarregue para ver a versão atual." (`home.md`, Conflict) and one button "Recarregar painel".
 - After it, an `Alert` `info` at the top of the form: "O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo." The second save uses the new `version` and replaces or adds this card by `id` on top of the **current** layout, so the other change is never overwritten.
 
 ## States

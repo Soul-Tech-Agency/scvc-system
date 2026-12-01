@@ -50,13 +50,13 @@ Desktop (1280 px), a member with notices and 5 cards, one of them with one line 
 | | Saldo das contas  ⋯ | | A receber em aberto⋯| | A pagar em aberto ⋯ |                 |
 | |                     | |                     | |                     |                 |
 | | R$ 182.340,55       | | R$ 96.210,00        | | R$ 41.870,30        |                 |
-| | Todas as contas     | | Sem data limite     | | Sem data limite     |                 |
+| | Todas as contas e c…| | Todos os vencimentos| | Todos os vencimentos|                 |
 | +---------------------+ +---------------------+ +---------------------+                 |
 | +---------------------+ +-------------------------------------------+                   |
 | | Caixa projetado   ⋯ | | Estoque · Milho                         ⋯ |                   |
 | | R$ 236.680,25       | | Milho 2026/27            1.200,00 sc      |                   |
 | | Saldo + A receber   | | Milho safrinha 2027        800,00 sc      |                   |
-| | − A pagar           | | Safra atual · do estoque da companhia     |                   |
+| | − A pagar           | | Safra atual · Estoque da companhia        |                   |
 | +---------------------+ +-------------------------------------------+                   |
 +-----------------------------------------------------------------------------------------+
 ```
@@ -164,7 +164,7 @@ Meu painel · Organizando
 "Limpar painel" in the ⋯ menu, only with at least one card. `ConfirmDialog` `simple`:
 
 - Title: "Limpar o painel?"
-- Body: "Todos os {n} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita."
+- Body: "Todos os {n} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita." With 1 card: "O card sai do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita."
 - Buttons: "Cancelar", "Limpar painel" (`destructive`); pending "Limpando…".
 - Call: `DELETE /dashboard` with `{ version }`. Success: toast "Painel limpo."; the empty state shows (with "Começar com sugestões" again); focus goes to its heading.
 - A stale `version` is a conflict (below).
@@ -178,15 +178,14 @@ The same member opened the dashboard in two tabs or on two devices, and the othe
 ```
 +--------------------------------------------------+
 | O painel foi alterado em outra tela              |
-| O painel foi alterado em outra tela. Recarregue  |
-| para ver a versão atual.                         |
+| Recarregue para ver a versão atual.              |
 | (when the member had changed the order:)         |
 | A nova ordem não foi salva.                      |
 |                                  [ Recarregar painel ] |
 +--------------------------------------------------+
 ```
 
-- The body is the API's `message`, as it comes (6.8), plus, for the reorder mode, the line "A nova ordem não foi salva." and, for a removal or a clear, nothing more.
+- The body is "Recarregue para ver a versão atual." (the title already says what happened; the API's `message` is not shown), plus, for the reorder mode, the line "A nova ordem não foi salva." and, for a removal or a clear, nothing more.
 - "Recarregar painel" reads `GET /dashboard` and `GET /dashboard/values` again, leaves the reorder mode, closes the dialog, and moves focus to the section heading. A removal or clear the member wanted is **not repeated** by itself: they look at the current panel and do it again if it still makes sense.
 - The editor's conflict is different (the typed card is kept): `card-editor.md`.
 - `dashboard_not_empty` (409) on the suggestions: `suggestions.md`.

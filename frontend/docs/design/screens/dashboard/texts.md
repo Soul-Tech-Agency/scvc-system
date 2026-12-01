@@ -1,6 +1,6 @@
 # #80 Dashboard: every pt-BR text
 
-One table of the texts the member reads on the home, the cards, the editor, and the suggestions. **Source** says where the text already exists: **user** = given by the user's decisions of 2026-11-26 (use exactly), **spec** = in `custom-dashboard.md`, **adr** = in ADR 0030 or its OpenAPI fragment (provisional there: "the Designer finalizes"), **system** = existing standard string, **new** = written by the designer and **needs the user's approval** (marked "approve"). Under the policy of `docs/ops/delivery-and-resources.md` §4 the PO approves the texts of secondary screens: the editor, the formula builder and the suggestions are marked "approved (PO, 2026-12-01)" (`docs/product/reviews/2026-12-01-text-approvals.md`, section 1); the home and the card are main screens and wait for the user. The voice follows `voice-tone.md`: short, direct, the business's words, a period at the end of sentences, no exclamation marks.
+One table of the texts the member reads on the home, the cards, the editor, and the suggestions. **Source** says where the text already exists: **user** = given by the user's decisions of 2026-11-26 (use exactly), **spec** = in `custom-dashboard.md`, **adr** = in ADR 0030 or its OpenAPI fragment (provisional there: "the Designer finalizes"), **system** = existing standard string, **new** = written by the designer and **needs the user's approval** (marked "approve"). Under the policy of `docs/ops/delivery-and-resources.md` §4 the PO approves the texts of secondary screens: the editor, the formula builder and the suggestions are marked "approved (PO, 2026-12-01)" (`docs/product/reviews/2026-12-01-text-approvals.md`, section 1); the home and the card are main screens, approved by the user on 2026-12-01 with the PO's changes H-21, H-22, C-10, C-11 and C-12 (same file, section 4; `docs/delivery/decisions.md`) and marked "approved (user, 2026-12-01)". The voice follows `voice-tone.md`: short, direct, the business's words, a period at the end of sentences, no exclamation marks.
 
 ## The home
 
@@ -10,45 +10,45 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `h1` | Resumo | system |
 | Section | Avisos | spec (rename of "Precisa de atenção") |
 | Section | Meu painel | spec |
-| Count | 5 de 24 cards | approve |
+| Count | 5 de 24 cards | approved (user, 2026-12-01) |
 | Refresh time | Atualizado às 14:32 | system / spec |
 | Button | Atualizar · pending: Atualizando… | system |
 | Button | Adicionar card | spec |
-| ⋯ menu name | Mais ações do painel | approve |
-| Menu items | Organizar cards · Limpar painel | approve |
-| At the limit | O painel tem o máximo de 24 cards. Remova um para adicionar outro. | approve |
-| Empty title | Seu painel está vazio | approve |
+| ⋯ menu name | Mais ações do painel | approved (user, 2026-12-01) |
+| Menu items | Organizar cards · Limpar painel | approved (user, 2026-12-01) |
+| At the limit | O painel tem o máximo de 24 cards. Remova um para adicionar outro. | approved (user, 2026-12-01) |
+| Empty title | Seu painel está vazio | approved (user, 2026-12-01) |
 | Empty sentence | Monte seu painel com os números que você acompanha. | spec |
 | Empty buttons | Começar com sugestões · Adicionar card | spec |
-| Empty help | As sugestões seguem o que a sua companhia usa e o que você pode ver. Você muda ou remove qualquer uma depois. | approve |
-| No data to read: title | Você ainda não pode ver dados no painel | approve |
+| Empty help | As sugestões seguem o que a sua companhia usa e o que você pode ver. Você muda ou remove qualquer uma depois. | approved (user, 2026-12-01) |
+| No data to read: title | Você ainda não pode ver dados no painel | approved (user, 2026-12-01) |
 | No data to read: text | Peça a um dono da companhia para liberar o acesso. | system (6.7) |
-| Layout failed | Não foi possível carregar o seu painel. | approve |
-| Catalog failed | Não foi possível carregar os dados do painel. | approve |
-| All values failed | Não foi possível calcular os números do painel. | approve |
+| Layout failed | Não foi possível carregar o seu painel. | approved (user, 2026-12-01) |
+| Catalog failed | Não foi possível carregar os dados do painel. | approved (user, 2026-12-01) |
+| All values failed | Não foi possível calcular os números do painel. | approved (user, 2026-12-01) |
 | Retry | Tentar de novo | system |
 | Busy | O painel está ocupado. Tente de novo em instantes. | adr / user |
-| Refresh failed (toast) | Não foi possível atualizar o painel. | approve |
+| Refresh failed (toast) | Não foi possível atualizar o painel. | approved (user, 2026-12-01) |
 | Too heavy (422 `cards`) | O painel tem dados demais para calcular de uma vez. Remova alguns cards. | user |
-| Card menu name | Ações do card {título} | approve |
-| Card menu items | Editar · Remover | approve |
+| Card menu name | Ações do card {título} | approved (user, 2026-12-01) |
+| Card menu items | Editar · Remover | approved (user, 2026-12-01) |
 | Remove dialog title | Remover o card {título}? | system pattern |
-| Remove dialog body | Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
+| Remove dialog body | Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approved (user, 2026-12-01) |
 | Remove toast | Card removido. | system pattern |
-| Clear dialog title | Limpar o painel? | approve |
-| Clear dialog body | Todos os {n} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | approve |
-| Clear button · pending · toast | Limpar painel · Limpando… · Painel limpo. | approve |
-| Organize help | Use Subir e Descer para mudar a ordem. | approve |
-| Organize buttons | Salvar ordem · Cancelar | approve |
+| Clear dialog title | Limpar o painel? | approved (user, 2026-12-01) |
+| Clear dialog body | Todos os {n} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita. · with 1 card: O card sai do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | approved (user, 2026-12-01) |
+| Clear button · pending · toast | Limpar painel · Limpando… · Painel limpo. | approved (user, 2026-12-01) |
+| Organize help | Use Subir e Descer para mudar a ordem. | approved (user, 2026-12-01) |
+| Organize buttons | Salvar ordem · Cancelar | approved (user, 2026-12-01) |
 | Organize order buttons | Subir o card {título} · Descer o card {título} | system pattern (6.21) |
 | Organize status | {título} movido para a posição 2 de 5. | system pattern |
-| Organize discard | Descartar a nova ordem? · A ordem dos cards volta a ser a de antes. · Voltar · Descartar | approve |
-| Organize toast | Ordem salva. | approve |
-| Conflict title | O painel foi alterado em outra tela | approve |
-| Conflict body | O painel foi alterado em outra tela. Recarregue para ver a versão atual. | adr (API message) |
-| Conflict, reorder line | A nova ordem não foi salva. | approve |
-| Conflict button | Recarregar painel | approve |
-| Refreshed (status) | Painel atualizado às 14:32. | approve |
+| Organize discard | Descartar a nova ordem? · A ordem dos cards volta a ser a de antes. · Voltar · Descartar | approved (user, 2026-12-01) |
+| Organize toast | Ordem salva. | approved (user, 2026-12-01) |
+| Conflict title | O painel foi alterado em outra tela | approved (user, 2026-12-01) |
+| Conflict body | Recarregue para ver a versão atual. | approved (user, 2026-12-01) |
+| Conflict, reorder line | A nova ordem não foi salva. | approved (user, 2026-12-01) |
+| Conflict button | Recarregar painel | approved (user, 2026-12-01) |
+| Refreshed (status) | Painel atualizado às 14:32. | approved (user, 2026-12-01) |
 
 ## A card
 
@@ -56,16 +56,16 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 |---|---|---|
 | `no_permission`, one measure | Sem permissão para ver este dado. | spec (AC-16) |
 | `no_permission`, formula | Sem permissão para ver um dos dados deste card. | spec (AC-14) |
-| `no_permission`, second line | Peça a um dono da companhia para liberar o acesso. | approve |
-| `unavailable` | Este dado não está disponível agora. | approve |
+| `no_permission`, second line | Peça a um dono da companhia para liberar o acesso. | approved (user, 2026-12-01) |
+| `unavailable` | Este dado não está disponível agora. | approved (user, 2026-12-01) |
 | `unavailable`, second line, `not_found` | Produto ou safra não encontrado. | adr (D3, D4) |
-| `unavailable`, second line, `no_board_price` | Falta a lousa de {produto}. · Falta a lousa deste produto. (without `product:read`) | adr (D3) / approve ("deste produto") |
-| `unavailable`, second line, `not_served` | Este dado não é usado pela sua companhia. Troque o número do card ou remova-o. | approve |
-| `unavailable`, second line, no `reason` | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approve (fallback only) |
-| Format "Porcentagem" refused | Use porcentagem só em uma divisão entre valores da mesma unidade. | approve (ADR 0030 D2 leaves the text to the designer) |
-| `unavailable` button | Editar card | approve |
+| `unavailable`, second line, `no_board_price` | Falta a lousa de {produto}. · Falta a lousa deste produto. (without `product:read`) | adr (D3) / approved (user, 2026-12-01) ("deste produto") |
+| `unavailable`, second line, `not_served` | Este dado não é usado pela sua companhia. Troque o número do card ou remova-o. | approved (user, 2026-12-01) |
+| `unavailable`, second line, no `reason` | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approved (user, 2026-12-01) (fallback only) |
+| Format "Porcentagem" refused | Use porcentagem só em uma divisão entre valores da mesma unidade. | approved (user, 2026-12-01) (ADR 0030 D2 leaves the text to the designer) |
+| `unavailable` button | Editar card | approved (user, 2026-12-01) |
 | `no_current_harvest` | Nenhuma safra em andamento | user |
-| `no_current_harvest`, second line | Quando uma safra começar, o valor aparece aqui. | approve |
+| `no_current_harvest`, second line | Quando uma safra começar, o valor aparece aqui. | approved (user, 2026-12-01) |
 | `failed` | Não foi possível calcular. | spec (AC-6) |
 | `failed` button · pending | Tentar de novo · Tentando… | system |
 | `division_by_zero` | — and "Divisão por zero." | spec (AC-12) |
@@ -73,13 +73,13 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Value too large for the browser | Valor muito grande | system (7.12) |
 | Units warning | Atenção: este card combina unidades diferentes (R$ e sc). | spec (AC-11) |
 | Current harvest (one) | Safra atual: Soja 2026/27 | spec (AC-8) |
-| Current harvests (formula) | Safras usadas: Soja 2026/27 · Milho safrinha 2027 | adr (D3) / approve |
-| Fixed harvest | Safra: Soja 2025/26 | approve |
-| Account filter | Todas as contas · Conta: {nome} | approve |
-| Due filter | Sem data limite · Vencimento até 31/12/2026 | approve |
-| Owner filter | Do estoque da companhia · Estoque de terceiros | approve |
-| Unit filter | Em quilos · Em toneladas | approve |
-| Capacity filter | Total em reais · Capacidade de {produto}, em sacas | approve |
+| Current harvests (formula) | Safras usadas: Soja 2026/27 · Milho safrinha 2027 | adr (D3) / approved (user, 2026-12-01) |
+| Fixed harvest | Safra: Soja 2025/26 | approved (user, 2026-12-01) |
+| Account filter | Todas as contas e caixas · Conta: {nome} | approved (user, 2026-12-01) |
+| Due filter | Todos os vencimentos · Vencimento até 31/12/2026 | approved (user, 2026-12-01) |
+| Owner filter | Estoque da companhia · Estoque de terceiros | approved (user, 2026-12-01) |
+| Unit filter | Em quilos · Em toneladas | approved (user, 2026-12-01) |
+| Capacity filter | Total em reais · Capacidade de {produto}, em sacas | approved (user, 2026-12-01) |
 | Titles (suggestions) | {medida} · {produto} (e.g. "Estoque · Soja") | spec / user |
 
 ## The editor
@@ -172,7 +172,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | D4 | Formula limit (changed: "O máximo é 5 níveis." removed) | A conta tem grupos demais dentro de grupos. (approved (PO, 2026-12-01)) |
 | D5 | Suggestions, not all fit (changed: "até 24 cards" removed) | Nem todas as sugestões couberam: o painel tem limite de cards e de dados. Remova alguns cards para adicionar outros. (approved (PO, 2026-12-01)) |
 
-Every row still marked "approve" (home and card, the main screens) waits for the user.
+The home and card rows (the main screens) were approved by the user on 2026-12-01 with the PO's changes H-21, H-22, C-10, C-11 and C-12.
 
 ## Texts the user gave (do not change)
 
