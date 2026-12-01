@@ -36,6 +36,8 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   category: "Categoria",
   partner_contract_attachment: "Anexo do contrato de sócio",
   settings: "Configurações do financeiro",
+  camera: "Câmera",
+  camera_stream_event: "Evento da transmissão da câmera",
   user: "Conta de acesso",
 };
 
@@ -81,6 +83,11 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.partner_contract_attachment.create": "Envio de anexo do contrato de sócio",
   "finance.partner_contract_attachment.update": "Alteração de anexo do contrato de sócio",
   "finance.settings.update": "Alteração das configurações do financeiro",
+  "monitoring.camera.rotate_key": "Nova chave de câmera",
+  "monitoring.camera_stream_event.register": "Evento da transmissão da câmera",
+  "monitoring.camera_stream_event.prune": "Limpeza dos eventos da transmissão das câmeras",
+  "monitoring.company_removed": "Remoção das câmeras da companhia",
+  "monitoring.company_purged": "Apagamento dos dados das câmeras",
 };
 
 const ACTION_ENTITIES: Readonly<Record<string, readonly string[]>> = {
@@ -122,6 +129,8 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["finance", "category", ["register", "update", "remove"]],
   ["finance", "partner_contract_attachment", ["create", "update", "remove"]],
   ["finance", "settings", ["update"]],
+  ["monitoring", "camera", ["register", "update", "remove", "rotate_key"]],
+  ["monitoring", "camera_stream_event", ["register", "prune"]],
   ["audit", "records", ["anonymize"]],
 ];
 

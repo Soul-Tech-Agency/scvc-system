@@ -20,11 +20,11 @@ const openFarm = aCompany({
 });
 const ownFarm = aCompany({ id: "f3", name: "Fazenda Própria", kind: "farm", document: "39053344705" });
 const restrictedMerchant = aCompany({
-  membership: { member_id: "m9", role: "restricted", permissions: [] },
+  membership: { member_id: "m9", role: "restricted", permissions: [], effective_permissions: [] },
 });
 const restrictedFarm = aCompany({
   ...ownFarm,
-  membership: { member_id: "m8", role: "restricted", permissions: [] },
+  membership: { member_id: "m8", role: "restricted", permissions: [], effective_permissions: [] },
 });
 const partnerOfOpenFarm = aPartner({ id: "p2", name: "Sítio Santa Rita (cadastro)", document: "11144477735" });
 

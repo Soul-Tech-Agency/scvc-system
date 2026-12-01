@@ -86,7 +86,7 @@ describe("the purge page inside the shell", { timeout: 30_000 }, () => {
     const member = aCompany({
       id: "c1",
       purge: aScheduledPurge(),
-      membership: { member_id: "m2", role: "restricted", permissions: ["company:update"] },
+      membership: { member_id: "m2", role: "restricted", permissions: ["company:update"], effective_permissions: ["company:update"] },
     });
     servePurgeApi({ company: member });
     visit("/companhia/apagar", <ActiveCompanyPurgePage />);

@@ -14,7 +14,7 @@ const CATEGORY = "01960000-0000-7000-8000-00000000ca01";
 const CPF = "52998224725";
 const CNPJ = "11222333000181";
 const ALL = ["employee:read", "employee:create", "employee:update", "partner:read", "category:read", "employee_payment:read", "employee_payment:create"];
-const co = aCompany({ id: "c9", membership: { member_id: "m9", role: "restricted", permissions: ALL } });
+const co = aCompany({ id: "c9", membership: { member_id: "m9", role: "restricted", permissions: ALL, effective_permissions: ALL } });
 
 type Sent = { partners: Record<string, unknown>[]; employees: Record<string, unknown>[] };
 

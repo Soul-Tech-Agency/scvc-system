@@ -19,7 +19,7 @@ const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"] as const;
 
 function serveCreate() {
   server.use(
-    http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })),
+    http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })),
     http.post("/integration-keys", ({ response }) =>
       response(201).json({ data: anIntegrationKey(), key: SCALE_KEY_SECRET }),
     ),

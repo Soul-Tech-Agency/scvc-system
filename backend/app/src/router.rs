@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -60,10 +61,42 @@ pub async fn health(State(pool): State<PgPool>) -> Result<Json<HealthBody>, UseC
     }))
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Clone, Serialize, ToSchema)]
 pub struct PermissionsBody {
     #[schema(example = json!(["partner:read", "integration_key:create"]))]
     data: Vec<String>,
+    #[schema(example = json!({ "camera:watch": ["camera:read"] }))]
+    implied: BTreeMap<String, Vec<String>>,
+    #[schema(example = json!(["camera:create", "camera:read"]))]
+    not_configured: Vec<String>,
+}
+
+pub(crate) fn permissions_body(catalog: &[&str], media_configured: bool) -> PermissionsBody {
+    let served = |code: &str| catalog.contains(&code);
+    let implied = shared_kernel::value_objects::IMPLIED_PERMISSIONS
+        .iter()
+        .filter(|(implier, implied)| served(implier) && implied.iter().all(|code| served(code)))
+        .map(|(implier, implied)| {
+            (
+                implier.to_string(),
+                implied.iter().map(|code| code.to_string()).collect(),
+            )
+        })
+        .collect();
+    let not_configured = if media_configured {
+        Vec::new()
+    } else {
+        catalog
+            .iter()
+            .filter(|code| monitoring::PERMISSIONS.contains(code))
+            .map(|code| code.to_string())
+            .collect()
+    };
+    PermissionsBody {
+        data: catalog.iter().map(|code| code.to_string()).collect(),
+        implied,
+        not_configured,
+    }
 }
 
 #[utoipa::path(
@@ -73,23 +106,18 @@ pub struct PermissionsBody {
     tag = "app",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The permission catalog: every permission of every module, which members and integration keys can be given", body = PermissionsBody),
+        (status = 200, description = "The permission catalog: every permission of every module, which members and integration keys can be given; `implied` maps each code to the codes it implies, and `not_configured` lists the codes whose external service is not configured yet", body = PermissionsBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn permissions(
-    State(catalog): State<Arc<[&'static str]>>,
+    State(body): State<Arc<PermissionsBody>>,
     caller: Caller,
 ) -> Result<Json<PermissionsBody>, UseCaseError> {
     caller.require_user()?;
-    Ok(Json(PermissionsBody {
-        data: catalog
-            .iter()
-            .map(|permission| permission.to_string())
-            .collect(),
-    }))
+    Ok(Json(body.as_ref().clone()))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -260,7 +288,10 @@ fn api_routes(
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
-        .with_state(catalog.clone())
+        .with_state(Arc::new(permissions_body(
+            &catalog,
+            config.cameras().is_some(),
+        )))
         .merge(company_kind::serving(
             party::router(pool.clone(), catalog.clone()),
             party::COMPANY_KINDS,
@@ -2505,6 +2536,107 @@ mod tests {
                 .map(|p| p.to_string())
                 .collect::<Vec<_>>()
         );
+    }
+
+    fn camera_codes() -> Vec<String> {
+        monitoring::PERMISSIONS
+            .iter()
+            .map(|code| code.to_string())
+            .collect()
+    }
+
+    fn assert_every_listed_code_is_served(body: &serde_json::Value) {
+        let data: Vec<String> = serde_json::from_value(body["data"].clone()).unwrap();
+        let not_configured: Vec<String> =
+            serde_json::from_value(body["not_configured"].clone()).unwrap();
+        let implied: std::collections::BTreeMap<String, Vec<String>> =
+            serde_json::from_value(body["implied"].clone()).unwrap();
+        for code in not_configured
+            .iter()
+            .chain(implied.keys())
+            .chain(implied.values().flatten())
+        {
+            assert!(data.contains(code), "{code}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn with_the_cameras_off_the_catalog_has_no_camera_code_nor_implication(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        let (status, _, body) = api
+            .call("GET", "/permissions", Some(&token), None, None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            !body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|code| code.as_str().unwrap().starts_with("camera:"))
+        );
+        assert_eq!(body["implied"], json!({}));
+        assert_eq!(body["not_configured"], json!([]));
+        assert_every_listed_code_is_served(&body);
+    }
+
+    #[sqlx::test]
+    async fn with_the_cameras_on_and_no_media_the_camera_codes_are_not_configured(pool: PgPool) {
+        let api = Running::start_with(
+            pool,
+            Config {
+                cameras_enabled: true,
+                ..config(Environment::Production)
+            },
+        )
+        .await;
+        let token = api.sign_up_and_log_in().await;
+
+        let (status, _, body) = api
+            .call("GET", "/permissions", Some(&token), None, None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        let data: Vec<String> = serde_json::from_value(body["data"].clone()).unwrap();
+        for code in camera_codes() {
+            assert!(data.contains(&code), "{code}");
+        }
+        assert_eq!(body["not_configured"], json!(camera_codes()));
+        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
+        assert_every_listed_code_is_served(&body);
+    }
+
+    #[test]
+    fn with_the_media_configured_no_code_is_left_not_configured() {
+        let catalog = served_permission_catalog(true, true);
+
+        let body = serde_json::to_value(permissions_body(&catalog, true)).unwrap();
+
+        assert_eq!(body["not_configured"], json!([]));
+        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
+        assert_every_listed_code_is_served(&body);
+    }
+
+    #[test]
+    fn every_code_of_the_implied_permissions_is_in_the_full_catalog() {
+        let catalog = served_permission_catalog(true, true);
+
+        for (implier, implied) in shared_kernel::value_objects::IMPLIED_PERMISSIONS {
+            assert!(catalog.contains(implier), "{implier}");
+            for code in *implied {
+                assert!(catalog.contains(code), "{code}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_implication_whose_codes_are_not_all_served_is_left_out() {
+        let body = serde_json::to_value(permissions_body(&["camera:watch"], false)).unwrap();
+
+        assert_eq!(body["implied"], json!({}));
+        assert_eq!(body["not_configured"], json!(["camera:watch"]));
     }
 
     #[sqlx::test]

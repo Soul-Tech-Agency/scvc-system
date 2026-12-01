@@ -245,7 +245,7 @@ test.describe("Contract buyers, states and permissions", () => {
   test("no partner:read: no picker, permission text, names plain text, document hidden (null)", async ({ page }) => {
     const member = aCompany({
       id: "c9",
-      membership: { member_id: "m9", role: "restricted", permissions: ["contract:read", "contract:update"] },
+      membership: { member_id: "m9", role: "restricted", permissions: ["contract:read", "contract:update"], effective_permissions: ["contract:read", "contract:update"] },
     });
     const masked = fixedSale({
       buyers: two.map((item) => ({ ...item, document: null })),
@@ -275,7 +275,7 @@ test.describe("Contract buyers, states and permissions", () => {
   test("without contract:update there is no Mudar os compradores", async ({ page }) => {
     const reader = aCompany({
       id: "c8",
-      membership: { member_id: "m8", role: "restricted", permissions: ["contract:read", "partner:read"] },
+      membership: { member_id: "m8", role: "restricted", permissions: ["contract:read", "partner:read"], effective_permissions: ["contract:read", "partner:read"] },
     });
     await open(page, PAGE, fixedSale(), {}, reader);
     await expect(page.getByText("Outro Grupo Ltda")).toBeVisible();

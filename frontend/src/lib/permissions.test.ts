@@ -5,6 +5,8 @@ import {
   RESOURCE_MODULES,
   actionLabel,
   hasPermission,
+  impliedLockText,
+  lockedCodes,
   parsePermission,
   permissionLines,
   permissionsForKind,
@@ -207,5 +209,30 @@ describe("permissionLines", () => {
 
   it("is empty without permissions", () => {
     expect(permissionLines([])).toEqual([]);
+  });
+});
+
+describe("effective permissions", () => {
+  it("reads effective_permissions and falls back to permissions on an older answer", () => {
+    expect(
+      hasPermission({ role: "restricted", permissions: ["camera:watch"], effective_permissions: ["camera:read", "camera:watch"] }, "camera:read"),
+    ).toBe(true);
+    expect(hasPermission({ role: "restricted", permissions: ["camera:watch"] }, "camera:read")).toBe(false);
+    expect(hasPermission({ role: "restricted", permissions: ["camera:watch"] }, "camera:watch")).toBe(true);
+  });
+});
+
+describe("lockedCodes", () => {
+  const implied = { "camera:watch": ["camera:read"] };
+
+  it("locks the implied code while its source is selected, from the map only", () => {
+    expect(lockedCodes(implied, ["camera:watch"]).get("camera:read")).toBe("camera:watch");
+    expect(lockedCodes(implied, ["camera:read"]).size).toBe(0);
+    expect(lockedCodes({}, ["camera:watch"]).size).toBe(0);
+    expect(impliedLockText("camera:watch")).toBe("Incluído em «Assistir às câmeras ao vivo».");
+  });
+
+  it("lists an extra permission in the read-only lines", () => {
+    expect(permissionLines(["camera:read", "camera:watch"])).toEqual(["Câmeras: Ver", "Assistir às câmeras ao vivo"]);
   });
 });

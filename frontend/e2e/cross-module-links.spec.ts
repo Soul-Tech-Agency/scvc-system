@@ -26,7 +26,7 @@ function company(id: string, permissions: string[]) {
   return aCompany({
     id,
     name: "Cerealista Restrita",
-    membership: { member_id: `m-${id}`, role: "restricted", permissions },
+    membership: { member_id: `m-${id}`, role: "restricted", permissions, effective_permissions: permissions },
   });
 }
 

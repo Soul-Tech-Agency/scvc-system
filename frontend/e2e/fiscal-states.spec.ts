@@ -232,7 +232,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
   test("keeps a member who is not an owner out without asking for the profile", async ({ page }) => {
     const clerk = aCompany({
       id: "c8",
-      membership: { member_id: "m8", role: "restricted", permissions: ["invoice:read", "tax_rule:read"] },
+      membership: { member_id: "m8", role: "restricted", permissions: ["invoice:read", "tax_rule:read"], effective_permissions: ["invoice:read", "tax_rule:read"] },
     });
     const calls = await open(page, "/fiscal/perfil", api({}, [clerk]), clerk.id);
 
@@ -323,7 +323,7 @@ test.describe("The certificate warning in the shell", () => {
   test("is never drawn for a member who is not an owner and never asks for the profile", async ({ page }) => {
     const clerk = aCompany({
       id: "c8",
-      membership: { member_id: "m8", role: "restricted", permissions: ["invoice:read"] },
+      membership: { member_id: "m8", role: "restricted", permissions: ["invoice:read"], effective_permissions: ["invoice:read"] },
     });
     const calls = await open(
       page,
@@ -725,7 +725,7 @@ test.describe("The tax screens with long data", () => {
   test("shows the rule form read-only and the not-found state", async ({ page }) => {
     const reader = aCompany({
       id: "c6",
-      membership: { member_id: "m6", role: "restricted", permissions: ["tax_rule:read", "tax_profile:read"] },
+      membership: { member_id: "m6", role: "restricted", permissions: ["tax_rule:read", "tax_profile:read"], effective_permissions: ["tax_rule:read", "tax_profile:read"] },
     });
     await open(
       page,

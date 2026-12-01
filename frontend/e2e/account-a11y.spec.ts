@@ -263,7 +263,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
       aCompany({
         id: `m${index}`,
         name: `Companhia ${index + 1}`,
-        membership: { member_id: `mm${index}`, role: "restricted", permissions: [] },
+        membership: { member_id: `mm${index}`, role: "restricted", permissions: [], effective_permissions: [] },
       }),
     );
     await storeActiveCompany(page, "m0");

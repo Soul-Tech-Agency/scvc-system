@@ -29,7 +29,7 @@ const preview = (overdue: boolean) => ({
 function company(permissions: string[]) {
   return aCompany({
     id: "c9",
-    membership: { member_id: "m9", role: "restricted", permissions },
+    membership: { member_id: "m9", role: "restricted", permissions, effective_permissions: permissions },
   });
 }
 

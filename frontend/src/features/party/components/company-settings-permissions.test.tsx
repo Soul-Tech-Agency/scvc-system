@@ -15,7 +15,7 @@ import { CompanySettings } from "./company-settings";
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const owner = aCompany();
-const demoted = aCompany({ membership: { member_id: "m1", role: "restricted", permissions: [] } });
+const demoted = aCompany({ membership: { member_id: "m1", role: "restricted", permissions: [], effective_permissions: [] } });
 
 const FORBIDDEN = "Você não tem permissão para esta ação.";
 

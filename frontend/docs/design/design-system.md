@@ -20,7 +20,7 @@ This file is the index. The detailed rules live in the topic files in `system/`,
 | `patterns-form-steps.md` | 6.20 Step-by-step forms: when a form has steps (6 questions or more), grouping and naming, the progress, `Voltar` and `Continuar`, validation per step, the review (`Conferir`), what is kept, the draft in the browser, leaving a dirty form, editing, focus and screen reader, texts, and the plan for the existing forms | the screen registers a new record with 6 or more questions, or you convert a form to steps |
 | `patterns-dialogs.md` | 6.4 Dialogs and sheets, 6.5 Confirmations (simple, strong, estorno) | the screen opens a dialog or a sheet, confirms a step, or reverses a record |
 | `patterns-states.md` | 6.6 Empty, loading, and error states, 6.7 Page-level states, 6.8 Messages: toasts and alerts | the screen shows loading, empty, error, no permission, not found, a toast, or an alert |
-| `patterns-badges.md` | 6.9 Badges: variants, and the statuses of stock, tickets, finance, harvest position and closing, fiscal, purge, export, tasks, staff, purchase requests, farming, and drying | the screen shows a status or a kind as a badge |
+| `patterns-badges.md` | 6.9 Badges: variants, and the statuses of stock, tickets, finance, harvest position and closing, fiscal, purge, export, tasks, staff, purchase requests, farming, drying, and cameras | the screen shows a status or a kind as a badge |
 | `patterns-permissions-matrix.md` | 6.10 The permissions matrix (`PermissionsField`), the resource labels, the hint lines, and the actions of each resource | the screen chooses permissions (members, integration keys) or a resource label is needed |
 | `patterns-pickers.md` | 6.12 Pickers of records: product, partner, harvest, member, plantio, the typed name (`NameInput`), local pickers, scale codes, finance and fiscal pickers | the screen chooses a product, a partner, a harvest, a member, a plantio, an account, a category, a contract, a lousa, a code of the scale, or a tax profile |
 | `patterns-async.md` | 6.11 Code confirmation, 6.13 A record waiting for another module, 6.19 Waiting for the effect of a confirmed code | the screen types a 6-digit code, or follows a record that another module or a job changes a moment later |
@@ -36,7 +36,7 @@ This file is the index. The detailed rules live in the topic files in `system/`,
 | `assistant-texts.md` | 15. Texts of the assistant (MCP): where they live (tool guidance, preview lines, preview labels), 15.1 Baixas ("Data do pagamento"), lançamentos and transferências | you write what the assistant tells the member or shows in a preview |
 | `screen-index.md` | 12. Screen index (every screen, route, and spec; the URL parameters), 13. How to write a screen spec | you look for the spec of a screen or a route, or write a new spec |
 | `decisions-decided-1.md`, `decisions-decided-2.md`, `decisions-decided-3.md`, `decisions-decided-4.md` | 14. Decisions, 14.1 Decided: Q1 to Q73, Q34 to Q88, Q69 to Q123, and Q124 to Q151 | a spec cites a question (Q15, Q66, Q99...) or you need why something is the way it is |
-| `decisions-open-1.md`, `decisions-open-2.md` | 14.2 Open: Q10 to Q61 and Q67 to Q107 (and Q152 to Q160), with the options and the recommendation each screen was designed with | you design something that depends on an undecided point |
+| `decisions-open-1.md`, `decisions-open-2.md` | 14.2 Open: Q10 to Q61 and Q67 to Q107 (and Q152 to Q172), with the options and the recommendation each screen was designed with | you design something that depends on an undecided point |
 
 ---
 

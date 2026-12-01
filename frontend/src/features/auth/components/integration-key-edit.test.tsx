@@ -24,7 +24,7 @@ type RevokeFailure = { status: Exclude<ErrorStatus, 422>; code: string; message:
 function serveKey(versions = [scale]) {
   let reads = 0;
   server.use(
-    http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })),
+    http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })),
     http.get("/integration-keys/{id}", ({ response }) => {
       reads += 1;
       return response(200).json({ data: versions[Math.min(reads, versions.length) - 1] ?? scale });
@@ -287,7 +287,7 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
 
   it("shows the not-found state for a key that does not exist or was revoked", async () => {
     server.use(
-      http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })),
+      http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })),
       http.get("/integration-keys/{id}", ({ response }) =>
         response(404).json(errorBody("not_found", "Registro não encontrado.")),
       ),
@@ -319,7 +319,7 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
   it("shows a loading error with Tentar de novo", async () => {
     let reads = 0;
     server.use(
-      http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })),
+      http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })),
       http.get("/integration-keys/{id}", ({ response }) => {
         reads += 1;
         return reads === 1

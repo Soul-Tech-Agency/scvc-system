@@ -22,7 +22,7 @@ const SESSION_ENDED = "Sua sessão terminou. Entre de novo para continuar.";
 const COMPANY_REQUIRED = "Escolha a companhia para continuar.";
 
 function serveCatalog() {
-  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })));
+  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })));
 }
 
 function renderWithShell(ui: ReactElement) {

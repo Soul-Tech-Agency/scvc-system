@@ -5,6 +5,7 @@ export type MemberRole = "owner" | "restricted";
 export type Membership = {
   role: MemberRole;
   permissions: readonly string[];
+  effective_permissions?: readonly string[];
 };
 
 export function hasPermission(
@@ -12,9 +13,8 @@ export function hasPermission(
   permission: string,
 ): boolean {
   if (!membership) return false;
-  return (
-    membership.role === "owner" || membership.permissions.includes(permission)
-  );
+  if (membership.role === "owner") return true;
+  return (membership.effective_permissions ?? membership.permissions).includes(permission);
 }
 
 export const SHARED_ACCOUNT_USE = "shared_account:use";
@@ -80,6 +80,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   drying_cost: "Custo da secagem",
   dryer: "Secadores e silos",
   drying_shift: "Turnos de secagem",
+  camera: "Câmeras",
 };
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
@@ -100,9 +101,59 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
+  camera: "Editar também gera uma nova chave para a câmera.",
   finance_report:
     "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
 };
+
+export type ExtraPermission = {
+  code: string;
+  resource: string;
+  label: string;
+  description: string;
+  lockHelp: string;
+};
+
+export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
+  {
+    code: "camera:watch",
+    resource: "camera",
+    label: "Assistir às câmeras ao vivo",
+    description: "Abre o vídeo ao vivo das câmeras. Já inclui Ver em Câmeras.",
+    lockHelp: "Com Assistir marcado, Ver em Câmeras fica marcado e não pode ser desmarcado.",
+  },
+];
+
+export const NOT_CONFIGURED_LABEL = "Ainda não ligadas";
+export const NOT_CONFIGURED_HELP =
+  "O servidor de vídeo ainda não foi configurado. Você já pode dar estas permissões; as telas de câmeras avisam até elas serem ligadas.";
+
+export type ImpliedPermissions = Readonly<Record<string, readonly string[]>>;
+
+export function lockedCodes(implied: ImpliedPermissions, selected: readonly string[]): Map<string, string> {
+  const locks = new Map<string, string>();
+  for (const code of selected) {
+    for (const target of implied[code] ?? []) {
+      if (!locks.has(target)) locks.set(target, code);
+    }
+  }
+  return locks;
+}
+
+export function extraPermission(code: string): ExtraPermission | null {
+  return EXTRA_PERMISSIONS.find((extra) => extra.code === code) ?? null;
+}
+
+export function permissionLabel(code: string): string {
+  const extra = extraPermission(code);
+  if (extra) return extra.label;
+  const parsed = parsePermission(code);
+  return parsed ? `${actionLabel(parsed.resource, parsed.action)} ${resourceLabel(parsed.resource)}` : code;
+}
+
+export function impliedLockText(code: string): string {
+  return `Incluído em «${permissionLabel(code)}».`;
+}
 
 export function resourceHint(
   resource: string,
@@ -151,7 +202,9 @@ export function permissionLines(permissions: readonly string[]): string[] {
     ([resource, actions]) =>
       `${resourceLabel(resource)}: ${actions.map((action) => actionLabel(resource, action)).join(", ")}`,
   );
-  return permissions.includes(SHARED_ACCOUNT_USE) ? [...lines, SHARED_ACCOUNT_USE_LABEL] : lines;
+  const extras = EXTRA_PERMISSIONS.filter((extra) => permissions.includes(extra.code)).map((extra) => extra.label);
+  const all = [...lines, ...extras];
+  return permissions.includes(SHARED_ACCOUNT_USE) ? [...all, SHARED_ACCOUNT_USE_LABEL] : all;
 }
 
 export type AppModule =
@@ -166,7 +219,8 @@ export type AppModule =
   | "staff"
   | "procurement"
   | "farming"
-  | "drying";
+  | "drying"
+  | "monitoring";
 
 export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> = {
   party: ["farm", "grain_merchant"],
@@ -181,6 +235,7 @@ export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> =
   procurement: ["farm", "grain_merchant"],
   farming: ["farm"],
   drying: ["grain_merchant"],
+  monitoring: ["farm", "grain_merchant"],
 };
 
 export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
@@ -239,6 +294,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   drying_cost: "drying",
   dryer: "drying",
   drying_shift: "drying",
+  camera: "monitoring",
 };
 
 export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {

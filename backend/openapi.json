@@ -37978,7 +37978,7 @@
         "operationId": "app_permission_list",
         "responses": {
           "200": {
-            "description": "The permission catalog: every permission of every module, which members and integration keys can be given",
+            "description": "The permission catalog: every permission of every module, which members and integration keys can be given; `implied` maps each code to the codes it implies, and `not_configured` lists the codes whose external service is not configured yet",
             "content": {
               "application/json": {
                 "schema": {
@@ -69028,6 +69028,7 @@
           "user_id",
           "role",
           "permissions",
+          "effective_permissions",
           "created_at",
           "deleted_at"
         ],
@@ -69042,6 +69043,16 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "effective_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "camera:read",
+              "camera:watch"
+            ]
           },
           "id": {
             "type": "string",
@@ -69083,12 +69094,23 @@
           "phone",
           "role",
           "permissions",
+          "effective_permissions",
           "created_at"
         ],
         "properties": {
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "effective_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "camera:read",
+              "camera:watch"
+            ]
           },
           "email": {
             "type": [
@@ -69189,9 +69211,19 @@
         "required": [
           "member_id",
           "role",
-          "permissions"
+          "permissions",
+          "effective_permissions"
         ],
         "properties": {
+          "effective_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "partner:read"
+            ]
+          },
           "member_id": {
             "type": "string",
             "format": "uuid"
@@ -72061,7 +72093,9 @@
       "PermissionsBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "implied",
+          "not_configured"
         ],
         "properties": {
           "data": {
@@ -72072,6 +72106,33 @@
             "example": [
               "partner:read",
               "integration_key:create"
+            ]
+          },
+          "implied": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "example": {
+              "camera:watch": [
+                "camera:read"
+              ]
+            }
+          },
+          "not_configured": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "camera:create",
+              "camera:read"
             ]
           }
         }

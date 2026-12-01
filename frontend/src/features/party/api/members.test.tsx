@@ -31,6 +31,7 @@ const record = {
   user_id: "u9",
   role: "restricted" as const,
   permissions: ["ticket:read"],
+  effective_permissions: ["ticket:read"],
   created_at: "2026-10-14T10:00:00Z",
   deleted_at: null,
 };

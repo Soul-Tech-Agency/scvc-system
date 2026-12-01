@@ -69,7 +69,7 @@ Cameras are on when every required `MEDIA_*` variable is set, off when none is; 
 
 | Operation | Class |
 |---|---|
-| `monitoring_camera_list`, `monitoring_camera_get` | `read` ("Listar câmeras", "Consultar câmera"), with the member's `camera:read`; `camera:read` is in the `read` assistant scope |
+| `monitoring_camera_list`, `monitoring_camera_get` | `read` ("Listar câmeras", "Consultar câmera"), with the member's `camera:read`, held or implied by `camera:watch` (Q163-b); `camera:read` is in the `read` assistant scope |
 | `monitoring_camera_register`, `_update`, `_remove`, `_rotate_key`, `_issue_viewer_token` | `closed` |
 
 List and get carry no secret and no IP. `camera:watch` and the writes are in no assistant scope.

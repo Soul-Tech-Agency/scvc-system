@@ -304,7 +304,7 @@ test.describe("Chaves de integração: one key at every width", () => {
             ...owner,
             id: "c7",
             name: "Cerealista Leitura",
-            membership: { member_id: "m9", role: "restricted", permissions: ["integration_key:read"] },
+            membership: { member_id: "m9", role: "restricted", permissions: ["integration_key:read"], effective_permissions: ["integration_key:read"] },
           },
         ],
       }),

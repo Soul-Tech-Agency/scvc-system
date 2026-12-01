@@ -720,7 +720,7 @@ test.describe("Conta: the form", () => {
   test("shows the edit form read-only to a member without title:update", async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
-      membership: { member_id: "m-reader", role: "restricted", permissions: ["title:read"] },
+      membership: { member_id: "m-reader", role: "restricted", permissions: ["title:read"], effective_permissions: ["title:read"] },
     });
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}/editar`, {
       ...money(),

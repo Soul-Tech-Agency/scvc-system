@@ -31,6 +31,7 @@ const record = {
   user_id: "u9",
   role: "restricted" as const,
   permissions: ["partner:read"],
+  effective_permissions: ["partner:read"],
   created_at: "2026-10-15T10:00:00Z",
   deleted_at: null,
 };
@@ -38,7 +39,7 @@ const record = {
 const ana = aMember({ id: "m9", permissions: ["partner:read"] });
 
 function serveCatalog() {
-  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: CATALOG })));
+  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: CATALOG, implied: {}, not_configured: [] })));
 }
 
 function serveMember(member = ana) {
@@ -124,7 +125,7 @@ describe("MemberAddPage", { timeout: 20_000 }, () => {
     server.use(
       http.post("/members", async ({ request, response }) => {
         sent = await request.json();
-        return response(201).json({ data: { ...record, role: "owner", permissions: [] } });
+        return response(201).json({ data: { ...record, role: "owner", permissions: [], effective_permissions: [] } });
       }),
     );
     renderAdd();

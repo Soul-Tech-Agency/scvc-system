@@ -22,11 +22,11 @@ describe("QA: shared_account:use survives matrix edits and can be cleared (AC-32
     vi.spyOn(notify, "success").mockImplementation(() => 1);
     let sent: unknown = null;
     server.use(
-      http.get("/permissions", ({ response }) => response(200).json({ data: CATALOG })),
+      http.get("/permissions", ({ response }) => response(200).json({ data: CATALOG, implied: {}, not_configured: [] })),
       http.post("/members", async ({ request, response }) => {
         sent = await request.json();
         return response(201).json({
-          data: { id: "m9", user_id: "u9", role: "restricted", permissions: [], created_at: "2026-10-15T10:00:00Z", deleted_at: null },
+          data: { id: "m9", user_id: "u9", role: "restricted", permissions: [], effective_permissions: [], created_at: "2026-10-15T10:00:00Z", deleted_at: null },
         });
       }),
     );

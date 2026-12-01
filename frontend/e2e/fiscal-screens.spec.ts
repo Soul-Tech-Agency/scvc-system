@@ -242,7 +242,7 @@ test.describe("Perfis de cliente", () => {
     const partnersOnly = aCompany({
       id: "c7",
       name: "Cerealista Parceiros",
-      membership: { member_id: "m7", role: "restricted", permissions: ["partner_tax_profile:read"] },
+      membership: { member_id: "m7", role: "restricted", permissions: ["partner_tax_profile:read"], effective_permissions: ["partner_tax_profile:read"] },
     });
     await storeActiveCompany(page, partnersOnly.id);
     await mockApi(page, fiscalApi({}, [partnersOnly]));

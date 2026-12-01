@@ -56,7 +56,7 @@ const reader = aCompany({
   membership: {
     member_id: "m5",
     role: "restricted",
-    permissions: ["partner:read", "partner_payment_account:read"],
+    permissions: ["partner:read", "partner_payment_account:read"], effective_permissions: ["partner:read", "partner_payment_account:read"],
   },
 });
 
@@ -66,14 +66,14 @@ const registrar = aCompany({
   membership: {
     member_id: "m7",
     role: "restricted",
-    permissions: ["partner:read", "partner_payment_account:create"],
+    permissions: ["partner:read", "partner_payment_account:create"], effective_permissions: ["partner:read", "partner_payment_account:create"],
   },
 });
 
 const blind = aCompany({
   id: "c6",
   name: "Cerealista Sem Contas",
-  membership: { member_id: "m6", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m6", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 type Calls = { bodies: Record<string, unknown[]>; reads: string[] };
