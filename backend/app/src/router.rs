@@ -2610,7 +2610,7 @@ mod tests {
 
     #[test]
     fn with_the_media_configured_no_code_is_left_not_configured() {
-        let catalog = served_permission_catalog(true, true);
+        let catalog = permission_catalog(true);
 
         let body = serde_json::to_value(permissions_body(&catalog, true)).unwrap();
 
@@ -2621,7 +2621,7 @@ mod tests {
 
     #[test]
     fn every_code_of_the_implied_permissions_is_in_the_full_catalog() {
-        let catalog = served_permission_catalog(true, true);
+        let catalog = permission_catalog(true);
 
         for (implier, implied) in shared_kernel::value_objects::IMPLIED_PERMISSIONS {
             assert!(catalog.contains(implier), "{implier}");
