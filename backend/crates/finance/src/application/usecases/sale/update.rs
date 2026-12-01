@@ -114,7 +114,7 @@ impl UpdateSaleUseCase {
             system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
         let mut pool = None;
         if let Some(price) = request.price_per_sack {
-            sale.price_typed(price)?;
+            sale.price_typed(price, actor.user_id())?;
         }
         let contract_id = if repricing {
             request.contract_id
@@ -135,9 +135,11 @@ impl UpdateSaleUseCase {
             check_sale_contract(&sale, contract)?;
             if repricing {
                 match contract.pricing() {
-                    Pricing::Fixed(price) => sale.price_by_fixed_contract(contract.id(), price)?,
+                    Pricing::Fixed(price) => {
+                        sale.price_by_fixed_contract(contract.id(), price, actor.user_id())?
+                    }
                     Pricing::ToBeFixed => {
-                        sale.allocate_to_be_fixed(contract.id())?;
+                        sale.allocate_to_be_fixed(contract.id(), actor.user_id())?;
                         let mut fixations = FixationPool::load(
                             &self.repositories,
                             contract,
@@ -363,7 +365,7 @@ mod tests {
     async fn only_a_pending_sale_changes_and_updating_needs_permission() {
         let kit = Kit::new();
         let mut sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        sale.price_typed(6_500).unwrap();
+        sale.price_typed(6_500, None).unwrap();
         kit.store_sale(&sale);
         let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
 

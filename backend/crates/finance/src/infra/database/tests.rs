@@ -534,7 +534,7 @@ async fn a_fixation_a_sale_item_uses_is_never_deleted_by_the_database_guard(pool
         harvest_id: Some(pg.kit.harvest.id),
     })
     .unwrap();
-    sale.allocate_to_be_fixed(contract.id()).unwrap();
+    sale.allocate_to_be_fixed(contract.id(), None).unwrap();
     sale.take_from_fixation(fixation.id(), 13_000, sacks(100))
         .unwrap();
     let mut changes = pg.audited(fixation.id());
@@ -1287,7 +1287,7 @@ mod ledger_and_totals {
             harvest_id: Some(pg.kit.harvest.id),
         })
         .unwrap();
-        sale.allocate_to_be_fixed(contract.id()).unwrap();
+        sale.allocate_to_be_fixed(contract.id(), None).unwrap();
         sale
     }
 
@@ -1928,7 +1928,9 @@ mod purge_and_defaults {
             harvest_id: Some(harvest),
         })
         .unwrap();
-        by_fixation.allocate_to_be_fixed(selling.id()).unwrap();
+        by_fixation
+            .allocate_to_be_fixed(selling.id(), None)
+            .unwrap();
         by_fixation
             .take_from_fixation(fixation.id(), 13_000, sacks(100))
             .unwrap();
@@ -2620,7 +2622,7 @@ mod lists {
             Some(ticket),
             6,
         );
-        typed.price_typed(6_500).unwrap();
+        typed.price_typed(6_500, None).unwrap();
         let mut by_fixation = sale(
             Some(kit.buyer),
             kit.soybean.id,
@@ -2629,7 +2631,9 @@ mod lists {
             None,
             2,
         );
-        by_fixation.allocate_to_be_fixed(selling.id()).unwrap();
+        by_fixation
+            .allocate_to_be_fixed(selling.id(), None)
+            .unwrap();
         let mut dropped = sale(
             Some(other_producer),
             kit.corn.id,

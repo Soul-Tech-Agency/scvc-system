@@ -1301,7 +1301,7 @@ mod tests {
             let contract = sale_contract(&kit);
             let mut delivered = kit.sale(kit.buyer, 100, "2026-03-10T12:00:00Z");
             delivered
-                .price_by_fixed_contract(contract.id(), 6_500)
+                .price_by_fixed_contract(contract.id(), 6_500, None)
                 .unwrap();
             kit.store_sale(&delivered);
 

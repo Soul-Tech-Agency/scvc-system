@@ -5,6 +5,7 @@ use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::allocations::{self, SALE_ALLOCATIONS};
 use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::harvest_closing_repository::{insert_closing, update_closing};
@@ -660,8 +661,11 @@ async fn write_offset(
             sqlx::query(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
-                    deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    deleted_at, allocation_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                         (SELECT a.id FROM finance.sale_allocations a
+                          WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
+                            AND a.ended_at IS NULL))",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -1597,8 +1601,9 @@ async fn write_sale_items(conn: &mut PgConnection, sale: &Sale) -> Result<(), Re
     let values: Vec<Option<i64>> = items.iter().map(|item| item.value()).collect();
     sqlx::query(
         "INSERT INTO finance.sale_items
-           (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value)
-         SELECT $1, line, quantity, price_per_sack, fixation_id, board_price_id, value
+           (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value,
+            allocation_id)
+         SELECT $1, line, quantity, price_per_sack, fixation_id, board_price_id, value, $8
          FROM unnest($2::smallint[], $3::bigint[], $4::bigint[], $5::uuid[], $6::uuid[],
                      $7::bigint[])
            AS item (line, quantity, price_per_sack, fixation_id, board_price_id, value)",
@@ -1610,10 +1615,25 @@ async fn write_sale_items(conn: &mut PgConnection, sale: &Sale) -> Result<(), Re
     .bind(&fixations)
     .bind(&board_prices)
     .bind(&values)
+    .bind(sale.whole_allocation_id())
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
     Ok(())
+}
+
+async fn write_sale_allocations(
+    conn: &mut PgConnection,
+    sale: &Sale,
+) -> Result<(), RepositoryError> {
+    allocations::write(
+        conn,
+        &SALE_ALLOCATIONS,
+        sale.company_id(),
+        sale.id(),
+        sale.allocations(),
+    )
+    .await
 }
 
 async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<(), RepositoryError> {
@@ -1645,6 +1665,7 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
+            write_sale_allocations(conn, sale).await?;
             write_sale_items(conn, sale).await
         }
         Stored::Changed(sale) => {
@@ -1665,6 +1686,7 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
             .await
             .map_err(write_error)?;
             expect_one(updated.rows_affected(), "sales")?;
+            write_sale_allocations(conn, sale).await?;
             write_sale_items(conn, sale).await
         }
     }
@@ -2076,6 +2098,7 @@ impl UnitOfWork for PgUnitOfWork {
 
 const DEADLOCK_DETECTED: &str = "40P01";
 const LOCK_NOT_AVAILABLE: &str = "55P03";
+const SERIALIZATION_FAILURE: &str = "40001";
 
 fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
     let RepositoryError::Unexpected(source) = &error else {
@@ -2086,9 +2109,18 @@ fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
         .and_then(|error| error.as_database_error())
         .and_then(|database| database.code().map(|code| code.into_owned()));
     match code.as_deref() {
-        Some(DEADLOCK_DETECTED | LOCK_NOT_AVAILABLE) => conflict("contention"),
+        Some(DEADLOCK_DETECTED | LOCK_NOT_AVAILABLE | SERIALIZATION_FAILURE) => {
+            conflict("contention")
+        }
         _ => error,
     }
+}
+
+fn touched_in_order(contracts: &[Contract]) -> Vec<&Contract> {
+    let mut ordered: Vec<&Contract> = contracts.iter().collect();
+    ordered.sort_by_key(|contract| contract.id());
+    ordered.dedup_by_key(|contract| contract.id());
+    ordered
 }
 
 impl PgUnitOfWork {
@@ -2124,7 +2156,7 @@ impl PgUnitOfWork {
         for account in &changes.purged_accounts {
             delete_offers_of_account(&mut tx, account.id(), account.company_id()).await?;
         }
-        for contract in &changes.touched_contracts {
+        for contract in touched_in_order(&changes.touched_contracts) {
             touch_contract(&mut tx, contract).await?;
         }
         for change in &changes.categories {

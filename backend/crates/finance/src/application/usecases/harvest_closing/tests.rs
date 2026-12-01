@@ -106,14 +106,16 @@ fn example() -> Example {
     kit.store.seed(|state| state.purchases.push(fixed));
     bought(&kit, sacks(3_000), 11_600);
     let mut typed = kit.sale(kit.buyer, 1_500, "2026-03-11T12:00:00Z");
-    typed.price_typed(11_900).unwrap();
+    typed.price_typed(11_900, None).unwrap();
     kit.store_sale(&typed);
     for (count, at) in [
         (1_500, "2026-03-12T12:00:00Z"),
         (1_000, "2026-04-20T12:00:00Z"),
     ] {
         let mut delivered = kit.sale(kit.buyer, count, at);
-        delivered.price_by_fixed_contract(v1.id(), 12_100).unwrap();
+        delivered
+            .price_by_fixed_contract(v1.id(), 12_100, None)
+            .unwrap();
         kit.store_sale(&delivered);
     }
     let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
@@ -432,7 +434,7 @@ async fn the_sheet_of_the_user_comes_out_to_the_cent() {
     let kit = Kit::new();
     bought(&kit, 360_996_600, 11_525);
     let mut sold = kit.sale(kit.buyer, 6_100, "2026-03-11T12:00:00Z");
-    sold.price_typed(11_995).unwrap();
+    sold.price_typed(11_995, None).unwrap();
     kit.store_sale(&sold);
     refuse(&kit, "1201", 21_399_000, "2026-04-22T10:00:00Z", None);
 
@@ -686,7 +688,7 @@ async fn what_moves_after_the_closing_never_changes_it_and_the_position_shows_it
         .await
         .unwrap();
     let mut late = kit.sale(kit.buyer, 500, "2026-05-02T12:00:00Z");
-    late.price_typed(12_200).unwrap();
+    late.price_typed(12_200, None).unwrap();
     kit.store_sale(&late);
 
     let kept = GetHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -754,7 +756,7 @@ async fn sacks_sold_without_a_price_make_the_closing_partial() {
         None,
     );
     let mut waiting = kit.sale(kit.buyer, 300, "2026-04-25T12:00:00Z");
-    waiting.allocate_to_be_fixed(to_fix.id()).unwrap();
+    waiting.allocate_to_be_fixed(to_fix.id(), None).unwrap();
     kit.store_sale(&waiting);
 
     let view = close(kit, &example.owner, priced(kit, 12_000))
