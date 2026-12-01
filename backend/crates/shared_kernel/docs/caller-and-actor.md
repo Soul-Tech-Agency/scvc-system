@@ -37,6 +37,7 @@ pub struct Actor {
 impl Actor {
     pub fn user(request_id: Option<Uuid>, user_id: Uuid, company_id: Uuid, owner: bool, permissions: BTreeSet<String>) -> Self;
     pub fn integration(request_id: Option<Uuid>, key_id: Uuid, company_id: Uuid, permissions: BTreeSet<String>) -> Self;
+    pub fn assistant(request_id: Option<Uuid>, user_id: Uuid, company_id: Uuid, owner: bool, effective_permissions: BTreeSet<String>, connection_id: Uuid) -> Self;
     pub fn system(request_id: Option<Uuid>, company_id: Uuid) -> Self;
     pub fn with_assistant_connection(self, connection_id: Uuid) -> Self;
     pub fn caller(&self) -> &Caller;
