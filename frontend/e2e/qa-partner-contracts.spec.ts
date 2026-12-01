@@ -25,7 +25,7 @@ const product = aProduct({ id: PRODUCT_ID, name: "Soja" });
 const partners = [aPartner({ id: BUYER_ID, name: "Trading Y" }), aPartner({ id: SELLER_ID, name: "Marco" })];
 
 function member(...permissions: string[]) {
-  return aCompany({ id: "c1", membership: { member_id: "m9", role: "restricted", permissions } });
+  return aCompany({ id: "c1", membership: { member_id: "m9", role: "restricted", permissions, effective_permissions: permissions } });
 }
 
 const ALL = ["finance_report:read", "partner_contract:read", "partner_contract:create", "partner_contract:update", "partner:read", "product:read", "harvest:read", "withdrawal:read", "ticket:read"];

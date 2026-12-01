@@ -284,7 +284,7 @@ test.describe("Uma compra de insumos: the status block", () => {
       membership: {
         member_id: "m-clerk",
         role: "restricted",
-        permissions: ["input_purchase:read", "title:read"],
+        permissions: ["input_purchase:read", "title:read"], effective_permissions: ["input_purchase:read", "title:read"],
       },
     });
     await open(
@@ -412,7 +412,7 @@ test.describe("Registrar compra de insumos", () => {
       membership: {
         member_id: "m-clerk",
         role: "restricted",
-        permissions: ["input_purchase:create", "partner:read", "category:read"],
+        permissions: ["input_purchase:create", "partner:read", "category:read"], effective_permissions: ["input_purchase:create", "partner:read", "category:read"],
       },
     });
     await open(
@@ -747,7 +747,7 @@ test.describe("Registrar ou editar frete", () => {
   test("shows the freight read-only to a member who may only read it", async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
-      membership: { member_id: "m-reader", role: "restricted", permissions: ["freight:read"] },
+      membership: { member_id: "m-reader", role: "restricted", permissions: ["freight:read"], effective_permissions: ["freight:read"] },
     });
     await open(
       page,

@@ -94,7 +94,7 @@ function EditForm({ camera, onRefresh, onReload }: { camera: Camera; onRefresh: 
         </Button>
       ) : null}
       <CameraFields control={form.control} />
-      <FormActions submitLabel={CONFIG_TEXTS.save} pendingLabel={CONFIG_TEXTS.saving} onCancel={() => form.reset(cameraFormValues(camera))} />
+      <FormActions submitLabel={CONFIG_TEXTS.save} pendingLabel={CONFIG_TEXTS.saving} onCancel={() => form.reset(cameraFormValues(camera))} stickyWhenDirty />
     </Form>
   );
 }

@@ -87,7 +87,7 @@ Match the backend:
 - `"use client"` only on the components that need it, as low in the tree as possible.
 - Named exports, except where Next.js requires a default (pages, layouts).
 - File names in kebab-case; components in PascalCase.
-- The only public environment variable is `NEXT_PUBLIC_API_URL`; never put a secret in `NEXT_PUBLIC_*`.
+- The only public environment variables are `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_MEDIA_URL` (the video server's origin, ADR 0033 D15); never put a secret in `NEXT_PUBLIC_*`.
 - Security headers in `next.config` (CSP, `frame-ancestors 'none'`, `Referrer-Policy`, `Permissions-Policy`, `X-Content-Type-Options`); no `dangerouslySetInnerHTML`.
 - A new dependency only with a reason, preferring what is already in the stack.
 

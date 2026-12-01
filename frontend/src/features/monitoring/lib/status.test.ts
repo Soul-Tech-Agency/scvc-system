@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { codecLabel, detailStatus, formatElapsed, rejectionTitle, spokenElapsed, spokenStatus, statusLine } from "./status";
+import { formatElapsed } from "@/lib/formatters";
+
+import { codecLabel, detailStatus, rejectionTitle, spokenElapsed, spokenStatus, statusLine } from "./status";
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
 

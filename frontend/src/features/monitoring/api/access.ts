@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
-import { api, dataOf } from "@/lib/api/client";
-
-import { monitoringKeys } from "./keys";
+import { permissionCatalogQueryOptions } from "@/lib/permission-catalog";
 
 export const CAMERA_READ = "camera:read";
 export const CAMERA_CREATE = "camera:create";
@@ -42,15 +40,8 @@ export function cameraFeature(catalog: PermissionCatalog): CameraFeature {
   return catalog.notConfigured.includes(CAMERA_READ) ? "not_configured" : "on";
 }
 
-export async function fetchPermissionCatalog(signal?: AbortSignal): Promise<PermissionCatalog> {
-  return parsePermissionCatalog(dataOf(await api.GET("/permissions", { signal })));
-}
-
 export function usePermissionCatalog() {
-  return useQuery({
-    queryKey: monitoringKeys.catalog(),
-    queryFn: ({ signal }) => fetchPermissionCatalog(signal),
-  });
+  return useQuery({ ...permissionCatalogQueryOptions(), select: parsePermissionCatalog });
 }
 
 export function effectivePermissions(membership: unknown): readonly string[] {

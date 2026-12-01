@@ -37,13 +37,13 @@ const ana = aMember({ id: "m9", permissions: ["partner:read"] });
 const outsider = aCompany({
   id: "c6",
   name: "Cerealista Sem Acesso",
-  membership: { member_id: "m6", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m6", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 const reader = aCompany({
   id: "c7",
   name: "Cerealista Leitura",
-  membership: { member_id: "m9", role: "restricted", permissions: ["member:read"] },
+  membership: { member_id: "m9", role: "restricted", permissions: ["member:read"], effective_permissions: ["member:read"] },
 });
 
 const manager = aCompany({
@@ -52,7 +52,7 @@ const manager = aCompany({
   membership: {
     member_id: "m8",
     role: "restricted",
-    permissions: ["member:read", "member:update", "member:delete"],
+    permissions: ["member:read", "member:update", "member:delete"], effective_permissions: ["member:read", "member:update", "member:delete"],
   },
 });
 

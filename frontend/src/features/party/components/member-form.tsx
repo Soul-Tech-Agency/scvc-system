@@ -147,7 +147,7 @@ function MemberForm({ member }: { member: Member | null }) {
     defaultValues: defaultsOf(member),
   });
   const role = useWatch({ control: form.control, name: "role" });
-  const permissionCatalog = catalog.data;
+  const permissionCatalog = catalog.data?.data;
   const links = useSharingLinks({ enabled: isOwner && Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE)) });
 
   const reload = async () => {
@@ -286,9 +286,11 @@ function MemberForm({ member }: { member: Member | null }) {
             <PermissionsField
               ref={field.ref}
               catalog={permissionCatalog}
+              implied={catalog.data?.implied}
+              notConfigured={catalog.data?.not_configured}
               value={field.value}
               onChange={field.onChange}
-              grantable={isOwner ? "all" : (membership?.permissions ?? [])}
+              grantable={isOwner ? "all" : (membership?.effective_permissions ?? membership?.permissions ?? [])}
               error={fieldState.error?.message}
               footer={
                 permissionCatalog.includes(SHARED_ACCOUNT_USE) ? (

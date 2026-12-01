@@ -36,7 +36,7 @@ test.describe("Escolher a companhia", () => {
       id: "new",
       name: "Fazenda Nova",
       kind: "farm",
-      membership: { member_id: "m3", role: "restricted", permissions: [] },
+      membership: { member_id: "m3", role: "restricted", permissions: [], effective_permissions: [] },
     });
     let companies: ReturnType<typeof aCompany>[] = [];
     const handlers = signedIn({ companies });

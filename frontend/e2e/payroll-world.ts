@@ -19,11 +19,11 @@ export { aChargeProfile, aDraftEmployee, aRubric, aRunData, aRunEmployee, aRunMe
 export const ownerCompany = aCompany({ id: "c1" });
 export const readerCompany = aCompany({
   id: "c1",
-  membership: { member_id: "m2", role: "restricted", permissions: ["payroll:read"] },
+  membership: { member_id: "m2", role: "restricted", permissions: ["payroll:read"], effective_permissions: ["payroll:read"] },
 });
 export const noPayrollCompany = aCompany({
   id: "c1",
-  membership: { member_id: "m3", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m3", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 export const json = (body: unknown, status = 200): Reply => ({ status, body });

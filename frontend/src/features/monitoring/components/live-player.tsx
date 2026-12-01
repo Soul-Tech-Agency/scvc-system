@@ -21,11 +21,12 @@ import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } fro
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { companyKeys } from "@/lib/account/keys";
+import { formatElapsed } from "@/lib/formatters";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import { issueViewerToken, type CameraStatus } from "../api/cameras";
-import { codecLabel, formatElapsed } from "../lib/status";
+import { codecLabel } from "../lib/status";
 import { useTickingNow } from "../lib/use-ticking-now";
 import { connectHls, hasNativeHls, loadHlsLibrary } from "../player/hls";
 import { LiveController, type ControllerDeps, type PlayerState } from "../player/live-controller";

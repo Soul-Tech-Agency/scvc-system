@@ -17,7 +17,7 @@ test.describe("company notices in the shell", () => {
     const member = aCompany({
       id: "c1",
       purge: PURGE,
-      membership: { member_id: "m2", role: "restricted", permissions: ["partner:read"] },
+      membership: { member_id: "m2", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
     });
     await mockApi(page, signedIn({ companies: [member] }));
     await storeActiveCompany(page, "c1");

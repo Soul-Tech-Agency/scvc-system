@@ -173,7 +173,7 @@ describe("SharedAccountsPage", () => {
       name: OTHER,
       kind: "farm",
       document: "52998224725",
-      membership: { member_id: "m1", role: "owner", permissions: [] },
+      membership: { member_id: "m1", role: "owner", permissions: [], effective_permissions: [] },
     });
     server.use(http.get("/companies", ({ response }) => response.untyped(Response.json({ data: [farm] }))));
     const bodies: unknown[] = [];

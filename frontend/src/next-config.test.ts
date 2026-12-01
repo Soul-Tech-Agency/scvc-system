@@ -138,4 +138,18 @@ describe("security headers in next.config", () => {
 
     expect(config.poweredByHeader).toBe(false);
   });
+
+  it("adds the video server's origin to connect-src and media-src, and nothing when it is empty", async () => {
+    const withMedia = await policyFor({
+      NODE_ENV: "production",
+      NEXT_PUBLIC_API_URL: "https://api.exemplo.com.br",
+      NEXT_PUBLIC_MEDIA_URL: "https://media.exemplo.com.br/cam/",
+    });
+    expect(withMedia.get("connect-src")).toEqual(["'self'", "https://api.exemplo.com.br", "https://media.exemplo.com.br"]);
+    expect(withMedia.get("media-src")).toEqual(["'self'", "blob:", "https://media.exemplo.com.br"]);
+
+    const without = await policyFor({ NODE_ENV: "production", NEXT_PUBLIC_API_URL: "https://api.exemplo.com.br", NEXT_PUBLIC_MEDIA_URL: undefined });
+    expect(without.get("connect-src")).toEqual(["'self'", "https://api.exemplo.com.br"]);
+    expect(without.get("media-src")).toEqual(["'self'", "blob:"]);
+  });
 });

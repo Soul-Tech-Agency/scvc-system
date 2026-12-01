@@ -8,7 +8,40 @@ export type HlsLibrary = {
 };
 
 export async function loadHlsLibrary(): Promise<HlsLibrary | null> {
-  return null;
+  try {
+    const { default: Hls, ErrorDetails, Events } = await import("hls.js");
+    const codecErrors: readonly string[] = [
+      ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR,
+      ErrorDetails.BUFFER_ADD_CODEC_ERROR,
+      ErrorDetails.BUFFER_INCOMPATIBLE_CODECS_ERROR,
+    ];
+    return {
+      isSupported: () => Hls.isSupported(),
+      attach: (video, url, token, events) => {
+        const hls = new Hls({
+          xhrSetup: (xhr) => xhr.setRequestHeader("Authorization", `Bearer ${token}`),
+        });
+        const onPlaying = () => events.onPlaying();
+        video.addEventListener("playing", onPlaying);
+        hls.on(Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          if (codecErrors.includes(data.details)) events.onDecodeError();
+          else events.onFatal();
+        });
+        hls.on(Events.MANIFEST_PARSED, () => void video.play().catch(() => undefined));
+        hls.loadSource(url);
+        hls.attachMedia(video);
+        return {
+          close: () => {
+            video.removeEventListener("playing", onPlaying);
+            hls.destroy();
+          },
+        };
+      },
+    };
+  } catch {
+    return null;
+  }
 }
 
 const HLS_MIME = "application/vnd.apple.mpegurl";

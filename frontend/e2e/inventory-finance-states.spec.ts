@@ -37,7 +37,7 @@ const memberWithoutTitles = aCompany({
   membership: {
     member_id: "m9",
     role: "restricted",
-    permissions: ["movement:read", "movement:create", "purchase:read", "sale:read", "input_purchase:read"],
+    permissions: ["movement:read", "movement:create", "purchase:read", "sale:read", "input_purchase:read"], effective_permissions: ["movement:read", "movement:create", "purchase:read", "sale:read", "input_purchase:read"],
   },
 });
 
@@ -114,7 +114,7 @@ test.describe("Estorno com conta baixada, por operação", () => {
       membership: {
         member_id: "m9",
         role: "restricted",
-        permissions: ["movement:read", "movement:create", "title:read"],
+        permissions: ["movement:read", "movement:create", "title:read"], effective_permissions: ["movement:read", "movement:create", "title:read"],
       },
     });
     const calls = await openFinance(page, "/estoque/movimentos/m1", {}, { company: titlesOnly });

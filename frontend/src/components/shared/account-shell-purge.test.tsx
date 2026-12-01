@@ -27,7 +27,7 @@ function scheduled(purgeAt = PURGE_AT): Company["purge"] {
   return { status: "scheduled", purge_at: purgeAt, requested_by: "u1", requested_by_name: "Luan Dias" };
 }
 
-const member = { member_id: "m2", role: "restricted" as const, permissions: [] };
+const member = { member_id: "m2", role: "restricted" as const, permissions: [], effective_permissions: [] };
 
 function api(companyAnswers: Array<Company | 404>, { removed = 0 } = {}) {
   const first = companyAnswers.find((answer): answer is Company => answer !== 404) ?? aCompany();

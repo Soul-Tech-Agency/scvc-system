@@ -1,7 +1,7 @@
 import { tz } from "@date-fns/tz";
 import { format, parseISO } from "date-fns";
 
-import { TIME_ZONE } from "@/lib/formatters";
+import { TIME_ZONE, formatElapsed } from "@/lib/formatters";
 
 import type { CameraStatus } from "../api/cameras";
 
@@ -29,14 +29,6 @@ function elapsedParts(since: string, now: number) {
     hours: Math.floor(elapsed / HOUR),
     minutes: Math.floor((elapsed % HOUR) / MINUTE),
   };
-}
-
-export function formatElapsed(since: string, now: number): string {
-  const { elapsed, days, hours, minutes } = elapsedParts(since, now);
-  if (elapsed < MINUTE) return "menos de 1 min";
-  if (elapsed < HOUR) return `${minutes} min`;
-  if (elapsed < DAY) return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
-  return days === 1 ? "1 dia" : `${days} dias`;
 }
 
 export function spokenElapsed(since: string, now: number): string {

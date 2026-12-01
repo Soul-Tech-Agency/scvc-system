@@ -24,7 +24,7 @@ const ownerWithPurge = aCompany({ id: "b1", purge: PURGE });
 const memberWithPurge = aCompany({
   id: "b2",
   purge: PURGE,
-  membership: { member_id: "m-b2", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m-b2", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 test.describe("banners of the shell together", () => {

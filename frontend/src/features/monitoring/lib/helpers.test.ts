@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { aCamera, publishUrlsFor, CAMERA_ID, SECRET } from "../test/factories";
 import { cameraFormValues, cameraSchema, registerInputOf, updateBodyOf } from "../schemas/camera-schema";
-import { lockedCodes, shownAsChecked } from "./permission-lock";
 import { splitPublishUrl } from "./publish-url";
 
 describe("splitPublishUrl", () => {
@@ -35,17 +34,5 @@ describe("cameraSchema", () => {
     const shown = cameraFormValues(aCamera());
     expect(updateBodyOf({ name: "Portaria", location: "Entrada da fazenda" }, shown)).toEqual({});
     expect(updateBodyOf({ name: "Portão", location: "" }, shown)).toEqual({ name: "Portão", location: null });
-  });
-});
-
-describe("lockedCodes", () => {
-  const implied = { "camera:watch": ["camera:read"] };
-
-  it("locks the implied code while its source is selected, without changing the selection", () => {
-    const locks = lockedCodes(implied, ["camera:watch"]);
-    expect(locks.get("camera:read")).toBe("camera:watch");
-    expect(shownAsChecked("camera:read", ["camera:watch"], locks)).toBe(true);
-    expect(lockedCodes(implied, ["camera:read"]).size).toBe(0);
-    expect(lockedCodes({}, ["camera:watch"]).size).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
@@ -54,6 +54,8 @@ describe("CameraPage", () => {
   });
 
   it("shows the header, the tabs, the player and the stream details", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-30T12:00:00Z") });
+    onTestFinished(() => void vi.useRealTimers());
     serveCamera(aCamera());
     const tokens = serveViewerToken({ data: aViewerToken() });
     const { connectors, opened } = fakeConnectors();
