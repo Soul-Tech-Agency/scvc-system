@@ -6,6 +6,7 @@
 - **Delta 2026-11-25 (re-checks of the answers' delta):** Code Review M1 (= security I3: SPDX ids, D14) and M3 (`assistant_scope.rs` ownership, D16); QA [Security] L1 (the API enforces the 24 h hold), L2 (mount propagation, unlock and passphrase check), L3 (swap, `motion` hardening), I4 (gate hardening), I5 (Q-P13 notes); the DBA approved D8.3 with conditions DB-5..DB-8 (D8.3). Each is marked where it lands. S1-M, S1-U and S1-G briefs already carry them.
 - **Delta (later 2026-11-25, Q-P13 answered (b), automatic unlock):** D12's unlock design (the passphrase file on the EasyPanel host, the `/internal/media/recordings-key` route with its single-use boot window and an alert on every fetch, the media VPS's unlock unit, residual risk), D9's two slice-2 variables. Slice 2 only. **Re-check:** QA [Security] on D12's unlock.
 - **Delta (QA [Security] re-check of the automatic unlock, changes requested):** H1 (the window opened by a boot report with `boot_id` and a gap, state in Postgres, two-machines refusal, alert on open, Tailscale state, residual risk rewritten), M1 (the key file's owner and mode), L1 (re-arm), L2 (`text/plain`, curl config, same keyslot), L3 (boot report first, alert rules), I2 (passphrase strength, host snapshots). D12 only; Q-P13 goes back to the user for re-confirmation.
+- **Addendum 2026-11-30 (D17):** the contract of Q163-a (members answer `permissions` and `effective_permissions`) and Q164-b (`GET /permissions` adds `implied` and `not_configured`), on the user's Q163, Q163-b, Q164 and Q164-a. Additive only. Approved by Code Review and QA [Security] (056fba5a); their minors folded: the table guard, the tenant-isolation test, derive once before the assistant's cut (L-1), the menu follows the catalog (I-1).
 - **Gates before code:** the PO's module doc (S0); the DBA review of D8.3 is done (approved with conditions).
 - **Nothing runs against production** (VPS, DNS, Tailscale, EasyPanel, migrations) before the user's "pode aplicar" (spec AC-22).
 
@@ -595,6 +596,71 @@ Order: S0 → then in parallel: UX (code review CR-16), DBA, and **S1-G** (indep
 | Spec AC numbers off by one in the old contract (isolation "AC-11", keys "AC-13", infra "AC-19..21") | | cited as the spec has them: AC-12, AC-14, AC-20..AC-22 |
 | (new, code review of this port) | | CR-1 status, cooldown and throttle each from their own latest event, serialized per camera; CR-2 `ip_range`; CR-3 `has_audio` on `publish_started`; CR-4 distinct secrets; CR-5 workspace lines in S1-M's first commit; CR-10 NTP and the 30 s margin; CR-11 1935 on IPv4 only; CR-12 `CompanyRemoved` kicks; CR-13 cross-references, `since`, UTC times, D9 rows, `action` 422; CR-15 fallback timeout; CR-16 UX after S0; CR-17 key permission prefixes, kernel owner, results file; CR-18 MediaMTX auth behaviour; CR-19 `/health` |
 | `remote_ip` as personal data on a location field not marked | audit rule: every free text a user types is personal | `/location` marked personal |
+
+## D17. Effective permissions and the not-configured signal (Q163-a, Q164-b; addendum 2026-11-30)
+
+Settles the two contract questions the spec left to the architect (`docs/product/features/live-cameras.md`, Still open, Q163-a and Q164-b) on top of the user's decisions Q163, Q163-b, Q164 and Q164-a (2026-11-30). Every change is **additive**: new response fields only, no field renamed, removed, or with a new meaning, no request changed, no table or stored value changed. Existing clients that ignore unknown fields keep working.
+
+### D17.1 `GET /permissions` (`app_permission_list`): the implication map and the not-configured list
+
+```json
+{
+  "data": ["company:update", "...", "camera:create", "camera:read", "camera:update", "camera:delete", "camera:watch"],
+  "implied": { "camera:watch": ["camera:read"] },
+  "not_configured": ["camera:create", "camera:read", "camera:update", "camera:delete", "camera:watch"]
+}
+```
+
+- **`implied`** (object, always present, `{}` when empty): for each code in `data` that implies others, the codes it implies, from the kernel's `IMPLIED_PERMISSIONS`. An entry appears only when the key and every value are in `data`, so with `FEATURE_CAMERAS` off it is `{}`. The frontend locks "Ver câmeras" from this map while "Assistir" is checked in the form, and never holds the rule itself (the user's Q163-a preference): the form's state is unsaved, so the member's effective list (D17.2) can't drive the lock while editing; the map can.
+- **`not_configured`** (array of codes, always present, `[]` when empty): the codes of `data` whose module is on but whose external service isn't configured. Today: every `monitoring` permission when `FEATURE_CAMERAS=true` and no `MEDIA_*` is set (slice 2 adds `camera_recording:read` the same way). `FEATURE_CAMERAS` off: the codes aren't in `data` (Q164-a), so not here either; cameras on: `[]`. The matrix draws the badge "Ainda não ligadas" (CAM-PERM-07, CAM-PERM-08) on a row or field whose codes are in it. A code in it stays grantable (Q164).
+- The three states the frontend needs, from this one answer: **feature off** = no `camera:*` in `data`; **on, not configured** = `camera:*` in `data` and in `not_configured`; **on** = in `data`, not in `not_configured`. The answer is the same for every company and every user (the configuration is the system's), so the frontend caches it as it does today. The camera screens keep telling "not configured" apart by the 404 on a served kind (`cameras.md`, Q164); they may also read `not_configured` to show the state without calling `/cameras`, a UX choice.
+- Computed once at startup (step 3 of `app/docs/startup.md`), from the catalog, `IMPLIED_PERMISSIONS`, and whether the media configuration was read (`config/media.rs`). No new environment variable.
+- What it reveals: only that the video server isn't configured, which a logged-in user already learns from the 404 on `/cameras`; no address, no secret. The route stays logged-in users only (an integration key gets 403, as today).
+- **OpenAPI:** `PermissionsBody` gains `implied` (`type: object`, `additionalProperties: { type: array, items: string }`) and `not_configured` (`array` of `string`), both `required`. `openapi.json` and `frontend/src/lib/api/schema.ts` regenerated.
+
+### D17.2 Members: `effective_permissions` beside `permissions`
+
+Every answer that carries a member's `permissions` also carries **`effective_permissions`** (array of codes, always present):
+
+| Answer | Where |
+|---|---|
+| `GET /members`, `GET /members/{id}` | each member |
+| `POST /members`, `PATCH /members/{id}` (and any other member write that answers the member) | the member |
+| `GET /company`, `GET /companies` (each item, `removed=true` included), and every other answer that carries `membership` | `membership: { member_id, role, permissions, effective_permissions }` (`membership` stays `null` for an integration key) |
+
+- **`permissions`** keeps its meaning: what is stored (granted). A member granted only `camera:watch` answers `"permissions": ["camera:watch"]`.
+- **`effective_permissions`** = `permissions` plus every code they imply (`IMPLIED_PERMISSIONS`), without duplicates, sorted ascending: `["camera:read", "camera:watch"]`. It is computed when the answer is built, by the same kernel function `Actor::has` uses, and is never stored, sent back, or accepted in a request (a request body with it gets 400 `bad_request`, as any unknown field with `ApiJson`).
+- **Owners:** `permissions` stays `[]` (an owner holds everything, read from `role`), and so does `effective_permissions`; the frontend keeps treating `role: "owner"` as holding everything. Listing the whole catalog for owners would tie `party` to `app`'s catalog, which it doesn't know.
+- A code implied by a permission whose module is off (`camera:watch` stored, `FEATURE_CAMERAS` turned off later) still shows in both lists: the grants exist (Q164) and the routes are 404 anyway. No filtering by the catalog.
+- The frontend: `useCan(code)` reads `membership.effective_permissions` (never re-derives the rule); the matrix shows the stored `permissions` as the checked values, the locked cells from `implied` (D17.1), and sends `permissions` only.
+- **The camera menu and screens follow the catalog, not `useCan` alone** (review I-1): with the feature off, a `camera:watch` stored earlier still puts `camera:*` in `effective_permissions`, so the sidebar entry and the camera routes are shown only when the camera codes are in `GET /permissions` `data` (the feature on) **and** `useCan` allows them. Not a security gap (the routes answer 404), but no menu leading to a 404. For S1-F.
+- **Audit and events are unchanged:** `party.member.*` before/after and `MemberAdded` carry the stored list only.
+- **OpenAPI:** party's member schema and its membership schema gain `effective_permissions` (`array` of `string`), `required`. `openapi.json` and `schema.ts` regenerated.
+
+### D17.3 Kernel function
+
+`shared_kernel::value_objects` gains one pure function over `IMPLIED_PERMISSIONS`, e.g. `effective_permissions(granted: &[Permission]) -> Vec<Permission>` (granted ∪ implied, deduplicated, sorted), and `Actor::has` uses the same table, so the answer and the check can't drift. `IMPLIED_PERMISSIONS` itself is part of the Q163 work (Implied permissions in `backend/docs/authorization.md`).
+
+- **The derivation happens once, before any cut** (QA [Security] L-1): for an assistant connection the actor's list is built as `effective_permissions(member's grants)`, then `NEVER_GRANTED` and the scope's cut are applied to that derived set (Q163-b). `has()` on that actor checks the cut list as it is and **does not derive again**, so an implication can never bring back a code the scope or `NEVER_GRANTED` removed (e.g. a future implication pointing at `camera_recording:read`). In practice: the actor carries its effective list, and `has()` derives only for a member actor whose list is the stored grants; either way, derive once.
+- **Guard on the table** (Code Review minor): an implied code may be in `OWNER_GRANTED_PERMISSIONS`, or start with a `KEY_FORBIDDEN_PERMISSION_PREFIXES` prefix, only if the code implying it is too, so a future entry can't let a non-owner or a key reach what they are refused directly. `camera:watch` → `camera:read` passes (both `camera:`, neither owner-granted).
+
+### D17.4 Owners of each change
+
+| Change | Owner | Notes |
+|---|---|---|
+| `IMPLIED_PERMISSIONS`, `effective_permissions`, `Actor::has` using it | backend-dev, **Integration** (`crates/shared_kernel/`) | first: `party` and `app` depend on it |
+| `effective_permissions` in the member and membership answers | backend-dev, `Owns: party` | DTOs and their `ToSchema` only; no usecase, table, or event changes |
+| `implied` and `not_configured` in `GET /permissions`; the startup computing them; `openapi.json` | backend-dev, **Integration** (`app/`), with S1-A | `app/docs/startup.md` step 3 rewritten to the new shape |
+| `schema.ts`; `useCan` on `effective_permissions`; the matrix's lock from `implied` and badge from `not_configured` | frontend-dev, Integration (`src/lib/`) then `Owns: party` screens | S1-F |
+| Spec Still open (Q163-a, Q164-b) closed, `patterns-permissions-matrix.md` "Source of the list" | product-owner, ux-ui-designer | text only |
+
+### D17.5 Tests that must exist
+
+- **shared_kernel:** `effective_permissions`: `[camera:watch]` → `[camera:read, camera:watch]`; both granted → no duplicate; `[]` → `[]`; codes with no implication pass through sorted. `Actor::has("camera:read")` true for a `Restricted` actor with only `camera:watch`, false for one with only `camera:read` asked `camera:watch` (the implication is one-way). Every key and value of `IMPLIED_PERMISSIONS` is a valid permission code. The table guard (D17.3): no implied value is in `OWNER_GRANTED_PERMISSIONS` or under a `KEY_FORBIDDEN_PERMISSION_PREFIXES` prefix unless its implier is.
+- **party:** a `Restricted` member stored with `[camera:watch]`: `GET /members/{id}`, `GET /members`, `GET /company` (`membership`) answer `permissions: ["camera:watch"]` and `effective_permissions: ["camera:read", "camera:watch"]`; `party.member_permissions` holds one row; the `party.member.update` audit's before/after carry the stored list only. An owner answers `[]` in both. `POST`/`PATCH /members` answer both fields. A request body carrying `effective_permissions` gets 400. Tenant isolation: one user with different grants in two companies (`[camera:watch]` in A, `[partner:read]` in B): each item of `GET /companies` answers its own company's `effective_permissions` (`[camera:read, camera:watch]` for A, `[partner:read]` for B), and `GET /company` with each `X-Company-Id` the same.
+- **auth / app (the assistant):** a member with only `camera:watch` on a `read` connection: the actor has `camera:read` (lists and gets cameras) and not `camera:watch` (no viewer token); with a test-only implication whose implied code is in `NEVER_GRANTED`, that code stays out of the actor's list and `has()` answers false for it.
+- **app:** `GET /permissions` with `FEATURE_CAMERAS` off: no `camera:` code in `data`, `implied` `{}`, `not_configured` `[]`; flag on and no `MEDIA_*`: the five camera codes in `data` and in `not_configured`, `implied` `{"camera:watch": ["camera:read"]}`; flag on and media configured: `not_configured` `[]`, `implied` unchanged. In every case each code of `not_configured`, each key and each value of `implied` is in `data`. The OpenAPI-up-to-date check passes.
+- **frontend:** the matrix locks "Ver câmeras" from a mocked `implied` (no hard-coded `camera:` rule), shows the badge for codes in `not_configured` and not otherwise, and sends only the checked `permissions`; `useCan('camera:read')` is true for a membership whose `effective_permissions` hold it; a mocked older answer without the new fields falls back to `permissions` and no badge (the deploy window between backend and frontend); with no `camera:` code in `data`, the sidebar has no "Câmeras" entry and `/cameras` shows the unknown-route page even when `effective_permissions` holds `camera:read`.
 
 ## Consequences
 

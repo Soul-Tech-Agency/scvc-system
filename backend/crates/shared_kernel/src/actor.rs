@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::UseCaseError;
+use crate::value_objects::{IMPLIED_PERMISSIONS, effective_codes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
@@ -95,7 +96,24 @@ impl Actor {
             caller: Caller::new(request_id, CallerKind::User(user_id)),
             company_id,
             owner,
-            permissions,
+            permissions: derived(&permissions),
+        }
+    }
+
+    pub fn assistant(
+        request_id: Option<Uuid>,
+        user_id: Uuid,
+        company_id: Uuid,
+        owner: bool,
+        effective_permissions: BTreeSet<String>,
+        connection_id: Uuid,
+    ) -> Self {
+        Self {
+            caller: Caller::new(request_id, CallerKind::User(user_id))
+                .with_assistant_connection(connection_id),
+            company_id,
+            owner,
+            permissions: effective_permissions,
         }
     }
 
@@ -109,7 +127,7 @@ impl Actor {
             caller: Caller::new(request_id, CallerKind::Integration(key_id)),
             company_id,
             owner: false,
-            permissions,
+            permissions: derived(&permissions),
         }
     }
 
@@ -164,6 +182,11 @@ impl Actor {
             Err(UseCaseError::Forbidden("owner"))
         }
     }
+}
+
+fn derived(permissions: &BTreeSet<String>) -> BTreeSet<String> {
+    let granted: Vec<&String> = permissions.iter().collect();
+    effective_codes(&granted, IMPLIED_PERMISSIONS)
 }
 
 pub trait Origin {
@@ -479,6 +502,58 @@ mod tests {
         assert!(!actor.has("partner:rea"));
         assert!(!actor.has("Partner:read"));
         assert!(!actor.has(""));
+    }
+
+    #[test]
+    fn watching_cameras_lets_a_restricted_user_read_them() {
+        let actor = Actor::user(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            false,
+            permissions(&["camera:watch"]),
+        );
+
+        assert!(actor.has("camera:read"));
+        assert!(actor.require("camera:read").is_ok());
+        assert!(actor.has("camera:watch"));
+    }
+
+    #[test]
+    fn reading_cameras_does_not_let_a_restricted_user_watch_them() {
+        let actor = Actor::user(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            false,
+            permissions(&["camera:read"]),
+        );
+
+        assert!(!actor.has("camera:watch"));
+        assert!(matches!(
+            actor.require("camera:watch"),
+            Err(UseCaseError::Forbidden("camera:watch"))
+        ));
+    }
+
+    #[test]
+    fn an_assistant_actor_checks_its_list_without_deriving_again() {
+        let connection_id = Uuid::now_v7();
+        let actor = Actor::assistant(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            false,
+            permissions(&["camera:watch"]),
+            connection_id,
+        );
+
+        assert!(actor.has("camera:watch"));
+        assert!(!actor.has("camera:read"));
+        assert_eq!(
+            actor.caller().assistant_connection_id(),
+            Some(connection_id)
+        );
     }
 
     #[test]

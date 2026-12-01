@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(body["data"]["kind"], "grain_merchant");
         assert_eq!(
             body["data"]["membership"],
-            json!({ "member_id": member_id, "role": "owner", "permissions": [] })
+            json!({ "member_id": member_id, "role": "owner", "permissions": [], "effective_permissions": [] })
         );
         assert_eq!(list["data"][0]["membership"]["member_id"], json!(member_id));
         assert_eq!(
@@ -4889,3 +4889,6 @@ mod partner_incomplete_tests;
 
 #[cfg(test)]
 mod qa_partner_incomplete_tests;
+
+#[cfg(test)]
+mod effective_permissions_tests;

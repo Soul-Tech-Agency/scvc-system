@@ -149,6 +149,8 @@ pub struct MembershipData {
     role: MemberRole,
     #[schema(example = json!(["partner:read"]))]
     permissions: Vec<String>,
+    #[schema(example = json!(["partner:read"]))]
+    effective_permissions: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -180,6 +182,7 @@ impl CompanyData {
                     .iter()
                     .map(|permission| Permission::as_str(permission).to_string())
                     .collect(),
+                effective_permissions: super::member::effective_permissions_of(member),
             });
 
         Self {
