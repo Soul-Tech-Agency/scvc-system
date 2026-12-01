@@ -302,12 +302,6 @@ impl Catalog {
         }
     }
 
-    pub fn without_service_contracts(mut self) -> Self {
-        self.operations
-            .retain(|_, operation| !is_service_contract_path(&operation.path));
-        self
-    }
-
     pub fn without_cameras(mut self) -> Self {
         self.operations
             .retain(|_, operation| operation.module != CAMERAS_MODULE);
