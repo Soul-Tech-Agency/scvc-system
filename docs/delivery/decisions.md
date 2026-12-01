@@ -653,3 +653,59 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - **User decisions (2026-11-30 19:15, America/Sao_Paulo): "ok para todas as recomendações" on the policy questions.** (1) `heavy` is installed by the user/DevOps; until then agents run with nice -n 10 and the fixed limits. (2) Orphan unlabelled Docker volumes older than 48 h are deleted after the All Win Maestro agrees; labelled ones of other projects (graphos-ai) are never touched. (3) The single full run before the GO is done by the integration task or the Maestro, through the queue and in a slot agreed with All Win. (4) Docs-only delivery record and policy go to origin/main and build/first-round (fast-forward, both names together). (5) The three Maestri sessions whose role folders were deleted are closed. (6) The single full run before the GO, on Rust 1.99.1, is the proof that replaces the old "full suites green on 1.99.1" rule. Rejected: keeping the old rule; a fixed DevOps agent for now.
 - **Maestro (2026-11-30 20:59, America/Sao_Paulo), screen texts under the new policy:** the PO (agent/potx 670a5ace, docs/product/reviews/2026-12-01-text-approvals.md) approved the SECONDARY texts of #80 dashboard, #81 chunked upload and #87 printable forms with corrections, applied by the designers (agent/ux80 ca660253, agent/ux81 b18e0521, agent/ux87 852632df); #81 has no main-screen text. Q-D7 (C24) recorded in spec #87 D-36 (agent/fa-po b870c9de) and ADR 0035 D4/D12 (agent/fa-arch 00483004). The MAIN-screen texts of #80 and #87 (report section 4) go to the user in one batch.
 - **User decision (2026-11-30 21:11, America/Sao_Paulo): "ok" to the MAIN-screen texts of #80 dashboard (home, card) and #87 printable forms (templates, fill, issued forms, builder and logo confirmations), with every change the PO recommended in section 4 of docs/product/reviews/2026-12-01-text-approvals.md (agent/potx 670a5ace): H-21 singular for 1 card, H-22 body only "Recarregue para ver a versão atual.", C-10 "Todas as contas e caixas", C-11 "Todos os vencimentos", C-12 "Estoque da companhia", F-7 singular, F-8 "Estes campos mudaram no modelo e não foram mantidos: {campos}.", E-5 title without period, B-3 "sai"/"saem" by count; the rest as written. The designers apply them on agent/ux80 and agent/ux87.
+
+## 2026-12-01 08:55: D17 implementation points decided by the Maestro (reversible)
+
+- Decision: (1) POST /members keeps ignoring unknown fields such as effective_permissions (nothing is stored; PATCH rejects them); (2) the assistant's full scope keeps its current behaviour (NEVER_GRANTED permissions barred by the routes, not filtered from the actor's list); (3) the "cameras on and media configured" case and the assistant's "list and open cameras" case are covered by unit tests, not route tests.
+- Context: backend-dev d17 report on agent/d17 30adf58d; changing (1) or (2) would change existing behaviour outside D17.
+- Rejected: deny_unknown_fields on POST (changes every client's error for unknown fields); filtering NEVER_GRANTED in the full scope (behaviour change outside the ADR).
+- Reviewers (QA Backend, Code Reviewer, QA [Security]) may reopen any of them with a real defect.
+
+## 2026-12-01 10:14: production bug "service contracts 404" (user report)
+
+- Finding (Maestro): production answers 404 not_found also for an anonymous call and for an unknown route, so /service-contracts is not mounted: FEATURE_SERVICE_CONTRACTS is off in production (default false, docs/deploy/easypanel.md: "deixe false até o usuário aprovar"), or the API service runs a build before #84. Not a handler or migration defect.
+- Fix asked of the user: set FEATURE_SERVICE_CONTRACTS=true on the API and MCP services in EasyPanel and redeploy both from build/first-round (recommended, since the user gave the GO for #84).
+- Code follow-ups (Maestro, reversible): the menu and pages of service contracts follow the permission catalog, hidden when the flag is off, owners included (added to agent/cami); an unknown route answers 404 route_not_found "Endereço não encontrado." instead of not_found (agent/rnf, Normal track). A company kind gate (farm asking a grain-merchant route) keeps not_found.
+
+## 2026-12-01 10:18: service contracts without a feature flag (user)
+
+- Decision: service contracts (#84) are not decided by an environment variable any more; FEATURE_SERVICE_CONTRACTS is removed and the module is always served; the screen is never hidden by the flag or the catalog.
+- Context: the production 404 of the same day (entry above).
+- Rejected: keeping the flag and hiding the menu when off (the Maestro's follow-up, cancelled in agent/cami).
+- Kept: the GrainMerchant-only rule (user, 2026-11-24/25).
+- Owner: backend-dev rnf (flag removal plus route_not_found), Full track. Canonical docs updated in that change: docs/deploy/easypanel.md and the #84 docs that mention the flag.
+
+## 2026-12-01 10:31: service contracts, automatic withdrawal-fee waiver limited to the measured quantity (user)
+
+- Decision (replaces S7, #84 Q-6 and Q-9): (1) no switch or field: a withdrawal of the service contract's client, of the contract's product, is waived automatically, but only up to the total sacks measured on the service contract; what exceeds it pays the normal fee, like any producer (the client may also have own grain stored, so the measured limit is mandatory: the waiver never covers everything the client withdraws in the period). (2) Window: until the contract period's end plus 30 days; later withdrawals pay. (3) Several valid service contracts of the same client and product: consume the oldest first (FIFO); withdrawals.waived_by_service_contract_id records which contract covered each withdrawal; a withdrawal partly inside and partly outside the waiver must have an explicit rule (split or fee only on the excess), to be proposed. (4) Approved: drop finance.service_contracts.waives_withdrawal_fee and waives_withdrawal_fee_until (production on 2026-12-01: 1 service contract, waiver off; 0 withdrawals of its client). (5) Remove the API fields, the "Taxa de retirada" row, "Mudar a isenção" and the "Isenta até" badge; the contract screen shows the waiver balance: sacks measured, sacks withdrawn with the waiver, sacks remaining. (6) Tests: a statement never creates a fee; a withdrawal inside the measured balance and the window has fee 0; the excess pays; after the 30 days pays; the same client's grain outside the service pays. (7) Update spec #84 and ADR 0034; record S7, Q-6, Q-9 as replaced. Track: Full. Storage withdrawals of other producers unchanged.
+- Context: user report on 2026-12-01 (the waiver modelled as a per-contract switch); Maestro's analysis: the fee is charged on every exit from a producer's balance (Settings flat fee), so removing the waiver alone would charge service clients.
+- Rejected: (b) no waiver at all; a waiver for everything the client withdraws in the period.
+
+## 2026-12-01 10:38: waiver by measured quantity, Q-W1 to Q-W4 (user)
+
+- Q-W1: "measured" = the sacks of the inbound tickets linked to the service contract (the grain that entered for the service); never wait for a confirmed statement.
+- Q-W2: a withdrawal beyond the waiver balance stays ONE withdrawal and pays the fee only on the excess; it records the waived quantity, the charged quantity, and the contract that covered the waived part. Rejected: splitting into two withdrawals.
+- Q-W3: a reversal (ticket unlinked or statement reversed) never recalculates past withdrawals; when it leaves the waiver balance negative, the system warns and creates a pending fee charge on the difference, which finance approves or dismisses manually, recording who decided.
+- Q-W4: the same weight on both sides: net dry and clean weight (after moisture and impurity discounts), in 60 kg sacks.
+- Canonical: spec #84 (agent/wfpo) and ADR 0034 addendum (agent/wfarch).
+
+## 2026-12-01 11:43: waiver by measured quantity, Q-W5 to Q-W10 and pending-charge rules (user)
+
+- (1) A cancelled waived withdrawal returns its waived sacks to the balance. (2) The window includes its last day (period until 30/11, waived until 30/12 inclusive). (4) The withdrawal's harvest need not match the contract's; client + product.
+- (3) A withdrawal beyond the oldest contract's balance spills into the next valid contract (FIFO); a withdrawal may be covered by several contracts. Use the SAME allocation structure as the sale split across contracts (one shared pattern, not two). Rejected: (a) the excess pays even with balance left in a newer contract.
+- (5) A linked ticket corrected downward is treated like an unlink: warning plus a pending charge only on the portion actually left uncovered; repeated corrections never double-charge.
+- (6) Pending charge: approve/dismiss with withdrawal update permission, list with withdrawal read; fee copied from Settings, editable at approval; due date = approval date + the default term from Settings (editable at approval); dismissing requires a written reason; who and when recorded.
+- (New) A pending charge not yet approved is cancelled automatically, with a recorded reason, when the ticket is relinked or its weight corrected upward.
+- Canonical: spec #84 (agent/wfpo), ADR 0034 D15 (agent/wfarch), aligned with the sale allocations ADR (agent/alarch).
+
+## 2026-12-01 12:12: sale allocated across several contracts (#89), questions 1-16 (user)
+
+- Accepted as recommended (1-15): (1) unallocated remainder has no receivable until allocated or priced by hand ("venda avulsa"); a ticket with an unpriced part cannot be invoiced; (2) correction on a settled receivable refused until the settlement is reversed; (3) after an authorized NF-e, correction only when the sale's total value does not change; (4) allocation over the contract's remaining quantity: warn, confirm, mark "Acima do contrato"; (5) commission already paid: refuse moving the allocation (today's rule); (6) priced sale without note or settlement: allocations may change freely, titles and commissions redone, audited; (7) sales.contract_id kept as a mirror, dropped in a later release only with the user's OK; (8) permission sale:update; (9) kg on screen with sacks beside; (10) "Dividir ticket" from the contract edits an existing sale, never creates one; (11) receivable description "Venda de {produto} em {data} · contrato {número}"; (12) the NF-e only for a CNPJ that is a buyer of every contract of the sale; (14) a sale to a producer (lousa price) is never allocated; (15) at most 20 allocations per sale.
+- (13) One NF-e per ticket for now, a revisitable decision; the user takes it to the accountant.
+- (16) Acceptance cases: ticket 876 = 008/2026 8,640.0 kg + 009/2026 9,279.6 kg + 010/2026 35,760.4 kg = 53,680.0 kg; ticket 832 = 007/2026 19,819.8 kg + 008/2026 58,900.2 kg = 78,720.0 kg.
+- Open, options requested before implementing: outbound tickets whose grain left a PRODUCER's balance (not company stock) and was delivered to the buyer of a company sale contract (e.g. Hiperagro contract 015, Cevamix 006); today they create no sale and cannot be allocated.
+- Canonical: ADR 0037 (agent/alarch), spec docs/product/features/sale-allocations.md (agent/alpo).
+
+## 2026-12-01 12:13: numbering note
+
+- The sale allocations item is backlog #121 (not #89, already used by SEC-04), and its ADR is 0037 (0036 is the camera recordings ADR). The entry above titled "#89" refers to #121.
