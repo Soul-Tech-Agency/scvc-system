@@ -1,139 +1,128 @@
-# ADR 0038: A producer's own sale delivered from his balance (contracts 015 and 006): retiring the company contract, linking the withdrawals to the buyer, and the settlement with the cerealista
+# ADR 0038: A partner's own sale delivered from his balance (contracts 015 and 006): retiring the company contract, linking the withdrawals to the buyer, and the settlement with the cerealista
 
-**Status:** **Proposed (2026-12-01, America/Sao_Paulo)**, options for the user, nothing decided, nothing built. Software Architect. Track **Full** (money, a change to production rows, migrations).
+**Status:** **Decided by the user (2026-12-01 18:20, America/Sao_Paulo)**, reviews pending (Database Architect, Code Reviewer + QA [Security]); nothing built. Proposed the same day at `0b52b46b`. Software Architect. Track **Full** (money, a change to production rows, migrations).
 
-- **Source:** `docs/delivery/decisions.md`, entry "2026-12-01 17:40" (A, accountant list item 3); ADR 0037 section 6 (decided the same day: 015 and 006 are not option (a)); ADR 0019 (partner contracts); ADR 0034 D15 (withdrawal fee waiver).
+- **Delta 1 (2026-12-01, the user's answers 13-18, `docs/delivery/decisions.md` entry 18:20):** reclassification of 015 and 006 approved (R-d), with the explicit approval to change those two production contracts; they are **not** closed meanwhile. Marco Filho is a registered sócio, so **both** use the partner contract as built (ADR 0019, L-a); the widening to "Venda do produtor" (L-b) is **not** built, kept in the backlog for a future non-sócio case. The settlement is a manual title linked to the partner contract (S-a, `titles.partner_contract_id`); its exact form waits for the accountant. Sócio withdrawals fee-free is company policy, a **separate delivery** with its own spec (pointer only, section 4). No harvest closing exists. Production facts of the two contracts folded in (Context).
+- **Source:** `docs/delivery/decisions.md`, entries "2026-12-01 17:40" (A, accountant list item 3) and "18:20"; ADR 0037 section 6 (015 and 006 are not option (a)); ADR 0019 (partner contracts); ADR 0034 D15 (withdrawal fee waiver).
 - **Module docs read:** `backend/crates/finance/CLAUDE.md`, `docs/contracts.md`, `docs/contract-attachments.md`, `docs/partner-contracts.md`, `docs/purchases-sales-withdrawals.md`, `docs/stock-and-pricing.md`, `docs/titles-and-settlements.md`, `docs/harvest-position.md`, `docs/receiving-capacity.md`, `docs/board-price-and-settings.md`, `backend/crates/inventory/CLAUDE.md` (Pending 1), `backend/docs/production-data.md` rules as quoted in the root `CLAUDE.md`.
-- **Production:** not read. No SCVC assistant (MCP) tool was available in this session, so contracts 015 and 006 and their withdrawals were **not** read. Every option below states what it needs to know about them (Q-6).
 
 ## Context
 
-**The cases (user, 2026-12-01 17:40).**
+**The cases (user, 2026-12-01 17:40 and 18:20).**
 
-| | Contract 015 | Contract 006 |
+| | Contract 015/2026 | Contract 006/2026 |
 |---|---|---|
-| Buyer | Hiperagro | Cevamix |
-| Who sold | Marco (sócio), directly, in his name | Marco Filho, in his name (contract and invoice), **with the cerealista's money** (the company's name could not be used) |
+| Buyer | Hiperagro Comércio de Cereais Ltda | Cevamix Nutrição Animal Ltda |
+| Who sold | Marco (sócio), directly, in his name | Marco Filho (sócio), in his name (contract and invoice), **with the cerealista's money** (the company's name could not be used) |
 | The grain | Marco's balance, stored at the cerealista | Marco Filho's balance |
-| Fees | none charged, as a partner (storage, cleaning, drying, withdrawal) | not stated |
 | The tickets | stay Marco's withdrawals, not converted | stay Marco Filho's withdrawals, not converted |
-| Money | not the company's | the economic result is the cerealista's: a settlement between Marco Filho and the cerealista, recorded apart and traceably (e.g. a title linked to the withdrawals, note "venda Cevamix CTR2610"); its form waits for the accountant |
+| Money | not the company's | the economic result is the cerealista's: a settlement between Marco Filho and the cerealista, recorded apart and traceably (note "venda Cevamix CTR2610"); its form waits for the accountant |
 
-Both contracts are today **company sale contracts** in `finance.contracts`: they inflate the contracts totals (`contracted`, `to_move`), the coverage, the harvest position's `to_deliver` and `uncovered`, and the receiving capacity's contracts to deliver, while their loads, being withdrawals, never count as delivered.
+**Production facts** (read-only by the Maestro through the SCVC assistant, `finance_contract_list`, 2026-12-01 ~18:30; the user allowed the read, answer 17):
 
-**Facts from the code and docs that shape the options.**
+| | 015/2026 | 006/2026 |
+|---|---|---|
+| id | `01a1abf8-2a47-7357-b0a3-f353ec365c38` | `01a1abf4-7d62-75e3-913f-745781c4e93e` |
+| Kind, product, harvest | sale, Milho, "Milho safrinha 2026" | sale, Milho, "Milho safrinha 2026" |
+| Quantity, price | 300,000,000 g (5,000 sc), R$ 61,00/sc fixed | 108,000,000 g (1,800 sc), R$ 63,00/sc fixed |
+| Payment, delivery | term 0 days; 2026-08-25..2026-09-05 | due 2026-11-25; 2026-10-26..2026-11-25 |
+| State | open, signed, delivered 0, covered 0, no brokerage, no barter, not removed | the same |
+| Notes | "Planilha: HIPERAGRO-I. R$103.696,13 (Positivo). Recebimento à vista (PIX) a cada carga, conforme aba SAÍDA." | "Planilha: CTR2610/2026" |
 
-1. **`contract remove` destroys history.** `ContractRemoveUseCase` (`backend/crates/finance/src/application/usecases/contract/remove.rs`, lines 73-110) sets `deleted_at`, but in the same transaction **hard-deletes the contract links** (`changes.deleted_links`), **removes the brokerages, commissions and their payables** (`remove_brokerages`), and marks every signed copy removed and **deletes its files from the bucket after the commit**, "no trash and no way back" (`docs/contract-attachments.md`, Removal). It is refused while the contract has allocations or fixations (`contract_in_use`). It records no reason.
-2. **`contract close`** sets `closed_at` only. A closed contract leaves the harvest position's `to_deliver` and `uncovered` and the totals' `situation` (`docs/harvest-position.md` line 32), but still counts in the contracts totals' `closed.*.contracted`, the list, `contratos.csv` and the assistant as a company sale contract.
-3. **Every company-contract read already filters `deleted_at IS NULL`** (`contract_repository.rs` lines 38, 265, 527; the totals' aggregate, the harvest position, the coverage). A removed contract is out of every company figure through one filter that exists today.
-4. **Partner contracts are built** (ADR 0019): S1a (aggregate, routes), S1b (withdrawal link `PUT/DELETE /withdrawals/{id}/partner-contract`, reversal unlink, linkable read, harvest position section; commits `22cd1cf6`, `8f5d8270`) and S1c (attachments, `usecases/partner_contract/attachment/`). `docs/partner-contracts.md` still lists S1b and S1c under "Pending": **for the PO**, stale. A partner contract counts in no company figure, creates no title (test `partner_contract_writes_never_create_a_title`), and its `seller_id` must be a **current sócio** of the Settings at register (`partner_contract_seller_not_shareholder`).
-5. **Manual titles already carry optional links** to other records: `purchase_request_id`, `fiscal_invoice_id`, `planting_id` (`docs/titles-and-settlements.md`, Title). A manual title may be a receivable or a payable, with a partner, category, installments and documents (ADR 0016).
+Nothing delivered, fixed, linked, brokered or bartered: the reclassification's refusals (section 1) do not apply to either. Both are **signed** (signed copies exist and are kept). The withdrawals of Marco and Marco Filho were **not** read in this session (no SCVC assistant tool was available to the Architect); the task that registers the partner contracts reads them (section 5, step 1).
 
-### Are partner withdrawals fee-exempt today? **No.**
+Both contracts today inflate the contracts totals (`contracted`, `to_move`), the harvest position's `to_deliver` and `uncovered`, and the receiving capacity's contracts to deliver: 6,800 sc of Milho safrinha 2026 to deliver that the company will never deliver.
 
-- **The drying and cleaning fee** (`drying_cleaning_fee_per_sack`, the only fee a withdrawal carries) is charged on **every** exit from a producer's balance, a sócio's included: `backend/crates/finance/src/application/usecases/movement/apply.rs` lines 209-253 build the `Withdrawal`, ask only `service_contracts.waiving(...)` (ADR 0034's waiver), and otherwise `charge_fee(settings.drying_cleaning_fee_per_sack)` and create the receivable. No line reads `settings_shareholders`. Docs: `docs/stock-and-pricing.md`, Applying a movement, step 4 ("An `Exit` whose change is on a producer's balance is a withdrawal: it creates the `Withdrawal` with `fee_per_sack` = `drying_cleaning_fee_per_sack`"); `docs/purchases-sales-withdrawals.md` lines 11 and 61; `docs/harvest-position.md` line 10 ("An exit from a producer's balance (also a sócio's …) is a `Withdrawal`"); ADR 0019 Context ("A sócio's load … becomes a `Withdrawal`, with the drying and cleaning fee as a receivable from him") and Decision 3, AC-8 (linking to a partner contract does not touch the fee).
-- **What the sócio status changes today:** only figures, never fees: his grain is the "house's" in the receiving capacity (`docs/receiving-capacity.md` line 22) and in the harvest position's `owners` (`docs/harvest-position.md` line 29).
-- **How a sócio ends up paying nothing today:** by hand, per withdrawal: `POST /withdrawals/{id}/cancel` (`Canceled`, receivable removed, refused with a settlement) or `PATCH /withdrawals/{id}` with `fee_per_sack` 0 (`docs/purchases-sales-withdrawals.md` lines 112-113), or no Settings fee at all (`Pending`). Or a service contract's waiver (ADR 0034 D15), which is not meant for sócios.
-- **Storage fee (taxa de armazenagem):** not built for anyone (backlog #24; `backend/crates/inventory/CLAUDE.md`, Pending 1: "not charged for now"). **Cleaning and drying at receipt:** charged only to a service contract's client through statements (ADR 0034); a producer's inbound ticket creates no fee. **Withdrawal fee** as a separate charge: none; the drying and cleaning fee **is** the withdrawal fee.
-- **So "no fees for a partner" is a practice, not a rule.** Whether 015's and 006's withdrawals carry a fee receivable today depends on what the office did with each one (Q-6 reads it). Making the exemption a rule is Q-5.
+**Facts from the code and docs.**
 
-## 1. Retiring 015 and 006 as company sale contracts
+1. **`contract remove` destroys history.** `ContractRemoveUseCase` (`backend/crates/finance/src/application/usecases/contract/remove.rs`, lines 73-110) sets `deleted_at`, but in the same transaction **hard-deletes the contract links**, **removes the brokerages, commissions and their payables** (`remove_brokerages`), and marks every signed copy removed and **deletes its files from the bucket after the commit**, "no trash and no way back" (`docs/contract-attachments.md`, Removal). It records no reason.
+2. **`contract close`** sets `closed_at` only; a closed contract still counts in the totals' `closed.*.contracted`, the list, `contratos.csv` and the assistant as a company sale contract.
+3. **Every company-contract read already filters `deleted_at IS NULL`** (`contract_repository.rs` lines 38, 265, 527; the totals' aggregate, the harvest position, the coverage).
+4. **Partner contracts are built** (ADR 0019): S1a, S1b (withdrawal link, reversal unlink, linkable read, harvest position section; commits `22cd1cf6`, `8f5d8270`) and S1c (attachments, `usecases/partner_contract/attachment/`). `docs/partner-contracts.md` still lists S1b and S1c under "Pending": **for the PO**, stale. A partner contract counts in no company figure, creates no title (test `partner_contract_writes_never_create_a_title`), and its seller must be a current sócio at register: Marco and Marco Filho are (answer 14).
+5. **Manual titles already carry optional links**: `purchase_request_id`, `fiscal_invoice_id`, `planting_id` (`docs/titles-and-settlements.md`, Title).
 
-Whatever is chosen, no production row is deleted, no number is reused by the system, the signed copies stay, and the audit tells what happened, when, by whom and why.
+### Partner withdrawals and the fee (confirmed against the code)
 
-### R-a Close the contracts (no code)
+**Not exempt today.** `movement/apply.rs` lines 209-253 charge `drying_cleaning_fee_per_sack` on every exit from a producer's balance, a sócio's included; the only exception is ADR 0034's service-contract waiver; no line reads `settings_shareholders`. Docs: `docs/stock-and-pricing.md` step 4; `docs/purchases-sales-withdrawals.md` lines 11 and 61; `docs/harvest-position.md` line 10; ADR 0019 Context and Decision 3 (AC-8). The storage fee is not built for anyone (#24, `inventory` Pending 1); cleaning and drying at receipt are charged only to service-contract clients (ADR 0034); the drying and cleaning fee **is** the withdrawal fee. Today the office removes it by hand (`POST /withdrawals/{id}/cancel` or `fee_per_sack` 0). The user's policy (answer 16) is a separate delivery (section 4).
 
-`POST /contracts/{id}/close`. Out of the harvest position's `to_deliver`/`uncovered` and the totals' situation. **Still** a company sale contract in the totals' `closed` side, the list, the export and the assistant. Doesn't meet "must not stay a company sale contract". Useful only as an immediate stopgap.
-
-### R-b The existing `remove`
-
-Out of every figure through `deleted_at` (fact 3), but it **deletes** the links, brokerages, commissions and the signed-copy files, records no reason and leaves nothing pointing to where the sale went (fact 1). Deleting production data needs the user's explicit approval; **not recommended**.
-
-### R-c A new status ("Venda do produtor") on the contract, kept in the lists
-
-A `reclassified_at` column read by every company-contract query as a second filter. The same leak risk ADR 0019 Decision 1 rejected for `ContractKind::PartnerSale`: one forgotten filter and the contract is back in the company's figures. **Not recommended.**
-
-### R-d (recommended) "Reclassificar como venda do produtor": a removal that keeps everything, with a reason and a pointer
+## 1. Retiring 015 and 006: "Reclassificar como venda do produtor" (R-d, decided)
 
 A new usecase `ReclassifyContractUseCase`, `POST /contracts/{id}/reclassify` (owner or `contract:delete`, as `remove`), body `{ version, reason, partner_contract_id }`:
 
 - **Out of every company figure through the existing filter:** it sets `deleted_at` (fact 3), so the totals, coverage, harvest position, receiving capacity, `contract:read` lists, the assistant and every future read leave it out with no new filter.
-- **Keeps what `remove` deletes:** it does **not** delete links, brokerages, commissions or signed copies. It is **refused** instead while the contract has anything that would lose meaning: allocations of purchases or sales not `Canceled`, fixations, contract links, a brokerage with commissions, barter input purchases (422 `contract_reclassify_blocked`, "O contrato tem {entregas | fixações | ligações | comissões | troca}: resolva antes de reclassificar.", listing each). For 015 and 006 none is expected (their loads were withdrawals); Q-6 confirms it.
-- **New nullable columns on `finance.contracts`** (additive, no backfill, existing rows untouched): `removal_kind TEXT` (`'removed'` written by `remove` from then on, `'reclassified'` by this usecase; `NULL` for older removals), `removal_reason TEXT` (1..500, personal in the audit), `removed_by UUID`, `reclassified_to_partner_contract_id UUID` with a composite FK `(…, company_id)` → `finance.partner_contracts (id, company_id)`. `CHECK`s: `removal_kind IS NULL OR deleted_at IS NOT NULL`; `removal_kind <> 'reclassified' OR (removal_reason IS NOT NULL AND reclassified_to_partner_contract_id IS NOT NULL)`.
-- **Still readable as history:** `GET /contracts/{id}` of a reclassified contract answers 200 read-only (`status: "reclassified"`, `reclassified_to: { id, number, label }` only for a caller with `partner_contract:read`, `null` otherwise), with its signed copies viewable; every write answers 404 as for a removed contract. `GET /contracts?status=reclassified` lists them (not in the default list). `contratos.csv` gains `situação` and `motivo da remoção` columns (removed contracts are already history rows of the export, `docs/contracts.md` line 112).
-- **The number** stays held: a removed contract's number is never suggested again (`docs/contracts.md`, Contract number); a typed number may repeat it, as today.
-- **Harvest closings already stored** are snapshots and never change (`docs/harvest-position.md`, The closing). If a harvest was closed with 015/006 in `to_deliver`, the closing keeps the old figure until the owner reopens and closes again (Q-7).
-- **Undo:** `POST /contracts/{id}/reclassify/undo` (owner only), while its number is still free among contracts not removed; clears `deleted_at` and the four columns; audited. So the change is reversible.
-- **Audit:** `finance.contract.reclassify` / `.reclassify_undo`, before and after, the reason (personal) and the partner contract; `subject_ids` the buyer and the producer.
-- **Production data:** the migration adds nullable columns only; the two contracts change only through this usecase, run by the user, one at a time, audited, reversible. Per `backend/docs/production-data.md` that change of production rows needs the user's explicit OK, asked in Q-1.
+- **Keeps what `remove` deletes:** it does **not** delete links, brokerages, commissions or signed copies. It is **refused** while the contract has allocations of purchases or sales not `Canceled`, fixations, contract links, a brokerage with commissions, or barter input purchases (422 `contract_reclassify_blocked`, "O contrato tem {entregas | fixações | ligações | comissões | troca}: resolva antes de reclassificar.", listing each). 015 and 006 have none (Context).
+- **The target:** `partner_contract_id` must be a partner contract of the company, not removed, of the **same product**, whose buyer is the contract's buyer (principal) (422 `invalid` on `partner_contract_id`, "A venda do sócio deve ser do mesmo produto e do mesmo comprador."). The harvest and quantity are not compared (the sócio's sale may differ).
+- **New nullable columns on `finance.contracts`** (additive, no backfill, existing rows untouched): `removal_kind TEXT` (`'removed'` written by `remove` from then on, `'reclassified'` by this usecase; `NULL` for older removals), `removal_reason TEXT` (1..500 trimmed, personal in the audit), `removed_by UUID`, `reclassified_to_partner_contract_id UUID` with a composite FK `(reclassified_to_partner_contract_id, company_id)` → `finance.partner_contracts (id, company_id)`. Named `CHECK`s: `contracts_removal_kind_check (removal_kind IN ('removed', 'reclassified'))`, `contracts_removal_kind_deleted_check (removal_kind IS NULL OR deleted_at IS NOT NULL)`, `contracts_reclassified_check (removal_kind IS DISTINCT FROM 'reclassified' OR (removal_reason IS NOT NULL AND reclassified_to_partner_contract_id IS NOT NULL))`, `contracts_removal_reason_length_check`. The partner contract it points to can't be removed while pointed to (ADR 0019 `remove` gains that refusal: 422 `partner_contract_has_loads`'s sibling `partner_contract_in_use`, "Este contrato de sócio substituiu um contrato da empresa e não pode ser removido.").
+- **Still readable as history:** `GET /contracts/{id}` of a reclassified contract answers 200 read-only (`status: "reclassified"`, `removal_reason`, `reclassified_to: { id, number, label }` only for a caller with `partner_contract:read`, `null` otherwise), with its signed copies viewable; every write answers 404 as for a removed contract. `GET /contracts?status=reclassified` lists them (not in the default list). `contratos.csv` gains `situação` and `motivo da remoção` (removed contracts are already history rows of the export, `docs/contracts.md` line 112).
+- **The number** stays held: never suggested again (`docs/contracts.md`, Contract number); a typed number may repeat it, as for any removed contract.
+- **Harvest closings:** none exists (answer 18); a future closing reads the live figures, already without them.
+- **Undo:** `POST /contracts/{id}/reclassify/undo` (owner only), while its number is still free among contracts not removed; clears `deleted_at` and the four columns; audited. The change is reversible.
+- **Audit:** `finance.contract.reclassify` / `.reclassify_undo`, before and after, the reason (personal) and the partner contract; `subject_ids` the buyer and the sócio.
+- **Assistant:** `finance_contract_reclassify` `write_s` (alone in its batch), preview "Contrato {nº} de {comprador}: sai dos contratos da empresa e passa a ser a venda do sócio {vendedor}, contrato de sócio {nº}. Motivo: {motivo}."
+- **Production data:** the migration adds nullable columns only. The two contracts change only through this usecase, run once each when it is built, audited and reversible. **The user's explicit approval is recorded** (2026-12-01 18:20, answer 13); **do not close them meanwhile** (same answer).
 
-## 2. Linking the producer's withdrawals to the buyer
+**Rejected:** closing (R-a: still a company contract in the totals' closed side and the lists; and the user said not to); the existing `remove` (R-b: deletes links, brokerages and the signed-copy files, no reason); a status read as a second filter (R-c: one forgotten filter puts the contract back in the company's figures, ADR 0019 Decision 1's reason).
 
-### L-a ADR 0019's partner contract, as built
+## 2. Linking the withdrawals to the buyer: the partner contract as built (L-a, decided)
 
-For **015 it works today, with no code**: Marco is a sócio; register "Contrato de sócio" Marco → Hiperagro (product, harvest, quantity and price from contract 015, the number e.g. the buyer's), link his withdrawals (`PUT /withdrawals/{id}/partner-contract`), attach the sócio's note. Its `delivered` sums the loads, it appears in the harvest position's partner section, never in company figures, and carries no money.
-For **006** it works only if Marco Filho is a current sócio in the Settings. Adding him only for this has side effects: his whole balance turns into the "house's" grain in the receiving capacity and the harvest position (fact 4, sócio rules).
+For **both** cases, with no code (ADR 0019, built): register a "Contrato de sócio" per case and link the sócio's withdrawals to it.
 
-### L-b (recommended) Widen the partner contract to "venda própria do produtor"
+| | 015 | 006 |
+|---|---|---|
+| Seller | Marco | Marco Filho |
+| Buyer | Hiperagro Comércio de Cereais Ltda | Cevamix Nutrição Animal Ltda |
+| Product, harvest | Milho, Milho safrinha 2026 | Milho, Milho safrinha 2026 |
+| Quantity, price, period | from 015: 5,000 sc, R$ 61,00/sc, 2026-08-25..2026-09-05 | from 006: 1,800 sc, R$ 63,00/sc, 2026-10-26..2026-11-25 |
+| Number (own sequence) | the suggestion, or a typed reference (the user's choice) | the suggestion, or "CTR2610/2026" typed |
+| Notes | a reference to company contract 015/2026 | a reference to company contract 006/2026 and "venda Cevamix CTR2610" |
+| Attachments | the sócio's note and, if wanted, the signed copy uploaded again (the company contract keeps its own) | the same |
 
-`finance.partner_contracts` gains `seller_kind TEXT NOT NULL DEFAULT 'shareholder'` (`'shareholder' | 'producer'`, `CHECK`; existing rows keep `shareholder`). With `producer`, the seller is any partner of the company (`PartnerDirectory.exists`) instead of a current sócio; everything else of ADR 0019 holds unchanged: own numbering, the link on the withdrawal, `delivered`, the reversal unlink, attachments, permissions `partner_contract:*`, no money, isolation from company figures, export, purge. The `label` follows the kind: "Contrato de sócio" / "Venda do produtor" (texts the PO's and the designer's); the harvest position's section is titled for both. Changes: the seller check in `register`, the label, the eligible-sellers read (`?kind=producer` lists partners), the section title, the export column. About 1 day of backend plus the screens.
-015 uses the kind `shareholder` (today, L-a); 006 the kind `producer`.
+- The loads: `PUT /withdrawals/{id}/partner-contract` for each of the sócio's withdrawals that went to that buyer (identified by the office from the tickets; a load of another harvest is allowed, ADR 0019 AC-11). The partner contract's `delivered` then sums them, and the harvest position shows them in the partner section, never in a company figure.
+- Its fee: the link doesn't touch it (AC-8); a fee charged on these withdrawals is removed by hand as today, until the policy of section 4 is built.
+- **Rejected for now:** L-b, widening the partner contract to "Venda do produtor" for any producer (not needed: Marco Filho is a sócio; **backlog** for a future non-sócio case, answer 14); L-c, a new aggregate (duplicates ADR 0019); L-d, a free-text note on the withdrawal (nothing a report can sum).
 
-### L-c A new "ProducerSale" aggregate
+## 3. Marco Filho's settlement with the cerealista: a manual title linked to the partner contract (S-a, decided; form pending the accountant)
 
-The same shape as the partner contract, its own tables and routes. Duplicates ADR 0019 for no gain. **Not recommended.**
+- **`finance.titles.partner_contract_id UUID NULL`**, composite FK `(partner_contract_id, company_id)` → `finance.partner_contracts (id, company_id)`, `CHECK titles_partner_contract_manual_check (partner_contract_id IS NULL OR origin = 'manual')`, partial index `WHERE partner_contract_id IS NOT NULL`. The fourth optional link of a manual title (fact 5).
+- **Set** by title `register` and `update` (with `title:create` / `title:update` **and** `partner_contract:update`); only on a manual title (`invalid` on `partner_contract_id` otherwise); only when the title's partner is the partner contract's seller (422 `invalid` on `partner_contract_id`, "A conta deve ser do vendedor desta venda."); cleared with `null` only while the title has no settlement. A removed partner contract can't be named; a partner contract with a linked title can't be removed (the same `partner_contract_in_use` refusal as section 1).
+- **The form the accountant fills:** kind (a receber or a pagar, or one of each), partner Marco Filho, category (the user's), description ("venda Cevamix CTR2610"), installments and due dates, documents (ADR 0016). Several titles per partner contract are allowed. Nothing in the rule fixes the direction, the amount or the category.
+- **Traceability:** title → partner contract → its linked withdrawals → tickets. The partner contract's `get` gains `settlement_titles: [{ id, kind, amount, open_amount, status }]` (only with `title:read`; `null` otherwise); the title answers `partner_contract: { id, number, label }` only with `partner_contract:read` (`null` otherwise); `GET /titles?partner_contract_id=` only for a caller with `partner_contract:read` (403 otherwise, as `GET /withdrawals?partner_contract_id=`).
+- **ADR 0019's "no money" holds:** no partner-contract write creates or touches a title; the test `partner_contract_writes_never_create_a_title` stays.
+- **Company figures:** an ordinary manual title (cash flow, report by category, receiving capacity). Whether to leave it out of any report is the accountant's.
+- **Audit:** `finance.title.register` / `.update` carry `partner_contract_id`; export `titulos.csv` gains it.
+- **Until built:** a manual title with the reference in its description (S-b); B2 lets the user link it later through `update`.
+- The same link serves Marco (015) if a settlement is ever needed there; none is expected (not the company's money).
 
-### L-d A note on each withdrawal
+## 4. Sócio withdrawals fee-free: a separate delivery (pointer only)
 
-A free-text field ("Venda Hiperagro, contrato 015"). Cheapest, but no `delivered`, no grouping, nothing a report can sum. **Not recommended** beyond a stopgap.
+Company policy (answer 16): a sócio's withdrawals pay no fee. **Not part of this ADR.** It changes step 4 of `docs/stock-and-pricing.md` (today the fee is charged and removed by hand) and gets its own spec (PO) and design, next to ADR 0034 D15's waiver. Points that spec will face: the sócio list at the withdrawal's date vs today; recording why a withdrawal is fee 0; the withdrawals already charged (Marco's and Marco Filho's included); a sócio who is also a service client.
 
-## 3. Marco Filho's settlement with the cerealista (006), recorded apart
+## 5. Order and slices (each ≤ 1 day, Full track)
 
-Designed so the accountant's answer only fills in the form: direction, amount, dates, category and documents are all typed at registration; no rule fixes them.
-
-### S-a (recommended) A manual title linked to the producer's sale
-
-- **`finance.titles.partner_contract_id UUID NULL`** (composite FK to `partner_contracts`; `CHECK (partner_contract_id IS NULL OR origin = 'manual')`), the fourth optional link of a manual title (fact 5). Set and changed by title `register` and `update` (`title:create` / `title:update` **and** `partner_contract:update`), only on a manual title, only when the title's partner is the partner contract's seller (422 `invalid` on `partner_contract_id`, "A conta deve ser do vendedor desta venda.").
-- **The form:** kind (a receber: Marco Filho owes the cerealista the proceeds; or a pagar: the cerealista owes him the grain's value; or both, one title each, if the accountant nets nothing), partner Marco Filho, category (the user's; a system category "Acerto de venda do produtor" only if the accountant asks for a fixed one), description ("venda Cevamix CTR2610"), installments and due dates, documents (the contract, the invoice, a receipt; ADR 0016). Several titles per partner contract are allowed.
-- **Traceability:** title → partner contract → its linked withdrawals → tickets. The partner contract's `get` gains `settlement_titles: [{ id, kind, amount, open_amount, status }]` (only for a caller with `title:read`; `null` otherwise); the title shows "Venda do produtor {número}" (only with `partner_contract:read`). `GET /titles?partner_contract_id=`.
-- **ADR 0019's "no money" invariant holds:** no partner-contract write creates or touches a title; the title is registered by the title usecase, by the user. The test `partner_contract_writes_never_create_a_title` stays as is.
-- **The company's figures:** the title is an ordinary manual title in the cash flow, the reports by category and the receiving capacity's receivables/payables, as any money the company is owed or owes. Whether it should be left out of some figure is the accountant's (Q-4).
-- **Audit:** `finance.title.register` / `.update` carry `partner_contract_id`.
-
-### S-b A manual title without a link (works today, no code)
-
-The same title, the link only in its description and attachments ("venda Cevamix CTR2610, retiradas dos tickets …"). Traceable by reading, not by query. A good stopgap until S-a; S-a can later set the link on it (the update route).
-
-### S-c A charge on the withdrawals themselves
-
-Changing the withdrawals' fee or value to carry the settlement. Rejected: it mixes the settlement with the drying fee and breaks "not converted".
-
-## 4. Slices (each ≤ 1 day, Full track), after the user's answers
+1. **Now, no code (the office, with the Maestro):** read Marco's and Marco Filho's withdrawals in production (allowed, answer 17); register the two partner contracts (section 2) and link the loads; remove by hand any fee charged on them, as today; register the 006 settlement as a manual title with the reference in its text when the accountant answers. **Do not close 015 or 006.**
+2. Slices:
 
 | # | Who | What |
 |---|---|---|
-| P0 | `product-owner` | spec of the answers: reclassify, the producer-sale kind, the title link; texts; doc fix of partner-contracts.md "Pending" |
-| — | the user, no code | today: close 015/006 (R-a) if wanted at once; register Marco's partner contract and link the 015 withdrawals (L-a); a manual title for 006's settlement (S-b) |
-| B1 | `backend-dev` (`Owns: finance`) | R-d: migration (nullable columns, FK, `CHECK`s), usecase and undo, refusals, read-only get and list filter, audit, export columns |
-| B2 | `backend-dev` (`Owns: finance`) | L-b: `seller_kind`, seller check, label, eligible sellers, section title, export |
-| B3 | `backend-dev` (`Owns: finance`) | S-a: `titles.partner_contract_id`, checks, reads and filter, audit |
-| B4 | `backend-dev` (Integration) | `openapi.json`, `schema.ts`, `assistant-operations.txt` (reclassify `write_s`, alone in its batch) |
-| F1-F2 | `frontend-dev` | the reclassify dialog and the read-only contract; the kind on the partner-contract form; the link on the title form |
-| — | `backend-qa`, `frontend-qa`, `security-qa` (visibility of the pointer and the titles across `contract:*`, `partner_contract:*`, `title:*`) | |
+| P0 | `product-owner` | the rules into `docs/contracts.md` (reclassification), `docs/titles-and-settlements.md` and `docs/partner-contracts.md` (the title link, `partner_contract_in_use`; S1b and S1c no longer pending); texts; L-b into the backlog |
+| B1 | `backend-dev` (`Owns: finance`) | section 1: migration (nullable columns, FK, `CHECK`s; down refuses while a row has `removal_kind = 'reclassified'`), usecase and undo, refusals, read-only get and list filter, audit, export columns, `partner_contract_in_use` on partner `remove` |
+| B2 | `backend-dev` (`Owns: finance`) | section 3: `titles.partner_contract_id` (migration; down refuses while set), checks, reads and filter, audit, export |
+| B3 | `backend-dev` (Integration) | `openapi.json`, `schema.ts`, `assistant-operations.txt` (`finance_contract_reclassify` `write_s`, its enricher) |
+| F1 | `frontend-dev` | the reclassify dialog (reason, partner contract picker) and the read-only contract with its pointer |
+| F2 | `frontend-dev` | the partner-contract link on the manual title form and the settlement titles on the partner contract |
+| — | `backend-qa`, `frontend-qa`, `security-qa` (the pointers' visibility across `contract:*`, `partner_contract:*`, `title:*`) | |
 
-## 5. Risks
+3. **After release:** reclassify 015 into Marco's partner contract and 006 into Marco Filho's (approved, answer 13); check the Milho safrinha 2026 `to_deliver` drops by 6,800 sc and nothing else changes.
 
-- **R-1 A wrong reclassification.** Mitigated by the refusals, the reason, the audit and the owner-only undo.
-- **R-2 Exports and readers of removed contracts.** `contratos.csv` and the audit screen must show the new kind; B1's QA greps every `deleted_at` reader.
-- **R-3 Visibility crossing.** The pointer from a company contract to a partner contract, and from a title to it, are shown only with `partner_contract:read` (ADR 0019 AC-27, AC-31).
-- **R-4 The accountant's answer.** S-a fixes no direction or category; if the accountant asks for a fiscal note (retorno de depósito, venda à ordem), that is `fiscal`'s pending work (`fiscal/docs/pending.md`), not this ADR.
+## 6. Risks
 
-## Questions for the user (each with the Architect's recommendation)
+- **R-1 A wrong reclassification.** Refusals, the target check, the reason, the audit and the owner-only undo.
+- **R-2 Readers of removed contracts.** `contratos.csv`, the audit screen and the contract page must show the new kind; B1's QA greps every `deleted_at` reader.
+- **R-3 Visibility crossing.** Every pointer between company contracts, partner contracts and titles is shown only with the other side's read permission (ADR 0019 AC-27, AC-31).
+- **R-4 The accountant's answer.** The title takes any direction and category; a fiscal note (retorno de depósito, venda à ordem) is `fiscal`'s pending work, not this ADR.
 
-- **Q-1 Retiring 015 and 006.** (a) R-d "Reclassificar como venda do produtor": out of every company figure, nothing deleted, signed copies kept, reason and pointer recorded, reversible; (b) only close them (R-a); (c) the existing remove (R-b), which deletes links, brokerages and the signed-copy files. **Recommendation: (a)**, and your explicit OK to change these two production contracts through it once built (R-a meanwhile if you want them out of `to_deliver` at once).
-- **Q-2 Is Marco Filho a sócio registered in the Settings?** And for the link: (a) L-b, the partner contract widened to "Venda do produtor" for any producer (015 as a sócio's, 006 as a producer's); (b) L-a only, registering Marco Filho as a sócio (his whole balance then counts as the house's grain). **Recommendation: (a)**; 015 can be done today with the partner contract as built.
-- **Q-3 The settlement Marco Filho ↔ cerealista.** (a) S-a, a manual title linked to the producer's sale (direction, amount, category typed per the accountant); (b) S-b, a manual title with the reference only in its text. **Recommendation: (a)**, with (b) today as a stopgap that (a) can later link.
-- **Q-4 For the accountant (with item 3 of the accountant list):** the direction of the settlement (Marco Filho owes the proceeds, the cerealista owes the grain, or both), its category, and whether it must stay out of any company report. **Recommendation:** nothing to decide now; S-a takes any answer.
-- **Q-5 Fee exemption of sócios.** Today the drying and cleaning fee is charged on a sócio's withdrawal like anyone's, and "no fee for a partner" is done by hand (cancel or fee 0). (a) Keep it by hand; (b) make it a rule: a withdrawal of a current sócio gets fee 0, `Priced`, no title, recorded on the withdrawal (as the service-contract waiver does); (c) a rule only for withdrawals linked to a producer's sale. **Recommendation: (b)**, if the policy is that sócios never pay it (a separate slice, its own spec; Marco Filho pays unless he is a sócio).
-- **Q-6 Reading production** (read-only, through the assistant or a query): contracts 015 and 006 (allocations, fixations, links, brokerage, signed copies) and their withdrawals (fee, receivable, settlements, status). **Recommendation: yes**, before B1, so the refusals of R-d and any fee to cancel by hand are known.
-- **Q-7 A harvest already closed with 015/006 in `to_deliver`:** reopen and close it again after the reclassification? **Recommendation:** only if you want the stored closing corrected; nothing changes it by itself.
+## Questions for the user
+
+Answered 2026-12-01 18:20 (13-18): Q-1 reclassify, approved for production, don't close meanwhile; Q-2 Marco Filho is a sócio, partner contract as built, no widening; Q-3 the settlement as a manual title linked to the partner contract; Q-5 fee-free sócio withdrawals, separate delivery; Q-6 the production read allowed; Q-7 no closings exist.
+
+**Still with the accountant** (accountant list item 3): the settlement's direction, amount, category and whether it stays out of any report. Nothing to build waits for it.
