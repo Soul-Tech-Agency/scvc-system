@@ -31,7 +31,7 @@ A grain merchant's feature on the screens (purchase contracts and links only; sa
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales allocated to it that aren't `Canceled`: `Pending`, `Priced`, and `Reverted` ones count), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
+Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales allocated to it that aren't `Canceled`: `Pending`, `Priced`, and `Reverted` ones count; for a sale contract, once #121 is built, the active allocations of such sales, see Allocations of a sale in `docs/purchases-sales-withdrawals.md`), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
 
 Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
 
