@@ -1,8 +1,9 @@
 # ADR 0037: A sale allocated across several sale contracts (`finance.sale_allocations`)
 
-**Status:** **Proposed (2026-12-01, America/Sao_Paulo)**. Draft by the Software Architect (with the Database Architect view), analysis only: nothing is built. Track **Full** (money, receivables, commissions, migration). Open decisions are in Questions for the user (Q-1..Q-8), each with a recommendation; nothing marked "Q" is built before it is answered.
+**Status:** **Proposed (2026-12-01, America/Sao_Paulo)**. Draft by the Software Architect (with the Database Architect view), analysis only: nothing is built. Track **Full** (money, receivables, commissions, migration). The user answered Q-1..Q-8 and the spec's questions 1-16 on 2026-12-01 (`docs/delivery/decisions.md`, entry 12:12, numbering note 12:13: backlog #121): every recommendation was accepted; see section 5. One case stays open, with options and no decision: section 6 (deliveries out of a producer's balance).
 
 - **Request:** the user, 2026-12-01: a truck (outbound ticket → `Sale`) is split between contracts (ticket 832: 19,819.8 kg to contract 007 and 58,900.2 kg to contract 008; ticket 876 across three), but `finance.sales.contract_id` holds one contract, so the contracts' delivered totals are wrong.
+- **Delta 2 (2026-12-01):** the user's answers written as decided (section 5); the acceptance cases of tickets 876 and 832 (5.c); one NF-e per ticket for now, revisitable (5.b); the open case of producer-balance deliveries to a company sale contract (section 6).
 - **Delta 1 (2026-12-01):** the user wants **one shared allocation pattern** for this ADR and for the withdrawal-fee waiver covered by several service contracts (ADR 0034 D15, `agent/wfarch` @ `3354a10b`, Q-W5 (b)). D0 defines it; D1, D2, D3 and D7.f follow it (a `position` column; undoing the record no longer ends its allocations, the status filter of the record decides what counts).
 - **Related:** ADR 0003 (barter offset), ADR 0011 (contracts totals), ADR 0012 (several buyers, receivable following the note), ADR 0001/0004/0005 (assistant writes), `docs/product/features/sale-contract-several-buyers.md` (#71).
 - **Module docs read:** `backend/crates/finance/CLAUDE.md`, `docs/purchases-sales-withdrawals.md`, `docs/stock-and-pricing.md`, `docs/contracts.md`, `docs/brokerage.md`, `backend/docs/production-data.md`, `docs/ops/delivery-and-resources.md`, `backend/mcp/CLAUDE.md`.
@@ -177,12 +178,12 @@ Domain (`Sale::set_allocations`), validated as one unit, the whole list replacin
 1. `Σ quantity ≤ sale.quantity` (`allocation_exceeds_sale`, "A soma das alocações passa do peso do ticket."); the remainder `unallocated_quantity = quantity − Σ` is answered and filterable (`GET /sales?unallocated=true`).
 2. Each contract: of the company, kind `Sale`, the sale's product and harvest, not closed, and the sale's buyer is its principal or an additional buyer (`check_sale_contract`, today's codes `contract_mismatch`, `contract_harvest_mismatch`, `contract_closed`). An allocation kept unchanged on a contract closed since is not re-checked for `contract_closed`.
 3. A sale of `movement_kind = 'transfer'` (to a producer, priced at the lousa) takes no allocation (`invalid`).
-4. At most 20 allocations per sale (provisional limit, `invalid`).
+4. At most 20 allocations per sale (`invalid`; decided, spec Q15).
 5. A buyer change on a sale with allocations re-checks every allocated contract (`contract_mismatch`).
 
 **Concurrency** (D0's, with the contract `version` bump). All writes go through the `Sale` aggregate under its `version` (optimistic, 409 `conflict`), so two requests cannot both pass the sum check. Each allocated contract, old and new, is added to `touched_contracts` (its `version` bumped in the same transaction, as `sale update` does today), so a contract `update` of quantity or terms racing an allocation fails with 409 instead of reading a stale `delivered`. Contracts are locked `FOR UPDATE` and touched in `id` order to avoid deadlocks. **Database guard:** D0's shared `finance.check_allocations_within_source()` as a `CONSTRAINT TRIGGER ... DEFERRABLE INITIALLY DEFERRED` on `sale_allocations` (insert, update of `quantity`/`ended_at`), arguments `('sales', 'sale_id', 'quantity')`. It is the codebase's second trigger family (after payroll's); dropping it would drop it for every use of D0, so it is the Database Architect's call for the pattern, not per table.
 
-The contract's own quantity is **not** a limit today for sales (an over-delivered contract shows `delivered > quantity`); see Q-4.
+The contract's own quantity is **not** a hard limit (an over-delivered contract shows `delivered > quantity`). **Decided (Q-4 (c)):** an allocation that takes the contract past its quantity (Σ delivered of the contract with this allocation > `quantity`) is refused with 422 `allocation_over_contract` ("Esta alocação passa a quantidade do contrato {número} em {kg} kg ({sacas} sc). Confirme para lançar assim.", details per contract) unless the request carries `confirm_over_contract: true`; the allocation is then saved and answered with `over_contract: true`, shown as "Acima do contrato". The check is computed under the contracts' `FOR UPDATE` (D0), so it is exact at commit.
 
 ### D3. Migration of existing data (expand, switch, contract)
 
@@ -212,7 +213,7 @@ R2 must not overlap an R1 instance (an R1 instance would look for `Sale(id)` tit
 
 Every row of 1.b reads `sale_allocations` (active) instead of `sales.contract_id`. "Delivered" of a contract = Σ quantity of the items of its active allocations of sales not `canceled` (today's definition, per allocation). `unpriced_delivered` = the unpriced items of those allocations. The harvest position, totals and receiving capacity change only through the repository. Contract links (`ContractLink`) are untouched: coverage is contract-to-contract and never allocated sales; the sale side's margin price (`Fixed` price or fixations' average) does not depend on allocations. `margin_after_commission` reads the commissions, which become per allocation (D8).
 
-### D5. `sales.contract_id`: keep as a mirror in R2, drop in R3 (recommendation)
+### D5. `sales.contract_id`: keep as a mirror in R2, drop in R3 (decided, Q-7)
 
 R2 writes `sales.contract_id` = the contract of the single active allocation **when it covers the whole quantity**, `NULL` otherwise; no code reads it. This keeps `vendas.csv`, any external report and the `contract_*` answer fields of today's screens coherent during the transition, and keeps `sales_price_check` true (a typed remainder price implies no full single allocation). It is a usecase write (audited with the allocations), not a migration rewrite. R3 drops it with the user's approval (production-data rule). Alternative rejected: stop writing it in R2 (it would go stale and contradict the allocations after a correction).
 
@@ -229,7 +230,7 @@ R2 writes `sales.contract_id` = the contract of the single active allocation **w
 
 **b. `ToBeFixed` allocation.** No receivable of its own, as today: its items take quantity from **that contract's** fixations (oldest first) and their values join the fixations' receivables (due by the fixation). What no fixation covers stays an unpriced item of that allocation; a later fixation prices it (`awaiting_fixation` per allocation).
 
-**c. The unallocated remainder.** Recommendation (Q-1): **no receivable until it is allocated or priced**. The user may give the remainder a typed price (`remainder_price_per_sack`, "venda avulsa"), which makes one item and one receivable with origin `Sale(id)`, due on `sold_on`, as a typed-price sale today. A remainder without a price leaves the sale `Pending`.
+**c. The unallocated remainder.** Decided (Q-1 (a)): **no receivable until it is allocated or priced**. The user may give the remainder a typed price (`remainder_price_per_sack`, "venda avulsa"), which makes one item and one receivable with origin `Sale(id)`, due on `sold_on`, as a typed-price sale today. A remainder without a price leaves the sale `Pending`.
 
 **d. Sale status.** `Priced` when it has a buyer and every gram is priced (each allocation priced or covered by fixations, and the remainder zero or typed-priced); otherwise `Pending`, even if some allocation receivables already exist (precedent: a `ToBeFixed` sale partly fixed is `Pending` with values in fixation receivables). The NF-e needs a fully priced sale (`fiscal` reads `fully_priced`), so a ticket with an unpriced remainder cannot be invoiced: the screen says so.
 
@@ -239,8 +240,8 @@ R2 writes `sales.contract_id` = the contract of the single active allocation **w
 
 - No allocation touched by the change is locked: free replace (`end_reason 'replaced'`), titles of ended allocations removed, new ones generated, commissions moved (D8). Audited `finance.sale.allocations.set`.
 - A touched allocation is locked: the request must carry `correction: { note }` (else `sale_allocation_locked`, "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo."). Then:
-  - a touched receivable **with settlements** is never edited: refused `title_has_settlements` with the existing reversal path (estorno of the settlement) as the way forward. Recommendation Q-2 (a). No silent re-point of money.
-  - with an authorized note: allowed only when the sale's **total value does not change** (the note's total and duplicatas would disagree otherwise); a change of value is refused `sale_invoiced_value_change` ("A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor.") (Q-3).
+  - a touched receivable **with settlements** is never edited: refused `title_has_settlements` with the existing reversal path (estorno of the settlement) as the way forward. Decided Q-2 (a). No silent re-point of money.
+  - with an authorized note: allowed only when the sale's **total value does not change** (the note's total and duplicatas would disagree otherwise); a change of value is refused `sale_invoiced_value_change` ("A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor.") (decided, Q-3 (a)).
   - accepted: old allocations ended `corrected` with `correction_note`, their unsettled titles removed, new allocations and titles created, audited `finance.sale.allocations.correct` (before/after, note), `ActionPerformed` per contract touched.
 - A ticket's reversal (estorno do movimento) keeps today's rule per allocation: unsettled titles removed, settled ones stay and the sale is `Reverted`; the allocations stay as they are (D0 invariant 3), and the sale's status decides what the contract counts.
 
@@ -256,7 +257,7 @@ The offset (ADR 0003) is planned on the receivable of the allocation to the bart
 
 ### D10. `fiscal` and the note
 
-`fiscal` keeps one note per sale. `find_sales` returns the sale's items (one per allocation price, already the case for `ToBeFixed`), its installments from all of the sale's receivables (`sale` + `sale_allocation` + fixation shares), and `contract_buyer_ids` as the intersection of the allocated contracts' buyers. A note with two items of the same product at two prices is valid NF-e; `fiscal` is asked to confirm its item builder (risk R-4).
+`fiscal` keeps one note per sale, that is, **one NF-e per ticket** (decided 2026-12-01, spec Q13, **revisitable**: the user takes it to the accountant; a note per allocation would be a later ADR, the allocations already carry what it needs). The note's recipient must be a buyer of **every** allocated contract (spec Q12). `find_sales` returns the sale's items (one per allocation price, already the case for `ToBeFixed`), its installments from all of the sale's receivables (`sale` + `sale_allocation` + fixation shares), and `contract_buyer_ids` as the intersection of the allocated contracts' buyers. A note with two items of the same product at two prices is valid NF-e; `fiscal` is asked to confirm its item builder (risk R-4).
 
 ### D11. Port "is this sale invoiced"
 
@@ -270,7 +271,7 @@ The offset (ADR 0003) is planned on the receivable of the allocation to the bart
 
 | # | Who | What | Depends |
 |---|---|---|---|
-| S0 | `product-owner` | spec `docs/product/features/sale-allocations.md` with ACs from the request's 10 points and this ADR; writes the answered Qs into the module docs | answers to Q-1..Q-8 |
+| S0 | `product-owner` | spec `docs/product/features/sale-allocations.md` with ACs from the request's 10 points and this ADR; writes the answered Qs into the module docs | answered 2026-12-01 (spec on `agent/alpo`) |
 | S0-D | `ux-ui-designer` | split editor on the sale, "Dividir ticket" from the contract, sales list column/filter, title and commission origins | S0 |
 | B1 | `backend-dev` | D0's shared code (`allocation.rs` value object, `infra/database/allocations.rs`, the trigger function) + R1: migration + `DO` checks + down; `SaleAllocation` in the aggregate, load/save, dual-write; repository tests (backfill sums, isolation). No behaviour change | S0 |
 | B2 | `backend-dev` | reads switch (all of 1.b: aggregate, totals, in_use, sale_buyers, sale filter, `of_contract`, `awaiting_fixation`, `awaiting_board_price`, `find_sales`, export, purge, fakes); answers `allocations[]`, `unallocated_quantity` | B1 |
@@ -293,17 +294,112 @@ The waiver's `withdrawal_waiver_allocations` (ADR 0034 D15, Q-W5 (b)) starts aft
 - **R-3 Re-pointed origins and other readers.** Anything matching `titles.origin = 'sale'` (reports, filters, `title-origin.tsx`, the assistant's "title not manual" refusal, documents) must accept `sale_allocation`. B3's QA greps every `'sale'`/`Sale(` origin use.
 - **R-4 NF-e with two prices.** `fiscal` must build a note from several items of one product; to be confirmed by a `fiscal` test in B2.
 - **R-5 Settled receivables.** The correction never moves money silently; the user must reverse the settlement first (more steps, but auditable).
-- **R-6 Commissions already paid.** Ending an allocation with a settled brokerage payable is refused, which may block corrections; Q-5.
+- **R-6 Commissions already paid.** Ending an allocation with a settled brokerage payable is refused, which may block corrections; decided Q-5 (a), today's rule.
 - **R-8 Two designs drifting.** ADR 0034 D15 (other architect) and this ADR share D0; any change to D0 is made in this ADR and re-checked by both owners.
 - **R-7 Scope.** 10 user points, ~6 backend + 3 frontend days plus QA rounds; R3 later.
 
-## 5. Questions for the user (each with the recommendation)
+## 5. Decisions of the user (2026-12-01, America/Sao_Paulo)
 
-- **Q-1 Unallocated remainder.** (a) No receivable until it is allocated, or priced by hand at a typed price as a "venda avulsa"; the ticket cannot be invoiced while a part has no price. (b) Price it at the lousa automatically. **Recommendation: (a).**
-- **Q-2 Correction on a settled receivable.** (a) Refuse until the settlement is reversed (estorno), then correct. (b) Move the settled amount to the new receivable automatically. **Recommendation: (a)**: no money moves without the user's explicit estorno.
-- **Q-3 Correction after the NF-e is authorized.** (a) Allowed only when the sale's total value doesn't change (moving sacas between contracts of the same price); a value change needs the note canceled or a fiscal correction first. (b) Always allowed, with a warning that the note differs. **Recommendation: (a).**
-- **Q-4 Contract quantity.** Today a sale contract may be over-delivered (the totals show it). With splits, should an allocation be refused when it passes the contract's remaining quantity? (a) Keep today (allowed, the contract shows over-delivery). (b) Refuse. (c) Warn and allow with a confirmation. **Recommendation: (c)**, consistent with the several-buyers note that a sale "must be precise".
-- **Q-5 Commission already paid.** When an allocation is moved off a brokered contract whose broker payable is already paid: (a) refuse (today's rule). (b) Allow and leave the commission `Reverted` for manual settlement. **Recommendation: (a)**, same rule as today.
-- **Q-6 Priced but not invoiced or settled.** May the allocations of a priced sale change freely (receivables recreated, audited) while there is no note and no payment? **Recommendation: yes** (point 10 only locks invoiced/settled).
-- **Q-7 `sales.contract_id`.** Keep it as a mirror during the transition and drop it in a later release (R3), with your approval at that time. **Recommendation: yes**; dropping is never done without your explicit OK.
-- **Q-8 Receivable description.** `Venda de {produto} em {dd/mm/aaaa} · contrato {número}` for each allocation's receivable. **Recommendation: yes.**
+Source: `docs/delivery/decisions.md` on `origin/agent/delivery` @ `004d94f1`, entries "2026-12-01 12:12" (answers to the spec's questions 1-16, "accepted as recommended (1-15)") and "12:13" (backlog item #121, this ADR is 0037). The spec is `docs/product/features/sale-allocations.md` on `agent/alpo`; its numbers are written "spec Qn" here.
+
+### 5.a This ADR's questions: all decided as recommended
+
+| Q | Decided | Where |
+|---|---|---|
+| Q-1 Unallocated remainder | (a) no receivable until allocated or priced by hand ("venda avulsa"); a ticket with an unpriced part cannot be invoiced (spec Q1) | D7.c, D7.d |
+| Q-2 Correction on a settled receivable | (a) refused until the settlement is reversed (estorno) (spec Q2) | D7.f |
+| Q-3 Correction after an authorized NF-e | (a) only when the sale's total value does not change (spec Q3) | D7.f |
+| Q-4 Over the contract's quantity | (c) warn, confirm, mark "Acima do contrato" (spec Q4) | D2 |
+| Q-5 Commission already paid | (a) refuse moving the allocation, today's rule (spec Q5) | D8, R-6 |
+| Q-6 Priced, no note, no settlement | yes: allocations change freely; titles and commissions redone, audited (spec Q6) | D7.f |
+| Q-7 `sales.contract_id` | kept as a mirror; dropped in a later release (R3) only with the user's explicit OK at that time (spec Q7) | D5, D3 R3 |
+| Q-8 Receivable description | `Venda de {produto} em {dd/mm/aaaa} · contrato {número}` (spec Q11) | D7.a |
+
+### 5.b The spec's other answers that bind this ADR
+
+- **Permission** (spec Q8): `sale:update` for the PUT, the PATCH shortcut and the MCP operation (D6, D12).
+- **Units** (spec Q9): the screens show kg with sacas beside; the API stays in grams (D1).
+- **"Dividir ticket" from the contract** (spec Q10) edits an existing sale through the same PUT; it never creates a sale (D6).
+- **NF-e recipient** (spec Q12): only a CNPJ that is a buyer (principal or additional) of every contract of the sale (D7.g, D10).
+- **One NF-e per ticket** (spec Q13): for now, **revisitable**; the user takes it to the accountant (D10).
+- **A sale to a producer** (lousa price, `movement_kind = 'transfer'`) is never allocated (spec Q14; D2.3).
+- **At most 20 allocations per sale** (spec Q15; D2.4).
+
+### 5.c Acceptance cases (spec Q16)
+
+Both are tests of B4 (use case and route) and B6 (end to end), with the remainder 0 and each contract's `delivered` up by exactly its allocation:
+
+| Ticket | Allocations (kg → grams) | Total |
+|---|---|---|
+| 876 | 008/2026: 8,640.0 kg = 8,640,000 g (144.00 sc) · 009/2026: 9,279.6 kg = 9,279,600 g (154.66 sc) · 010/2026: 35,760.4 kg = 35,760,400 g (596.01 sc) | 53,680.0 kg = 53,680,000 g |
+| 832 | 007/2026: 19,819.8 kg = 19,819,800 g (330.33 sc) · 008/2026: 58,900.2 kg = 58,900,200 g (981.67 sc) | 78,720.0 kg = 78,720,000 g |
+
+Contract 008/2026 appears in both tickets: its `delivered` grows by 67,540.2 kg (67,540,200 g) from the two. Sacas are shown rounded to 2 places; values are computed from grams (`grams × price_per_sack / 60,000`, rounded once per allocation).
+
+## 6. Open case: an outbound load from a PRODUCER's balance delivered to the buyer of a company sale contract (not decided)
+
+**The case (user, 2026-12-01).** Some outbound tickets take grain out of a **producer's** balance (not the company's stock) and the truck goes to the buyer of one of the **company's** sale contracts (examples given: contract 015, buyer Hiperagro; contract 006, buyer Cevamix). Today such a ticket's `Exit` is on a producer's balance, so `finance` makes a `Withdrawal` (the producer takes his own grain and pays the drying and cleaning fee, or the fee is waived by a service contract) and **no `Sale`**: nothing can be allocated, the contract's `delivered` does not move, no receivable from the buyer exists, and nothing is owed to the producer. The user asked for options before anything is built. The contracts 015 and 006 were not read: the read through the SCVC assistant was not permitted in this session, and production is not queried; nothing below depends on their data.
+
+**What the current docs say.**
+
+- `docs/purchases-sales-withdrawals.md` and `docs/stock-and-pricing.md` (Applying a movement, step 4): an `Exit` on a producer's balance is a `Withdrawal`, always; a `Sale` comes only from an `Exit` on the company's stock or a `Transfer` with purpose `Sale`. Sales and withdrawals are never created through the API; they follow the stock. A purchase is registered in one step (`POST /purchases`) and moves the grain producer → company with a `Purchase` transfer; it may take the producer's balance below zero with a confirmation (ADR 0013).
+- `docs/contracts.md`: a contract's `delivered` is the quantity of the purchases or **sales** allocated to it. Nothing else counts.
+- `docs/partner-contracts.md` and ADR 0019: the nearest precedent. A sócio's sale of his own grain to a buyer, **in his own name**, is a partner contract: withdrawals are linked to it, its `delivered` sums them, and it creates no title, commission or company figure. It exists precisely because such a sale is **not** a company contract. ADR 0019 fact 1: a withdrawal's status cannot tell "fee canceled, the grain left" from "movement reversed", so links are removed on reversal (`StockDirectory::is_reversed`) instead of filtered by status.
+- `docs/service-contracts.md` and ADR 0034 D15: a withdrawal's fee may be waived by service contracts (`withdrawal_waiver_allocations`, D0 of this ADR).
+- `fiscal/docs/pending.md`: the return of stored grain on a withdrawal (nota de retorno de depósito) is not built; CFOPs and taxes depend on the accountant.
+
+### Option (a): back-to-back, the load becomes a purchase from the producer and a sale to the buyer
+
+The company buys the grain from the producer and sells it to the buyer in the same load. A finance usecase on the withdrawal ("Converter em compra e venda"): the withdrawal is canceled (its fee title removed, refused with `title_has_settlements` if paid), a `Purchase` from the producer is registered for the load's quantity (price by the user: lousa plus adicional, or the producer's purchase contract), and a `Sale` to the buyer is created for the same quantity and harvest, linked to the same movement, which is then allocated to the company contract by D6. The `inventory` side has to give the same net effect as "the company bought it, then it left the company's stock" (a `Purchase` transfer producer → company and the exit re-owned to the company, or equivalent); the exact movements are for the `inventory` owner to design and are the main technical unknown of this option.
+
+- **Company stock:** in and out the same quantity, net 0; the history shows the purchase and the sale.
+- **Producer's balance:** down by the load, as today (the exit becomes the purchase).
+- **Withdrawal fee:** none; the withdrawal is canceled (a purchase carries no drying fee today; whether the company deducts one from the price is the user's price choice).
+- **Contract delivered:** yes, through the sale's allocation, with every rule of this ADR (locks, correction, "Acima do contrato").
+- **Receivable from the buyer:** yes, per allocation at the contract's price (D7).
+- **Payable to the producer:** yes, the purchase's payable, with its withholdings (Funrural) as any purchase.
+- **NF-e:** the company issues the sale's NF-e to the buyer (it owns the grain at that moment); the producer's note of sale to the company (nota do produtor / contranota) is outside the system as today. Whether the accountant wants a "venda à ordem" or a direct sale is the accountant's call.
+- **Commission:** the sale contract's broker earns per allocation (D8); a broker on the producer's purchase contract earns on the purchase as today.
+- **Docs:** fits every current rule (it is a purchase plus a sale); only the conversion usecase and the `inventory` movements are new.
+- **Today, without code:** a load can already be done this way if the purchase is registered **before** the ticket and the ticket goes out of the company's stock. Past loads (015, 006) need the conversion.
+
+### Option (b): allocate the producer's withdrawal to the company sale contract (D0 pattern)
+
+A new D0 use, `finance.withdrawal_sale_allocations` (`withdrawal_id`, `contract_id`, `quantity`, ...; D0 naming: a withdrawal has two kinds of allocations, waiver and sale), counted in the contract's `delivered` beside the sale allocations.
+
+- **Company stock:** unchanged (the grain never was the company's).
+- **Producer's balance:** down by the load, as today.
+- **Withdrawal fee:** charged as today (or waived by a service contract); the producer pays to take grain that the company then bills to its buyer.
+- **Contract delivered:** yes, but from a load the company never owned: the harvest position's `to_deliver` falls without company stock moving, and the contract totals mix company and producer grain.
+- **Receivable from the buyer:** a new origin (`WithdrawalAllocation`) at the contract's price, due by the contract.
+- **Payable to the producer:** **none by itself**: the company is paid for the producer's grain and owes him nothing in the system; the payable has to be typed by hand (or a purchase added, which is option (a) in pieces).
+- **NF-e:** the company would invoice grain that never entered its stock; no fiscal flow covers it today (accountant).
+- **Commission:** per allocation, as D8.
+- **Docs:** contradicts `docs/contracts.md` (delivered = purchases or sales) and the line between company contracts and partner contracts (ADR 0019); and it breaks D0 invariant 3 for this use: a withdrawal's status cannot say "reversed" (ADR 0019 fact 1), so reversals would have to end these allocations, as partner contracts do.
+
+### Option (c): a manual "delivery by a third party" record on the contract
+
+A record on the sale contract (date, quantity, producer, optional ticket, note, who) that counts in `delivered`, and optionally generates the receivable at the contract's price.
+
+- **Company stock:** unchanged.
+- **Producer's balance:** down by the withdrawal, which stays as today (fee charged or waived).
+- **Withdrawal fee:** as today.
+- **Contract delivered:** yes, by hand; nothing links it to the ticket, so a reversed or reposted ticket leaves the record wrong, and the same load can be typed twice.
+- **Receivable from the buyer:** by hand or generated per record.
+- **Payable to the producer:** by hand (manual title).
+- **NF-e:** outside the system, or the company issues a manual note.
+- **Commission:** needs its own origin, or none.
+- **Docs:** a new kind of delivery; the lightest to build (about 1-2 days), the weakest in consistency.
+
+### Recommendation
+
+**(a) back-to-back**, if what happens in reality is that the company pays the producer and invoices the buyer: it is the only option where stock, the producer's payable (with Funrural), the buyer's receivable, the contract's delivered, the commission and the NF-e all agree, and it reuses everything of this ADR. As a process, until it is built: register the purchase before weighing and post the ticket out of the company's stock. If instead the **producer** sells in his own name and is paid by the buyer, the company contract is the wrong place: that is a partner-contract-like case (ADR 0019) and none of (a)-(c) applies. (b) is not recommended (no payable, fiscal gap, a second meaning of "delivered"); (c) only as a stopgap.
+
+### Questions for the user (to answer before building)
+
+- **QP-1** In these loads (e.g. 015 Hiperagro, 006 Cevamix), who sells to the buyer: (a) the company, which pays the producer for the grain, or (b) the producer, in his own name, the company only storing and loading it? **Recommendation:** if (a), option (a); if (b), a partner-contract-like flow, not a company contract.
+- **QP-2** At what price does the company pay the producer: the lousa of the load's day plus adicional, his purchase contract, or a price typed each time? **Recommendation:** as any purchase (lousa plus adicional, or his purchase contract), chosen at conversion.
+- **QP-3** Is the drying and cleaning fee charged on these loads? **Recommendation:** no (it is a purchase, not a withdrawal); any discount goes into the purchase price.
+- **QP-4** Who issues the NF-e to the buyer, and which kind (venda direta, venda à ordem)? **Recommendation:** the company, as for any sale; confirm with the accountant together with spec Q13.
+- **QP-5** The loads already made (015, 006 and others): convert them, or only from now on? **Recommendation:** convert them, one by one, by the conversion usecase, after checking that the withdrawal fee was not paid.
+- **QP-6** Until it is built, may the clerks register the purchase before weighing and post such tickets out of the company's stock? **Recommendation:** yes; it needs no code.
