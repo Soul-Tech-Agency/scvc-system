@@ -10,7 +10,7 @@
 - **Delta 7 (2026-11-25, re-checks of Delta 6):** Code Review (changes requested, medium): M1 (in ADR 0033), M2 (D13.8 validated on the merged contract), M3 (`assistant_scope.rs` owned by #85's S1-U), L1 (D13.6), L4 (D14 tests), L5 (S1-C's base). QA [Security] (approved with changes, low): L4 (new question #84 Q-9), I1 (assistant previews). DBA (approved): DB-1 (as M2), DB-2 (`service_contracts_open_client_idx`), DB-3 (suggested-number retries), DB-4 (`NOT NULL`, named `CHECK`s). Each is marked where it lands. Documentation catching up: S1-F already started with these findings in its brief.
 - **Delta 8 (later 2026-11-25, the user's answers to Q-3.1 and Q-9):** Q-3.1: the receiving capacity's answer and panel list the service clients left out (D14, new field `service_clients`, S1-C now also owns `openapi.json` after S1-A); Q-9 (c): "Isenta até" at most `delivery_until` + 1 year, and always visible (D13.8, D10). **Re-check:** Code Review on D14 and D13.8; QA [Security] on D14's new field; the DBA on the new `CHECK`.
 - **Delta 9 (2026-11-25, QA [Security] re-check of Delta 8, approved with low notes):** L4 the waiver `CHECK` names as built on `agent/s84f` (D10, D13.8); I1 D14's partner-name call and isolation test.
-- **Delta 11 (2026-12-01, D15):** the user replaced the per-contract waiver switch (S7, #84 Q-6, Q-9): a withdrawal of the client is waived automatically up to the final weight of the inbound tickets linked to the client's contracts, until `delivery_until` + 30 days inclusive, FIFO with spill-over across contracts (withdrawal allocations, the pattern of ADR 0037); one withdrawal pays the fee on the charged quantity; an unlink or a downward weight correction that leaves the balance negative creates a pending waiver charge that finance approves (fee and due date editable) or dismisses with a reason, and a relink or an upward correction cancels it; the two waiver columns are dropped in a second release (approved). Decisions of 10:31, 10:38 and 11:43. **Open:** D15.12. D15 replaces D6, D13.8 and the waiver parts of D1, D7, D9 and D10. **Re-check:** Code Review on D15; QA [Security] on D15.3, D15.5, D15.7; the DBA on D15.4, D15.6, D15.9; alarch on D15.4.
+- **Delta 11 (2026-12-01, D15; round 1 fixes folded):** the per-contract waiver switch (S7, #84 Q-6, Q-9) is replaced: a withdrawal of the client is waived automatically up to the final weight of the inbound tickets linked to the client's contracts, until `delivery_until` + 30 days inclusive, FIFO with spill-over across contracts in `finance.withdrawal_waiver_allocations` (the second use of ADR 0037 D0, the one shared allocation pattern); one withdrawal pays the fee on the charged quantity; a measured quantity that falls below the waived one creates `WaiverShortfallCharge`s that finance approves or dismisses; the two waiver columns are dropped in a second release (approved). Decisions of 10:31, 10:38 and 11:43. **Pending for the user:** Q-W12..Q-W15 (D15.13). **For ADR 0037:** D15.12. D15 replaces D6, D13.8 and the waiver parts of D1, D7, D9 and D10.
 - **Delta 10 (2026-11-26, the user's answer on a negative moisture):** a **negative** measured moisture is treated like one above 100: `ticket_moisture_ambiguous`, not billable on the drying line, flagged for correction at the scale (D3). Exactly 0 and exactly 100 are accepted. Rejected: accepting it with the points floored to 0. **For `backend-dev`:** on `agent/s84f` the check is in `backend/crates/finance/src/…/tickets.rs` (around line 95), which today refuses two moisture discounts and a value above 100 on a `per_sack_per_moisture_point` line; it adds `< 0` to the same refusal, with tests for -0.001, 0, 100 and 100.001. **Re-check:** Code Review on D3.
 
 **Spec:** `docs/product/features/service-contracts.md`, backlog **#84** (AC-1..AC-28, S1–S19, S5, S9.1, #84 Q-1..Q-4). **Rules:** `backend/crates/finance/docs/service-contracts.md` and the finance and weighing docs, aligned by the PO with the first version of this ADR in cdad0afb. "Notes for the PO" lists what Delta 1 changes again.
@@ -578,239 +578,249 @@ The user changed Q-3 from the recommendation: grain under a service contract (Po
 
 **Slice S1-C** (D12): `finance` (use case, repository read, HTTP shape) plus the regenerated `backend/openapi.json`, after S1-F (it needs the table and the repository) and after the S1-F + S1-A merge (it takes `openapi.json` from S1-A then).
 
-## D15. Withdrawal fee waiver limited to the measured quantity (Delta 11, 2026-12-01)
+## D15. Withdrawal fee waiver limited to the measured quantity (Delta 11, 2026-12-01; round 1 fixes)
 
 **Replaces** D6, D13.8, the waiver parts of D1 (`PATCH` on a closed contract), D7 (audit of the switch), D9 (the "Isenta até" preview) and D10 (the waiver columns, `CHECK`s and index), and #84 S7, Q-6 and Q-9. **Sources** (`docs/delivery/decisions.md`, 2026-12-01): 10:31 "automatic withdrawal-fee waiver limited to the measured quantity"; 10:38 "Q-W1 to Q-W4"; 11:43 "Q-W5 to Q-W10 and pending-charge rules". Track **Full**. Storage withdrawals of other producers don't change.
 
-**Decided:** every rule below. **Open:** D15.12 (the Settings term field; the alignment with ADR 0037). **Re-check:** Code Review on all of D15; QA [Security] on D15.3, D15.5 and D15.7; the Database Architect on D15.4, D15.6 and D15.9; the Software Architect of ADR 0037 (alarch) on D15.4's alignment.
+**One pattern.** The waiver's allocation is the second use of **ADR 0037 D0** (the shared allocation pattern, `docs/adr/0037-sale-allocations.md` on `agent/alarch`); D15 adds only what D0 leaves to each use. Names and rules match the module docs written by the PO (`backend/crates/finance/docs/service-contracts.md` on `agent/wfpo`: Withdrawal fee waiver, `WithdrawalWaiverAllocation`, `WaiverShortfallCharge`).
+
+**Round 1 (2026-12-01):** the Database Architect's and the Code Reviewer + QA [Security]'s findings on D15 (@ `1329bc90`) are folded in, each marked "(rev DBA x)" or "(rev CR x)". What needs ADR 0037 is listed in D15.12; the business choices are in D15.13.
+
+**Decided:** every rule not marked **Pending**. **Pending, for the user:** Q-W12 (the term), Q-W13 (a reverted ticket), Q-W14 (a dismissed charge), Q-W15 (how far the automatic cancel reaches), all in D15.13. **Re-check:** the Database Architect and the Code Reviewer + QA [Security] on all of D15.
 
 ### D15.1 The rule
 
-- **No switch and no field.** A withdrawal (step 4 of `docs/stock-and-pricing.md`, created from `inventory`'s exit event) whose producer is a service contract's client and whose product is the contract's product is waived automatically, **only up to the waiver balance** of the client's eligible contracts. The rest pays the Settings fee like any producer's withdrawal. The client may also store grain of its own, so the waiver never covers everything the client withdraws.
-- **Eligible contracts:** of the withdrawal's company, **not removed**, **open or closed**, `partner_id` = the producer, `product_id` = the product, and `delivery_from ≤ withdrawn_on ≤ delivery_until + 30 days`, **both ends included** (a period until 30/11 waives until 30/12 inclusive; 31/12 pays). `withdrawn_on` is the withdrawal's Brasília date. **The harvest is not compared:** client and product only (11:43 item 4).
-- **Waiver balance of a contract** = `measured − waived`:
-  - `measured`: the sum of the linked inbound tickets' **net dry and clean weight** (final weight, after moisture and impurity discounts), as recorded on each link (`measured_grams`, D15.4), billed or not. A statement is never waited for (Q-W1, Q-W4).
-  - `waived`: the sum of the contract's **active** withdrawal allocations (D15.4). A canceled or reverted withdrawal ends its allocations, so its sacks **return to the balance** (11:43 item 1).
-  - The withdrawal side is the same weight: `withdrawal.quantity` is what the exit took from the stock, and an exit takes its net weight with no discounts (`weighing/docs/stock.md`), i.e. dry and clean grain (Q-W4).
+- **No switch and no field.** A withdrawal (step 4 of `docs/stock-and-pricing.md`, created by the `System` from `inventory`'s exit event) whose producer is a service contract's client and whose product is the contract's product is waived automatically, **only up to the remaining** of the client's eligible contracts. The rest pays the Settings fee like any producer's withdrawal.
+- **Eligible contracts:** of the withdrawal's company, **not removed**, **open or closed**, `partner_id` = the producer, `product_id` = the product, and `delivery_from ≤ withdrawn_on ≤ delivery_until + 30 days`, **both ends included** (until 30/11 waives until 30/12; 31/12 pays). `withdrawn_on` is the Brasília date. **The harvest is not compared** (client and product only).
+- **Measured, waived, remaining** (Q-W1, Q-W4, Q-W5):
+  - `measured(c)`: Σ of the linked inbound tickets' **final weight** (net, dry and clean: after moisture and impurity discounts), as recorded on each link (`measured_grams`, D15.2), billed or not. A statement is never waited for, and its confirm or reverse never changes it.
+  - `waived(c)`: Σ `quantity` of the contract's **active** waiver allocations **whose withdrawal is `pending` or `priced`** (ADR 0037 D0 invariant 3). A canceled or reverted withdrawal doesn't end its allocations (history is kept); its status takes them out of the sum, so its sacks **return to the remaining**. (rev DBA B1, rev CR B1)
+  - `remaining(c) = measured − waived`, **signed** (may be below 0).
+  - The withdrawal side is the same weight: `withdrawal.quantity` is what the exit took from the stock, the net weight with no discounts (`weighing/docs/stock.md`).
   - Grams internally, exact; shown in 60 kg sacks (`grams / 60 000`, 2 decimals).
-- **FIFO with spill-over** (11:43 item 3): the eligible contracts are taken in `(created_at, id)` order; each with a balance above 0 covers `min(what is left of the withdrawal, its balance)`, then the next one, until the withdrawal is covered or the balances run out. A withdrawal may be covered by **several contracts**, one allocation each. What is left is the **charged quantity** and pays the fee.
-- **One withdrawal** (Q-W2): never split. It records the waived quantity (the sum of its allocations), the charged quantity (`quantity − waived`), and the contracts that covered it (the allocations; `waived_by_service_contract_id` names the first, D15.4).
+- **FIFO with spill-over:** the eligible contracts in `(created_at, id)` order, skipping those with `remaining ≤ 0`; each covers `min(its remaining, what is left of the withdrawal)`, one allocation each, `position` 1, 2, … in that order. What is left is the **charged quantity**. `(created_at, id)` is the FIFO order only; locks go by `id` (D15.6; rev DBA S2).
+- **One withdrawal** (Q-W2): never split. It records the waived quantity (`waived_quantity`, a mirror of Σ of its allocations), the charged quantity (`quantity − waived_quantity`, derived), and the covering contracts (its allocations; `waived_by_service_contract_id` = position 1).
+- **The value:** fully waived: `Priced`, `fee_per_sack` 0, value 0, no title, even without a Settings fee. Partly waived: the Settings fee, `value = value_of(charged_quantity, fee)`, with its receivable; without a Settings fee, `Pending` as today. A later fee `update` values only the charged quantity; a fully waived withdrawal stays at 0.
 - **A statement never creates a fee**, and the waiver never touches a withdrawal of another producer or product.
-- **Only creation computes a withdrawal's waiver.** Later changes to links, ticket weights, statements or the contract never recalculate an existing withdrawal (Q-W3). A drop of the balance below zero creates a **pending waiver charge** (D15.3); a later rise can cancel one automatically.
+- **Never recalculated** (Q-W3): only creation writes a withdrawal's allocations, and they never change afterwards (no replace or correction for this use). A measured quantity that falls below the waived one creates **shortfall charges** (D15.3).
 
-### D15.2 What lowers or raises `measured`
+### D15.2 What changes `measured`
 
-| Event | Effect on the link | Effect on charges (D15.3) |
+| Event | Effect on the link | Shortfall charges (D15.3) |
 |---|---|---|
-| Link a ticket | new link, `measured_grams` = the ticket's final weight | **raises**: cancels the pending charges of this ticket on this contract, if relinked |
-| Unlink a ticket (only unbilled links, D5) | the link is deleted | **lowers**: may create a charge |
-| The ticket's weight corrected **down** (11:43 item 5), including the ticket reverted at the scale | `measured_grams` lowered (0 when reverted) | **lowers**: treated like an unlink |
-| The ticket's weight corrected **up**, including reposted after a revert | `measured_grams` raised | **raises**: cancels its pending charges (11:43 "New") |
-| A statement confirmed or reversed | none: a reversal clears the link's `statement_id` but keeps the link (D5) | none |
-| A waived withdrawal canceled or reverted | none (its allocations end) | none: the balance rises, no automatic cancel (the user named only relink and upward correction) |
+| Link a ticket | new link, `measured_grams` = the ticket's final weight | measured rises: automatic cancel (scope: Q-W15) |
+| Unlink a ticket (only unbilled links, D5) | the link is deleted | measured falls: `ticket_unlinked` |
+| The linked ticket's weight corrected **down** at the scale | `measured_grams` lowered | measured falls: `ticket_corrected` |
+| The linked ticket's weight corrected **up** | `measured_grams` raised | measured rises: automatic cancel |
+| The linked ticket **reverted or removed** at the scale | **Pending Q-W13** | **Pending Q-W13** |
+| A statement confirmed or reversed | none (a reversal keeps the links, D5) | none |
+| A waived withdrawal canceled or reverted | none | none (waived falls, measured doesn't; no automatic cancel) |
 
-**How `finance` learns a weight correction.** A scale correction is a revert (`TicketStockReversalRequested` → `inventory` reverses the entry) and a repost (`TicketStockRequested` with the new final weight → a new entry). `finance` already consumes `inventory`'s `MovementRegistered` (`movement/apply.rs`); it adds two cases, `finance`-only code:
-- an `Entry` of category grain whose `source_ticket_id` is a linked ticket: the link's `measured_grams` becomes the entry's positive delta for the contract's partner and product (0 when the owner or product no longer match the contract);
-- a `Reversal` whose `reverses_id` is that ticket's entry movement: `measured_grams` becomes 0.
-- The link keeps `entry_movement_id` (the entry movement it measured) to match the reversal; at link time it comes from the ticket summary (`service_tickets` gains `stock_movement_id`, additive in `weighing`, the same pattern as D3). The same event redelivered changes nothing (the inbox).
-- So a correction is seen as "down to 0, then up to the new weight": the first step may create a charge, and the second cancels it and leaves a charge only for what is still uncovered (D15.3's rule). Repeated corrections never charge twice.
-- A billed ticket corrected keeps its billed items (statements are history) and is flagged `changed_after_billing` as today; only the waiver balance follows the new weight.
+**How `finance` learns a correction** (the PO's `docs/stock-and-pricing.md` step 6). A correction at the scale is a revert (`TicketStockReversalRequested` → `inventory` reverses the entry) and a repost (`TicketStockRequested` with the new final weight → a new entry). `finance` already consumes `inventory`'s `MovementRegistered` (`movement/apply.rs`) and adds, as the `System`:
+- an `Entry` of category grain whose `source_ticket_id` is a linked ticket: the link's `measured_grams` becomes the entry's positive delta for the contract's partner and product (0 when they no longer match), and `entry_movement_id` the movement's id;
+- a `Reversal` whose `reverses_id` is a link's `entry_movement_id`: the ticket is reverted, handled per **Q-W13**. Under Q-W13's recommendation (a correction down to 0), `measured_grams` becomes 0, and the repost that follows is an upward correction, so a revert-and-repost of the same weight leaves no pending charge.
+- `entry_movement_id` is known at link time from `find_service_tickets`, which gains `stock_movement_id` (additive in `weighing`, as D3). A redelivered event changes nothing (the inbox).
+- **For `backend-dev` to confirm against the code:** that an inbound ticket's entry movement carries `source_ticket_id`, and that its reversal carries `reverses_id` = that entry.
 
-### D15.3 Pending waiver charge (Q-W3, 11:43 items 5, 6 and "New")
+### D15.3 `WaiverShortfallCharge` (Q-W3; 11:43 items 5, 6 and "New")
 
-**What it is.** A `ServiceWaiverCharge`, a new aggregate in `finance`: the fee owed on sacks that were waived and later stopped being measured. Created **pending**; finance **approves** it (a receivable is created) or **dismisses** it (with a written reason); the system **cancels** it when its cause is undone. It never changes a withdrawal.
+A new aggregate in `finance`, "Cobrança pendente por isenção excedida": the fee owed on sacks that left with the waiver beyond what is now measured. Created `Pending`; finance **approves** it (a receivable) or **dismisses** it (a written reason); the system **cancels** it automatically when its cause is undone. It never changes a withdrawal. Fields and texts as the PO's `WaiverShortfallCharge` (wfpo); the table is `finance.waiver_shortfall_charges`. (rev DBA B1, rev CR B1)
 
-**One rule creates charges, so nothing is charged twice.** After every write that lowers `measured` (D15.2), in its transaction:
+**Fields:** `id`; `company_id`; `service_contract_id`; `partner_id`, `product_id` (copied); `quantity` (grams > 0); `origin` (`ticket_unlinked`, `ticket_corrected`); `ticket_id`; `fee_per_sack` (the Settings fee copied at creation, `NULL` when unset; approval may change it); `status` (`pending`, `approved`, `dismissed`, `canceled`; all but `pending` final); `due_on` (set on approval); `decided_by` (`NULL` for the `System`), `decided_at`; `reason` (required on dismiss, 1..500 characters trimmed, personal; on an automatic cancel the system's text, "Ticket vinculado novamente" or "Peso do ticket corrigido para cima"); `title_id` (approved with a value > 0); `created_by` (who unlinked; `NULL` for the `System`); `version`; `created_at`.
+
+**Creation and automatic cancel ("leveling"), one function, run in the same transaction as every change of `measured(c)` (D15.2), after the locks of D15.6:**
 - `uncovered(c) = max(0, waived(c) − measured(c))`;
-- `accounted(c)` = the sum of the contract's charges that are `pending`, `approved` or `dismissed` (a dismissed portion was decided and is not charged again; a `cancelled` one is no longer accounted);
-- if `uncovered − accounted > 0`, one new pending charge of that quantity, with the ticket as its cause. The write itself still succeeds: the charge is the warning, not a refusal.
+- `covered(c)` = Σ `quantity` of the contract's charges `pending` and `approved`, **and `dismissed` per Q-W14** (recommended: counted, so dismissed sacks are never charged again);
+- **measured fell:** if `uncovered > covered`, one new `pending` charge for the difference, with the event's origin and ticket. The unlink or correction itself still succeeds.
+- **measured rose:** `pending` charges are canceled (`canceled`, the system's reason, `decided_at`; `decided_by` = the user who relinked, `NULL` for a correction), newest first, until `covered ≤ uncovered`; if the last one canceled leaves `covered < uncovered`, a new `pending` charge for that part (same origin and ticket). **Which pending charges may be canceled is Q-W15**: only those of the same ticket (the user's 11:43 wording: "when the ticket is relinked or its weight corrected upward"), or any of the contract (the PO's leveling).
+- `approved` and `dismissed` charges never change. Repeated corrections never charge the same sacks twice.
 
-**Automatic cancel** (11:43 "New"). When a ticket is **relinked to the same contract** or its weight is **corrected up** (D15.2), in that transaction: every **pending** charge of that contract caused by that ticket is set `cancelled`, with `cancel_reason` `ticket_relinked` or `ticket_weight_corrected_up`, `decided_at`, and `decided_by` = the user who relinked, or `NULL` for the system's event handler. Then the creation rule runs again, so a partial upward correction leaves one pending charge for the part still uncovered. Approved and dismissed charges are never touched.
+**Approve** (`POST /waiver-shortfall-charges/{id}/approve`, owner or `withdrawal:update`, body `{ version, fee_per_sack?, due_on? }`, `deny_unknown_fields`):
+- `fee_per_sack`: required when the charge has none (else 422 `invalid`), otherwise optional; > 0, `capped_money`.
+- `due_on`: proposed as the approval date plus the Settings default term (**Pending Q-W12**; until answered, the approval date), editable, not before the approval date in Brasília (else 422 `invalid`).
+- Only `pending`, else 422 `shortfall_charge_decided`; stale `version` 409 `conflict`; another company's or nonexistent 404.
+- One receivable from the client: origin `WaiverShortfallCharge(id)` (new `TitleOrigin`, stored `waiver_shortfall_charge`); system category `DryingCleaningFee`; described `Taxa de secagem e limpeza de {product}: isenção excedida em {dd/mm/aaaa}` (the approval date); one installment on `due_on`; value `quantity × fee_per_sack / 60 000` in `i128`, half up. A value of 0 creates no title. A generated title: `remove` refuses it (`title_generated`), `origin_status` is the charge's status. An approved charge isn't undone in v1.
+- The approval takes D15.6's lock on the contract's client and product, so it can't race a leveling that would cancel it.
 
-**Fields** (`finance.service_waiver_charges`):
-- `id`, `company_id`, `service_contract_id`, `partner_id`, `product_id` (copied from the contract);
-- `ticket_id` and `cause` (`ticket_unlinked`, `ticket_weight_corrected_down`);
-- `quantity` (grams > 0), `balance_before`, `balance_after` (grams; `balance_after < 0`), shown in the warning;
-- `proposed_fee_per_sack`: the Settings drying and cleaning fee at creation, `NULL` when unset;
-- `status`: `pending`, `approved`, `dismissed`, `cancelled`;
-- on approval: `fee_per_sack`, `value`, `due_on`, `title_id`;
-- on any decision: `decided_by` (`NULL` only for a system cancel), `decided_at`, `decision_note` (approve: optional; dismiss: **required**, 1..500 characters; personal like `/notes`), `cancel_reason` (cancel only);
-- `version`, `created_at`, `created_by` (the user who unlinked, or `NULL` for the event handler).
+**Dismiss** (`POST /waiver-shortfall-charges/{id}/dismiss`, owner or `withdrawal:update`, body `{ version, reason }`): `reason` required (blank: 422 `invalid` on `reason`); only `pending`, else 422 `shortfall_charge_decided`.
 
-**Approve** (`POST /service-waiver-charges/{id}/approve`, `withdrawal:update`, body `{ version, fee_per_sack, due_on, note? }`, `deny_unknown_fields`):
-- `fee_per_sack` (≥ 0, `capped_money`): the screen proposes `proposed_fee_per_sack`, editable (11:43 item 6).
-- `due_on`: the screen proposes **the approval date plus the Settings default term** (D15.12), editable; not before the approval date (else 422 `invalid` on `due_on`).
-- Only `pending`; otherwise 422 `waiver_charge_decided`. Stale `version` 409 `conflict`. Another company's or nonexistent 404.
-- `value = value_of(quantity, fee_per_sack)`. With `value > 0`, a receivable: the client; origin `ServiceWaiverCharge(id)` (new `TitleOrigin`); the system category of the withdrawal fee (`DryingCleaningFee`); described `Taxa de retirada sobre isenção excedida do contrato {number}`; one installment on `due_on`. With `value = 0`, approved with no title.
-- The title is generated: title `remove` refuses it (`title_generated`), `update` changes what it changes on any generated title, `origin_status` is the charge's status. An approved charge isn't undone in v1; its title is corrected like any generated title.
+**Reads** (owner or `withdrawal:read`): `GET /waiver-shortfall-charges` (filters `status`, `service_contract_id`, `partner_id`; `created_at DESC, id DESC`; paged ≤ 100) and `/{id}`, with the contract number (`null` without `service_contract:read`, as D13.6), `partner_name`, `product_name`, the value, the origin, who created and decided, the reason, and the receivable's `TitleSummaryData` when approved.
 
-**Dismiss** (`POST /service-waiver-charges/{id}/dismiss`, `withdrawal:update`, body `{ version, note }`): `note` required (1..500 characters, else 422 `invalid` on `note`); only `pending` (else 422 `waiver_charge_decided`). Nothing is charged.
+**Warning:** ticket link remove answers `shortfall_charge` (the charge created, `null` when none); ticket link register answers `canceled_shortfall_charge_ids` (`[]` when none; an addition for the PO's table). The screen warns before an unlink with the ticket's final weight and the contract's `waiver_balance`. A correction comes through an event: the contract detail lists its pending charges.
 
-**Reads** (`withdrawal:read`):
-- `GET /service-waiver-charges?status=&service_contract_id=&partner_id=&page=&per_page=` (≤ 100), newest first, with the client's and product's names (batched ports, as D13.5) and the contract number (`null` without `service_contract:read`, as D13.6).
-- `GET /service-waiver-charges/{id}`, with `TitleSummaryData` when approved (as D13.4).
-- Contract `get` gains `pending_waiver_charges` (count).
+**Audit:** `finance.waiver_shortfall_charge.register` / `.approve` / `.dismiss` / `.cancel` (entity `waiver_shortfall_charge`; before and after; `register` and `cancel` in the transaction that changed `measured`, the actor who linked or unlinked or the `System`; `approve` with the title's id). `subject_ids`: the client. `personal_fields`: `/reason`.
 
-**The warning.** The unlink's answer, and the link's answer for a relink, gain `waiver_charges: { created: [{ id, quantity, balance_after }], cancelled: [id] }`. A correction arrives through an event and has no answer: the contract screen shows a banner while any charge is pending, and finance has the list "Cobranças de isenção pendentes" (UX places it; the withdrawals screen is the natural home). No notification channel in v1.
+**Assistant:** `finance_waiver_shortfall_charge_list` / `_get` `read`; `_approve` and `_dismiss` `write` (previews in pt-BR: the client, the sacks, the fee, the value and the due date, or the dismissal's reason).
 
-**Permissions** (11:43 item 6): read `withdrawal:read`; approve and dismiss `withdrawal:update`. No new permission, no catalog or scope change. **Assistant:** `finance_service_waiver_charge_list` / `_get` `read`; `_approve` and `_dismiss` `write`; the previews in pt-BR show the client, the sacks, the fee, the value and the due date, or the reason for a dismissal.
+### D15.4 The withdrawal's allocations: `finance.withdrawal_waiver_allocations` (ADR 0037 D0)
 
-**Audit:** `finance.service_waiver_charge.register` (actor: the user who unlinked, or the system; in the same transaction as the cause), `.approve`, `.dismiss`, `.cancel` (before/after; the reason). `subject_ids`: the client. `personal_fields`: `/decision_note`.
-
-**Purge and export:** in `PURGE_ORDER` after withdrawals and before `service_ticket_links` and `service_contracts`; `CompanyFinanceCounts` includes it. Export `cobrancas_de_isencao.csv` (every column; keyset by `id`).
-
-### D15.4 The withdrawal's allocations (aligned with ADR 0037)
-
-The user asked for **one shared pattern** with the sale split across contracts (ADR 0037, `finance.sale_allocations`, `docs/adr/0037-sale-allocations.md` on `agent/alarch`, Proposed; first drafted as 0036). This table copies its shape, lifecycle and naming. It can't be the same physical table: the parents differ (`sales` / `withdrawals`) and so do the contracts (`contracts` / `service_contracts`), and a shared table would lose both foreign keys.
+D0's columns, indexes, invariants, shared value object (`allocation.rs`) and deferred sum trigger, with `withdrawal_id` (source) and `service_contract_id` (target). (rev DBA B1, rev CR B1)
 
 ```sql
-CREATE TABLE finance.withdrawal_allocations (
+CREATE TABLE finance.withdrawal_waiver_allocations (
   id                  UUID PRIMARY KEY,
   company_id          UUID NOT NULL,
-  withdrawal_id       UUID NOT NULL REFERENCES finance.withdrawals (id),
+  withdrawal_id       UUID NOT NULL,
   service_contract_id UUID NOT NULL,
-  quantity            BIGINT NOT NULL CONSTRAINT withdrawal_allocations_quantity_check CHECK (quantity > 0), -- grams
+  quantity            BIGINT NOT NULL,
+  position            SMALLINT NOT NULL,
   created_at          TIMESTAMPTZ NOT NULL,
-  created_by          UUID,                 -- NULL: created by the movement handler (system)
+  created_by          UUID,
   ended_at            TIMESTAMPTZ,
   ended_by            UUID,
-  end_reason          TEXT CONSTRAINT withdrawal_allocations_end_reason_check CHECK (end_reason IN ('withdrawal_undone')),
-  CONSTRAINT withdrawal_allocations_end_check CHECK ((ended_at IS NULL) = (end_reason IS NULL)),
-  CONSTRAINT withdrawal_allocations_contract_fkey FOREIGN KEY (service_contract_id, company_id)
-    REFERENCES finance.service_contracts (id, company_id)
+  end_reason          TEXT,
+  correction_note     TEXT,
+  CONSTRAINT withdrawal_waiver_allocations_withdrawal_fkey FOREIGN KEY (withdrawal_id, company_id)
+    REFERENCES finance.withdrawals (id, company_id),
+  CONSTRAINT withdrawal_waiver_allocations_contract_fkey FOREIGN KEY (service_contract_id, company_id)
+    REFERENCES finance.service_contracts (id, company_id),
+  CONSTRAINT withdrawal_waiver_allocations_quantity_check CHECK (quantity > 0),
+  CONSTRAINT withdrawal_waiver_allocations_position_check CHECK (position > 0),
+  CONSTRAINT withdrawal_waiver_allocations_end_reason_check CHECK (end_reason IN ('replaced', 'corrected')),
+  CONSTRAINT withdrawal_waiver_allocations_end_check CHECK ((ended_at IS NULL) = (end_reason IS NULL)),
+  CONSTRAINT withdrawal_waiver_allocations_correction_check
+    CHECK ((correction_note IS NULL OR end_reason = 'corrected') AND char_length(correction_note) <= 500)
 );
-CREATE UNIQUE INDEX withdrawal_allocations_active_key
-  ON finance.withdrawal_allocations (withdrawal_id, service_contract_id) WHERE ended_at IS NULL;
-CREATE INDEX withdrawal_allocations_contract_idx
-  ON finance.withdrawal_allocations (service_contract_id) WHERE ended_at IS NULL;
-CREATE INDEX withdrawal_allocations_company_idx ON finance.withdrawal_allocations (company_id);
+CREATE UNIQUE INDEX withdrawal_waiver_allocations_active_key
+  ON finance.withdrawal_waiver_allocations (withdrawal_id, service_contract_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX withdrawal_waiver_allocations_position_key
+  ON finance.withdrawal_waiver_allocations (withdrawal_id, position) WHERE ended_at IS NULL;
+CREATE INDEX withdrawal_waiver_allocations_target_idx
+  ON finance.withdrawal_waiver_allocations (service_contract_id) WHERE ended_at IS NULL;
+CREATE INDEX withdrawal_waiver_allocations_company_idx
+  ON finance.withdrawal_waiver_allocations (company_id);
+CREATE CONSTRAINT TRIGGER withdrawal_waiver_allocations_within_source
+  AFTER INSERT OR UPDATE OF quantity, ended_at ON finance.withdrawal_waiver_allocations
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.ended_at IS NULL)
+  EXECUTE FUNCTION finance.check_allocations_within_source('withdrawals', 'withdrawal_id', 'quantity');
 ```
 
-- **Same as ADR 0037 D1/D2:** a child of the parent aggregate, saved under `withdrawals.version`; grams; never deleted, only ended (`ended_at`, `ended_by`, `end_reason`); active = `ended_at IS NULL`; one active allocation per (parent, contract); `company_id` copied from the parent and filtered in every query; `Σ active quantity ≤ parent.quantity` checked by the domain; the remainder is answered, not stored (`unallocated_quantity` there, `charged_quantity` here).
-- **Different, on purpose:**
-  - the contract foreign key is composite with `company_id` (`service_contracts` has `UNIQUE (id, company_id)`; `contracts` doesn't, which is why ADR 0037 uses a simple one);
-  - `end_reason` has one value: a withdrawal's allocations are fixed at creation (Q-W3), so there is no `replaced` or `corrected`, and no `correction_note`;
-  - no items, titles or commissions hang on an allocation: the withdrawal keeps its one charge and title, valued on the charged quantity.
-- **Ending:** a withdrawal `cancel` or a `Reversal` (`movement/apply.rs`) ends its active allocations (`withdrawal_undone`, `ended_by` = the actor, `NULL` for the system) in the same transaction (11:43 item 1).
-- **The sum guard in the database:** if ADR 0037 keeps its deferred constraint trigger (`Σ active ≤ sales.quantity`), this table gets the same one on `withdrawals.quantity`, from the same function pattern; if the Database Architect drops it there, it is dropped here too (D15.12).
-- **`finance.withdrawals.waived_by_service_contract_id`** (exists, D10 migration 2): kept, written once at creation as the **first** allocation's contract (the oldest in FIFO), `NULL` when nothing was waived. It is what the user named, and the screens' "Isenta pelo contrato…" shows it. Unlike ADR 0037's `sales.contract_id` mirror, it isn't dropped later: it never changes, because allocations never change. Invariant (domain, a test, D15.9's check): set ⇔ the withdrawal has allocations, and it equals the allocation of the oldest contract.
-- **The withdrawal's waived quantity** = the sum of its allocations (ended ones included, so a canceled withdrawal still shows what it had waived); **charged quantity** = `quantity − waived`. Loaded with the withdrawal, not stored on `withdrawals`.
-- **The value:**
-  - fully waived: `Priced`, fee 0, value 0, no title, even without a Settings fee;
-  - partly waived: the Settings fee, `value = value_of(charged_quantity, fee)`; without a Settings fee it waits `Pending`, its allocations already recorded;
-  - a later fee `update` values only the charged quantity; a fully waived withdrawal stays at 0.
-- **The link:** `finance.service_ticket_links` gains `measured_grams BIGINT NOT NULL` (`CHECK (measured_grams >= 0)`; 0 while the ticket is reverted) and `entry_movement_id UUID` (D15.2). Link still refuses a final weight ≤ 0 (`ticket_not_linkable`).
+- **Composite foreign keys with `company_id`** on both sides: `withdrawals_id_company_key` (since `20261108100000_add_partner_contracts`) and `service_contracts`' `UNIQUE (id, company_id)` already exist (rev DBA B1). D0's column table says simple `REFERENCES`; D15.12 asks it to say composite for every use (rev DBA S4, rev CR S4).
+- **Named `CHECK`s** `<table>_<rule>_check` (DBA DB-4; rev DBA N4).
+- **The trigger** (kept in both uses, the DBA's answer to the old alignment item 1; rev DBA N3): D0's shared function, created once by whichever use is built first (`CREATE OR REPLACE`, the same body in both migrations). Its body uses `format('%I')` for `TG_ARGV`, `SET search_path = pg_catalog, finance`, and is not `SECURITY DEFINER` (rev CR nit). It sits only on the allocation table because `withdrawals.quantity` is never updated (no `UPDATE` in `unit_of_work.rs` writes it); if that changes, the source needs the trigger too (rev DBA N2, rev CR nit).
+- **Not used by this use:** `end_reason` and `correction_note` stay `NULL` (allocations are written once, invariant 6's replace never runs), and `created_by` is `NULL` (the `System`). They exist so the table is D0's, unchanged.
+- **Mirrors on `withdrawals`** (D0 invariant 5), written only by the aggregate from the shares, never read for a rule:
+  - `waived_by_service_contract_id` (exists, D10 migration 2): the contract at position 1, `NULL` without allocations;
+  - **new `waived_quantity BIGINT NOT NULL DEFAULT 0`**, `CHECK withdrawals_waived_quantity_check (waived_quantity BETWEEN 0 AND quantity)`: Σ of the active allocations (rev DBA B1).
+  - Invariant (domain, repository test and D15.9's `DO` check): `waived_quantity > 0` ⇔ allocations exist ⇔ `waived_by_service_contract_id IS NOT NULL`.
+- **The link:** `finance.service_ticket_links` gains `measured_grams BIGINT NOT NULL` (`CHECK service_ticket_links_measured_grams_check (measured_grams >= 0)`) and `entry_movement_id UUID` (D15.2). Link still refuses a final weight ≤ 0 (`ticket_not_linkable`).
 
 ### D15.5 API changes (the OpenAPI fragment is updated with the code, by S3-A)
 
 - **Service contract `register` and `PATCH`:** `waives_withdrawal_fee` and `waives_withdrawal_fee_until` are **removed**; sending either is **400 `bad_request`** (`deny_unknown_fields`; a test each). The frontend ships in the same release.
-- **`PATCH` on a closed contract** changes only `number` (D1, D13.9). The waiver 422s of D13.8 are gone.
+- **`PATCH` on a closed contract** changes only `number` (D1, D13.9). D13.8's waiver 422s are gone.
 - **Service contract `get` and `list`:** both fields are removed.
-- **Service contract `get`** gains, read-only, always present:
-  - `withdrawal_fee_waiver: { measured_quantity, waived_quantity, remaining_quantity, valid_until }` (grams; `remaining_quantity = measured − waived` **may be negative**, shown as a warning; `valid_until = delivery_until + 30 days`, inclusive);
-  - `pending_waiver_charges` (D15.3).
-  - The screen shows "sacas medidas", "sacas retiradas com isenção", "sacas restantes" (texts by UX). Not in `list`.
-- **Link and unlink** answer `waiver_charges` (D15.3).
-- **Withdrawal `get` and `list`:**
-  - `waived_by_service_contract: { id, number } | null` stays (D13.6);
-  - new `waived_quantity`, `charged_quantity` (grams), shown with `withdrawal:read`;
-  - new `allocations: [{ id, service_contract_id, number, quantity, ended_at }]`, FIFO order, `null` without `service_contract:read` (they name contracts, D13.6). The list reads them for its page in one batched query.
-- **New routes** (D15.3), behind `company_kind::serving(…, SERVICE_COMPANY_KINDS)`: `GET /service-waiver-charges`, `GET …/{id}`, `POST …/{id}/approve`, `POST …/{id}/dismiss`.
-- **Settings** gains the default term field (D15.12) in `GET` and `PATCH /finance/settings`.
-- **New code:** 422 `waiver_charge_decided`.
+- **Service contract `get`** gains `waiver_balance: { measured_quantity, waived_quantity, remaining_quantity, until }` (grams, `remaining_quantity` signed; `until` = `delivery_until + 30 days`, included) and the contract's pending shortfall charges (count and list link). Not in `list`. (names as wfpo; rev CR B1)
+- **Ticket link register / remove** answer `canceled_shortfall_charge_ids` / `shortfall_charge` (D15.3).
+- **Withdrawal `get` and `list`:** `waived_by_service_contract: { id, number } | null` stays (D13.6); new `waived_quantity` and `charged_quantity` (grams, with `withdrawal:read`); new `waiver_allocations: [{ id, service_contract_id, number, quantity, position }]` by `position`, `null` without `service_contract:read` (they name contracts). The list reads them in one batched query.
+- **New routes** (D15.3), behind `company_kind::serving(…, SERVICE_COMPANY_KINDS)`: `GET /waiver-shortfall-charges`, `GET …/{id}`, `POST …/{id}/approve`, `POST …/{id}/dismiss`.
+- **New code:** 422 `shortfall_charge_decided`.
+- **Settings:** the term field only if Q-W12 is answered so.
 
-### D15.6 Computing and guarding the balance
+### D15.6 Computing and guarding the remaining
 
-- **Never stored.** `measured(c) = SUM(measured_grams)` of `c`'s links; `waived(c) = SUM(quantity)` of `c`'s active allocations; both filtered by `company_id`, served by `withdrawal_allocations_contract_idx` and the links' contract index.
-- **The use case** (`movement/apply.rs`, `exit`) reads `ServiceContractRepository::waiver_balances(company_id, partner_id, product_id, on)` (eligible contracts in FIFO order with their balances), and `Withdrawal::allocate(&balances)` (pure, unit-tested) builds the allocations by D15.1's FIFO; then the charged quantity is valued. This replaces `waiving(...)`.
-- **One lock for every write that moves a balance** (two exits at once: the dispatcher's `claim` is `FOR UPDATE SKIP LOCKED` and two processes overlap during a deploy; or a link, unlink or correction between the read and the commit). In the unit of work's transaction:
-  1. `SELECT id FROM finance.service_contracts WHERE company_id = $co AND partner_id = $p AND product_id = $pr AND deleted_at IS NULL ORDER BY created_at, id FOR UPDATE` (fixed order, no deadlock);
-  2. recompute the balances inside the transaction and re-check the write: a withdrawal whose allocation exceeds a balance fails with a retryable error and rolls back, and the dispatcher retries the event (the inbox keeps it idempotent); a link, unlink or correction computes its charges (D15.3) from the recomputed values;
-  3. write.
-- Step 1 runs in the withdrawal's commit, the correction handler and the charge approval. Link and unlink already `UPDATE` the contract row (D5's CAS), which takes the same row lock, but they also run step 1 so that a client's other contracts are locked in the same order. A withdrawal or a correction doesn't bump `version`, so a contract form or a statement preview isn't made stale by them. (ADR 0037 bumps the touched contracts' `version` instead: its writes are a user's, and a contract `update` must see the new `delivered`. Here the writer is the system, and bumping would make the office's open forms fail on every withdrawal.)
-- **Tests (Postgres):** two concurrent withdrawals over a balance that covers one; an unlink and a withdrawal at once; a correction and a withdrawal at once; no deadlock with two contracts.
+- **Never stored.** `measured(c) = SUM(measured_grams)` of `c`'s links; `waived(c) = SUM(a.quantity) FROM finance.withdrawal_waiver_allocations a JOIN finance.withdrawals w ON w.id = a.withdrawal_id AND w.company_id = a.company_id WHERE a.company_id = $co AND a.service_contract_id = c AND a.ended_at IS NULL AND w.status IN ('pending', 'priced')` (rev DBA B1). Served by `withdrawal_waiver_allocations_target_idx` and the links' contract index.
+- **The use case** (`movement/apply.rs`, `exit`) reads `ServiceContractRepository::waiver_balances(company_id, partner_id, product_id, on)` (eligible contracts in FIFO order with their remaining), builds the allocations with D0's `Allocations::replace` from an empty set (positions in FIFO order), and values the charged quantity. This replaces `waiving(...)`.
+- **One lock step, first in every transaction that moves a remaining** (D0's concurrency: targets `FOR UPDATE` in `id` order; rev DBA S2):
+  1. `SELECT id FROM finance.service_contracts WHERE company_id = $co AND partner_id = $p AND product_id = $pr AND deleted_at IS NULL ORDER BY id FOR UPDATE` — the client's contracts of the product, in `id` order;
+  2. then the write's own steps: the contract's `version` CAS for a user write on the contract (link, unlink), the source rows (`withdrawals`, links, charges);
+  3. recompute inside the transaction: a withdrawal whose allocation exceeds a contract's remaining fails with a retryable error and rolls back (the inbox redelivers); a link, unlink or correction runs D15.3's leveling on the recomputed values; an approval re-reads the charge's status.
+- **Step 1 comes before the CAS `UPDATE`** (rev CR S6): link and unlink used to update their contract (B) first; a withdrawal holding A and waiting for B, and an unlink holding B and waiting for A, would deadlock. With step 1 first, every path takes the same rows in the same order. The paths: the withdrawal's creation, link, unlink, the correction handler, approve and dismiss.
+- **No `version` bump** by a withdrawal, a correction or a leveling (D0 leaves it per use), so the office's open contract forms and statement previews aren't made stale by the system.
+- **`40P01`** (a deadlock despite the order, e.g. a path missed later): a user write answers 409 `conflict`, a `System` write a retryable error (rev DBA S1, the mapping D0 should state for both uses).
+- **Tests (Postgres):** two concurrent withdrawals over a remaining that covers one; an unlink and a withdrawal at once, on two contracts, in both orders (no deadlock); a correction and a withdrawal at once; an approval and a leveling that would cancel the same charge.
 
-### D15.7 Assistant, export, audit
+### D15.7 Assistant, export, audit, purge
 
-- **Assistant.** Existing lines stay; their schemas follow `openapi.json`, so the removed fields leave the tools. D9's preview loses "Isenta até". Four new lines for D15.3. The read tools show the new fields under the same permissions as HTTP.
-- **Export.**
-  - `contratos_de_servico.csv`: `Isenta de taxa de retirada` and `Isenta até` stay in release A and are removed in release B with the columns (D15.9).
-  - `retiradas.csv`: `Isenta pelo contrato de serviço` stays; `Quantidade isenta` and `Quantidade cobrada` (grams) are appended after it.
-  - New `alocacoes_das_retiradas.csv` (every column of `withdrawal_allocations`; keyset by `id`), named like ADR 0037's sale allocations file if it adds one.
+- **Assistant.** Existing lines stay; their schemas follow `openapi.json`, so the removed fields leave the tools. D9's preview loses "Isenta até". Four new lines (D15.3).
+- **Export** (names as wfpo and D0's naming rule, rev DBA N7):
+  - `contratos_de_servico.csv`: `Isenta de taxa de retirada` and `Isenta até` stay in release A and leave in release B with the columns (D15.9).
+  - `retiradas.csv`: after `Isenta pelo contrato de serviço`, `quantidade_isenta_kg` and `quantidade_cobrada_kg` (PO's names; values in kg with 3 decimals from grams).
+  - `alocacoes_de_isencao_das_retiradas.csv`: every column of `withdrawal_waiver_allocations`.
+  - `cobrancas_de_isencao_excedida.csv`: every column of `waiver_shortfall_charges`, the status as `Pendente`, `Aprovada`, `Dispensada`, `Cancelada`.
   - `tickets_dos_contratos_de_servico.csv` gains `Peso medido` at the end.
-  - New `cobrancas_de_isencao.csv` (D15.3).
-  - `backend/crates/data_export/docs/contents-and-format.md` by the integration task.
-- **Audit.**
-  - `finance.withdrawal.register` (`withdrawal_json`): adds `waived_quantity`, `charged_quantity` and `allocations` (`[{ service_contract_id, quantity }]`) beside `waived_by_service_contract_id`. `finance.withdrawal.update` and `.cancel` carry them before and after (cancel shows the allocations ended).
-  - `finance.service_contract.*`: the snapshots lose the two waiver fields (old records keep them).
-  - `finance.service_ticket_link.register` carries each ticket's `measured_grams`; a weight correction writes `finance.service_ticket_link.measure` (the system, the link before and after, the movement id).
-  - D15.3's four actions.
+  - Each read in pages by keyset on its primary key; `backend/crates/data_export/docs/contents-and-format.md` by the integration task.
+- **Audit.** `finance.withdrawal.register` carries its allocations (contract, quantity, position), `waived_by_service_contract_id`, `waived_quantity` and `charged_quantity`; `.update` and `.cancel` before and after. `finance.service_contract.*` snapshots lose the two waiver fields (old records keep them). `finance.service_ticket_link.register` carries `measured_grams`; a correction writes `finance.service_ticket_link.measure` (the `System`, before and after, the movement id). D15.3's four actions.
+- **Purge** (D0: after whatever references the share, before the source): after `withdrawals`' references and before `withdrawals`, in this order: `waiver_shortfall_charges`, `withdrawal_waiver_allocations`, then `withdrawals`, then the six service tables as D7. (`CompanyFinanceCounts` includes both.) The PO's order (wfpo) lists them after `withdrawals`, which the composite foreign key on `withdrawal_id` refuses: **for the PO**, move both before `DELETE FROM finance.withdrawals`.
 
 ### D15.8 Tests
 
-- A statement confirm never creates a withdrawal, fee or title; a statement reversal changes no balance and creates no charge.
-- Inside the balance and the window: fee 0, value 0, `Priced`, no title, one allocation, `charged_quantity = 0`.
-- The excess pays: balance 100 sc, withdrawal 150 sc, fee R$ 2,00/sc → waived 100 sc, charged 50 sc, value R$ 100,00.
-- Spill-over: contract A (older) 40 sc left, B 100 sc left, withdrawal 120 sc → allocations A 40, B 80, `waived_by_service_contract_id` = A, charged 0; with B at 50 sc → charged 30 sc.
-- The window: `delivery_until` + 30 days waived, + 31 pays; a period until 30/11 waives on 30/12.
-- Another harvest of the same client and product is waived; another product pays; the same product beyond the balances pays.
+- A statement confirm or reversal creates no withdrawal, fee, title or charge.
+- Inside the remaining and the window: fee 0, value 0, `Priced`, no title, one allocation at position 1, `waived_quantity = quantity`, `charged_quantity = 0`.
+- The excess pays: remaining 100 sc, withdrawal 150 sc, fee R$ 2,00/sc → waived 100 sc, charged 50 sc, value R$ 100,00.
+- Spill-over: A (older) 40 sc, B 100 sc, withdrawal 70 sc → A 40 (position 1), B 30 (position 2), fee 0, `waived_by_service_contract_id` = A; withdrawal 160 sc → charged 20 sc.
+- Window: `delivery_until` + 30 days waived, + 31 pays; another harvest of the same client and product is waived; another product pays.
 - The measured weight is the final weight (34.300 kg net with 857,5 kg of discounts measures 33.442.500 g).
-- A canceled waived withdrawal ends its allocations and returns its sacks; a reversed one too.
-- Charges: unlink to −20 sc creates 20 sc pending; a further unlink to −50 sc creates 30 sc; a downward correction (revert) creates one; the repost to the same weight cancels it (`ticket_weight_corrected_up`) and creates none; a repost to a lower weight cancels it and creates one for the part still uncovered; a dismissed portion is never charged again; a relink to the same contract cancels; a relink to another contract doesn't cancel the first contract's charge; approve with the proposed fee and term creates the receivable on `due_on`; `due_on` before today is 422; dismiss without a note is 422; a second decision 422 `waiver_charge_decided`; 403 without `withdrawal:update`; 404 for another company's.
+- A canceled or reverted waived withdrawal keeps its allocations active and its sacks return to the remaining; an export still lists them.
+- The deferred trigger refuses allocations whose active sum exceeds the withdrawal's quantity (a direct insert).
+- Charges: unlink to −20 sc creates 20 sc `ticket_unlinked`; a further unlink to −50 sc creates 30 sc; a downward correction creates `ticket_corrected`; an upward correction or relink cancels per Q-W15; a dismissed charge per Q-W14; approve with and without `fee_per_sack`; `due_on` before today 422; dismiss without `reason` 422; a second decision 422 `shortfall_charge_decided`; 403 without `withdrawal:update`; 404 for another company's; no withdrawal changes.
 - The 400s for the removed fields; `remaining_quantity` negative; isolation between companies in every sum; D15.6's concurrency tests.
 
 ### D15.9 Migrations (Database Architect view)
 
-The user approved dropping `finance.service_contracts.waives_withdrawal_fee` and `waives_withdrawal_fee_until` (10:31 item 4; production that day: 1 service contract, waiver off, 0 withdrawals of its client). `production-data.md` forbids dropping in the release that stops using a column, and the previous version may still serve while `app` runs the migrations, reading both columns. So the drop is **two releases**.
+The user approved dropping `finance.service_contracts.waives_withdrawal_fee` and `waives_withdrawal_fee_until` (10:31 item 4; production that day: 1 service contract, waiver off, 0 withdrawals of its client). The previous version may still serve while `app` runs the migrations, reading both columns, so the drop is **two releases**.
 
 **Release A (expand), with the code of D15:**
 
-1. **`add_withdrawal_allocations`** (`SET LOCAL lock_timeout = '5s'`):
-   - `CREATE TABLE finance.withdrawal_allocations` and its indexes (D15.4).
-   - **Backfill** (non-production; production has no waived withdrawal): one active allocation `(gen_random_uuid(), company_id, id, waived_by_service_contract_id, quantity, created_at, NULL)` per withdrawal with `waived_by_service_contract_id IS NOT NULL` and status `pending`/`priced`, and an ended one (`withdrawal_undone`) for a canceled or reverted one (D6 waived the whole withdrawal: meaning kept). A `DO` block compares the counts and the quantity sums and raises when they differ.
-   - `ALTER TABLE finance.service_ticket_links ADD COLUMN measured_grams BIGINT, ADD COLUMN entry_movement_id UUID`, filled from `weighing.tickets` (`final_weight_grams`, and `stock_movement_id` when posted, else `measured_grams` 0) by `ticket_id`, a one-off cross-schema read; a `DO` block raises if any link stays `NULL`; `ADD CONSTRAINT service_ticket_links_measured_grams_check CHECK (measured_grams >= 0) NOT VALID`.
-   - `CREATE TABLE finance.service_waiver_charges` (D15.3): `UNIQUE (id, company_id)`; foreign keys `(service_contract_id, company_id)` → contracts, `title_id` → `finance.titles`; named `CHECK`s: `status IN ('pending', 'approved', 'dismissed', 'cancelled')`; `cause IN ('ticket_unlinked', 'ticket_weight_corrected_down')`; `quantity > 0`; `balance_after < 0`; `proposed_fee_per_sack IS NULL OR proposed_fee_per_sack >= 0`; `(status = 'pending') = (decided_at IS NULL)`; `decided_by IS NOT NULL OR status IN ('pending', 'cancelled')`; `(status = 'approved') = (fee_per_sack IS NOT NULL AND value IS NOT NULL AND due_on IS NOT NULL)`; `title_id IS NULL OR status = 'approved'`; `status <> 'dismissed' OR char_length(decision_note) BETWEEN 1 AND 500`; `(status = 'cancelled') = (cancel_reason IS NOT NULL)`, `cancel_reason IN ('ticket_relinked', 'ticket_weight_corrected_up')`; indexes `(company_id, created_at DESC, id DESC)`, `(service_contract_id, ticket_id) WHERE status = 'pending'`.
-   - `ALTER TABLE finance.settings ADD COLUMN waiver_charge_business_days INTEGER CHECK (… BETWEEN 0 AND 365)` (nullable, catalog only; D15.12).
-   - `CREATE INDEX service_contracts_client_product_idx ON finance.service_contracts (company_id, partner_id, product_id, created_at, id) WHERE deleted_at IS NULL` (tiny table).
+1. **`add_withdrawal_waiver_allocations`** (`SET LOCAL lock_timeout = '5s'`):
+   - `CREATE OR REPLACE FUNCTION finance.check_allocations_within_source()` (D0's body, identical to ADR 0037's migration; whichever runs second replaces it with the same text).
+   - `CREATE TABLE finance.withdrawal_waiver_allocations`, its indexes and trigger (D15.4).
+   - `ALTER TABLE finance.withdrawals ADD COLUMN waived_quantity BIGINT NOT NULL DEFAULT 0` (catalog only), `ADD CONSTRAINT withdrawals_waived_quantity_check … NOT VALID`.
+   - **Backfill** (non-production; production has no waived withdrawal): for each withdrawal with `waived_by_service_contract_id IS NOT NULL`, one allocation `(gen_random_uuid(), company_id, id, waived_by_service_contract_id, quantity, position 1, created_at, NULL)`, **active whatever the withdrawal's status** (D0 invariant 3; rev DBA B1), and `waived_quantity = quantity` (D6 waived the whole withdrawal: meaning kept). A `DO` block compares the counts and the quantity sums of the withdrawals, the allocations and `waived_quantity`, and raises when they differ.
+   - `ALTER TABLE finance.service_ticket_links ADD COLUMN measured_grams BIGINT, ADD COLUMN entry_movement_id UUID`; when `to_regclass('weighing.tickets') IS NOT NULL` (rev DBA N8; tests that migrate only `finance` skip it, and `weighing::migrate` runs before `finance::migrate` in `app/src/main.rs`), filled from `weighing.tickets` (`final_weight_grams`; `stock_movement_id` when posted); a `DO` block raises if a link stays `NULL` while `weighing.tickets` exists; `ADD CONSTRAINT service_ticket_links_measured_grams_check CHECK (measured_grams >= 0) NOT VALID`.
+   - `CREATE TABLE finance.waiver_shortfall_charges` (D15.3): `UNIQUE (id, company_id)`; foreign keys `(service_contract_id, company_id)` → `service_contracts`, `(title_id, company_id)` → `titles` (`titles_id_company_key`); named `CHECK`s: `status IN ('pending', 'approved', 'dismissed', 'canceled')`; `origin IN ('ticket_unlinked', 'ticket_corrected')`; `quantity > 0`; `fee_per_sack IS NULL OR fee_per_sack > 0`; `(status = 'pending') = (decided_at IS NULL)`; `status <> 'approved' OR (fee_per_sack IS NOT NULL AND due_on IS NOT NULL)`; `title_id IS NULL OR status = 'approved'`; `status NOT IN ('dismissed', 'canceled') OR char_length(reason) BETWEEN 1 AND 500`; indexes `(company_id, created_at DESC, id DESC)` and `(service_contract_id) WHERE status = 'pending'`.
+   - `CREATE INDEX service_contracts_client_product_idx ON finance.service_contracts (company_id, partner_id, product_id, id) WHERE deleted_at IS NULL` (tiny table), for D15.6's lock and the eligibility read.
    - **Old columns untouched.** Release A's code neither reads nor writes them; inserts leave their defaults (`false`, `NULL`), which every waiver `CHECK` accepts.
-   - **Down:** `LOCK … ACCESS EXCLUSIVE`; raises while any charge exists or any withdrawal has allocations other than one of its whole quantity (the old model can't hold them); drops what the up added.
-2. **`add_service_waiver_charge_title_origin`**: widens `titles_origin_check` with `'service_waiver_charge'` by content, like D10 migration 3 (accept only the current 13-value set; rename, add `NOT VALID`, drop the old one). If ADR 0037's `'sale_allocation'` lands first, the accepted set is 14 values: whichever migration runs second takes the other's value into its expected set (D15.12).
-3. **`validate_service_waiver_constraints`**: `VALIDATE` `service_ticket_links_measured_grams_check` and `titles_origin_check`; then `ALTER COLUMN measured_grams SET NOT NULL`. Down: `DROP NOT NULL`.
+   - **Down:** `LOCK … ACCESS EXCLUSIVE` on the touched tables; raises while any charge exists or any withdrawal has allocations other than one of its whole quantity at position 1 (the old model can't hold them); drops what the up added (the function only if no other table's trigger uses it).
+2. **`add_waiver_shortfall_charge_title_origin`** (rev DBA S6, rev CR S7): widens `titles_origin_check` by content, as `20261111190000`: read `pg_get_constraintdef`; accept **the current set with or without ADR 0037's `'sale_allocation'`**, raise on anything else; rename the old constraint, `ADD` the new one (the read set plus `'waiver_shortfall_charge'`) `NOT VALID`, drop the old one. The down removes only `'waiver_shortfall_charge'`, refusing while such a title exists. So the two ADRs' migrations run in either order. `commissions_origin_check` is not touched by this use.
+3. **`validate_waiver_constraints`**: `VALIDATE` `withdrawals_waived_quantity_check`, `service_ticket_links_measured_grams_check` and `titles_origin_check`; then `ALTER COLUMN measured_grams SET NOT NULL`. The `withdrawals` row-count condition of D10 migration 4 applies. Down: `DROP NOT NULL`.
 
 **Release B (contract), its own task, after release A is in production and no previous version runs:**
 
-4. **`drop_service_contract_waiver_columns`** (`SET LOCAL lock_timeout = '5s'`): `LOCK TABLE finance.service_contracts IN ACCESS EXCLUSIVE MODE`; a `DO` block that **raises when any row has `waives_withdrawal_fee` or a `waives_withdrawal_fee_until`** (then nothing changes and the user is asked); `DROP CONSTRAINT` the three waiver `CHECK`s; `DROP INDEX finance.service_contracts_waiver_idx`; `DROP COLUMN` both. The export columns go in the same release. **Down (development only):** the columns, `CHECK`s and index back, all off.
+4. **`drop_service_contract_waiver_columns`** (`SET LOCAL lock_timeout = '5s'`): `LOCK TABLE finance.service_contracts IN ACCESS EXCLUSIVE MODE`; a `DO` block that **raises when any row has `waives_withdrawal_fee` or a `waives_withdrawal_fee_until`** (then nothing changes and the user is asked); `DROP CONSTRAINT` the three waiver `CHECK`s; `DROP INDEX finance.service_contracts_waiver_idx`; `DROP COLUMN` both. The export columns leave in the same release. **Down (development only):** the columns, `CHECK`s and index back, all off.
 - Production rolls forward only. **Meaning:** no existing withdrawal's fee, value, status or waiving contract changes.
 
 ### D15.10 Slices
 
 | Slice | Owner | Files |
 |---|---|---|
-| S0-W | product-owner (wfpo) | spec #84; `finance/docs/service-contracts.md`, `stock-and-pricing.md` step 4, `titles-and-settlements.md` (new origin), `board-price-and-settings.md` (new field) |
-| UX-W | ux-ui-designer | remove "Taxa de retirada", "Mudar a isenção", "Isenta até"; the balance block; the withdrawal's waived and charged sacks and allocations; the link/unlink warning; the pending charges list, approve (fee, due date) and dismiss (reason) |
-| S3-F1 | backend-dev (`Owns: finance`) | D15.1, D15.4, D15.6 (withdrawals and allocations), migration 1 without the charges table, migration 3 |
-| S3-F2 | the same instance, after S3-F1 | D15.2 (measured, corrections), D15.3 (charges), the Settings field, migration 2 and the charges table |
-| S3-W | backend-dev (`Owns: weighing`) | `stock_movement_id` in `find_service_tickets` (additive) |
+| S0-W | product-owner (wfpo) | the module docs and spec #84, aligned with D15 (the purge order of D15.7; `canceled_shortfall_charge_ids`; Q-W15) |
+| UX-W | ux-ui-designer | remove "Taxa de retirada", "Mudar a isenção", "Isenta até"; the waiver balance; the withdrawal's waived and charged sacks and allocations; the unlink warning; the pending charges, approve and dismiss |
+| S3-F1 | backend-dev (`Owns: finance`) | D15.1, D15.4, D15.6 for withdrawals; migration 1 without the charges table; migration 3. Uses D0's `allocation.rs` and trigger function if ADR 0037's B1 is merged, else builds them as D0 says (one owner at a time: whichever is built first) |
+| S3-F2 | the same instance | D15.2, D15.3, the charges table, migration 2 |
+| S3-W | backend-dev (`Owns: weighing`) | `stock_movement_id` in `find_service_tickets` |
 | S3-A | backend-dev (Integration) | `WeighingTicketDirectory`, `openapi.json`, the fragment, `assistant-operations.txt` (four lines), `data_export/docs/contents-and-format.md` |
-| S3-FE | frontend-dev | UX-W's screens; stop sending the two fields; the Settings field |
+| S3-FE | frontend-dev | UX-W's screens; stop sending the two fields |
 | S4-F | backend-dev, release B | migration 4 and the export columns |
 
-Order: D15.12's answers → S0-W, UX-W, the DBA's re-check → S3-W and S3-F1 → S3-F2 → backend-qa + Code Review → S3-A → S3-FE → frontend-qa → QA [Security] → release A → S4-F → release B.
+Order: Q-W12..Q-W15 answered (they change only D15.3's leveling scope, the reverted-ticket case and the due date's proposal) → S0-W, UX-W, re-checks → S3-W and S3-F1 → S3-F2 → backend-qa + Code Review → S3-A → S3-FE → frontend-qa → QA [Security] → release A → S4-F → release B.
 
 ### D15.11 Risks
 
-- **Linking discipline:** the balance exists only once tickets are linked; a client whose tickets aren't linked yet pays.
-- **A correction is two events:** between the revert and the repost, a pending charge exists for a moment and is then cancelled; the audit shows both. A revert never followed by a repost leaves the charge pending, as it should.
-- **Retries under contention:** a withdrawal losing the race is retried; many exits of one client in seconds could exhaust the retries (the existing failed-event alert covers it).
-- **Charges nobody decides:** no deadline; the list and the contract banner are the only reminders.
-- **Cross-schema backfill** of the links reads `weighing.tickets` from a `finance` migration (one-off; DBA to accept, else a one-off use case).
-- **ADR 0037 is still Proposed:** if its allocation shape changes in review, D15.4 follows it (D15.12).
+- **Linking discipline:** the remaining exists only once tickets are linked; a client whose tickets aren't linked yet pays.
+- **A correction is two events** (revert, then repost): between them a pending charge may exist for a moment and is then canceled (under Q-W13's recommendation); the audit shows both.
+- **Retries under contention:** a withdrawal losing the race is retried; many exits of one client in seconds could exhaust the retries (the failed-event alert covers it).
+- **Charges nobody decides:** no deadline; the contract detail and the list are the only reminders.
+- **ADR 0037 is Proposed:** a change to D0 in its review is mirrored here (D15.12).
 - **Two releases:** the old columns live one release longer, unread.
 
-### D15.12 Still open
+### D15.12 For the other architect (alarch, ADR 0037 D0)
 
-- **The Settings default term (for the user).** Settings has no default term for a receivable: `buyer_payment_business_days` and `producer_payment_business_days` exist, but they are documented as "only for the receiving capacity's terms" (`board-price-and-settings.md`). Needed: a new field. **Recommendation:** `waiver_charge_business_days` (0..365 business days, nullable, set on the Settings screen like the other two; the due date is the approval date plus those business days, by `add_business_days`; unset proposes the approval date itself). Alternative: reuse `buyer_payment_business_days`, which changes that field's meaning beyond the receiving capacity.
-- **Alignment with ADR 0037 (for alarch and the DBA, not the user):** (1) the deferred sum trigger: kept or dropped in both; (2) the export file name pattern for allocations; (3) the order of the two `titles_origin_check` widenings (D15.9 migration 2); (4) any later change to `sale_allocations`' columns or lifecycle is mirrored here.
+1. **D0's column table, the two FK rows:** `<source>_id` and `<target>_id` are **composite with `company_id`**: `FOREIGN KEY (<source>_id, company_id) REFERENCES finance.<source>s (id, company_id)` and the same for the target, for every use (rev DBA S4, rev CR S4). With it, D15.4's "composite" stops being a difference.
+2. **D0's concurrency, the lock order:** "every path that changes a target's capacity or a source's shares takes the targets `FOR UPDATE` in `id` order **first**, before any target `version` CAS and before writing the source; ticket unlink and link (the waiver's capacity writes) run the same lock step first, instead of 'already update the target row and so wait'" (rev CR S6, rev CR S5). And: "`40P01` maps to 409 `conflict` for a user write and to a retryable error for a `System` write" (rev DBA S1).
+3. **D0's trigger function:** state `format('%I')` for `TG_ARGV`, `SET search_path = pg_catalog, finance`, not `SECURITY DEFINER`, `WHEN (NEW.ended_at IS NULL)`, `CREATE OR REPLACE` with an identical body in both uses' migrations, and that it sits only on the allocation table because every source's `quantity` is immutable (rev DBA N2, N3; rev CR nit).
+4. **D0's export rule:** replace "`financeiro/<tabela>.csv`" with "`financeiro/alocacoes_[de_<purpose>_]das_<source plural>.csv`" (`alocacoes_das_vendas.csv`, `alocacoes_de_isencao_das_retiradas.csv`) (rev DBA N7, rev CR S9).
+5. **D0 invariant 5:** stays as written (`withdrawals.waived_quantity` is now in D15.4; rev CR S9 is resolved on this side).
+6. **D0's purge sentence:** "after whatever references the share … before the source" is what D15.7 follows; nothing to change.
+7. **`titles_origin_check`:** ADR 0037's migration accepts the current set **with or without `'waiver_shortfall_charge'`** and adds only `'sale_allocation'`; its down removes only its own (rev DBA S6, rev CR S7).
+8. **The header reference** to this ADR: `wfarch` at the commit of this round, not `3354a10b` (rev CR nit).
+
+### D15.13 Questions for the user (not decided)
+
+- **Q-W12, the default term** (the PO's Q-W12): Settings has no default term for a receivable (`buyer_payment_business_days` and `producer_payment_business_days` are used only by the receiving capacity). **Recommendation** (PO and Architect): a new optional Settings field in business days, 0 to 365, unset = due on the approval date, computed with `add_business_days`. Until answered, `due_on` is proposed as the approval date and is editable.
+- **Q-W13, a linked ticket reverted or removed at the scale** (not just corrected): (a) treat it as a correction down to 0 (a `ticket_corrected` charge if the remaining goes negative; a later repost is an upward correction that cancels it), or (b) ignore it until someone unlinks the ticket. **Recommendation: (a)**: the grain is no longer in the client's balance, and (b) would leave the remaining overstated with no warning.
+- **Q-W14, a dismissed charge:** counted as handled, so a later shortfall charges only the new part and never the sacks already dismissed? **Recommendation: yes** (it is what "never double-charge" needs; otherwise every new event would re-raise the dismissed sacks).
+- **Q-W15, how far the automatic cancel reaches** (rev CR B1: the PO's leveling goes beyond the 11:43 wording): when `measured` rises, (a) cancel only the pending charges **of the same ticket** (relinked or corrected up), as the user wrote; or (b) cancel the contract's pending charges, newest first, up to the sacks covered again, **whatever ticket raised it** (the PO's leveling: linking a new ticket also clears them). **Recommendation: (b)**: the charge is about the contract's sacks, not the ticket's; under (a) a client who brings a new load of the same grain would keep a pending charge for sacks that are now measured, and finance would have to dismiss it by hand. Both run through the same function (D15.3); only its cancel scope changes.
 
 ## Consequences
 
@@ -853,7 +863,7 @@ Record: `docs/delivery/decisions.md`, 2026-12-01 10:31, 10:38 and 11:43. Folded 
 
 ## Questions for the user
 
-- **Settings default term** (D15.12): a new field `waiver_charge_business_days` (recommended) or reuse `buyer_payment_business_days`.
+Delta 11 (D15.13), each with the Architect's recommendation: **Q-W12** the default term (a new Settings field in business days); **Q-W13** a reverted ticket (as a correction to 0); **Q-W14** a dismissed charge (counted as handled); **Q-W15** the automatic cancel's reach (any rise of measured, newest first).
 
 ## Notes for the PO (not questions for the user)
 
