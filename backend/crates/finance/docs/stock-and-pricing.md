@@ -74,6 +74,7 @@ The title a purchase generates (a payable to the producer, of the purchase's net
 | A spot price or a typed price, no contract | one per purchase or sale | its date |
 | A contract `Term` (a prazo) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | the contract's `payment_due_on` when set, otherwise its date plus `payment_term_days`; never before its date |
 | A contract `OnFixation` (por fixação) | one per purchase (each one is a fixation of the purchase contract); one per fixation of a sale contract | its date plus `payment_term_days` |
+| A sale's allocation to a `Fixed` contract (#121, not built; see Allocations of a sale in `docs/purchases-sales-withdrawals.md`) | one per allocation; the unallocated remainder priced by hand, one per sale | by the allocation's contract, as the rows below; the remainder, its date |
 | A contract `OnDelivery` (sobre rodas) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | its date |
 | The lousa plus the markup, a sale to a producer | one per sale | its date |
 | A withdrawal's fee | one per withdrawal | the withdrawal's date |

@@ -113,4 +113,6 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 - Withholding competence, Q-7 (spec `withholding-competence-by-nf.md`; `docs/withholdings.md`, Resolving it): whether a document whose key is present but ignored (wrong check digit, out of range) may use its typed issue date. Built on the default until the user answers: no, only a document with no key at all uses its typed date.
 
+- Sale allocations (#121, spec `sale-allocations.md` Q-1; ADR 0037): an outbound ticket whose grain left a **producer's** balance and went to the buyer of a company sale contract (e.g., Hiperagro contract 015, Cevamix 006) is a `Withdrawal`, not a `Sale`, so it can't be allocated and the contract's `delivered` misses it. Open: the Software Architect proposes options for the user.
+
 1. Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.

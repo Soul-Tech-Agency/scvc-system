@@ -21,6 +21,8 @@
 
 > Proposed, not built: the recipient chosen among the sale contract's buyers (`recipient_partner_id`), and the `SaleInvoiceChanged` event that moves the receivable to it: `docs/adr/0012-sale-contract-several-buyers.md` (at the repository root).
 
+> Decided, not built (#121, 2026-12-01; `docs/adr/0037-sale-allocations.md` and `docs/product/features/sale-allocations.md` at the repository root): a sale split across several sale contracts still makes **one note per ticket** (revisitable after the accountant), with one item per price and the duplicatas of every receivable of the sale; the recipient must be a buyer of every contract the sale is allocated to.
+
 `IssueInvoiceUseCase` receives a `finance` sale:
 
 1. Checks: the profile is complete, with a valid certificate (`fiscal_profile_incomplete`); the sale exists and is `Priced` (`FinanceDirectory`); it has no issued note `Processing` or `Authorized` (`sale_already_invoiced`); the buyer exists and has a CPF/CNPJ, then the freight's carrier, when the partner exists, has a CPF/CNPJ (see The CPF/CNPJ guardrail below); the buyer has an address, plus a state registration if he has one (`PartnerDirectory`, `recipient_incomplete`); the product has a `ProductTax` (`product_without_ncm`); and there is a rule for it (see Choosing a note's tax rule in `docs/tax-rules.md`, `tax_rule_missing`).

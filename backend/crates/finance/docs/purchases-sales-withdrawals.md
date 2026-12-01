@@ -75,6 +75,20 @@ A producer taking his own grain out of the warehouse. He pays only the drying an
 | waived_by_service_contract_id | `Option<Uuid>` | the service contract with `waives_withdrawal_fee` that set its fee to 0 when it was created (S7, #84; see Applying a movement, step 4, in `docs/stock-and-pricing.md`); `None` otherwise, and on every withdrawal created before it existed; kept as history even if the fee is changed later |
 | status | `CommercialStatus` | `Pending` (no fee yet), `Priced`, `Canceled`, or `Reverted`; once `Priced` with a value above 0, it has a receivable from the producer (a title with this withdrawal as origin) |
 
+## Allocations of a sale
+
+**Decided by the user, 2026-12-01; not built.** Backlog #121, spec `docs/product/features/sale-allocations.md`, design `docs/adr/0037-sale-allocations.md` (both at the repository root; schema, migration, title and commission origins there). Until it is built, a sale has one `contract_id` as above.
+
+- **What:** a sale is split across 0 to 20 sale contracts, each a `SaleAllocation` (contract, quantity in grams > 0), child of the `Sale` aggregate in `finance.sale_allocations`, never deleted, only ended (`replaced` or `corrected`). One active allocation per contract. The sum never exceeds the sale's quantity (`allocation_exceeds_sale`); the rest is `unallocated_quantity`, derived.
+- **Checks per line:** today's allocation checks (`contract_mismatch`, `contract_harvest_mismatch`, `contract_closed`, the buyer by `Contract::is_buyer`). A line above the contract's remaining quantity is saved only after the user confirms a warning, and the contract shows "Acima do contrato". A sale to a producer (a `Transfer` priced at the lousa) is never allocated (`invalid`).
+- **Set as a whole:** `PUT /sales/{id}/allocations` replaces the active list atomically under the sale's `version`; owner or `sale:update`. The contract screen's "Dividir ticket" edits an existing sale's list, never creates a sale. The screens type kg, with the sacas beside.
+- **Pricing and titles:** each allocation is priced by its contract (`Fixed`: its price; `ToBeFixed`: that contract's fixations, oldest first). An allocation to a `Fixed` contract has its own receivable, due by that contract's modality (see Titles in `docs/stock-and-pricing.md`), described `Venda de {produto} em {dd/mm/aaaa} · contrato {número}`. The unallocated remainder has no receivable until allocated or priced by hand ("venda avulsa": one item and a receivable due on `sold_on`). The sale is `Priced` only when every gram has a price; until then no NF-e.
+- **Commission, barter:** one commission per allocation (see Commissions in `docs/brokerage.md`); a barter offset runs on the allocation's receivable to that contract only.
+- **Contract figures:** `delivered` and `unpriced_delivered` sum the active allocations of sales not `Canceled` (see Contract in `docs/contracts.md`).
+- **Changes:** with no settlement or offset on a receivable the sale feeds and no authorized NF-e, the list changes freely; titles and commissions are redone, audited. Otherwise the request carries a reason (`sale_allocation_locked` without it); a touched receivable with a settlement is refused (`title_has_settlements`) until the estorno; with an authorized NF-e only a change that keeps the sale's total value is accepted (`sale_invoiced_value_change`). A commission whose brokerage payable has a settlement is never moved (`title_has_settlements`).
+- **NF-e:** one note per ticket (per sale) for now, revisitable after the accountant; its recipient must be a buyer of every contract the sale is allocated to.
+- **Migration:** every sale with `contract_id` becomes one allocation of its whole quantity, no figure changing. `sales.contract_id` stays as a mirror written from the allocations, read by no rule; dropping it needs the user's explicit approval.
+
 ### Value objects
 
 - `CommercialStatus`: `Pending`, `Priced`, `Canceled`, or `Reverted`. Stored as `pending` / `priced` / `canceled` / `reverted`.
@@ -112,6 +126,9 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 | `installments_total_mismatch` | 422 | O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos). / O total das parcelas deve ser igual ao total dos itens. | purchase `register` or `update`, or input purchase `register`, whose installments don't add up (a purchase's, to its net value) |
 | `purchase_not_pending` | 422 | Esta compra já tem preço ou foi cancelada. | purchase `update` of a purchase not `Pending` |
 | `sale_not_pending` | 422 | Esta venda já tem preço ou foi cancelada. | sale `update` or `cancel` of a sale not `Pending` |
+| `allocation_exceeds_sale` | 422 | A soma das alocações passa do peso do ticket. | allocations above the sale's quantity (Allocations, not built) |
+| `sale_allocation_locked` | 422 | Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo. | changing an allocation with a settled receivable or an authorized NF-e without a reason (Allocations, not built) |
+| `sale_invoiced_value_change` | 422 | A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor. | a correction that changes the total of a sale with an authorized NF-e (Allocations, not built) |
 | `withdrawal_undone` | 422 | Esta retirada foi cancelada ou desfeita. | withdrawal `update` or `cancel` of a canceled or reverted withdrawal |
 
 ## Tables
