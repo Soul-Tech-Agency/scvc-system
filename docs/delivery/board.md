@@ -30,7 +30,7 @@ Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · impleme
 |---|---|---|---|---|---|---|---|---|---|---|
 | #85 S1-F camera screens (cam85w) | Full | permissions, stream keys | 11-30 night | done (texts approved) | 11-30 15:29→16:32 | 11-30 18:01→18:39 | 11-30 18:24→18:33 | after #84 + D17 | — | — |
 | Route-not-found code + remove FEATURE_SERVICE_CONTRACTS (bug 12-01) | Full | permission catalog | 12-01 | bug report | 12-01 → (backend-dev rnf, account 2) | — | — | — | — | — |
-| #84 waiver by measured quantity (user 12-01) | Full | money, migration (drop 2 columns, approved) | 12-01 | 12-01 10:34→ (PO wfpo acc 1, Architect wfarch acc 2) | — | — | — | — | — | — |
+| #84 waiver by measured quantity (user 12-01) | Full | money, migration (drop 2 columns, approved) | 12-01 | 12-01 →11:15 (PO wfpo b6058fc6, ADR 0034 D15 wfarch 3354a10b; Q-W5..Q-W10 to the user) | — | — | — | — | — | — |
 | Dependency advisories on main (pdfjs-dist high; fast-uri via @hookform/resolvers>ajv 2 moderate 2 low) | Fast | dependency bump | 12-01 (Security on cami) | — | — | — | — | — | — | — |
 | #85 D17 backend (permissions) | Full | authorization, company isolation | 11-30 | ADR 0033 D17 approved 15:37 | 12-01 08:00→08:52 (agent/d17 0b18c87b) | 12-01 08:55→09:27 (QA, CR, Sec APPROVED 0b18c87b) | 09:30→09:38 (QA tests 7e4a72b5, docs d475fead, CR APPROVED) | — | — | — |
 | #85 slice 2 recordings (ADR 0036) | Full | secrets, migration, international transfer | 11-30 | done 18:5x (DBA approved) | — (code slot) | — | — | — | — | — |
