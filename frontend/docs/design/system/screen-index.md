@@ -82,6 +82,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
 | Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
 | Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
+| Dividir a venda entre contratos (the split editor; and "Dividir ticket", a dialog opened from a sale contract; #121) | `/comercial/vendas/{id}/dividir` (`?contrato=&voltar=contrato` from a contract) | `screens/finance/sale-split.md` |
 | Retiradas | `/comercial/retiradas` | `screens/finance/withdrawals.md` |
 | Uma retirada (with "Definir taxa" and "Não cobrar") | `/comercial/retiradas/{id}` | `screens/finance/withdrawal.md` |
 | Contratos de sócios (a sócio's sale of his own grain; never in "Contratos"; #75) | `/comercial/contratos-de-socios` | `screens/finance/partner-contracts.md` |

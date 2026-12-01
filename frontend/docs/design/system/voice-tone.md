@@ -37,6 +37,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Chave de integração | API key, token de API | "revogar" a key |
 | Remover | excluir, deletar | partner, member, company, and the person's own account ("Remover minha conta"). "Apagar" is kept for a permanent erase (purge), which had no screen in the foundation and now has one for the company (see "Apagar a companhia" below) |
 | Saca, sc | saco | 60 kg |
+| Dividir entre contratos, "Dividir ticket", divisão; alocado, não alocado, "Totalmente alocada"; "Acima do contrato" (#121) | rateio, distribuição, split, alocação (on screen) | one ticket's sale split by quantity across sale contracts; "alocação" is the docs' and the API's word, the screen says "divisão" and "parte do contrato" |
 | Safra, lousa, ticket, baixa, estorno | | as in the modules' glossaries |
 | Vincular, vínculo, código da balança | associar, mapear, de-para, alias | linking what the scale registered (a producer, a product) to the system's registry |
 | Lançar, relançar, desfazer o lançamento | postar, reprocessar, estornar (for a ticket) | what a ticket does in the stock; "estorno" stays for the stock's own reversal movement |
