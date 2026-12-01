@@ -705,3 +705,7 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - (16) Acceptance cases: ticket 876 = 008/2026 8,640.0 kg + 009/2026 9,279.6 kg + 010/2026 35,760.4 kg = 53,680.0 kg; ticket 832 = 007/2026 19,819.8 kg + 008/2026 58,900.2 kg = 78,720.0 kg.
 - Open, options requested before implementing: outbound tickets whose grain left a PRODUCER's balance (not company stock) and was delivered to the buyer of a company sale contract (e.g. Hiperagro contract 015, Cevamix 006); today they create no sale and cannot be allocated.
 - Canonical: ADR 0037 (agent/alarch), spec docs/product/features/sale-allocations.md (agent/alpo).
+
+## 2026-12-01 12:13: numbering note
+
+- The sale allocations item is backlog #121 (not #89, already used by SEC-04), and its ADR is 0037 (0036 is the camera recordings ADR). The entry above titled "#89" refers to #121.
