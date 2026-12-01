@@ -660,3 +660,9 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - Context: backend-dev d17 report on agent/d17 30adf58d; changing (1) or (2) would change existing behaviour outside D17.
 - Rejected: deny_unknown_fields on POST (changes every client's error for unknown fields); filtering NEVER_GRANTED in the full scope (behaviour change outside the ADR).
 - Reviewers (QA Backend, Code Reviewer, QA [Security]) may reopen any of them with a real defect.
+
+## 2026-12-01 10:14: production bug "service contracts 404" (user report)
+
+- Finding (Maestro): production answers 404 not_found also for an anonymous call and for an unknown route, so /service-contracts is not mounted: FEATURE_SERVICE_CONTRACTS is off in production (default false, docs/deploy/easypanel.md: "deixe false até o usuário aprovar"), or the API service runs a build before #84. Not a handler or migration defect.
+- Fix asked of the user: set FEATURE_SERVICE_CONTRACTS=true on the API and MCP services in EasyPanel and redeploy both from build/first-round (recommended, since the user gave the GO for #84).
+- Code follow-ups (Maestro, reversible): the menu and pages of service contracts follow the permission catalog, hidden when the flag is off, owners included (added to agent/cami); an unknown route answers 404 route_not_found "Endereço não encontrado." instead of not_found (agent/rnf, Normal track). A company kind gate (farm asking a grain-merchant route) keeps not_found.
