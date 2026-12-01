@@ -678,8 +678,9 @@ CREATE TABLE finance.withdrawal_waiver_allocations (
   CONSTRAINT withdrawal_waiver_allocations_position_check CHECK (position > 0),
   CONSTRAINT withdrawal_waiver_allocations_end_reason_check CHECK (end_reason IN ('replaced', 'corrected')),
   CONSTRAINT withdrawal_waiver_allocations_end_check CHECK ((ended_at IS NULL) = (end_reason IS NULL)),
-  CONSTRAINT withdrawal_waiver_allocations_correction_check
-    CHECK ((correction_note IS NULL OR end_reason = 'corrected') AND char_length(correction_note) <= 500)
+  CONSTRAINT withdrawal_waiver_allocations_note_check CHECK (correction_note IS NULL OR end_reason = 'corrected'),
+  CONSTRAINT withdrawal_waiver_allocations_note_length_check CHECK (char_length(correction_note) <= 500),
+  CONSTRAINT withdrawal_waiver_allocations_id_withdrawal_key UNIQUE (id, withdrawal_id)
 );
 CREATE UNIQUE INDEX withdrawal_waiver_allocations_active_key
   ON finance.withdrawal_waiver_allocations (withdrawal_id, service_contract_id) WHERE ended_at IS NULL;
@@ -696,8 +697,8 @@ CREATE CONSTRAINT TRIGGER withdrawal_waiver_allocations_within_source
 ```
 
 - **Composite foreign keys with `company_id`** on both sides: `withdrawals_id_company_key` (since `20261108100000_add_partner_contracts`) and `service_contracts`' `UNIQUE (id, company_id)` already exist (rev DBA B1). D0's column table says simple `REFERENCES`; D15.12 asks it to say composite for every use (rev DBA S4, rev CR S4).
-- **Named `CHECK`s** `<table>_<rule>_check` (DBA DB-4; rev DBA N4).
-- **The trigger** (kept in both uses, the DBA's answer to the old alignment item 1; rev DBA N3): D0's shared function, created once by whichever use is built first (`CREATE OR REPLACE`, the same body in both migrations). Its body uses `format('%I')` for `TG_ARGV`, `SET search_path = pg_catalog, finance`, and is not `SECURITY DEFINER` (rev CR nit). It sits only on the allocation table because `withdrawals.quantity` is never updated (no `UPDATE` in `unit_of_work.rs` writes it); if that changes, the source needs the trigger too (rev DBA N2, rev CR nit).
+- **Named `CHECK`s and keys** exactly as D0's column table: `_quantity_check`, `_position_check`, `_end_reason_check`, `_end_check`, `_note_check`, `_note_length_check`, and D0's `UNIQUE (id, <source>_id)` (no child row references a waiver share today; it is there so the table is D0's) (DBA DB-4; rev DBA N4; ADR 0037 41ba8279).
+- **The trigger** (kept in both uses, the DBA's answer to the old alignment item 1; rev DBA N3): D0's shared function, created once by whichever use is built first (`CREATE OR REPLACE`, the same body in both migrations). Its body builds the query with `format('%I.%I', …)` from `TG_ARGV`, is declared `SET search_path = pg_catalog, finance`, and is not `SECURITY DEFINER` (rev CR nit). It sits only on the allocation table by D0 invariant 7 (`withdrawals.quantity` is immutable; if it ever becomes writable, `withdrawals` gets the trigger too) (rev DBA N2, rev CR nit).
 - **Not used by this use:** `end_reason` and `correction_note` stay `NULL` (allocations are written once, invariant 6's replace never runs), and `created_by` is `NULL` (the `System`). They exist so the table is D0's, unchanged.
 - **Mirrors on `withdrawals`** (D0 invariant 5), written only by the aggregate from the shares, never read for a rule:
   - `waived_by_service_contract_id` (exists, D10 migration 2): the contract at position 1, `NULL` without allocations;
@@ -721,13 +722,13 @@ CREATE CONSTRAINT TRIGGER withdrawal_waiver_allocations_within_source
 
 - **Never stored.** `measured(c) = SUM(measured_grams)` of `c`'s links; `waived(c) = SUM(a.quantity) FROM finance.withdrawal_waiver_allocations a JOIN finance.withdrawals w ON w.id = a.withdrawal_id AND w.company_id = a.company_id WHERE a.company_id = $co AND a.service_contract_id = c AND a.ended_at IS NULL AND w.status IN ('pending', 'priced')` (rev DBA B1). Served by `withdrawal_waiver_allocations_target_idx` and the links' contract index.
 - **The use case** (`movement/apply.rs`, `exit`) reads `ServiceContractRepository::waiver_balances(company_id, partner_id, product_id, on)` (eligible contracts in FIFO order with their remaining), builds the allocations with D0's `Allocations::replace` from an empty set (positions in FIFO order), and values the charged quantity. This replaces `waiving(...)`.
-- **One lock step, first in every transaction that moves a remaining** (D0's concurrency: targets `FOR UPDATE` in `id` order; rev DBA S2):
+- **One lock step, first in every transaction that moves a remaining** (D0's concurrency: global order targets (by `id`) → source; the waiver uses D0's form (b), `FOR UPDATE` and the check recomputed after the lock; rev DBA S2):
   1. `SELECT id FROM finance.service_contracts WHERE company_id = $co AND partner_id = $p AND product_id = $pr AND deleted_at IS NULL ORDER BY id FOR UPDATE` — the client's contracts of the product, in `id` order;
   2. then the write's own steps: the contract's `version` CAS for a user write on the contract (link, unlink), the source rows (`withdrawals`, links, charges);
   3. recompute inside the transaction: a withdrawal whose allocation exceeds a contract's remaining fails with a retryable error and rolls back (the inbox redelivers); a link, unlink or correction runs D15.3's leveling on the recomputed values; an approval re-reads the charge's status.
 - **Step 1 comes before the CAS `UPDATE`** (rev CR S6): link and unlink used to update their contract (B) first; a withdrawal holding A and waiting for B, and an unlink holding B and waiting for A, would deadlock. With step 1 first, every path takes the same rows in the same order. The paths: the withdrawal's creation, link, unlink, the correction handler, approve and dismiss.
 - **No `version` bump** by a withdrawal, a correction or a leveling (D0 leaves it per use), so the office's open contract forms and statement previews aren't made stale by the system.
-- **`40P01`** (a deadlock despite the order, e.g. a path missed later): a user write answers 409 `conflict`, a `System` write a retryable error (rev DBA S1, the mapping D0 should state for both uses).
+- **`40P01` and `40001`** from a commit that touches the waiver: a user write answers 409 `conflict`, a `System` write a retryable error, never 500 (D0's deadlock rule; rev DBA S1).
 - **Tests (Postgres):** two concurrent withdrawals over a remaining that covers one; an unlink and a withdrawal at once, on two contracts, in both orders (no deadlock); a correction and a withdrawal at once; an approval and a leveling that would cancel the same charge.
 
 ### D15.7 Assistant, export, audit, purge
@@ -806,14 +807,10 @@ Order: Q-W12..Q-W15 answered (they change only D15.3's leveling scope, the rever
 
 ### D15.12 For the other architect (alarch, ADR 0037 D0)
 
-1. **D0's column table, the two FK rows:** `<source>_id` and `<target>_id` are **composite with `company_id`**: `FOREIGN KEY (<source>_id, company_id) REFERENCES finance.<source>s (id, company_id)` and the same for the target, for every use (rev DBA S4, rev CR S4). With it, D15.4's "composite" stops being a difference.
-2. **D0's concurrency, the lock order:** "every path that changes a target's capacity or a source's shares takes the targets `FOR UPDATE` in `id` order **first**, before any target `version` CAS and before writing the source; ticket unlink and link (the waiver's capacity writes) run the same lock step first, instead of 'already update the target row and so wait'" (rev CR S6, rev CR S5). And: "`40P01` maps to 409 `conflict` for a user write and to a retryable error for a `System` write" (rev DBA S1).
-3. **D0's trigger function:** state `format('%I')` for `TG_ARGV`, `SET search_path = pg_catalog, finance`, not `SECURITY DEFINER`, `WHEN (NEW.ended_at IS NULL)`, `CREATE OR REPLACE` with an identical body in both uses' migrations, and that it sits only on the allocation table because every source's `quantity` is immutable (rev DBA N2, N3; rev CR nit).
-4. **D0's export rule:** replace "`financeiro/<tabela>.csv`" with "`financeiro/alocacoes_[de_<purpose>_]das_<source plural>.csv`" (`alocacoes_das_vendas.csv`, `alocacoes_de_isencao_das_retiradas.csv`) (rev DBA N7, rev CR S9).
-5. **D0 invariant 5:** stays as written (`withdrawals.waived_quantity` is now in D15.4; rev CR S9 is resolved on this side).
-6. **D0's purge sentence:** "after whatever references the share … before the source" is what D15.7 follows; nothing to change.
-7. **`titles_origin_check`:** ADR 0037's migration accepts the current set **with or without `'waiver_shortfall_charge'`** and adds only `'sale_allocation'`; its down removes only its own (rev DBA S6, rev CR S7).
-8. **The header reference** to this ADR: `wfarch` at the commit of this round, not `3354a10b` (rev CR nit).
+Round 1's requests were folded in ADR 0037 at 41ba8279 (composite FKs, global lock order targets → source, `40P01`/`40001`, the trigger function, the export rule, the origin widening with or without the other value, `waived_quantity` in invariant 5), and D15 follows that D0. Still asked:
+
+1. **D0's concurrency, last sentence of "How a target is locked":** "Writes that change a target's capacity (contract quantity update, ticket unlink) update the target row and so wait for that lock" doesn't hold for the waiver, whose lock covers **all** the client's contracts of the product: an unlink that updates contract B first and then needs A deadlocks with a withdrawal holding A and waiting for B (rev CR S6). Requested wording: "Writes that change a target's capacity take the use's target lock step first, in `id` order, before their own `version` CAS on the target (for the waiver: ticket link, unlink and weight correction lock every contract of the client and product, D15.6)."
+2. **The header reference** to this ADR: `wfarch` at this round's commit.
 
 ### D15.13 Questions for the user (not decided)
 
