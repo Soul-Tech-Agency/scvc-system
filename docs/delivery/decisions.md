@@ -709,3 +709,7 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 ## 2026-12-01 12:13: numbering note
 
 - The sale allocations item is backlog #121 (not #89, already used by SEC-04), and its ADR is 0037 (0036 is the camera recordings ADR). The entry above titled "#89" refers to #121.
+
+## 2026-12-01 16:55: ADR reviews of 0037 and 0034 D15 (Maestro, reversible)
+- The unique keys `(id, company_id)` on `sales` and `contracts` (for composite FKs) are added without asking the user: they include the primary key, so no row can be refused (precedent migration 20261110140000). Code Reviewer asked for approval; the Database Architect said none is needed; the Maestro followed the DBA. Canonical: ADR 0037.
+- On conflicting recommendations for Q-W12, the business-days version (Architect) is the one presented to the user.
