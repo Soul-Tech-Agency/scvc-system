@@ -87,4 +87,17 @@ describe("next.config guard for NEXT_PUBLIC_API_URL", () => {
       }),
     ).resolves.toBeDefined();
   });
+
+  it.each(["https://*.exemplo.com.br", "https://*", "http://media.exemplo.com.br"])(
+    "refuses a production build with the video server address %s",
+    async (url) => {
+      await expect(
+        loadConfigDuring("build", {
+          NODE_ENV: "production",
+          NEXT_PUBLIC_API_URL: "https://api.exemplo.com.br",
+          NEXT_PUBLIC_MEDIA_URL: url,
+        }),
+      ).rejects.toThrow(/NEXT_PUBLIC_MEDIA_URL/);
+    },
+  );
 });

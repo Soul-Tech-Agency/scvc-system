@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { EMPLOYEE_ONLY, NAV_ITEMS, type NavItem } from "@/lib/navigation";
 import { aCompany } from "@/test/factories";
-import { API_URL } from "@/test/msw/http";
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderWithProviders } from "@/test/render";
 
@@ -134,5 +134,34 @@ describe("ActiveCompanyHome", () => {
     renderWithProviders(<ActiveCompanyHome />);
 
     expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("HomeRedirect and the cameras", () => {
+  it("waits for the catalog before sending a cameras-only member to /cameras", async () => {
+    replace.mockClear();
+    serveOwnEmployee(404);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/permissions", async ({ response }) => {
+        await gate;
+        return response(200).json({ data: ["camera:read", "camera:watch"], implied: {}, not_configured: [] });
+      }),
+    );
+    renderWithProviders(
+      <HomeRedirect
+        kind="farm"
+        membership={{ role: "restricted", permissions: ["camera:watch"], effective_permissions: ["camera:read", "camera:watch"] }}
+      />,
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(replace).not.toHaveBeenCalled();
+    release();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/cameras"));
+    expect(replace).toHaveBeenCalledTimes(1);
   });
 });

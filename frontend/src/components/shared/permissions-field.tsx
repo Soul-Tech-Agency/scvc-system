@@ -99,7 +99,7 @@ export function PermissionsField({
   value,
   onChange,
   grantable = "all",
-  implied = {},
+  implied: impliedMap = {},
   notConfigured = [],
   excludeResources = [],
   disabled = false,
@@ -131,7 +131,7 @@ export function PermissionsField({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const rows = permissionRows(catalog, excludeResources);
   const selected = new Set(value);
-  const locks = lockedCodes(implied, value);
+  const locks = lockedCodes(impliedMap, value);
   const shown = (code: string) => selected.has(code) || locks.has(code);
   const extras = catalog
     .map(extraPermission)
@@ -175,12 +175,17 @@ export function PermissionsField({
       if (checked) next.add(code);
       else next.delete(code);
     }
+    if (checked) {
+      const included = lockedCodes(impliedMap, [...next]);
+      for (const code of codes) {
+        if (included.has(code) && !selected.has(code)) next.delete(code);
+      }
+    }
     commit(next);
   };
 
   const toggleGroup = (codes: readonly string[]) => {
-    const allChecked = codes.every((code) => selected.has(code));
-    setCodes(codes, !allChecked);
+    setCodes(codes, !codes.every(shown));
   };
 
   const groupState = (codes: readonly string[]): boolean | "indeterminate" => {

@@ -152,4 +152,12 @@ describe("security headers in next.config", () => {
     expect(without.get("connect-src")).toEqual(["'self'", "https://api.exemplo.com.br"]);
     expect(without.get("media-src")).toEqual(["'self'", "blob:"]);
   });
+
+  it("leaves a wildcard or plain-http video server out of the policy outside development", async () => {
+    for (const url of ["https://*.exemplo.com.br", "http://media.exemplo.com.br"]) {
+      const csp = await policyFor({ NODE_ENV: "production", NEXT_PUBLIC_API_URL: "https://api.exemplo.com.br", NEXT_PUBLIC_MEDIA_URL: url });
+      expect(csp.get("connect-src")).toEqual(["'self'", "https://api.exemplo.com.br"]);
+      expect(csp.get("media-src")).toEqual(["'self'", "blob:"]);
+    }
+  });
 });

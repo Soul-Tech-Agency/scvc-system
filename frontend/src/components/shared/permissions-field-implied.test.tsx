@@ -94,9 +94,38 @@ describe("PermissionsField with implied permissions", () => {
     renderWithProviders(<Harness onChange={onChange} />);
 
     await user.click(screen.getByRole("checkbox", { name: "Marcar linha Câmeras" }));
-    expect(onChange).toHaveBeenLastCalledWith(CAMERA_CODES);
+    expect(onChange).toHaveBeenLastCalledWith(CAMERA_CODES.filter((code) => code !== "camera:read"));
+    expect(viewCameras()).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Limpar" }));
     expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it("clears a row shown fully checked through the lock, without adding the implied code", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderWithProviders(
+      <Harness initial={["camera:create", "camera:update", "camera:delete", "camera:watch"]} onChange={onChange} />,
+    );
+
+    const row = screen.getByRole("checkbox", { name: "Marcar linha Câmeras" });
+    expect(row).toBeChecked();
+    await user.click(row);
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(viewCameras()).not.toBeChecked();
+  });
+
+  it("decides the column Ver with the locked cell and never adds the implied code", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { unmount } = renderWithProviders(<Harness initial={["partner:read", "camera:watch"]} onChange={onChange} />);
+
+    await user.click(screen.getByRole("button", { name: "Marcar coluna Ver" }));
+    expect(onChange).toHaveBeenLastCalledWith(["camera:watch"]);
+    unmount();
+
+    renderWithProviders(<Harness initial={["camera:watch"]} onChange={onChange} />);
+    await user.click(screen.getByRole("button", { name: "Marcar coluna Ver" }));
+    expect(onChange).toHaveBeenLastCalledWith(["partner:read", "camera:watch"]);
   });
 
   it("shows the badge only for the codes in not_configured", () => {
