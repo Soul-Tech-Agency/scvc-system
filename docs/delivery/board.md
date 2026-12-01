@@ -29,7 +29,7 @@ Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · impleme
 | Item | Track | Why | Request | Spec | Impl | Review | Fixes | Integration | Suite | GO |
 |---|---|---|---|---|---|---|---|---|---|---|
 | #85 S1-F camera screens (cam85w) | Full | permissions, stream keys | 11-30 night | done (texts approved) | 11-30 15:29→16:32 | 11-30 18:01→18:39 | 11-30 18:24→18:33 | after #84 + D17 | — | — |
-| #85 D17 backend (permissions) | Full | authorization, company isolation | 11-30 | ADR 0033 D17 approved 15:37 | 12-01 08:00→ (backend-dev d17, account 1) | — | — | — | — | — |
+| #85 D17 backend (permissions) | Full | authorization, company isolation | 11-30 | ADR 0033 D17 approved 15:37 | 12-01 08:00→09:00 (agent/d17 0b18c87b) | 12-01 09:05→ (QA d17qa acc 2, CR acc 3, Sec acc 2) | — | — | — | — | — |
 | #85 slice 2 recordings (ADR 0036) | Full | secrets, migration, international transfer | 11-30 | done 18:5x (DBA approved) | — (code slot) | — | — | — | — | — |
 | #84 S1-C receiving capacity | Full | likely migration (in doubt: Full) | — | ADR 0034 D14 | — | — | — | — | — | — |
 | Chunked upload (0029), custom dashboard (0030) | Full | migrations, external input | — | ADRs approved, texts pending | — | — | — | — | — | — |
