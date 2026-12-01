@@ -11,7 +11,7 @@ What the company sets once and the finance module uses everywhere:
 - **Taxa de secagem e limpeza:** what a producer pays per saca when he takes his own grain out. While it is not set, retiradas wait without a fee.
 - **Acréscimo na compra para retirada:** what a producer pays over the lousa, per saca, for the grain he buys from the company when he wants to withdraw more than he has. It starts at R$ 10,00.
 - **Sócios:** the partners whose grain is the house's, like the company's own. Their grain never counts as third parties' in the receiving capacity (`receiving-capacity.md`) or in the harvest position (`harvest-position.md`). Empty for every company until the owner fills it.
-- **Prazos de pagamento (cerealista):** the business days the buyer takes to pay the company and the company takes to pay the producer. They only feed the "folga" of the receiving capacity.
+- **Prazos de pagamento (cerealista):** the business days the buyer takes to pay the company and the company takes to pay the producer. The first two only feed the "folga" of the receiving capacity; the third, "Prazo da cobrança de isenção" (#84), proposes the due date of a taxa de retirada a cobrar when finance approves it.
 
 The page says what each setting does and what saving it will cause, because setting the fee turns every retirada that was waiting into a conta a receber, and changing the sócios changes what the company owes producers on the panel.
 
@@ -59,6 +59,9 @@ The page says what each setting does and what saving it will cause, because sett
 | Prazo do produtor                                                |
 | [ 3 ] dias úteis                                                 |
 | Quantos dias úteis a companhia leva para pagar o produtor.       |
+| Prazo da cobrança de isenção                                     |
+| [ 5 ] dias úteis                                                 |
+| Vencimento proposto ao aprovar uma taxa de retirada a cobrar.    |
 |                                                                  |
 | O painel só calcula a folga quando os dois prazos estão          |
 | informados. Os prazos não mudam o vencimento das contas.         |
@@ -74,7 +77,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 
 ## Components
 
-`PageHeader`, `FieldGroup`, `Field`, `MoneyInput`, `PartnerCombobox` (6.12, to add a sócio), `Input` (the two terms), `InputGroup` (the suffix "dias úteis"), `LabeledValue`, `Alert`, `ConfirmDialog` (`simple`), `Button`, `Separator`, `Skeleton`, `Spinner`, `RequirePermission` (owner).
+`PageHeader`, `FieldGroup`, `Field`, `MoneyInput`, `PartnerCombobox` (6.12, to add a sócio), `Input` (the three terms), `InputGroup` (the suffix "dias úteis"), `LabeledValue`, `Alert`, `ConfirmDialog` (`simple`), `Button`, `Separator`, `Skeleton`, `Spinner`, `RequirePermission` (owner).
 
 ## Fields
 
@@ -107,9 +110,9 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 |---|---|---|---|---|---|
 | Prazo do comprador | `Input` with `inputMode="numeric"`, digits only, up to 3, inside an `InputGroup` with the suffix "dias úteis"; placeholder "Não informado" | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `buyer_payment_business_days` (integer 0 to 365; `null` clears it) |
 | Prazo do produtor | the same | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `producer_payment_business_days` (the same) |
-| Prazo da cobrança por isenção excedida (**provisional, #84 Q-W12**: built only if the user accepts it) | the same; helper "Proposto como vencimento quando o financeiro aprova uma cobrança por isenção excedida. Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `withdrawal_fee_term_business_days` (`service-contract-waiver.md`, section 5) |
+| Prazo da cobrança de isenção (#84 Q-W12, decided 2026-12-01 17:40) | the same; helper "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | the backend's name, proposed `withdrawal_fee_term_business_days` (`service-contract-waiver.md`, section 5) |
 
-- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel.
+- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel and the proposed due date of a waiver charge; nothing existing changes.
 - **Both are needed for the folga:** while either is empty the panel says "Informe os prazos de pagamento nas configurações do financeiro." (`receiving-capacity.md`), and the section says so: "O painel só calcula a folga quando os dois prazos estão informados."
 - **Business days skip the national holidays:** the section says "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)." under its title, in `text-muted-foreground` (the layout's short line is its first half; the helper may wrap).
 - **They change nothing else:** "Os prazos não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
@@ -121,7 +124,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 |---|---|---|
 | Salvar (retirada) | sends only the fields that changed; toast "Alterações salvas."; the page shows the new values (the answer is the settings as stored). When the fee goes from "Não definida" to a value and retiradas are waiting, the confirmation below comes first | `PATCH /finance/settings` with `drying_cleaning_fee_per_sack` and/or `withdrawal_markup_per_sack` (cents); owner only (`finance_settings_update`) |
 | Salvar (sócios) | the confirmation above, then sends the whole list | `PATCH /finance/settings` with `shareholder_ids`; the audit record keeps the sócios before and after |
-| Salvar (prazos) | sends only the terms that changed, `null` for a cleared one; toast "Alterações salvas." | `PATCH /finance/settings` with `buyer_payment_business_days` and/or `producer_payment_business_days` |
+| Salvar (prazos) | sends only the terms that changed, `null` for a cleared one; toast "Alterações salvas." | `PATCH /finance/settings` with `buyer_payment_business_days`, `producer_payment_business_days` and/or the term of the waiver charge |
 | Open the page | loads the settings (the defaults while nothing was saved: a markup of R$ 10,00, no fee, no sócios, no terms) | `GET /finance/settings` (`finance_settings_get`; any member) |
 
 Any field outside this list is a 400 `bad_request`; an unknown partner id is a 404 `not_found`.
@@ -158,7 +161,7 @@ Any field outside this list is a 400 `bad_request`; an unknown partner id is a 4
 - `h1` "Configurações do financeiro"; each setting of the first section is an `h2` with its sentence tied to the field by `aria-describedby`; "Sócios" and "Prazos de pagamento" are `h2` too; the addon "por saca" is in the field's accessible name: the labels are hidden (the `h2` is the visible one) and read "Taxa de secagem e limpeza por saca" and "Acréscimo na compra para retirada por saca".
 - The three "Salvar" buttons keep the visible word and add hidden words for the name: "Salvar retirada", "Salvar sócios", "Salvar prazos".
 - The sócios are a real `ul`; the remove buttons are named "Remover o sócio {nome}"; after a removal, focus goes to the next row's button or, for the last one, to the combobox; a polite status says "{nome} saiu da lista. Falta salvar." and "{nome} entrou na lista. Falta salvar."
-- The two term fields have visible labels ("Prazo do comprador", "Prazo do produtor") and the suffix "dias úteis" in the accessible name ("Prazo do comprador em dias úteis"); their helpers are tied with `aria-describedby`.
+- The three term fields have visible labels ("Prazo do comprador", "Prazo do produtor", "Prazo da cobrança de isenção") and the suffix "dias úteis" in the accessible name ("Prazo do comprador em dias úteis"); their helpers are tied with `aria-describedby`.
 - The waiting count and the not-set alert are plain text; the alert is `role="status"`. The "Mudanças ainda não salvas." line is `role="status"` and polite.
 
 ## Acceptance criteria covered

@@ -68,7 +68,7 @@ A baixa of kind `offset` (barter) carries **Compensado na troca** (`secondary`, 
 | `canceled` | Cancelada | Cancelada | Não cobrada | `outline` neutral | `Ban` |
 | `reverted` | Desfeita | Desfeita | Desfeita | `secondary` | `Undo2` |
 
-*A sale split between contracts* (#121, `screens/finance/sale-split.md`): **Acima do contrato** (`warning`, `TriangleAlert`) on an allocation, a delivery row, and a sale contract's header when an allocation was confirmed above the contract's quantity; **Parcial** (`warning`, `TriangleAlert`) in the sales list's "Contrato" column when part of the ticket is in no contract. A locked allocation is a `Lock` icon with hidden text, not a badge.
+*A sale split between contracts* (#121, `screens/finance/sale-split.md`; texts approved 2026-12-01 17:40). The sale's allocation status: **Alocada** (`success`, `CheckCircle2`), **Parcialmente alocada** (`warning`, `TriangleAlert`), **Não alocada** (`outline` neutral, `CircleDashed`); and **Acima do contrato** (`warning`, `TriangleAlert`) on an allocation, a delivery row, a sale, and a sale contract's header when an allocation was confirmed above the contract's quantity. A locked allocation is a `Lock` icon with hidden text, not a badge.
 
 **Desfeita** means the stock undid the movement but the conta already had a baixa, so finance kept both for a person to settle by hand (`docs/stock-and-pricing.md`, step 5). A purchase of supplies (`InputPurchaseStatus`) is Registrada (`success`, `CheckCircle2`), Cancelada, or Desfeita, with the same variants.
 

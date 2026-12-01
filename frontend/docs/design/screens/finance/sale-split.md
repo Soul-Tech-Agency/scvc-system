@@ -44,7 +44,7 @@ Desktop, ticket 832 (78.720,0 kg, 1.312,00 sc), both lines typed (case 832-a):
 | [ + Adicionar contrato ]                                                             |
 |                                                                                      |
 | +----------------------------------------------------------------------------------+ |
-| | Alocado 78.720,0 kg (1.312,00 sc) de 78.720,0 kg · Totalmente alocada             | |
+| | Alocado 78.720,0 kg (1.312,00 sc) de 78.720,0 kg · Alocada                        | |
 | +----------------------------------------------------------------------------------+ |
 |                                                                                      |
 | O que muda ao salvar                                                                 |
@@ -90,7 +90,7 @@ Ticket 876 (53.680,0 kg, 894,67 sc), three lines, 008/2026 already at its quanti
 | | 2  [Contrato de venda 009/2026 · …  v]  [  9.279,6 kg ]   …                       |
 | | 3  [Contrato de venda 010/2026 · …  v]  [ 35.760,4 kg ]   A fixar   300,00 sc pela fixação |
 | |                                                                   296,01 sc sem preço |
-| Alocado 53.680,0 kg (894,67 sc) de 53.680,0 kg · Totalmente alocada                  |
+| Alocado 53.680,0 kg (894,67 sc) de 53.680,0 kg · Alocada                             |
 ```
 
 `max-w-4xl` (the table needs the width). Prices and values of the wireframes are the illustrative ones of the feature spec; the screen shows the contract's own.
@@ -117,8 +117,8 @@ Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with 
 | The sale has no buyer | `warning` | "Defina o comprador antes de dividir: só entram contratos do comprador da venda." | "Definir comprador e preço" (the dialog of `sale.md`); the table is disabled |
 | The sale is to a producer (`movement_kind` `transfer`) | `info` | "Venda para produtor pela lousa não vai para contrato." | "Voltar para a venda"; nothing else is shown (the menu never offers it; this covers an old link) |
 | The sale is Cancelada or Desfeita | `info` | "Esta venda foi {cancelada\|desfeita}: a divisão não muda mais." | "Voltar para a venda" |
-| The sale has a note Processando or Autorizada (D7.f, D11) | `warning` | "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota." (the clause "nem as parcelas" is **provisional, Q-10**) | none; the reason field shows (below) |
-| A line is locked by a payment (below) | `info` | "As linhas com cadeado já têm recebimento ou compensação na troca. Para mudá-las, estorne as baixas da conta antes." | "Ver a conta" per locked line, in the line |
+| The sale has a note Processando or Autorizada (D7.f, D11) | `warning` | "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota." (Q-10 (a), decided) | none; the reason field shows (below) |
+| A line is locked by a payment (below) | `info` | "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." (approved text) | "Ver a conta" per locked line, in the line |
 
 ## The lines
 
@@ -135,7 +135,8 @@ A `useFieldArray`, opened with the sale's active `allocations[]` in `position` o
 
 - **Adicionar contrato** (`outline`, `Plus`): adds an empty line and focuses its picker. Disabled at 20 lines with the helper "A venda aceita no máximo 20 contratos." (AC-4).
 - **Removing a line** is immediate (no confirmation: nothing is saved until **Salvar divisão**); a hidden polite status says "Linha {n} removida." and focus goes to the next line's picker, or to "Adicionar contrato".
-- **A locked line** (its receivable, or for `ToBeFixed` a fixation receivable its items feed, has a baixa or an offset: `allocations[i].title_has_settlements`, or an item's `fixation_receivable_status` partial or settled; for `ToBeFixed` this is the strict reading of **Q-9, provisional**): the picker and the quantity are read-only, a `Lock` icon with the hidden text "Linha travada" sits before the number, the remove button is absent, and the line's second row says "Tem recebimento: estorne as baixas para mudar." with the link "Ver a conta" (`title:read`). The page never sends a change to it; if the API still answers `title_has_settlements`, see Errors.
+- **A locked line** (its own receivable has a baixa or an offset: `allocations[i].title_has_settlements`, or the requested `allocations[i].locked`): the picker and the quantity are read-only, a `Lock` icon with the hidden text "Linha travada" sits before the number, the remove button is absent, and the line's second row says "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." with the link "Ver a conta" (`title:read`). The page never sends a change to it; if the API still answers `title_has_settlements`, see Errors.
+- **A line of a contract a fixar whose fixation receivable has a baixa (Q-9 (b), decided)** is **not** locked: it may change while that fixation receivable stays at or above what was already settled on it. The page can't know the result, so it lets the clerk edit; when the change would take the receivable below the settled amount, the API refuses with `title_has_settlements` and the error shows under that line (Errors). The line's second row says, as a hint, "A conta da fixação já tem baixa: a parte paga não pode sair deste contrato."
 
 ### Over the contract (AC-11, decision 4)
 
@@ -160,8 +161,8 @@ An `Alert` under the table, `role="status"` `aria-live="polite"` (announced at m
 
 | Sum of lines (A) vs ticket (Q) | Variant | Text | Salvar divisão |
 |---|---|---|---|
-| A = Q | `success` (`CheckCircle2`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Totalmente alocada" | enabled |
-| A < Q | `warning` (`TriangleAlert`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" | enabled (a remainder is allowed, AC-6) |
+| A = Q | `success` (`CheckCircle2`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Alocada" | enabled |
+| A < Q | `warning` (`TriangleAlert`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Parcialmente alocada · Não alocado {kg} kg ({sc} sc)" ("Não alocada" when A = 0) | enabled (a remainder is allowed, AC-6) |
 | A > Q | `destructive` (`XCircle`) | "A soma passa do peso do ticket em {kg} kg." then "Alocado {kg} kg ({sc} sc) de {kg} kg" (AC-27, case 832-b, 876-c) | **disabled**, with `aria-describedby` on the summary |
 
 The comparison is on integer grams; the sacas are display only. 876-c: 35.760,5 kg on line 3 makes "A soma passa do peso do ticket em 0,1 kg."
@@ -220,9 +221,9 @@ A sale with a payment but **no** note needs no reason: its locked lines simply c
 | 404 `not_found` (a contract removed) | the API's message | under that line, when `field` names it; otherwise `Alert` |
 | 422 `allocation_over_contract` | "Esta alocação passa a quantidade do contrato {número} em {kg} kg ({sacas} sc). Confirme para lançar assim." | opens "Lançar acima do contrato?" with the API's sentences (another sale took the contract's balance meanwhile) |
 | 422 `sale_allocation_locked` | "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo." | `Alert` destructive at the top; the reason field appears (the note was authorized meanwhile) and gets focus |
-| 422 `title_has_settlements` | "A conta já tem baixas. Estorne as baixas antes." | `Alert` destructive with the link "Ver a conta" when the API names it; case 832-d |
+| 422 `title_has_settlements` | "A conta já tem baixas. Estorne as baixas antes." | under the line when `field` names it (a fixation line, Q-9 (b)), otherwise `Alert` destructive with the link "Ver a conta" when the API names it; case 832-d |
 | 422 `sale_invoiced_value_change` | "A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor." | `Alert` destructive above the footer |
-| 422 `sale_invoiced_terms_change` (**provisional, Q-10**) | "A nota desta venda já foi autorizada: as parcelas não podem mudar. Cancele a nota ou faça a correção fiscal antes." | `Alert` destructive above the footer |
+| 422 `sale_invoiced_terms_change` (Q-10 (a), decided) | "A nota desta venda já foi autorizada: as parcelas não podem mudar. Cancele a nota ou faça a correção fiscal antes." | `Alert` destructive above the footer |
 | 409 `conflict` | "Esta venda mudou desde que a página abriu." | `Alert` with "Atualizar" (reloads the sale and the contracts, keeps nothing typed: the answer of the reload is the new start) |
 
 A line's error comes by the error's `field` (`allocations[{i}].contract_id`, `allocations[{i}].quantity`); a `field` the page can't place goes to the top `Alert`.
@@ -269,7 +270,7 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 |---|---|---|---|---|
 | Comprador | `Select` of the contract's `buyers` (principal first, "(principal)" after it); hidden when the contract has one buyer | yes | the principal | `buyer_id` |
 | Só vendas com peso não alocado | `Checkbox` | — | on | `unallocated=true` |
-| The sale | `RadioGroup`, one option per sale: "Ticket {código} · {data} · {kg} kg" ("Saída manual · …" without a ticket) and, under it, "Não alocado {kg} kg ({sc} sc)" or "Totalmente alocada", plus " · em {números}" for the contracts it already has | yes | none | `GET /sales?buyer_id=&product_id=&harvest_id=&status=&unallocated=&per_page=20` with the contract's product and harvest, newest first, excluding Cancelada and Desfeita and sales to producers (`movement_kind` `transfer`) |
+| The sale | `RadioGroup`, one option per sale: "Ticket {código} · {data} · {kg} kg" ("Saída manual · …" without a ticket) and, under it, "Não alocado {kg} kg ({sc} sc)" or "Alocada", plus " · em {números}" for the contracts it already has | yes | none | `GET /sales?buyer_id=&product_id=&harvest_id=&status=&unallocated=&per_page=20` with the contract's product and harvest, newest first, excluding Cancelada and Desfeita and sales to producers (`movement_kind` `transfer`) |
 
 - The list shows the 20 newest; under it "Mostrando as 20 vendas mais recentes. Para uma mais antiga, abra a venda pela lista de vendas." (the sales list has no search).
 - Empty: "Nenhuma venda de {comprador} com peso não alocado nesta safra." (or "Nenhuma venda de {comprador} nesta safra.") and, with the box on, the button "Mostrar todas".
@@ -284,7 +285,7 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 
 - `h1` "Dividir a venda entre contratos"; "A parte sem contrato", "O que muda ao salvar", "Motivo da correção" are `h2`.
 - The table is a real `table` with the hidden caption "Contratos desta venda"; each input is labelled "Contrato da linha {n}" and "Quantidade da linha {n}, em kg"; the sacas under the quantity are tied by `aria-describedby`.
-- The summary is `role="status"`; its state is in words (Totalmente alocada / Não alocado / A soma passa), never color alone; the disabled **Salvar divisão** keeps focusable via `aria-disabled` and its description points to the summary.
+- The summary is `role="status"`; its state is in words (Alocada / Parcialmente alocada / Não alocada / A soma passa), never color alone; the disabled **Salvar divisão** keeps focusable via `aria-disabled` and its description points to the summary.
 - The lock of a locked line is an icon with hidden text plus the sentence in the line.
 - The over-contract warning is text with an icon in the line and is repeated in the confirmation.
 
@@ -305,6 +306,7 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 
 ## Open points
 
-- **Q-9 (provisional, strict):** a `ToBeFixed` line is locked while any fixation receivable its items feed has a baixa.
-- **Q-10 (provisional, strict):** after an authorized note the parcelas may not change, `sale_invoiced_terms_change`; the notice says so.
+- **Q-9, decided (b)** (2026-12-01 17:40): a line a fixar changes while the fixation receivable stays at or above what was settled; refused otherwise (`title_has_settlements`).
+- **Q-10, decided (a)**: after an authorized note the parcelas may not change either, `sale_invoiced_terms_change`.
+- **Texts approved** (2026-12-01 17:40, part D) with the changes written here: "Alocada", "Parcialmente alocada", "Não alocada", "Acima do contrato", and the locked line's sentence.
 - **API needs (for B4/B5):** (1) `allocations[i].title_has_settlements` and the line's lock as one field `allocations[i].locked` (recommended, so the screen doesn't rebuild D7.f), and the sale's `invoice_locked` (`processing` or `authorized`), so a member without `invoice:read` also sees the notice; (2) the contract's `delivered` already includes this sale's part: the page adds it back from `allocations[]`; (3) `GET /sales` takes `buyer_id` with `unallocated=true` together.

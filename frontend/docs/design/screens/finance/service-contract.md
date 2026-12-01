@@ -59,11 +59,11 @@ Desktop, open, with two statements:
 |                                                                              |
 | Isenção da taxa de retirada  (service-contract-waiver.md, section 1)         |
 |   Sacas medidas                  1.500,00 sc  (90.000 kg)                    |
-|   Sacas retiradas com isenção    1.280,00 sc  (76.800 kg)                    |
+|   Sacas retiradas isentas    1.280,00 sc  (76.800 kg)                    |
 |   Saldo de isenção                 220,00 sc  (13.200 kg)                    |
 |   Isenção vale até               30/12/2026                                  |
 |                                                                              |
-| Cobranças por isenção excedida  (section 2; only when there is one)          |
+| Taxas de retirada a cobrar  (section 2; only when there is one)          |
 |                                                                              |
 | Tickets vinculados (48)                          [ Sugerir tickets ]         |
 | Cobrar não muda o ticket, o estoque nem o saldo do cliente.                  |
@@ -89,7 +89,7 @@ Desktop, open, with two statements:
 
 `max-w-3xl` for the blocks; the two tables may use the full width (`max-w-6xl`). The prices and the amounts in the wireframe are examples: they are what the user typed, never defaults.
 
-**Order of the sections** follows the work: notices, "O contrato", "Andamento", "Isenção da taxa de retirada", "Cobranças por isenção excedida", "Tickets vinculados", "Medições", "Vias assinadas".
+**Order of the sections** follows the work: notices, "O contrato", "Andamento", "Isenção da taxa de retirada", "Taxas de retirada a cobrar", "Tickets vinculados", "Medições", "Vias assinadas".
 
 Phone (360 px): the pairs stack; the title area takes two lines (the name, then the badges); the primary button goes under it at full width, with "Editar" and the menu side by side below it; each table becomes blocks, one per row.
 
@@ -157,7 +157,7 @@ All of it comes from the API, computed and never stored.
 | Recebido | `Money`: what was settled on their contas | `figures.received` |
 | A receber | `Money` | `figures.open` |
 
-## Isenção da taxa de retirada and Cobranças por isenção excedida (AC-20g to AC-20l)
+## Isenção da taxa de retirada and Taxas de retirada a cobrar (AC-20g to AC-20l)
 
 The two sections of `service-contract-waiver.md` (sections 1 and 2): the waiver balance (sacas medidas, retiradas com isenção, saldo, até quando), always shown, open or closed; and the shortfall charges with "Aprovar" and "Dispensar" (owner or `withdrawal:update`; list with `withdrawal:read`). There is no "Taxa de retirada" row, no "Mudar a isenção", and no "Isenta até" badge (W1).
 

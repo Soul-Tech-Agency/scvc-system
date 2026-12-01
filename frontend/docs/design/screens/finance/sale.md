@@ -129,7 +129,7 @@ Contratos                                              [ Dividir entre contratos
 | 007/2026 · Agro Comercial       19.819,8 kg (330,33 sc) R$ 120,00/sc  R$ 39.639,60   Vence 05/03/2026 [Em aberto]   |
 | 008/2026 · Agro Comercial       58.900,2 kg (981,67 sc) R$ 122,00/sc  R$ 119.763,74  Vence 04/04/2026 [Em aberto]   |
 |   Comissão do corretor R$ 98,17 · Ganha                                                                           |
-| Não alocado                     0,0 kg (0,00 sc)        Totalmente alocada                                         |
+| Não alocado                     0,0 kg (0,00 sc)        [Alocada]                                                  |
 +-------------------------------------------------------------------------------+
 ```
 
@@ -142,7 +142,7 @@ Contratos                                              [ Dividir entre contratos
 | Conta a receber | "Vence {data}" with the situation badge, as a link to the conta (`title:read`); for a contract a fixar "Nas contas das fixações" (the fixation lines of "No financeiro"); "—" while the sale has no buyer | `allocations[].title_*` |
 | (under the row) | "Comissão do corretor {valor} · {situação}" only when `allocations[].commission` is present (the API sends it only with `commission:read`, as Q121) | `allocations[].commission` |
 
-The last row, "Não alocado", is the `tfoot`: "{kg} kg ({sc} sc)" and, in the price cell, "Totalmente alocada" at 0, "Preço digitado: R$ {x} / sc" for a typed remainder price (venda avulsa), or "Sem contrato e sem preço" (`text-warning`). The button **Dividir entre contratos** (`outline`, owner or `sale:update`, Pendente or Precificada) sits in the section header; the empty state is "Esta venda ainda não está em nenhum contrato." with the same button. Phone: one block per contract (name and badge; quantity; price and value; the conta), then the "Não alocado" block.
+The last row, "Não alocado", is the `tfoot`: "{kg} kg ({sc} sc)" and, in the price cell, the badge **Alocada** at 0 (the sale's allocation status, below), "Preço digitado: R$ {x} / sc" for a typed remainder price (venda avulsa), or "Sem contrato e sem preço" (`text-warning`). The section header carries the sale's **allocation status** badge (approved 2026-12-01 17:40): **Alocada** (`success`, `CheckCircle2`; `unallocated_quantity` 0 and at least one allocation), **Parcialmente alocada** (`warning`, `TriangleAlert`; some allocated, some not), **Não alocada** (`outline` neutral, `CircleDashed`; no allocation), and, beside any of them, **Acima do contrato** (`warning`, `TriangleAlert`) when an allocation has `over_contract`. The button **Dividir entre contratos** (`outline`, owner or `sale:update`, Pendente or Precificada) sits in the section header; the empty state is "Esta venda ainda não está em nenhum contrato." with the same button. Phone: one block per contract (name and badge; quantity; price and value; the conta), then the "Não alocado" block.
 
 ### Valores
 
@@ -174,8 +174,9 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | The sale | Text | Action |
 |---|---|---|
 | Pendente | "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda." | "Definir comprador e preço", "Cancelar venda" |
+| Precificada, an allocation's conta has a baixa (#121 AC-31) | first line: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." | the link "Ver a conta a receber" |
 | Precificada, with or without allocations, no note and no baixa (#121 AC-29) | first line: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas." | "Dividir entre contratos" |
-| Precificada, with a note Processando or Autorizada (#121 AC-30 to AC-32) | first line: "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas." (the parcelas clause is provisional, Q-10) | "Dividir entre contratos" |
+| Precificada, with a note Processando or Autorizada (#121 AC-30 to AC-32) | first line: "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas." (Q-10 (a), decided) | "Dividir entre contratos" |
 | Precificada, from a ticket | "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
 | Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a receber é removida." | "Estornar venda" |
 | Precificada, from a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
