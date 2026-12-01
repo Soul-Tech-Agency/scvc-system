@@ -154,4 +154,28 @@ mod tests {
         assert!(ensure_can_grant(&owner, shared.iter()).is_ok());
         assert!(ensure_can_grant(&holder, std::iter::empty()).is_ok());
     }
+
+    #[test]
+    fn a_permission_held_through_an_implication_counts_as_held_one_way() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["camera:read", "camera:watch", "member:update"];
+        let read = BTreeSet::from([Permission::new("camera:read", &catalog).unwrap()]);
+        let watch = BTreeSet::from([Permission::new("camera:watch", &catalog).unwrap()]);
+        let watcher = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["camera:watch", "member:update"],
+        );
+        let reader = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["camera:read", "member:update"],
+        );
+
+        assert!(ensure_can_grant(&watcher, read.iter()).is_ok());
+        assert!(matches!(
+            ensure_can_grant(&reader, watch.iter()),
+            Err(UseCaseError::Forbidden("permission"))
+        ));
+    }
 }

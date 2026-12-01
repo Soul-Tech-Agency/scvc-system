@@ -2640,6 +2640,18 @@ mod tests {
     }
 
     #[test]
+    fn every_code_of_the_implied_permissions_is_in_the_full_catalog() {
+        let catalog = served_permission_catalog(true, true);
+
+        for (implier, implied) in shared_kernel::value_objects::IMPLIED_PERMISSIONS {
+            assert!(catalog.contains(implier), "{implier}");
+            for code in *implied {
+                assert!(catalog.contains(code), "{code}");
+            }
+        }
+    }
+
+    #[test]
     fn an_implication_whose_codes_are_not_all_served_is_left_out() {
         let body = serde_json::to_value(permissions_body(&["camera:watch"], false)).unwrap();
 
