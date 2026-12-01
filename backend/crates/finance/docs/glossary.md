@@ -32,7 +32,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Ticket vinculado ao contrato de serviço | `ServiceTicketLink` |
 | Medição (fechamento de serviço) / estorno da medição | `ServiceStatement` / `reverse` |
 | Base de cobrança: peso líquido / peso final | `BillingBasis::NetBeforeDiscounts` / `FinalAfterDiscounts` |
-| Isenta taxa de retirada / Isenta até | `ServiceContract.waives_withdrawal_fee` / `waives_withdrawal_fee_until` |
+| Isenção da taxa de retirada (saldo: medido, retirado com isenção, restante) | Withdrawal fee waiver in `docs/service-contracts.md`; `Withdrawal.waived_by_service_contract_id` (W1, 2026-12-01; the old "Isenta taxa de retirada" / "Isenta até" fields were dropped) |
 | Reabrir contrato (de serviço) | `ReopenServiceContractUseCase` |
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |

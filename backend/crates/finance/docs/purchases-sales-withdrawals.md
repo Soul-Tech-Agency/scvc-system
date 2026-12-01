@@ -72,7 +72,7 @@ A producer taking his own grain out of the warehouse. He pays only the drying an
 | withdrawn_on | `NaiveDate` | the date of the movement's `occurred_at` |
 | harvest_id | `Option<Uuid>` | the `inventory` harvest of the grain, from the movement; `None` = sem safra |
 | charge | `Option<WithdrawalCharge>` | the fee, once there is one: `fee_per_sack` (cents; starts as `drying_cleaning_fee_per_sack` from Settings, and can be changed while the receivable has no settlement, e.g., to leave out the grain he bought to withdraw) and `value` (the value of `quantity` at that fee) |
-| waived_by_service_contract_id | `Option<Uuid>` | the service contract with `waives_withdrawal_fee` that set its fee to 0 when it was created (S7, #84; see Applying a movement, step 4, in `docs/stock-and-pricing.md`); `None` otherwise, and on every withdrawal created before it existed; kept as history even if the fee is changed later |
+| waived_by_service_contract_id | `Option<Uuid>` | the service contract whose measured quantity waived its fee when it was created (W1, #84, 2026-12-01; see Withdrawal fee waiver in `docs/service-contracts.md` and Applying a movement, step 4, in `docs/stock-and-pricing.md`); with a quantity above the contract's remaining, the excess pays the fee (Pending Q-W2: split into two withdrawals, or one withdrawal with a waived quantity); `None` otherwise, and on every withdrawal created before it existed; kept as history even if the fee is changed later |
 | status | `CommercialStatus` | `Pending` (no fee yet), `Priced`, `Canceled`, or `Reverted`; once `Priced` with a value above 0, it has a receivable from the producer (a title with this withdrawal as origin) |
 
 ### Value objects
