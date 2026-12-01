@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::{MatchedPath, Request, State};
@@ -5,7 +6,7 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use shared_kernel::http::{ActorUse, CompanyRejection, error_response};
-use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::value_objects::{CompanyKind, IMPLIED_PERMISSIONS, effective_codes};
 use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -395,26 +396,22 @@ impl Assistant {
             return Ok(Err(Lost::Enablement));
         }
         let follows_the_member = scope.follows_the_member();
-        let permissions = if follows_the_member {
-            membership.permissions
-        } else if membership.owner {
-            company.permissions.clone()
-        } else {
-            membership
-                .permissions
-                .intersection(&company.permissions)
-                .cloned()
-                .collect()
-        };
+        let permissions = assistant_permissions(
+            &membership.permissions,
+            membership.owner,
+            follows_the_member,
+            &company.permissions,
+            IMPLIED_PERMISSIONS,
+        );
         Ok(Ok((
-            Actor::user(
+            Actor::assistant(
                 self.request_id,
                 self.user_id,
                 company.company_id,
                 follows_the_member && membership.owner,
                 permissions,
-            )
-            .with_assistant_connection(self.connection_id),
+                self.connection_id,
+            ),
             membership.company_kind,
         )))
     }
@@ -441,6 +438,25 @@ impl Assistant {
             ) => CompanyRefusal::Outside.into_response(),
             Err(error) => error.into_response(),
         }
+    }
+}
+
+fn assistant_permissions(
+    granted: &BTreeSet<String>,
+    owner: bool,
+    follows_the_member: bool,
+    scope_permissions: &BTreeSet<String>,
+    implications: &[(&str, &[&str])],
+) -> BTreeSet<String> {
+    if !follows_the_member && owner {
+        return scope_permissions.clone();
+    }
+    let granted: Vec<&String> = granted.iter().collect();
+    let effective = effective_codes(&granted, implications);
+    if follows_the_member {
+        effective
+    } else {
+        effective.intersection(scope_permissions).cloned().collect()
     }
 }
 
@@ -527,6 +543,65 @@ mod tests {
             headers.insert(COMPANY_HEADER, HeaderValue::from_str(value).unwrap());
         }
         headers
+    }
+
+    fn codes(values: &[&str]) -> BTreeSet<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn read_scope() -> BTreeSet<String> {
+        auth::assistant_scope_permissions()
+            .into_iter()
+            .find(|(scope, _)| *scope == "read")
+            .map(|(_, permissions)| codes(permissions))
+            .unwrap()
+    }
+
+    fn assistant_actor(permissions: BTreeSet<String>) -> Actor {
+        Actor::assistant(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            false,
+            permissions,
+            Uuid::now_v7(),
+        )
+    }
+
+    #[test]
+    fn a_read_connection_of_a_member_who_watches_cameras_reads_them_but_does_not_watch() {
+        let actor = assistant_actor(assistant_permissions(
+            &codes(&["camera:watch"]),
+            false,
+            false,
+            &read_scope(),
+            IMPLIED_PERMISSIONS,
+        ));
+
+        assert!(actor.has("camera:read"));
+        assert!(!actor.has("camera:watch"));
+    }
+
+    #[test]
+    fn an_implication_never_brings_back_a_code_the_assistant_is_never_granted() {
+        let never_granted = auth::ASSISTANT_NEVER_GRANTED
+            .iter()
+            .map(|prefix| format!("{prefix}read"))
+            .find(|code| code == "member:read")
+            .unwrap();
+        let implications: &[(&str, &[&str])] = &[("camera:watch", &["member:read"])];
+
+        let permissions = assistant_permissions(
+            &codes(&["camera:watch"]),
+            false,
+            false,
+            &read_scope(),
+            implications,
+        );
+        let actor = assistant_actor(permissions.clone());
+
+        assert!(!permissions.contains(&never_granted));
+        assert!(!actor.has(&never_granted));
     }
 
     #[test]

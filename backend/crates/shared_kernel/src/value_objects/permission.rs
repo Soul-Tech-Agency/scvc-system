@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::error::DomainError;
 
 const ACTIONS: [&str; 6] = ["create", "read", "update", "delete", "use", "watch"];
@@ -9,6 +11,8 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &["shared_account:use"];
 /// Permission prefixes an integration key never holds (ADR 0033 D8.1, B11): cameras and their
 /// recordings are reached only by members.
 pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[&str] = &["camera:", "camera_recording:"];
+
+pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[("camera:watch", &["camera:read"])];
 
 pub const PAYROLL_READ: &str = "payroll:read";
 pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";
@@ -32,6 +36,32 @@ impl Permission {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+pub fn effective_permissions(granted: &[Permission]) -> Vec<Permission> {
+    let codes: Vec<&str> = granted.iter().map(Permission::as_str).collect();
+    effective_codes(&codes, IMPLIED_PERMISSIONS)
+        .into_iter()
+        .map(Permission)
+        .collect()
+}
+
+pub fn effective_codes<S: AsRef<str>>(
+    granted: &[S],
+    implications: &[(&str, &[&str])],
+) -> BTreeSet<String> {
+    let mut effective: BTreeSet<String> = granted
+        .iter()
+        .map(|code| code.as_ref().to_string())
+        .collect();
+    for code in granted {
+        for (implier, implied) in implications {
+            if *implier == code.as_ref() {
+                effective.extend(implied.iter().map(|value| value.to_string()));
+            }
+        }
+    }
+    effective
 }
 
 fn invalid(message: &str) -> DomainError {
@@ -221,6 +251,85 @@ mod tests {
         for prefix in KEY_FORBIDDEN_PERMISSION_PREFIXES {
             let permission = format!("{prefix}read");
             assert!(Permission::new(&permission, &[permission.as_str()]).is_ok());
+        }
+    }
+
+    fn granted(values: &[&str]) -> Vec<Permission> {
+        values
+            .iter()
+            .map(|value| Permission::new(value, values).unwrap())
+            .collect()
+    }
+
+    fn codes(permissions: &[Permission]) -> Vec<&str> {
+        permissions.iter().map(Permission::as_str).collect()
+    }
+
+    #[test]
+    fn watching_cameras_implies_reading_them() {
+        assert_eq!(
+            codes(&effective_permissions(&granted(&["camera:watch"]))),
+            ["camera:read", "camera:watch"]
+        );
+    }
+
+    #[test]
+    fn an_implied_permission_also_granted_is_not_duplicated() {
+        assert_eq!(
+            codes(&effective_permissions(&granted(&[
+                "camera:watch",
+                "camera:read"
+            ]))),
+            ["camera:read", "camera:watch"]
+        );
+    }
+
+    #[test]
+    fn no_permission_granted_derives_none() {
+        assert!(effective_permissions(&[]).is_empty());
+    }
+
+    #[test]
+    fn permissions_without_implication_pass_through_sorted() {
+        assert_eq!(
+            codes(&effective_permissions(&granted(&[
+                "partner:read",
+                "camera:read",
+                "partner:create"
+            ]))),
+            ["camera:read", "partner:create", "partner:read"]
+        );
+    }
+
+    #[test]
+    fn every_implied_permission_has_the_catalog_format() {
+        for (implier, implied) in IMPLIED_PERMISSIONS {
+            assert!(Permission::new(implier, &[implier]).is_ok(), "{implier}");
+            for code in *implied {
+                assert!(Permission::new(code, &[code]).is_ok(), "{code}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_implication_never_reaches_what_its_implier_is_refused() {
+        let owner_granted = |code: &str| OWNER_GRANTED_PERMISSIONS.contains(&code);
+        let key_forbidden = |code: &str| {
+            KEY_FORBIDDEN_PERMISSION_PREFIXES
+                .iter()
+                .any(|prefix| code.starts_with(prefix))
+        };
+        for (implier, implied) in IMPLIED_PERMISSIONS {
+            for code in *implied {
+                assert!(
+                    !owner_granted(code) || owner_granted(implier),
+                    "{implier} -> {code}"
+                );
+                assert!(
+                    !key_forbidden(code) || key_forbidden(implier),
+                    "{implier} -> {code}"
+                );
+            }
         }
     }
 
