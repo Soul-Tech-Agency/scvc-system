@@ -720,3 +720,20 @@ Context: design of #121 (agent/des121 8d9dfd5d) and #84 W1 (d59166d2). Additive 
 - The sale response returns `allocations[].locked` and `invoice_locked`, computed by the backend (the frontend never re-derives D7.f).
 - A `sale_allocation` commission carries the allocation's quantity.
 - The shortfall charges list returns `created_by_name`, `decided_by_name`, `ticket_scale_code`; the service contract get returns the count of pending charges.
+
+## 2026-12-01 17:40: answers to the 12 open questions and the screen texts (user)
+Context: ADR 0037 section 6 (QP-1..QP-6), ADR 0034 D15 (Q-W12..Q-W15), ADR 0037 Q-9/Q-10, design agent/des121.
+
+**A. Producer-balance loads delivered to the buyer of a company contract.** Neither case is option (a):
+- Hiperagro, contract 015: the producer's own sale. Marco (partner) sold directly to Hiperagro; the grain was stored at the cerealista; as a partner, no fees were charged (storage, cleaning, drying, withdrawal). The company did not buy or sell it. Keep the tickets as Marco's withdrawals, do not convert. Contract 015 must not stay a company sale contract (it inflates the company's contract totals and harvest position).
+- Cevamix, contract 006: the sale was in Marco Filho's name (contract and invoice), but it was the cerealista's money (the company's name could not be used). Keep the tickets as Marco Filho's withdrawals, not converted. The economic settlement between Marco Filho and the cerealista must be recordable separately and traceably (e.g. a receivable/title between them, linked to these withdrawals, note "venda Cevamix CTR2610"); the exact form waits for the accountant: design for it, lock no final rule.
+- Propose before implementing: how to retire 015 and 006 as company sale contracts without losing history; how to keep a traceable link between the producer's withdrawals and the buyer (a "producer's own sale" record, partner contract, or other); confirm partner withdrawals are fee-exempt under the current rules.
+- Option (a) stays for future cases where the company really buys from the producer and sells to the buyer. QP-2, QP-3, QP-5, QP-6 apply only to (a) cases, recommendations kept; QP-3 addition: on conversion, drying/cleaning fees already charged at receipt are neither refunded nor charged again. QP-4 ok: the company issues the NF-e in (a) cases; direct sale vs venda à ordem goes to the accountant.
+
+**B. Waiver (#84).** Q-W12: new Settings field "Prazo da cobrança de isenção", business days 0..365, due = approval date + term, editable at approval. Q-W13: a reversed or deleted linked ticket = weight corrected to zero. Q-W14: dismissed sacks are never charged again. Q-W15: when the uncovered quantity drops, cancel pending charges newest-first whatever the cause; if the drop is smaller than the newest pending charge, reduce that charge instead of cancelling it whole, recording the reduction and its cause.
+
+**C. Sale allocations (#121).** Q-9 (b): a correction is allowed while the fixation receivable stays at or above what was already settled; refused otherwise. Q-10 (a): after an authorized NF-e the installments (due date, amount) must not change either; refusal message as proposed (`sale_invoiced_terms_change`).
+
+**D. Screen texts approved with changes:** sale status "Alocada", "Parcialmente alocada", "Não alocada", "Acima do contrato"; "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."; "Sacas retiradas isentas"; "Taxas de retirada a cobrar". Everything else as designed (agent/des121 8d9dfd5d, d59166d2).
+
+**Accountant list:** (1) NF-e per split ticket; (2) direct sale vs venda à ordem in (a) cases; (3) how to formalize the Cevamix / Marco Filho settlement with the cerealista.
