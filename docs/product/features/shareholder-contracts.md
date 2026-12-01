@@ -16,7 +16,7 @@ A sócio of the company sells **his own grain**, kept in the company's warehouse
 |---|---|---|
 | variant a (2026-11-06) | The sócio, not the company, is the seller side of a sale contract for his own grain | A new contract whose seller is a sócio |
 | 5a | The sócio issues the sale invoice **outside the system**, and it is stored on the contract | No NF-e by the system in his name; the file is attached to the contract (AC-14 to AC-17) |
-| 6a | The drying and cleaning fee is charged on the loads, as today | Each load is a `Withdrawal` with its fee receivable from the sócio (AC-8) |
+| 6a | The drying and cleaning fee is charged on the loads, as today | Each load is a `Withdrawal` with its fee receivable from the sócio (AC-8). **To be replaced** by the policy decided 2026-12-01 18:20 (sócio withdrawals fee-free, backlog #123, its own spec, not built) |
 | 7a | The buyer pays the sócio directly; nothing enters company finance | No receivable, payable, commission or cash for the sale (AC-9) |
 | 8a | A separate "Contratos de sócios" list in the harvest position, not added to company sales | AC-26 to AC-29 |
 | 9a | Sale contracts only | Purchase in a sócio's name is out (AC-34) |

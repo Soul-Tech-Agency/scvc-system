@@ -33,6 +33,7 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 | shareholder_ids | `Vec<Uuid>` | the sócios: partners of the company (`PartnerDirectory.exists`) whose grain is the house's, like the company's own: it never counts as third parties' (see `docs/receiving-capacity.md` and `docs/harvest-position.md`); a repeated id is kept once; at most 50 (more answers 422 `invalid` on `shareholder_ids`, "Informe no máximo 50 sócios."); default empty |
 | buyer_payment_business_days | `Option<i32>` | the business days buyers take to pay the company; 0 to 365; default unset; only for the receiving capacity's terms |
 | producer_payment_business_days | `Option<i32>` | the business days the company takes to pay producers; the same rules |
+| withdrawal_fee_term_business_days | `Option<i32>` | "Prazo da cobrança de isenção" (#84 Q-W12, decided 2026-12-01 17:40): the business days after a waiver shortfall charge's approval for its proposed due date (see WaiverShortfallCharge in `docs/service-contracts.md`); 0 to 365; default unset (due on the approval date); editable at each approval |
 
 ## Usecases
 
@@ -45,11 +46,11 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 | board price update | — | not exposed: a new price is a new entry |
 | board price remove | owner or `board_price:delete` | only an entry no purchase or sale used (`board_price_in_use`); a hard delete |
 | settings get | any member of the company | |
-| settings update | owner only | writes only the fields the request changes, so two updates of different fields at the same time both land; setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals; `shareholder_ids` is sent whole (`[]` empties it), and a partner that doesn't exist in the company answers 404 `not_found` (the new ids are checked with one `PartnerDirectory.names` call); `null` clears a payment term; answers the settings as stored after the change |
+| settings update | owner only | writes only the fields the request changes, so two updates of different fields at the same time both land; setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals; `shareholder_ids` is sent whole (`[]` empties it), and a partner that doesn't exist in the company answers 404 `not_found` (the new ids are checked with one `PartnerDirectory.names` call); `null` clears a payment term or `withdrawal_fee_term_business_days`; answers the settings as stored after the change |
 
 ### Routes
 
-- `GET` and `PATCH /finance/settings` answer `withdrawal_markup_per_sack`, `drying_cleaning_fee_per_sack`, `shareholders` (each `partner_id` and `partner_name`, from `PartnerDirectory.names`, `null` when `party` no longer finds him; ordered by name), `buyer_payment_business_days`, and `producer_payment_business_days`. `PATCH` takes the sócios as `shareholder_ids`.
+- `GET` and `PATCH /finance/settings` answer `withdrawal_markup_per_sack`, `drying_cleaning_fee_per_sack`, `shareholders` (each `partner_id` and `partner_name`, from `PartnerDirectory.names`, `null` when `party` no longer finds him; ordered by name), `buyer_payment_business_days`, `producer_payment_business_days`, and `withdrawal_fee_term_business_days`. `PATCH` takes the sócios as `shareholder_ids`.
 - **Who sees the sócios' names** (decided by the user, 2026-10-26, security L-2): `partner_name` is filled only for an owner and for a caller (member or integration key) with `partner:read` or `receiving_capacity:read`. Any other caller gets each sócio with `partner_name: null` and only the `partner_id`, ordered by id; `PartnerDirectory.names` isn't called for them. This holds for `GET` and for the answer of `PATCH` (which only an owner sends).
 - The sócios start empty for every company, and so do the terms: the owner registers the sócios before giving anyone `receiving_capacity:read` (see `docs/receiving-capacity.md`).
 
@@ -67,5 +68,5 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 | Table | Description |
 |---|---|
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
-| `finance.settings` | one row per company; `buyer_payment_business_days` and `producer_payment_business_days` nullable |
+| `finance.settings` | one row per company; `buyer_payment_business_days`, `producer_payment_business_days`, and `withdrawal_fee_term_business_days` nullable (a new nullable column, no backfill) |
 | `finance.settings_shareholders` | the sócios; primary key `(company_id, partner_id)` |
