@@ -36,7 +36,7 @@ Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · impleme
 | #84 S1-C receiving capacity | Full | likely migration (in doubt: Full) | — | ADR 0034 D14 | — | — | — | — | — | — |
 | Chunked upload (0029), custom dashboard (0030) | Full | migrations, external input | — | ADRs approved, texts pending | — | — | — | — | — | — |
 | #87 printable forms | Full | migration (DBA slice 1) | — | spec v5, ADR 0035 | — | — | — | — | — | — |
-| 1.F-13 e2e races | Fast | tests only | 11-30 | — | 12-02 09:45 → | — | — | — | — | — |
+| 1.F-13 e2e races | Fast | tests only | 11-30 | — | 12-02 09:45 → d2028a4e (agent/e2e13); product defect found: mobile quality-items sheet steals focus after "Adicionar N itens" (finance, not fixed); `heavy` not installed | review 12-02 (frontend-qa) | — | — | — | — | — |
 | #89 SEC-04 (parked) | Full | authentication | — | — | done | QA verified | — | — | — | — |
 | Module rules (PO, waiting answers) | Fast | docs only | 11-27 | — | — | — | — | — | — | — |
 
