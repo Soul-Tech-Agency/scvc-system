@@ -118,7 +118,7 @@ describe("party companies api", () => {
             id: "m1",
             user_id: "u1",
             role: "restricted",
-            permissions: [],
+            permissions: [], effective_permissions: [],
             created_at: "2026-10-10T11:00:00Z",
             deleted_at: "2026-10-15T11:00:00Z",
           },

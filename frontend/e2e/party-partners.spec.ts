@@ -29,7 +29,7 @@ const alfa = aPartner({
 const reader = aCompany({
   id: "c5",
   name: "Cerealista Leitura",
-  membership: { member_id: "m5", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m5", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 function partnersApi(companies = [owner]) {

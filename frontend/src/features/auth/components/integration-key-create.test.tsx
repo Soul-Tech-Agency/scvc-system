@@ -19,7 +19,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 const scale = anIntegrationKey({ permissions: ["ticket:create"] });
 
 function serveCatalog() {
-  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })));
+  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })));
 }
 
 type ErrorStatus = 403 | 409 | 422 | 500;
@@ -52,7 +52,7 @@ function serveCompany(permissions: readonly string[]) {
           membership: {
             member_id: "01960000-0000-7000-8000-0000000000a2",
             role: "restricted",
-            permissions: [...permissions],
+            permissions: [...permissions], effective_permissions: [...permissions],
           },
         }),
       });
@@ -320,7 +320,7 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
         reads += 1;
         return reads === 1
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: KEY_CATALOG });
+          : response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] });
       }),
     );
     renderInCompany(<IntegrationKeyCreatePage />);

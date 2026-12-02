@@ -22,7 +22,7 @@ function restricted(id: string, kind: "farm" | "grain_merchant", permissions: st
     name: kind === "farm" ? "Fazenda Restrita" : "Cerealista Restrita",
     kind,
     document: kind === "farm" ? "52998224725" : "11222333000181",
-    membership: { member_id: `m-${id}`, role: "restricted", permissions },
+    membership: { member_id: `m-${id}`, role: "restricted", permissions, effective_permissions: permissions },
   });
 }
 

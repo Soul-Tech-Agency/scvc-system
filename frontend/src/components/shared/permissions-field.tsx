@@ -3,18 +3,26 @@
 import { useId, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
+import { ExtraPermissionField, NotConfiguredBadge } from "@/components/shared/extra-permission-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Separator } from "@/components/ui/separator";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
+  NOT_CONFIGURED_HELP,
   PERMISSION_ACTIONS,
   RESOURCE_LABELS,
   actionLabel,
+  extraPermission,
+  impliedLockText,
+  lockedCodes,
   parsePermission,
   permissionCode,
   resourceHint,
   resourceLabel,
+  type ExtraPermission,
+  type ImpliedPermissions,
   type PermissionAction,
 } from "@/lib/permissions";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -72,6 +80,8 @@ export type PermissionsFieldProps = {
   value: readonly string[];
   onChange: (value: string[]) => void;
   grantable?: readonly string[] | "all";
+  implied?: ImpliedPermissions;
+  notConfigured?: readonly string[];
   excludeResources?: readonly string[];
   disabled?: boolean;
   error?: string;
@@ -90,7 +100,9 @@ export function PermissionsField({
   value,
   onChange,
   grantable = "all",
-  excludeResources,
+  implied: impliedMap = {},
+  notConfigured = [],
+  excludeResources = [],
   disabled = false,
   error,
   legend = PERMISSIONS_LEGEND,
@@ -120,6 +132,11 @@ export function PermissionsField({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const rows = permissionRows(catalog, excludeResources);
   const selected = new Set(value);
+  const locks = lockedCodes(impliedMap, value);
+  const shown = (code: string) => selected.has(code) || locks.has(code);
+  const extras = catalog
+    .map(extraPermission)
+    .filter((extra): extra is ExtraPermission => extra !== null && !excludeResources.includes(extra.resource));
 
   const canGrant = (code: string) =>
     !disabled && (grantable === "all" || grantable.includes(code));
@@ -129,11 +146,22 @@ export function PermissionsField({
       [...row.actions].some((action) => !grantable.includes(permissionCode(row.resource, action))),
     );
 
+  const extraCodes = (resource?: string) =>
+    extras
+      .filter((extra) => resource === undefined || extra.resource === resource)
+      .map((extra) => extra.code)
+      .filter(canGrant);
+
   const enabledCodes = (filter: (row: ResourceRow, action: PermissionAction) => boolean) =>
     rows.flatMap((row) =>
       PERMISSION_ACTIONS.filter((action) => row.actions.has(action) && filter(row, action))
         .map((action) => permissionCode(row.resource, action))
         .filter(canGrant),
+    );
+
+  const rowNotConfigured = (row: ResourceRow) =>
+    PERMISSION_ACTIONS.some(
+      (action) => row.actions.has(action) && notConfigured.includes(permissionCode(row.resource, action)),
     );
 
   const commit = (next: Set<string>) => {
@@ -148,33 +176,70 @@ export function PermissionsField({
       if (checked) next.add(code);
       else next.delete(code);
     }
+    if (checked) {
+      const included = lockedCodes(impliedMap, [...next]);
+      for (const code of codes) {
+        if (included.has(code) && !selected.has(code)) next.delete(code);
+      }
+    }
     commit(next);
   };
 
   const toggleGroup = (codes: readonly string[]) => {
-    const allChecked = codes.every((code) => selected.has(code));
-    setCodes(codes, !allChecked);
+    setCodes(codes, !codes.every(shown));
   };
 
   const groupState = (codes: readonly string[]): boolean | "indeterminate" => {
-    const checked = codes.filter((code) => selected.has(code)).length;
+    const checked = codes.filter(shown).length;
     if (checked === 0) return false;
     return checked === codes.length ? true : "indeterminate";
   };
 
-  const hintId = (row: ResourceRow) => (row.hint ? `${id}-${row.resource}-hint` : undefined);
+  const hintId = (row: ResourceRow) =>
+    row.hint || rowNotConfigured(row) ? `${id}-${row.resource}-hint` : undefined;
 
   const hintLine = (row: ResourceRow) =>
-    row.hint ? (
+    row.hint || rowNotConfigured(row) ? (
       <FieldDescription id={hintId(row)} className="text-sm font-normal text-muted-foreground">
         {row.hint}
+        {rowNotConfigured(row) ? (
+          <span className={cn(row.hint && "mt-1 block")}>{NOT_CONFIGURED_HELP}</span>
+        ) : null}
       </FieldDescription>
     ) : null;
+
+  const rowLabel = (row: ResourceRow) =>
+    rowNotConfigured(row) ? (
+      <span className="flex flex-wrap items-center gap-2">
+        {row.label}
+        <NotConfiguredBadge />
+      </span>
+    ) : (
+      row.label
+    );
 
   const cell = (row: ResourceRow, action: PermissionAction): ReactNode => {
     const code = permissionCode(row.resource, action);
     const name = `${actionLabel(row.resource, action)} ${row.label}`;
     const enabled = canGrant(code);
+    const lockedBy = locks.get(code);
+    if (lockedBy !== undefined) {
+      return (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Checkbox
+              aria-label={name}
+              aria-describedby={isDesktop ? hintId(row) : undefined}
+              aria-disabled="true"
+              checked
+              className="opacity-50"
+              onCheckedChange={() => undefined}
+            />
+          </TooltipTrigger>
+          <TooltipContent>{impliedLockText(lockedBy)}</TooltipContent>
+        </Tooltip>
+      );
+    }
     const checkbox = (
       <Checkbox
         aria-label={name}
@@ -221,7 +286,7 @@ export function PermissionsField({
               variant="ghost"
               size="sm"
               className="max-md:h-11"
-              onClick={() => setCodes(enabledCodes(() => true), true)}
+              onClick={() => setCodes([...enabledCodes(() => true), ...extraCodes()], true)}
             >
               {MARK_ALL_LABEL}
             </Button>
@@ -230,7 +295,7 @@ export function PermissionsField({
               variant="ghost"
               size="sm"
               className="max-md:h-11"
-              onClick={() => setCodes(enabledCodes(() => true), false)}
+              onClick={() => setCodes([...enabledCodes(() => true), ...extraCodes()], false)}
             >
               {CLEAR_ALL_LABEL}
             </Button>
@@ -259,7 +324,10 @@ export function PermissionsField({
           </thead>
           <tbody>
             {rows.map((row) => {
-              const rowCodes = enabledCodes((each) => each.resource === row.resource);
+              const rowCodes = [
+                ...enabledCodes((each) => each.resource === row.resource),
+                ...extraCodes(row.resource),
+              ];
               return (
                 <tr key={row.resource} className="border-b last:border-0">
                   <th scope="row" className="py-2 pr-3 text-left font-normal">
@@ -271,9 +339,9 @@ export function PermissionsField({
                         disabled={rowCodes.length === 0}
                         onCheckedChange={() => toggleGroup(rowCodes)}
                       />
-                      {row.label}
+                      {rowLabel(row)}
                     </span>
-                    {row.hint ? <div className="mt-1 pl-7">{hintLine(row)}</div> : null}
+                    {hintId(row) ? <div className="mt-1 pl-7">{hintLine(row)}</div> : null}
                   </th>
                   {PERMISSION_ACTIONS.map((action) => (
                     <td key={action} className="px-2 py-2 text-center">
@@ -309,7 +377,7 @@ export function PermissionsField({
                 className="flex flex-col gap-1 border-b py-3 last:border-0"
               >
                 <span id={labelId} className="text-sm font-medium">
-                  {row.label}
+                  {rowLabel(row)}
                 </span>
                 {hintLine(row)}
                 <div className="flex flex-wrap gap-x-4">
@@ -338,6 +406,17 @@ export function PermissionsField({
       ) : null}
       {error ? <FieldErrorMessage id={errorId} message={error} /> : null}
       {limited ? <FieldDescription id={helpId}>{NOT_GRANTABLE_HELP}</FieldDescription> : null}
+      {extras.length > 0 || footer ? <Separator /> : null}
+      {extras.map((extra) => (
+        <ExtraPermissionField
+          key={extra.code}
+          permission={extra}
+          checked={selected.has(extra.code)}
+          canGrant={grantable === "all" || grantable.includes(extra.code)}
+          notConfigured={notConfigured.includes(extra.code)}
+          onChange={(checked) => setCodes([extra.code], checked)}
+        />
+      ))}
       {footer}
     </FieldSet>
   );

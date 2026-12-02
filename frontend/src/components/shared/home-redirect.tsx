@@ -7,11 +7,13 @@ import { useActiveCompany } from "@/lib/account/active-company-context";
 import { useEmployeeLink } from "@/lib/account/employee-link";
 import {
   NAV_ITEMS,
+  catalogGatedItems,
   homeHref,
   needsEmployeeLink,
   type CompanyKind,
   type NavItem,
 } from "@/lib/navigation";
+import { useNavCatalog } from "@/lib/permission-catalog";
 import type { Membership } from "@/lib/permissions";
 
 export function HomeRedirect({
@@ -27,7 +29,9 @@ export function HomeRedirect({
 }) {
   const router = useRouter();
   const { isEmployee, isSettled } = useEmployeeLink(companyId, needsEmployeeLink(items));
-  const href = isSettled ? homeHref(kind, membership, items, { isEmployee }) : null;
+  const nav = useNavCatalog(catalogGatedItems(kind, membership, items, { isEmployee }));
+  const href =
+    isSettled && nav.isSettled ? homeHref(kind, membership, items, { isEmployee, catalog: nav.catalog }) : null;
 
   useEffect(() => {
     if (href) router.replace(href);

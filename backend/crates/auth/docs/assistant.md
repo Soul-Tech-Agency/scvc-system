@@ -27,7 +27,7 @@
 - Never in `read` or `partners_titles` (`NEVER_GRANTED`, exported as `auth::ASSISTANT_NEVER_GRANTED`; `full` is not filtered by it): `integration_key:*`, `partner_payment_account:*`, `member:*`, `employee:*`, `time_punch:*` (decision A5), `employee_payment:*` (A5), the audit's `request_record:*` and `change_record:*`, and `payroll:*` (ADR 0017 Decision 12; the aggregate `payroll_summary:read` is in `read`). A test checks those scopes against it.
 - The list is explicit, so a new module's permission is never given to the assistant until it is added here. The app's test that every catalog `:read` permission is either in a scope or in `NEVER_GRANTED` belongs to the integration (`app`).
 - The scope is per company: each row of a connection has its own, and the effective power in a company is that row's scope (ADR 0005, Decision 1).
-- A `read` or `partners_titles` row acts with the member's permissions now ∩ the scope's permissions, and is never owner (`app`'s authentication, S3); a `full` connection acts with the member's permissions now, and is owner only when the member is (ADR 0004, Decision 2).
+- A `read` or `partners_titles` row acts with the member's permissions now ∩ the scope's permissions, and is never owner; the member's permissions include the implied ones before the cut (Implied permissions in `backend/docs/authorization.md`; Q163-b: a member with only `camera:watch` reaches `camera:read`'s list and get) (`app`'s authentication, S3); a `full` connection acts with the member's permissions now, and is owner only when the member is (ADR 0004, Decision 2).
 
 ## Entities
 

@@ -202,7 +202,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
   test("shows the list without the actions to a member who may only read", async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
-      membership: { member_id: "m-reader", role: "restricted", permissions: ["account:read"] },
+      membership: { member_id: "m-reader", role: "restricted", permissions: ["account:read"], effective_permissions: ["account:read"] },
     });
     await open(
       page,
@@ -222,7 +222,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
   test("closes the page to a member without account:read", async ({ page }) => {
     const nobody = aCompany({
       id: "c-nobody",
-      membership: { member_id: "m-nobody", role: "restricted", permissions: ["category:read"] },
+      membership: { member_id: "m-nobody", role: "restricted", permissions: ["category:read"], effective_permissions: ["category:read"] },
     });
     await open(
       page,
@@ -320,7 +320,7 @@ test.describe("Conta: the form", () => {
   test("shows the account read-only to a member who may only read", async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
-      membership: { member_id: "m-reader", role: "restricted", permissions: ["account:read"] },
+      membership: { member_id: "m-reader", role: "restricted", permissions: ["account:read"], effective_permissions: ["account:read"] },
     });
     await open(
       page,
@@ -664,7 +664,7 @@ test.describe("Configurações do financeiro: read-only and conflict", () => {
   test("shows the values as text to a member who is not an owner", async ({ page }) => {
     const clerk = aCompany({
       id: "c-clerk",
-      membership: { member_id: "m-clerk", role: "restricted", permissions: [] },
+      membership: { member_id: "m-clerk", role: "restricted", permissions: [], effective_permissions: [] },
     });
     await open(
       page,

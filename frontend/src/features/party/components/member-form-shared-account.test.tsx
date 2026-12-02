@@ -35,6 +35,7 @@ const record = {
   user_id: "u9",
   role: "restricted" as const,
   permissions: ["partner:read"],
+  effective_permissions: ["partner:read"],
   created_at: "2026-10-15T10:00:00Z",
   deleted_at: null,
 };
@@ -43,7 +44,7 @@ function serve(catalog = CATALOG) {
   let sent: unknown = null;
   server.use(
     http.get("/permissions", ({ response }) =>
-      response(200).json({ data: catalog }),
+      response(200).json({ data: catalog, implied: {}, not_configured: [] }),
     ),
     http.post("/members", async ({ request, response }) => {
       sent = await request.json();
@@ -154,7 +155,7 @@ describe(
         server.use(
           http.get("/permissions", ({ response }) =>
             response(200).json({
-              data: [...CATALOG, "partner:create", "partner:update"],
+              data: [...CATALOG, "partner:create", "partner:update"], implied: {}, not_configured: [],
             }),
           ),
           http.get("/members/{id}", ({ response }) =>

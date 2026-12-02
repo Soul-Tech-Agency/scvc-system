@@ -46,10 +46,7 @@ fn apply_with(
     pool: &PgPool,
     timeouts: timeout::Timeouts,
 ) -> Router {
-    let operations = Arc::new(assistant_operations(
-        config.service_contracts_enabled,
-        config.cameras_enabled,
-    ));
+    let operations = Arc::new(assistant_operations(config.cameras_enabled));
     router
         .layer(from_fn_with_state(
             assistant_confirmation::ConfirmationGate::new(
@@ -144,15 +141,8 @@ pub fn apply_internal(
         .layer(from_fn(request_id::assign))
 }
 
-fn assistant_operations(service_contracts_enabled: bool, cameras_enabled: bool) -> Operations {
+fn assistant_operations(cameras_enabled: bool) -> Operations {
     let built = serde_json::to_value(crate::openapi::spec())
-        .map(|spec| {
-            if service_contracts_enabled {
-                spec
-            } else {
-                crate::assistant_operations::without_service_contracts(spec)
-            }
-        })
         .map(|spec| {
             if cameras_enabled {
                 spec
@@ -179,10 +169,10 @@ pub fn secure_responses(router: Router, environment: Environment) -> Router {
 mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
-    use axum::response::{IntoResponse, Response};
+    use axum::response::Response;
     use axum::routing::{get, post};
     use serde_json::{Value, json};
-    use shared_kernel::{Actor, Caller, CallerKind, UseCaseError};
+    use shared_kernel::{Actor, Caller, CallerKind};
     use tower::ServiceExt;
     use uuid::Uuid;
 
@@ -190,9 +180,9 @@ mod tests {
     use crate::config::{ClientIpHeader, Environment};
 
     #[test]
-    fn the_assistant_offers_no_service_contract_operation_while_the_flag_is_off() {
-        let off = assistant_operations(false, true);
-        let on = assistant_operations(true, true);
+    fn the_assistant_always_offers_the_service_contract_operations() {
+        let without_cameras = assistant_operations(false);
+        let with_cameras = assistant_operations(true);
         let contract = "/service-contracts/0196f0a0-0000-7000-8000-000000000000";
         let statement = "/service-statements/0196f0a0-0000-7000-8000-000000000000";
 
@@ -213,11 +203,17 @@ mod tests {
             ("GET", statement.to_string()),
             ("POST", format!("{statement}/reverse")),
         ] {
-            assert!(off.of_path(method, &path).is_none(), "{method} {path}");
-            assert!(on.of_path(method, &path).is_some(), "{method} {path}");
+            assert!(
+                without_cameras.of_path(method, &path).is_some(),
+                "{method} {path}"
+            );
+            assert!(
+                with_cameras.of_path(method, &path).is_some(),
+                "{method} {path}"
+            );
         }
-        assert!(off.of_path("GET", "/partners").is_some());
-        assert!(off.of_path("GET", "/contracts").is_some());
+        assert!(without_cameras.of_path("GET", "/partners").is_some());
+        assert!(without_cameras.of_path("GET", "/contracts").is_some());
     }
 
     fn config() -> Config {
@@ -246,7 +242,6 @@ mod tests {
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
             inventory_batch: inventory::BatchLimits::default(),
-            service_contracts_enabled: true,
             cameras_enabled: false,
             media: None,
         }
@@ -254,8 +249,8 @@ mod tests {
 
     #[test]
     fn the_assistant_offers_no_camera_operation_while_the_cameras_flag_is_off() {
-        let off = assistant_operations(true, false);
-        let on = assistant_operations(true, true);
+        let off = assistant_operations(false);
+        let on = assistant_operations(true);
         let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
 
         for (method, path) in [
@@ -271,65 +266,6 @@ mod tests {
             assert!(on.of_path(method, &path).is_some(), "{method} {path}");
         }
         assert!(off.of_path("GET", "/partners").is_some());
-    }
-
-    #[test]
-    fn the_assistant_offers_no_service_contract_and_no_camera_operation_with_both_flags_off() {
-        let off = assistant_operations(false, false);
-        let on = assistant_operations(true, true);
-        let contract = "/service-contracts/0196f0a0-0000-7000-8000-000000000000";
-        let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
-
-        for (method, path) in [
-            ("GET", "/service-contracts".to_string()),
-            ("POST", "/service-contracts".to_string()),
-            ("GET", "/service-contracts/next-number".to_string()),
-            ("GET", contract.to_string()),
-            ("PATCH", contract.to_string()),
-            ("DELETE", contract.to_string()),
-            ("POST", format!("{contract}/close")),
-            ("POST", format!("{contract}/reopen")),
-            ("POST", format!("{contract}/tickets")),
-            ("POST", format!("{contract}/attachments")),
-            ("GET", "/service-statements".to_string()),
-            ("POST", "/service-statements".to_string()),
-            ("GET", "/cameras".to_string()),
-            ("POST", "/cameras".to_string()),
-            ("GET", camera.to_string()),
-            ("PATCH", camera.to_string()),
-            ("DELETE", camera.to_string()),
-            ("POST", format!("{camera}/rotate-key")),
-            ("POST", format!("{camera}/viewer-tokens")),
-        ] {
-            assert!(off.of_path(method, &path).is_none(), "{method} {path}");
-            assert!(on.of_path(method, &path).is_some(), "{method} {path}");
-        }
-        assert!(off.of_path("GET", "/partners").is_some());
-    }
-
-    #[test]
-    fn each_assistant_flag_offers_only_its_own_operations() {
-        let service_only = assistant_operations(true, false);
-        let cameras_only = assistant_operations(false, true);
-        let contract = "/service-contracts/0196f0a0-0000-7000-8000-000000000000";
-        let camera = "/cameras/0196f0a0-0000-7000-8000-000000000000";
-
-        assert!(service_only.of_path("GET", "/service-contracts").is_some());
-        assert!(
-            service_only
-                .of_path("POST", &format!("{contract}/close"))
-                .is_some()
-        );
-        assert!(service_only.of_path("GET", "/cameras").is_none());
-        assert!(service_only.of_path("GET", camera).is_none());
-        assert!(cameras_only.of_path("GET", "/cameras").is_some());
-        assert!(
-            cameras_only
-                .of_path("POST", &format!("{camera}/rotate-key"))
-                .is_some()
-        );
-        assert!(cameras_only.of_path("GET", "/service-contracts").is_none());
-        assert!(cameras_only.of_path("GET", "/service-statements").is_none());
     }
 
     async fn caller_kind(caller: Caller) -> String {
@@ -360,9 +296,7 @@ mod tests {
         panic!("{PANIC_MESSAGE}");
     }
 
-    async fn not_found() -> Response {
-        UseCaseError::NotFound("route").into_response()
-    }
+    use crate::router::not_found;
 
     fn router(pool: &PgPool) -> Router {
         apply(
@@ -486,7 +420,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn an_unknown_route_answers_not_found_with_the_error_body(pool: PgPool) {
+    async fn an_unknown_route_answers_route_not_found_with_the_error_body(pool: PgPool) {
         let response = send(
             &router(&pool),
             Request::get("/nothing").body(Body::empty()).unwrap(),
@@ -497,7 +431,7 @@ mod tests {
         assert!(response.headers().contains_key("x-request-id"));
         assert_eq!(
             body_of(response).await,
-            json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } })
+            json!({ "error": { "code": "route_not_found", "message": "Endereço não encontrado." } })
         );
     }
 
@@ -3320,7 +3254,7 @@ mod tests {
             assert!(missing.headers().contains_key(request_id::HEADER));
             assert_eq!(
                 body_of(missing).await,
-                json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } })
+                json!({ "error": { "code": "route_not_found", "message": "Endereço não encontrado." } })
             );
 
             assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);

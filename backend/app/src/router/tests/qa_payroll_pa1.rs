@@ -5,11 +5,21 @@
 
 use std::collections::BTreeSet;
 
+use chrono::{Datelike, NaiveDate, Utc};
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::events::Event as _;
 
 use super::*;
 
 const PR: &str = "payroll:read";
+
+fn this_month() -> NaiveDate {
+    Utc::now()
+        .with_timezone(&Sao_Paulo)
+        .date_naive()
+        .with_day(1)
+        .unwrap()
+}
 const PC: &str = "payroll:create";
 const PU: &str = "payroll:update";
 const PS: &str = "payroll_summary:read";
@@ -1472,7 +1482,7 @@ async fn qa_pa1_folha_export_and_company_purge_leave_nothing_and_are_idempotent(
     )
     .await;
     ok(&api, &token, &company, "PUT", &format!("/payroll/allocations/{}", ana.employee), Some(json!({
-        "scope": "default", "valid_from": "2026-11-01", "lines": [{ "cost_center_id": silo["data"]["id"], "share": 10000 }] }))).await;
+        "scope": "default", "valid_from": this_month().to_string(), "lines": [{ "cost_center_id": silo["data"]["id"], "share": 10000 }] }))).await;
     let code = ok(
         &api,
         &token,

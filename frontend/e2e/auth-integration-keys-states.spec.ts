@@ -19,13 +19,13 @@ const scale = anIntegrationKey();
 const outsider = aCompany({
   id: "c6",
   name: "Cerealista Sem Acesso",
-  membership: { member_id: "m6", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m6", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 const reader = aCompany({
   id: "c7",
   name: "Cerealista Leitura",
-  membership: { member_id: "m9", role: "restricted", permissions: ["integration_key:read"] },
+  membership: { member_id: "m9", role: "restricted", permissions: ["integration_key:read"], effective_permissions: ["integration_key:read"] },
 });
 
 const creator = aCompany({
@@ -34,7 +34,7 @@ const creator = aCompany({
   membership: {
     member_id: "m8",
     role: "restricted",
-    permissions: ["integration_key:read", "integration_key:create", "ticket:read"],
+    permissions: ["integration_key:read", "integration_key:create", "ticket:read"], effective_permissions: ["integration_key:read", "integration_key:create", "ticket:read"],
   },
 });
 

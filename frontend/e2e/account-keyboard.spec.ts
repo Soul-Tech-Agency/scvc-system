@@ -11,7 +11,7 @@ const created = aCompany({
   id: "new",
   name: "Fazenda Nova",
   kind: "farm",
-  membership: { member_id: "m9", role: "restricted", permissions: [] },
+  membership: { member_id: "m9", role: "restricted", permissions: [], effective_permissions: [] },
 });
 
 test.describe("Keyboard only", () => {

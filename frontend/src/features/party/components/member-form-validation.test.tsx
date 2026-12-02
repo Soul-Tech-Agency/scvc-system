@@ -36,12 +36,13 @@ const record = {
   user_id: "u9",
   role: "restricted" as const,
   permissions: ["partner:read"],
+  effective_permissions: ["partner:read"],
   created_at: "2026-10-15T10:00:00Z",
   deleted_at: null,
 };
 
 function serveCatalog() {
-  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: CATALOG })));
+  server.use(http.get("/permissions", ({ response }) => response(200).json({ data: CATALOG, implied: {}, not_configured: [] })));
 }
 
 function renderAdd(options: Parameters<typeof renderInCompany>[1] = {}) {
@@ -312,7 +313,7 @@ describe("MemberAddPage, the permission matrix", { timeout: 20_000 }, () => {
       http.get("/permissions", ({ response }) =>
         fail
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: CATALOG }),
+          : response(200).json({ data: CATALOG, implied: {}, not_configured: [] }),
       ),
     );
     renderInCompany(<MemberAddPage />);
@@ -328,7 +329,7 @@ describe("MemberAddPage, the permission matrix", { timeout: 20_000 }, () => {
     server.use(
       http.get("/permissions", async ({ response }) => {
         await new Promise((resolve) => setTimeout(resolve, 100));
-        return response(200).json({ data: CATALOG });
+        return response(200).json({ data: CATALOG, implied: {}, not_configured: [] });
       }),
     );
     renderInCompany(<MemberAddPage />);
@@ -449,7 +450,7 @@ describe("MemberEditPage, leaving and errors", { timeout: 20_000 }, () => {
     server.use(
       http.patch("/members/{id}", async ({ request, response }) => {
         sent = await request.json();
-        return response(200).json({ data: { ...record, role: "owner", permissions: [] } });
+        return response(200).json({ data: { ...record, role: "owner", permissions: [], effective_permissions: [] } });
       }),
     );
     renderEdit();

@@ -41,6 +41,7 @@ export function aCompany(overrides: Partial<CompanyData> = {}): CompanyData {
       member_id: "01960000-0000-7000-8000-0000000000a1",
       role: "owner",
       permissions: [],
+      effective_permissions: [],
     },
     created_at: "2026-10-10T11:00:00Z",
     deleted_at: null,
@@ -224,6 +225,7 @@ export function aStockBalance(overrides: Partial<StockBalanceData> = {}): StockB
 }
 
 export function aMember(overrides: Partial<MemberDetailsData> = {}): MemberDetailsData {
+  const permissions = overrides.permissions ?? ["partner:read"];
   return {
     id: "01960000-0000-7000-8000-0000000000a2",
     user_id: "01960000-0000-7000-8000-000000000002",
@@ -231,7 +233,8 @@ export function aMember(overrides: Partial<MemberDetailsData> = {}): MemberDetai
     email: "ana@fazenda.com.br",
     phone: "+5514999993333",
     role: "restricted",
-    permissions: ["partner:read"],
+    permissions,
+    effective_permissions: permissions,
     created_at: "2026-10-11T09:00:00Z",
     ...overrides,
   };

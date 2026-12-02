@@ -12,14 +12,14 @@ const restrictedA = aCompany({
   name: "Fazenda Alvorada",
   kind: "farm",
   document: "52998224725",
-  membership: { member_id: "m3", role: "restricted", permissions: [] },
+  membership: { member_id: "m3", role: "restricted", permissions: [], effective_permissions: [] },
 });
 const restrictedB = aCompany({
   id: "c4",
   name: "Fazenda Boa Vista",
   kind: "farm",
   document: "11222333000181",
-  membership: { member_id: "m4", role: "restricted", permissions: [] },
+  membership: { member_id: "m4", role: "restricted", permissions: [], effective_permissions: [] },
 });
 
 const activeCompanyId = (page: import("@playwright/test").Page) =>

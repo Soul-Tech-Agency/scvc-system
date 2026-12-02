@@ -61,7 +61,7 @@ export const farm = aCompany({
   name: "Fazenda Santa Luzia",
   kind: "farm",
   document: "52998224725",
-  membership: { member_id: "m2", role: "restricted", permissions: [] },
+  membership: { member_id: "m2", role: "restricted", permissions: [], effective_permissions: [] },
 });
 
 export function signedIn({

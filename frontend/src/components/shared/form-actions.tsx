@@ -6,6 +6,7 @@ import { useFormState } from "react-hook-form";
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export const DISCARD_CHANGES = {
   title: "Descartar as alterações?",
@@ -23,6 +24,7 @@ export type FormActionsProps = {
   submitDisabled?: boolean;
   submitDescribedBy?: string;
   summary?: ReactNode;
+  stickyWhenDirty?: boolean;
 };
 
 export function FormActions({
@@ -34,6 +36,7 @@ export function FormActions({
   submitDisabled,
   submitDescribedBy,
   summary,
+  stickyWhenDirty = false,
 }: FormActionsProps) {
   const { isDirty } = useFormState();
   const [confirming, setConfirming] = useState(false);
@@ -92,7 +95,11 @@ export function FormActions({
   return (
     <div
       data-slot="form-actions"
-      className="flex gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end"
+      className={cn(
+        "flex gap-2 md:justify-end",
+        (!stickyWhenDirty || isDirty) &&
+          "max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]",
+      )}
     >
       {buttons}
     </div>

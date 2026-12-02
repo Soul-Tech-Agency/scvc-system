@@ -95,10 +95,26 @@ mod tests {
 
         assert!(matches!(
             usecase
-                .handle(&restricted(Uuid::now_v7(), &["camera:watch"]), request())
+                .handle(&restricted(Uuid::now_v7(), &["camera:update"]), request())
                 .await,
             Err(UseCaseError::Forbidden("camera:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn camera_watch_alone_lists_through_the_implied_camera_read() {
+        let company_id = Uuid::now_v7();
+        let stored = camera_at(company_id, "Portaria", &secret(1), shared_kernel::now());
+        let usecase =
+            ListCamerasUseCase::new(Arc::new(FakeCameraRepository::with(vec![stored.clone()])));
+
+        let response = usecase
+            .handle(&restricted(company_id, &["camera:watch"]), request())
+            .await
+            .unwrap();
+
+        let ids: Vec<Uuid> = response.data.iter().map(|camera| camera.id()).collect();
+        assert_eq!(ids, vec![stored.id()]);
     }
 
     #[tokio::test]

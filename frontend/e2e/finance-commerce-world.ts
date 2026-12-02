@@ -574,7 +574,7 @@ export function memberWith(...permissions: string[]): ReturnType<typeof aCompany
   return aCompany({
     id: "c-member",
     name: "Cerealista Boa Safra",
-    membership: { member_id: "m-member", role: "restricted", permissions },
+    membership: { member_id: "m-member", role: "restricted", permissions, effective_permissions: permissions },
   });
 }
 

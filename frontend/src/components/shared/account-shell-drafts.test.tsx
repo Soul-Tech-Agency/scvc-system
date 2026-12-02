@@ -26,7 +26,7 @@ const farm = aCompany({
   name: "Fazenda Santa Luzia",
   kind: "farm",
   document: "52998224725",
-  membership: { member_id: "m2", role: "owner", permissions: [] },
+  membership: { member_id: "m2", role: "owner", permissions: [], effective_permissions: [] },
 });
 
 function signOutAnswer() {

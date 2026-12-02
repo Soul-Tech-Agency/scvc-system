@@ -63,11 +63,6 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
 
 fn catalog(config: &Config) -> Result<Catalog, Box<dyn std::error::Error + Send + Sync>> {
     let catalog = Catalog::embedded()?;
-    let catalog = if config.service_contracts_enabled {
-        catalog
-    } else {
-        catalog.without_service_contracts()
-    };
     Ok(if config.cameras_enabled {
         catalog
     } else {

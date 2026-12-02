@@ -9,7 +9,7 @@ const restricted = aCompany({
   id: "c9",
   name: "Fazenda Santa Luzia",
   kind: "farm",
-  membership: { member_id: "m9", role: "restricted", permissions: [] },
+  membership: { member_id: "m9", role: "restricted", permissions: [], effective_permissions: [] },
 });
 
 test.describe("Entrar", () => {

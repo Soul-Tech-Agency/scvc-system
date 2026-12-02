@@ -21,11 +21,13 @@ import { useEmployeeLink } from "@/lib/account/employee-link";
 import {
   NAV_ITEMS,
   activeNavHref,
+  catalogGatedItems,
   needsEmployeeLink,
   visibleNavigation,
   type CompanyKind,
   type NavItem,
 } from "@/lib/navigation";
+import { useNavCatalog } from "@/lib/permission-catalog";
 import type { Membership } from "@/lib/permissions";
 
 const MENU_BUTTON_CLASSES =
@@ -44,7 +46,8 @@ export function AppSidebar({
   const { isMobile, setOpenMobile } = useSidebar();
   const companyId = useActiveCompany()?.company.id ?? null;
   const { isEmployee } = useEmployeeLink(companyId, needsEmployeeLink(items));
-  const sections = visibleNavigation(kind, membership, items, { isEmployee });
+  const { catalog } = useNavCatalog(catalogGatedItems(kind, membership, items, { isEmployee }));
+  const sections = visibleNavigation(kind, membership, items, { isEmployee, catalog });
   const activeHref = activeNavHref(
     pathname,
     sections.flatMap((section) => section.items),
