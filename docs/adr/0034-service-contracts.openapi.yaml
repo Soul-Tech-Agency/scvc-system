@@ -486,6 +486,8 @@ paths:
       tags: [finance]
       description: >-
         Approves a pending charge with version; creates its receivable when the value is above 0. Owner or withdrawal:update.
+        The assistant's preview shows, in pt-BR, the client, the contract's number (when the API shows it), the sacks, the fee,
+        the value and the due date, and binds proposed_due_on as due_on when the body has none.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
       requestBody:
         required: true
@@ -511,7 +513,9 @@ paths:
       tags: [finance]
       description: >-
         Dismisses a pending charge with version and a reason. The reason is free text and personal data: audit personal field
-        /reason, never in logs or the assistant's preview. Owner or withdrawal:update.
+        /reason, never in logs nor anywhere in the assistant's preview (its lines, summary, before and after); the preview
+        shows the client, the contract's number, the sacks and the value, and that a reason is given. Only the apply
+        envelope carries the body to the API. Owner or withdrawal:update.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
       requestBody:
         required: true
@@ -788,9 +792,23 @@ components:
         proposed_due_on: { type: [string, "null"], format: date, description: "while pending: today plus Settings shortfall_charge_term_business_days" }
         reason: { type: [string, "null"], description: "the dismissal's reason (personal data) or an automatic cancel's text" }
         cancel_cause: { type: [string, "null"], enum: [ticket_linked, ticket_corrected_up, withdrawal_canceled, withdrawal_reversed, null] }
-        reductions: { type: array, description: "get, approve and dismiss answers only", items: { type: object } }
+        reductions: { type: array, description: "get, approve and dismiss answers only; oldest first", items: { $ref: '#/components/schemas/ShortfallReduction' } }
         version: { type: integer }
         created_at: { type: string, format: date-time }
+    ShortfallReduction:
+      type: object
+      description: "D15.5; as finance's ShortfallReductionData in openapi.json"
+      required: [quantity_before, quantity_after, cause, cause_text, ticket_id, ticket_scale_code, withdrawal_id, created_at, created_by_name]
+      properties:
+        quantity_before: { type: integer, description: grams }
+        quantity_after: { type: integer, description: grams }
+        cause: { type: string, enum: [ticket_linked, ticket_corrected_up, withdrawal_canceled, withdrawal_reversed] }
+        cause_text: { type: string, description: "the cause's text, as a cancel's reason shows it" }
+        ticket_id: { type: [string, "null"], format: uuid }
+        ticket_scale_code: { type: [string, "null"] }
+        withdrawal_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        created_by_name: { type: [string, "null"], description: "who linked or canceled; null for the system or a member no longer found" }
     ShortfallChargeBody:
       type: object
       required: [data]
