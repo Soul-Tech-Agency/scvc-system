@@ -335,11 +335,12 @@ pub struct ServiceContractData {
     /// `get` and write answers only: every signed copy, removed ones included, in the order sent
     #[serde(skip_serializing_if = "Option::is_none")]
     attachments: Option<Vec<ContractAttachmentData>>,
-    /// `get` and write answers only: the withdrawal fee waiver's balance (ADR 0034 D15.1)
+    /// Not in `list`: the withdrawal fee waiver's balance, computed on read
     #[serde(skip_serializing_if = "Option::is_none")]
     waiver_balance: Option<WaiverBalanceData>,
-    /// `get` and write answers only: how many of its waiver shortfall charges are pending (listed
-    /// by `GET /waiver-shortfall-charges?service_contract_id=&status=pending`)
+    /// Not in `list`: the number of the contract's pending waiver shortfall charges; they are
+    /// listed by `GET /finance/service-contracts/waiver-shortfall-charges` with
+    /// `service_contract_id` and `status=pending`
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_shortfall_charges: Option<usize>,
     #[schema(required = true)]

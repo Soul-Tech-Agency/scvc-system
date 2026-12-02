@@ -87,13 +87,13 @@ pub fn write_error(error: RepositoryError, typed: Option<&ContractNumber>) -> Us
         return number_in_use(number);
     }
     if named(&error, WAIVER_CHECK) {
-        return invalid("waives_withdrawal_fee_until", WAIVER_DATE_MISSING);
+        return invalid("delivery_until", WAIVER_DATE_MISSING);
     }
     if named(&error, WAIVER_START_CHECK) {
-        return invalid("waives_withdrawal_fee_until", WAIVER_BEFORE_PERIOD);
+        return invalid("delivery_from", WAIVER_BEFORE_PERIOD);
     }
     if named(&error, WAIVER_END_CHECK) {
-        return invalid("waives_withdrawal_fee_until", WAIVER_TOO_LATE);
+        return invalid("delivery_until", WAIVER_TOO_LATE);
     }
     error.into()
 }
@@ -483,4 +483,28 @@ pub async fn view_one(
         .pop()
         .ok_or(UseCaseError::NotFound("service_contract"))?;
     Ok((view, labels))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared_kernel::DomainError;
+
+    #[test]
+    fn an_old_waiver_check_points_to_the_period_never_to_the_waiver_fields() {
+        for (constraint, field) in [
+            (WAIVER_CHECK, "delivery_until"),
+            (WAIVER_START_CHECK, "delivery_from"),
+            (WAIVER_END_CHECK, "delivery_until"),
+        ] {
+            let error = write_error(RepositoryError::Conflict(constraint.to_owned()), None);
+            assert!(
+                matches!(
+                    &error,
+                    UseCaseError::Domain(DomainError::Invalid { field: found, .. }) if *found == field
+                ),
+                "{constraint}: {error:?}"
+            );
+        }
+    }
 }

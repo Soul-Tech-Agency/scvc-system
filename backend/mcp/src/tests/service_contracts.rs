@@ -1,6 +1,7 @@
-//! ADR 0034 D9.1, D9.2 (Delta 12): the service contracts' previews show the withdrawal-fee
-//! waiver in pt-BR, and the statement register reads the API's preview, fills
-//! `contract_version` and `total`, and shows the contract, client, ticket count and total.
+//! ADR 0034 D9.1, D9.2 (Delta 12), D15.5: the service contracts' previews refuse the old
+//! withdrawal-fee waiver fields and show no waiver line, and the statement register reads the
+//! API's preview, fills `contract_version` and `total`, and shows the contract, client, ticket
+//! count and total.
 
 use std::sync::{Arc, Mutex};
 
@@ -32,13 +33,10 @@ const REFUSED: &str =
 type Asked = Arc<Mutex<Vec<Value>>>;
 
 fn contract(id: &str) -> Value {
-    let waived = id == WAIVED;
     json!({ "data": {
         "id": id, "number": "005/2026", "version": 4,
         "partner_id": PARTNER,
         "partner_name": if id == NAMELESS { Value::Null } else { json!("Porto Cereais") },
-        "waives_withdrawal_fee": waived,
-        "waives_withdrawal_fee_until": if waived { json!("2026-12-31") } else { Value::Null },
         "notes": null,
     } })
 }
@@ -149,7 +147,7 @@ fn waiver_lines(shown: &Value) -> Vec<String> {
         .collect()
 }
 
-fn register_body(waives: bool) -> Value {
+fn register_body() -> Value {
     json!({
         "partner_id": PARTNER,
         "product_id": FIRST,
@@ -157,8 +155,6 @@ fn register_body(waives: bool) -> Value {
         "payment_modality": "on_delivery",
         "delivery_from": "2026-11-01",
         "delivery_until": "2026-11-30",
-        "waives_withdrawal_fee": waives,
-        "waives_withdrawal_fee_until": if waives { json!("2026-12-31") } else { Value::Null },
         "lines": [{ "service_type": "cleaning", "pricing": "per_sack", "price": 150 }],
     })
 }
@@ -187,106 +183,60 @@ fn statement(contract: &str) -> Value {
 }
 
 #[tokio::test]
-async fn a_contract_register_with_the_waiver_shows_its_end_date() {
+async fn a_contract_register_or_update_with_an_old_waiver_field_is_refused() {
+    let (server, _) = server().await;
+
+    for field in ["waives_withdrawal_fee", "waives_withdrawal_fee_until"] {
+        let mut body = register_body();
+        body[field] = json!(null);
+        let (is_error, shown) = preview(
+            &server,
+            json!({ "operation_id": "finance_service_contract_register", "body": body }),
+        )
+        .await;
+        assert!(is_error, "{field}: {shown}");
+        assert!(
+            shown
+                .to_string()
+                .contains(&format!("body: campo desconhecido {field}.")),
+            "{shown}"
+        );
+
+        let (is_error, shown) = preview(
+            &server,
+            json!({
+                "operation_id": "finance_service_contract_update",
+                "path_params": { "id": WAIVED },
+                "body": { "version": 4, field: null },
+            }),
+        )
+        .await;
+        assert!(is_error, "{field}: {shown}");
+        assert!(
+            shown
+                .to_string()
+                .contains(&format!("body: campo desconhecido {field}.")),
+            "{shown}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_contract_register_or_update_shows_no_waiver_line() {
     let (server, _) = server().await;
 
     let (is_error, shown) = preview(
         &server,
-        json!({ "operation_id": "finance_service_contract_register", "body": register_body(true) }),
+        json!({ "operation_id": "finance_service_contract_register", "body": register_body() }),
     )
     .await;
-
-    assert!(!is_error, "{shown}");
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 31/12/2026"]
-    );
-}
-
-#[tokio::test]
-async fn a_contract_register_without_the_waiver_shows_no_waiver_line() {
-    let (server, _) = server().await;
-
-    let (is_error, shown) = preview(
-        &server,
-        json!({ "operation_id": "finance_service_contract_register", "body": register_body(false) }),
-    )
-    .await;
-
     assert!(!is_error, "{shown}");
     assert!(waiver_lines(&shown).is_empty(), "{shown}");
-}
 
-#[tokio::test]
-async fn an_update_of_a_waived_contract_shows_the_waiver_even_when_it_does_not_change() {
-    let (server, _) = server().await;
-
-    let shown = update(&server, WAIVED, json!({ "notes": "Safra nova" })).await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 31/12/2026"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_that_moves_the_waiver_shows_the_date_before() {
-    let (server, _) = server().await;
-
-    let shown = update(
-        &server,
-        WAIVED,
-        json!({ "waives_withdrawal_fee_until": "2027-01-15" }),
-    )
-    .await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 15/01/2027 (antes: 31/12/2026)"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_that_turns_the_waiver_on_says_there_was_none() {
-    let (server, _) = server().await;
-
-    let shown = update(
-        &server,
-        CHARGED,
-        json!({ "waives_withdrawal_fee": true, "waives_withdrawal_fee_until": "2026-12-31" }),
-    )
-    .await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 31/12/2026 (antes: sem isenção)"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_that_turns_the_waiver_off_says_it_ended() {
-    let (server, _) = server().await;
-
-    let shown = update(
-        &server,
-        WAIVED,
-        json!({ "waives_withdrawal_fee": false, "waives_withdrawal_fee_until": null }),
-    )
-    .await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenção da taxa de retirada encerrada (antes: isenta até 31/12/2026)"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_without_the_waiver_before_or_after_shows_no_waiver_line() {
-    let (server, _) = server().await;
-
-    let shown = update(&server, CHARGED, json!({ "notes": "Safra nova" })).await;
-
-    assert!(waiver_lines(&shown).is_empty(), "{shown}");
+    for id in [WAIVED, CHARGED] {
+        let shown = update(&server, id, json!({ "notes": "Safra nova" })).await;
+        assert!(waiver_lines(&shown).is_empty(), "{shown}");
+    }
 }
 
 #[tokio::test]
