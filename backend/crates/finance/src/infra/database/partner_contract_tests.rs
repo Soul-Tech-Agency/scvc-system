@@ -597,6 +597,7 @@ async fn the_down_migration_refuses_while_a_partner_contract_exists(pool: PgPool
     let pg = Pg::new(&pool).await;
     pg.registered().await;
 
+    super::testing::revert_latest(&pool).await;
     let down = include_str!("../../../migrations/20261108100000_add_partner_contracts.down.sql");
     let mut tx = pool.begin().await.unwrap();
     let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(down))
@@ -610,6 +611,7 @@ async fn the_down_migration_refuses_while_a_partner_contract_exists(pool: PgPool
 async fn the_migration_reverts_cleanly_when_empty(pool: PgPool) {
     let _pg = Pg::new(&pool).await;
 
+    super::testing::revert_latest(&pool).await;
     let down = include_str!("../../../migrations/20261108100000_add_partner_contracts.down.sql");
     let mut tx = pool.begin().await.unwrap();
     sqlx::raw_sql(sqlx::AssertSqlSafe(down))

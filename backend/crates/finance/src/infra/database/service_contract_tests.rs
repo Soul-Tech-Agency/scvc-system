@@ -377,9 +377,7 @@ async fn the_waiver_checks_hold_under_a_direct_insert_by_name(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tables(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let mut waived = request(&pg.kit);
-    waived.waives_withdrawal_fee = true;
-    waived.waives_withdrawal_fee_until = Some(date("2026-12-20"));
+    let waived = request(&pg.kit);
     let contract = pg.register(waived).await;
     let linked = ticket(&pg.kit);
     pg.link(&contract, vec![linked.id]).await;
@@ -432,9 +430,22 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
         "financeiro/medicoes.csv",
         "financeiro/itens_das_medicoes.csv",
         "financeiro/anexos_dos_contratos_de_servico.csv",
+        "financeiro/alocacoes_de_isencao_das_retiradas.csv",
+        "financeiro/cobrancas_de_isencao_excedida.csv",
+        "financeiro/reducoes_das_cobrancas_de_isencao.csv",
     ] {
         assert!(names.contains(&name), "{name}");
     }
+    let allocations = String::from_utf8_lossy(
+        files
+            .iter()
+            .find(|file| file.path() == "financeiro/alocacoes_de_isencao_das_retiradas.csv")
+            .unwrap()
+            .bytes(),
+    )
+    .to_string();
+    assert_eq!(allocations.lines().count(), 2);
+    assert!(allocations.contains(&contract.id().to_string()));
     let withdrawals = String::from_utf8_lossy(
         files
             .iter()
@@ -444,7 +455,9 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
     )
     .to_string();
     let header = withdrawals.lines().next().unwrap();
-    assert!(header.ends_with("Isenta pelo contrato de serviço"));
+    assert!(header.ends_with(
+        "Isenta pelo contrato de serviço;Quantidade isenta (kg);Quantidade cobrada (kg)"
+    ));
     assert!(withdrawals.contains(&contract.id().to_string()));
 
     let counts = PgCompanyDataRepository::new(pool.clone())

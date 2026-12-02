@@ -1042,6 +1042,7 @@ async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(poo
                     shareholder_ids: None,
                     buyer_payment_business_days: None,
                     producer_payment_business_days: None,
+                    shortfall_charge_term_business_days: None,
                 }
             ),
             update.handle(
@@ -1052,6 +1053,7 @@ async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(poo
                     shareholder_ids: None,
                     buyer_payment_business_days: None,
                     producer_payment_business_days: None,
+                    shortfall_charge_term_business_days: None,
                 }
             ),
         );

@@ -18,7 +18,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::service_contract::{
-    ServiceContract, ServiceContractTerms, ServiceLine, line_field, service_payment, waiver,
+    ServiceContract, ServiceContractTerms, ServiceLine, line_field, service_payment,
 };
 use crate::enterprise::value_objects::billing_basis::BillingBasis;
 use crate::enterprise::value_objects::calendar::today;
@@ -52,8 +52,6 @@ pub struct RegisterServiceContractRequest {
     pub payment_due_on: Option<NaiveDate>,
     pub delivery_from: NaiveDate,
     pub delivery_until: NaiveDate,
-    pub waives_withdrawal_fee: bool,
-    pub waives_withdrawal_fee_until: Option<NaiveDate>,
     pub notes: Option<String>,
     pub lines: Vec<ServiceLineInput>,
     /// The first trading field the body carried, an explicit `null` included (ADR 0034 D1).
@@ -190,10 +188,6 @@ impl RegisterServiceContractUseCase {
                 payment,
                 delivery_from: request.delivery_from,
                 delivery_until: request.delivery_until,
-                waiver_until: waiver(
-                    request.waives_withdrawal_fee,
-                    request.waives_withdrawal_fee_until,
-                )?,
                 notes: request.notes.as_deref(),
                 lines: lines_of(&request.lines)?,
             },
@@ -265,6 +259,7 @@ impl RegisterServiceContractUseCase {
             signed: false,
             attachments: Some(Vec::new()),
             flagged: None,
+            waiver: None,
         });
         Ok(RegisterServiceContractResponse { data, labels })
     }
@@ -278,9 +273,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::unit_of_work::UnitOfWork;
-    use crate::application::usecases::fixtures::{
-        Kit, assert_typed_text_sits_on_personal_paths, date,
-    };
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_sits_on_personal_paths};
     use crate::application::usecases::service_contract::fixtures::{
         code_of, registered, request, year,
     };
@@ -305,7 +298,6 @@ mod tests {
         assert_eq!(contract.number().as_str(), format!("001/{}", year()));
         assert_eq!(contract.lines().len(), 2);
         assert_eq!(contract.billing_basis(), BillingBasis::NetBeforeDiscounts);
-        assert!(!contract.waives_withdrawal_fee());
         assert_eq!(response.labels.partner(kit.producer), Some("João da Silva"));
         let actions = kit.store.actions();
         let action = actions
@@ -436,34 +428,6 @@ mod tests {
         assert_eq!(
             response.data.contract.billing_basis(),
             BillingBasis::FinalAfterDiscounts
-        );
-    }
-
-    #[tokio::test]
-    async fn the_waiver_needs_its_end_date_only_while_on() {
-        let kit = Kit::new();
-        let mut without_date = request(&kit);
-        without_date.waives_withdrawal_fee = true;
-        let mut date_without_waiver = request(&kit);
-        date_without_waiver.waives_withdrawal_fee_until = Some(date("2026-12-20"));
-        let mut early = request(&kit);
-        early.waives_withdrawal_fee = true;
-        early.waives_withdrawal_fee_until = Some(date("2026-10-31"));
-        let mut waived = request(&kit);
-        waived.waives_withdrawal_fee = true;
-        waived.waives_withdrawal_fee_until = Some(date("2026-12-20"));
-
-        let usecase = usecase(&kit);
-        for refused in [without_date, date_without_waiver, early] {
-            assert_eq!(
-                code_of(usecase.handle(&kit.owner(), refused).await),
-                "invalid:waives_withdrawal_fee_until"
-            );
-        }
-        let response = usecase.handle(&kit.owner(), waived).await.unwrap();
-        assert_eq!(
-            response.data.contract.waiver_until(),
-            Some(date("2026-12-20"))
         );
     }
 

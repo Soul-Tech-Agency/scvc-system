@@ -416,6 +416,10 @@ impl TitleRepository for PgTitleRepository {
                 TitleOriginKind::ServiceStatement,
                 "SELECT id, status FROM finance.service_statements WHERE company_id = $1 AND id = ANY($2)",
             ),
+            (
+                TitleOriginKind::WaiverShortfallCharge,
+                "SELECT id, status FROM finance.waiver_shortfall_charges WHERE company_id = $1 AND id = ANY($2)",
+            ),
         ] {
             let ids = ids_of(kind);
             if ids.is_empty() {
