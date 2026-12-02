@@ -22,6 +22,7 @@ pub struct UpdateSettingsRequest {
     pub shareholder_ids: Option<Vec<Uuid>>,
     pub buyer_payment_business_days: Option<Option<i32>>,
     pub producer_payment_business_days: Option<Option<i32>>,
+    pub shortfall_charge_term_business_days: Option<Option<i32>>,
 }
 
 pub struct UpdateSettingsResponse {
@@ -70,6 +71,9 @@ impl UpdateSettingsUseCase {
         }
         if let Some(days) = request.producer_payment_business_days {
             settings.set_producer_payment_days(days)?;
+        }
+        if let Some(days) = request.shortfall_charge_term_business_days {
+            settings.set_shortfall_charge_term(days)?;
         }
         if let Some(ids) = request.shareholder_ids {
             settings.set_shareholders(ids);
@@ -206,6 +210,7 @@ mod tests {
             shareholder_ids: None,
             buyer_payment_business_days: None,
             producer_payment_business_days: None,
+            shortfall_charge_term_business_days: None,
         }
     }
 
@@ -443,6 +448,45 @@ mod tests {
                 .await,
             Err(UseCaseError::Domain(DomainError::Invalid {
                 field: "producer_payment_business_days",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_shortfall_charge_term_is_set_audited_cleared_and_kept_between_0_and_365() {
+        let kit = Kit::new();
+        let usecase = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let term = |days: Option<Option<i32>>| UpdateSettingsRequest {
+            shortfall_charge_term_business_days: days,
+            ..request(None, None)
+        };
+
+        let set = usecase
+            .handle(&kit.owner(), term(Some(Some(5))))
+            .await
+            .unwrap()
+            .data;
+        let action = kit.store.actions().pop().unwrap();
+        let kept = usecase.handle(&kit.owner(), term(None)).await.unwrap().data;
+        let cleared = usecase
+            .handle(&kit.owner(), term(Some(None)))
+            .await
+            .unwrap()
+            .data;
+        let refused = usecase.handle(&kit.owner(), term(Some(Some(366)))).await;
+
+        assert_eq!(set.shortfall_charge_term_business_days(), Some(5));
+        assert_eq!(
+            action.after.unwrap()["shortfall_charge_term_business_days"],
+            5
+        );
+        assert_eq!(kept.shortfall_charge_term_business_days(), Some(5));
+        assert_eq!(cleared.shortfall_charge_term_business_days(), None);
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "shortfall_charge_term_business_days",
                 ..
             }))
         ));

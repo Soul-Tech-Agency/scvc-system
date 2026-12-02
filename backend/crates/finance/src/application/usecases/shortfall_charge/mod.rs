@@ -1,7 +1,9 @@
 pub mod approve;
 pub mod dismiss;
+pub mod get;
+pub mod list;
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
@@ -9,14 +11,111 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::service_contract_repository::WaiverGuard;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::Repositories;
+use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::waiver_shortfall_charge::{
     LevelingSubject, ShortfallReduction, WaiverChange, WaiverContract, WaiverShortfallCharge, level,
 };
 use crate::enterprise::entities::withdrawal::Withdrawal;
-use crate::enterprise::value_objects::waiver_shortfall::LevelingCause;
+use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::waiver_shortfall::{LevelingCause, ShortfallChargeStatus};
 
 pub const ENTITY: &str = "waiver_shortfall_charge";
+pub const READ: &str = "withdrawal:read";
+
+/// A charge as the reads answer it (ADR 0034 D15.3, Reads): its reductions on `get` only, and
+/// the approval's proposed due date while pending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShortfallChargeView {
+    pub charge: WaiverShortfallCharge,
+    pub reductions: Option<Vec<ShortfallReduction>>,
+    pub proposed_due_on: Option<NaiveDate>,
+}
+
+pub async fn views(
+    repositories: &Repositories,
+    ports: &Ports,
+    company_id: Uuid,
+    charges: Vec<WaiverShortfallCharge>,
+    detailed: bool,
+) -> Result<(Vec<ShortfallChargeView>, Labels), UseCaseError> {
+    let ids: Vec<Uuid> = charges.iter().map(WaiverShortfallCharge::id).collect();
+    let reductions = if detailed {
+        repositories
+            .service_contracts
+            .shortfall_reductions(company_id, &ids)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let proposal = if charges
+        .iter()
+        .any(|charge| charge.status() == ShortfallChargeStatus::Pending)
+    {
+        let term = repositories
+            .settings
+            .get(company_id)
+            .await?
+            .shortfall_charge_term_business_days();
+        Some(approve::proposed_due_on(today(), term))
+    } else {
+        None
+    };
+    let mut label_ids = LabelIds::default();
+    for charge in &charges {
+        label_ids.partners.push(charge.partner_id());
+        label_ids.products.push(charge.product_id());
+        label_ids
+            .service_contracts
+            .push(charge.service_contract_id());
+        label_ids.tickets.push(charge.ticket_id());
+        label_ids.tickets.extend(
+            charge
+                .cancel_subject()
+                .and_then(|subject| subject.ticket_id),
+        );
+        label_ids.members.extend(charge.created_by());
+        label_ids.members.extend(charge.decided_by());
+        if charge.title_id().is_some() {
+            label_ids
+                .titles
+                .push(TitleOrigin::WaiverShortfallCharge(charge.id()));
+        }
+    }
+    for reduction in &reductions {
+        label_ids.tickets.extend(reduction.ticket_id);
+        label_ids.members.extend(reduction.created_by);
+    }
+    let labels = load_labels(repositories, ports, company_id, label_ids).await?;
+    let views = charges
+        .into_iter()
+        .map(|charge| ShortfallChargeView {
+            reductions: detailed.then(|| {
+                reductions
+                    .iter()
+                    .filter(|reduction| reduction.charge_id == charge.id())
+                    .cloned()
+                    .collect()
+            }),
+            proposed_due_on: proposal.filter(|_| charge.status() == ShortfallChargeStatus::Pending),
+            charge,
+        })
+        .collect();
+    Ok((views, labels))
+}
+
+pub async fn view_one(
+    repositories: &Repositories,
+    ports: &Ports,
+    company_id: Uuid,
+    charge: WaiverShortfallCharge,
+) -> Result<(ShortfallChargeView, Labels), UseCaseError> {
+    let (mut views, labels) = views(repositories, ports, company_id, vec![charge], true).await?;
+    let view = views
+        .pop()
+        .ok_or(UseCaseError::NotFound("waiver_shortfall_charge"))?;
+    Ok((view, labels))
+}
 
 /// A change of one contract's measured or waived quantity, in grams (ADR 0034 D15.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

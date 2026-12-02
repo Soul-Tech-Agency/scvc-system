@@ -43,6 +43,13 @@ impl ServiceTicketLink {
         }
     }
 
+    /// The ticket's stock entry when it is linked (ADR 0034 D15.2): its reversal is the revert
+    /// at the scale.
+    pub fn with_entry(mut self, entry_movement_id: Option<Uuid>) -> Self {
+        self.entry_movement_id = entry_movement_id;
+        self
+    }
+
     pub fn restore(record: ServiceTicketLinkRecord) -> Self {
         Self {
             id: record.id,

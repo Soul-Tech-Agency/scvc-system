@@ -1234,9 +1234,7 @@ async fn a_service_contract_waiver_and_a_funrural_competence_move_do_not_interfe
 
     let case = Case::new(&pool).await;
     let kit = &case.docs.kit;
-    let mut waiving = request(kit);
-    waiving.waives_withdrawal_fee = true;
-    waiving.waives_withdrawal_fee_until = Some(date("2026-12-20"));
+    let waiving = request(kit);
     let contract =
         RegisterServiceContractUseCase::new(case.docs.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), waiving)

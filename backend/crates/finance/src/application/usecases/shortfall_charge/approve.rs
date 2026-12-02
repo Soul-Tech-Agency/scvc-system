@@ -1,5 +1,3 @@
-#![cfg_attr(not(test), allow(dead_code))]
-
 use chrono::{NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};

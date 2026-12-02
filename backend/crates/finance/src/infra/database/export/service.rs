@@ -205,6 +205,7 @@ struct LinkRow {
     ticket_id: Uuid,
     statement_id: Option<Uuid>,
     created_at: DateTime<Utc>,
+    measured_grams: i64,
 }
 
 pub async fn links(
@@ -217,10 +218,11 @@ pub async fn links(
         "Id do ticket",
         "Id da medição",
         "Vinculado em",
+        "Peso medido (kg)",
     ]);
     each_row(
         conn,
-        "SELECT id, service_contract_id, ticket_id, statement_id, created_at
+        "SELECT id, service_contract_id, ticket_id, statement_id, created_at, measured_grams
          FROM finance.service_ticket_links
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -235,6 +237,7 @@ pub async fn links(
                 CsvField::uuid(row.ticket_id),
                 row.statement_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                kilograms(row.measured_grams),
             ]);
             Ok(())
         },

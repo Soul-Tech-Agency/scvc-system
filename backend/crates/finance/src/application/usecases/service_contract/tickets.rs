@@ -187,6 +187,7 @@ mod tests {
             owner_id: None,
             product_id: None,
             stock_status: TicketStockStatus::Posted,
+            stock_movement_id: None,
             moisture_values: values.iter().map(|value| value.parse().unwrap()).collect(),
             second_weighing_at: chrono::Utc::now(),
         }

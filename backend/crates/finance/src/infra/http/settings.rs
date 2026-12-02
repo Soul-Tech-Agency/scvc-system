@@ -28,6 +28,9 @@ pub struct UpdateSettingsBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i32>, example = 3)]
     producer_payment_business_days: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i32>, example = 5)]
+    shortfall_charge_term_business_days: Option<Option<i32>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -57,6 +60,8 @@ pub struct SettingsData {
     buyer_payment_business_days: Option<i32>,
     #[schema(required = true, example = 3)]
     producer_payment_business_days: Option<i32>,
+    #[schema(required = true, example = 5)]
+    shortfall_charge_term_business_days: Option<i32>,
 }
 
 impl SettingsData {
@@ -67,6 +72,7 @@ impl SettingsData {
             shareholders: shareholders.iter().map(ShareholderData::from).collect(),
             buyer_payment_business_days: settings.buyer_payment_business_days(),
             producer_payment_business_days: settings.producer_payment_business_days(),
+            shortfall_charge_term_business_days: settings.shortfall_charge_term_business_days(),
         }
     }
 }
@@ -83,7 +89,7 @@ pub struct SettingsBody {
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, and no payment terms); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id", body = SettingsBody),
+        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, and no shortfall charge term); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id", body = SettingsBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member of the company (`forbidden`)", body = ErrorBody),
@@ -110,7 +116,7 @@ pub async fn get(
     security(("session" = [])),
     request_body(
         content = UpdateSettingsBody,
-        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term"
+        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge)"
     ),
     responses(
         (status = 200, description = "The settings with the changes", body = SettingsBody),
@@ -119,7 +125,7 @@ pub async fn get(
         (status = 403, description = "Only the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A sócio that isn't a partner of the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A waiting withdrawal changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A negative value, or a payment term below 0 or above 365 (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "A negative value, or a payment term or the shortfall charge term below 0 or above 365 (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -137,6 +143,7 @@ pub async fn update(
                 shareholder_ids: body.shareholder_ids,
                 buyer_payment_business_days: body.buyer_payment_business_days,
                 producer_payment_business_days: body.producer_payment_business_days,
+                shortfall_charge_term_business_days: body.shortfall_charge_term_business_days,
             },
         )
         .await?;

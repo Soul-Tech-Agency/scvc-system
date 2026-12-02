@@ -20,7 +20,6 @@ pub struct RegisterServiceTicketLinksRequest {
     pub ticket_ids: Vec<Uuid>,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct RegisterServiceTicketLinksResponse {
     pub data: Vec<LinkView>,
     pub canceled_shortfall_charge_ids: Vec<Uuid>,
@@ -71,13 +70,12 @@ impl RegisterServiceTicketLinksUseCase {
         let links: Vec<ServiceTicketLink> = ids
             .iter()
             .filter_map(|id| {
-                let grams = tickets.get(id).and_then(measured_grams)?;
-                Some(ServiceTicketLink::new(
-                    company_id,
-                    contract.id(),
-                    *id,
-                    grams,
-                ))
+                let ticket = tickets.get(id)?;
+                let grams = measured_grams(ticket)?;
+                Some(
+                    ServiceTicketLink::new(company_id, contract.id(), *id, grams)
+                        .with_entry(ticket.stock_movement_id),
+                )
             })
             .collect();
         let mut changes = Changes::audited(
@@ -183,7 +181,14 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.data.len(), 2);
-        assert_eq!(kit.store.state().service_links.len(), 2);
+        let links = kit.store.state().service_links.clone();
+        assert_eq!(links.len(), 2);
+        let first_link = links
+            .iter()
+            .find(|link| link.ticket_id() == first.id)
+            .unwrap();
+        assert_eq!(first_link.entry_movement_id(), first.stock_movement_id);
+        assert!(first_link.entry_movement_id().is_some());
         assert_eq!(
             stored(&kit, contract.id()).version(),
             contract.version() + 1

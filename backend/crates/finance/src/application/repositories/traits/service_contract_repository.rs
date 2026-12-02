@@ -18,6 +18,7 @@ use crate::enterprise::entities::waiver_shortfall_charge::{
 use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::service_statement_status::ServiceStatementStatus;
+use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
 
 pub const NUMBER_KEY: &str = "service_contracts_number_key";
 pub const NUMBER_SEQUENCE: &str = "finance.service_contracts_number_sequence";
@@ -70,6 +71,13 @@ pub struct ServiceContractTouch {
 pub struct SeededCategory {
     pub category: Category,
     pub action: ActionPerformed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShortfallChargeFilter {
+    pub status: Option<ShortfallChargeStatus>,
+    pub service_contract_id: Option<Uuid>,
+    pub partner_id: Option<Uuid>,
 }
 
 /// A contract's measured and waived quantities, in grams (ADR 0034 D15.1).
@@ -177,7 +185,6 @@ pub trait ServiceContractRepository: Send + Sync {
         contract_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, WaiverAmounts>, RepositoryError>;
 
-    #[cfg_attr(not(test), allow(dead_code))]
     async fn shortfall_charge(
         &self,
         company_id: Uuid,
@@ -190,6 +197,21 @@ pub trait ServiceContractRepository: Send + Sync {
         company_id: Uuid,
         contract_ids: &[Uuid],
     ) -> Result<Vec<WaiverShortfallCharge>, RepositoryError>;
+
+    /// The company's charges by `created_at DESC, id DESC` (ADR 0034 D15.3, Reads).
+    async fn list_shortfall_charges(
+        &self,
+        company_id: Uuid,
+        filter: &ShortfallChargeFilter,
+        page: &PageRequest,
+    ) -> Result<Page<WaiverShortfallCharge>, RepositoryError>;
+
+    /// The reductions of those charges by `created_at, id`.
+    async fn shortfall_reductions(
+        &self,
+        company_id: Uuid,
+        charge_ids: &[Uuid],
+    ) -> Result<Vec<ShortfallReduction>, RepositoryError>;
 
     async fn usage(
         &self,

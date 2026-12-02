@@ -11,7 +11,8 @@ use uuid::Uuid;
 use super::corrupt;
 use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_SEQUENCE, ServiceChanges, ServiceContractFilter,
-    ServiceContractRepository, ServiceContractUsage, ServiceStatementFilter, WaiverAmounts,
+    ServiceContractRepository, ServiceContractUsage, ServiceStatementFilter, ShortfallChargeFilter,
+    WaiverAmounts,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::service_contract::{
@@ -23,7 +24,9 @@ use crate::enterprise::entities::service_statement::{
 use crate::enterprise::entities::service_ticket_link::{
     ServiceTicketLink, ServiceTicketLinkRecord,
 };
-use crate::enterprise::entities::waiver_shortfall_charge::WaiverShortfallCharge;
+use crate::enterprise::entities::waiver_shortfall_charge::{
+    ShortfallReduction, WaiverShortfallCharge,
+};
 use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::service_pricing::ServicePricing;
@@ -32,7 +35,7 @@ const CHECK_VIOLATION: &str = "23514";
 
 const CONTRACT_COLUMNS: &str = "c.id, c.company_id, c.number, c.partner_id, c.product_id,
      c.harvest_id, c.estimated_quantity, c.billing_basis, c.payment_modality, c.payment_term_days,
-     c.payment_due_on, c.delivery_from, c.delivery_until, c.waives_withdrawal_fee_until, c.notes,
+     c.payment_due_on, c.delivery_from, c.delivery_until, c.notes,
      c.closed_at, c.version, c.created_at, c.deleted_at";
 
 const STATEMENT_COLUMNS: &str = "s.id, s.company_id, s.service_contract_id, s.issued_on,
@@ -103,7 +106,6 @@ struct ContractRow {
     payment_due_on: Option<NaiveDate>,
     delivery_from: NaiveDate,
     delivery_until: NaiveDate,
-    waives_withdrawal_fee_until: Option<NaiveDate>,
     notes: Option<String>,
     closed_at: Option<DateTime<Utc>>,
     version: i64,
@@ -225,7 +227,6 @@ async fn assemble(
                 payment_due_on: row.payment_due_on,
                 delivery_from: row.delivery_from,
                 delivery_until: row.delivery_until,
-                waiver_until: row.waives_withdrawal_fee_until,
                 notes: row.notes,
                 closed_at: row.closed_at,
                 version: row.version,
@@ -362,10 +363,8 @@ async fn insert_contract(
         "INSERT INTO finance.service_contracts
            (id, company_id, number, partner_id, product_id, harvest_id, estimated_quantity,
             billing_basis, payment_modality, payment_term_days, payment_due_on, delivery_from,
-            delivery_until, waives_withdrawal_fee, waives_withdrawal_fee_until, notes, closed_at,
-            version, created_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19, $20)",
+            delivery_until, notes, closed_at, version, created_at, deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(contract.id())
     .bind(contract.company_id())
@@ -380,8 +379,6 @@ async fn insert_contract(
     .bind(payment.due_on())
     .bind(contract.delivery_from())
     .bind(contract.delivery_until())
-    .bind(contract.waives_withdrawal_fee())
-    .bind(contract.waiver_until())
     .bind(contract.notes())
     .bind(contract.closed_at())
     .bind(contract.version())
@@ -403,8 +400,8 @@ async fn update_contract(
          SET number = $4, partner_id = $5, product_id = $6, harvest_id = $7,
              estimated_quantity = $8, billing_basis = $9, payment_modality = $10,
              payment_term_days = $11, payment_due_on = $12, delivery_from = $13,
-             delivery_until = $14, waives_withdrawal_fee = $15, waives_withdrawal_fee_until = $16,
-             notes = $17, closed_at = $18, deleted_at = $19, version = version + 1
+             delivery_until = $14, notes = $15, closed_at = $16, deleted_at = $17,
+             version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $3 AND deleted_at IS NULL",
     )
     .bind(contract.id())
@@ -421,8 +418,6 @@ async fn update_contract(
     .bind(payment.due_on())
     .bind(contract.delivery_from())
     .bind(contract.delivery_until())
-    .bind(contract.waives_withdrawal_fee())
-    .bind(contract.waiver_until())
     .bind(contract.notes())
     .bind(contract.closed_at())
     .bind(contract.deleted_at())
@@ -919,6 +914,25 @@ impl ServiceContractRepository for PgServiceContractRepository {
     ) -> Result<Vec<WaiverShortfallCharge>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         super::shortfall_charges::load(&mut conn, company_id, Some(contract_ids), &[]).await
+    }
+
+    async fn list_shortfall_charges(
+        &self,
+        company_id: Uuid,
+        filter: &ShortfallChargeFilter,
+        page: &PageRequest,
+    ) -> Result<Page<WaiverShortfallCharge>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        super::shortfall_charges::list(&mut conn, company_id, filter, page).await
+    }
+
+    async fn shortfall_reductions(
+        &self,
+        company_id: Uuid,
+        charge_ids: &[Uuid],
+    ) -> Result<Vec<ShortfallReduction>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        super::shortfall_charges::reductions(&mut conn, company_id, charge_ids).await
     }
 
     async fn usage(

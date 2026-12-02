@@ -13,13 +13,15 @@ use crate::application::repositories::traits::contract_attachment_repository::{
 };
 use crate::application::repositories::traits::service_contract_repository::{
     ServiceContractFilter, ServiceContractRepository, ServiceContractUsage, ServiceStatementFilter,
-    WaiverAmounts,
+    ShortfallChargeFilter, WaiverAmounts,
 };
 use crate::enterprise::entities::contract_attachment::{ContractAttachment, LIMIT};
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_statement::ServiceStatement;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
-use crate::enterprise::entities::waiver_shortfall_charge::WaiverShortfallCharge;
+use crate::enterprise::entities::waiver_shortfall_charge::{
+    ShortfallReduction, WaiverShortfallCharge,
+};
 use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 
@@ -232,6 +234,48 @@ impl ServiceContractRepository for FakeFinance {
             })
             .map(|id| (*id, waiver_amounts(&state, company_id, *id)))
             .collect())
+    }
+
+    async fn list_shortfall_charges(
+        &self,
+        company_id: Uuid,
+        filter: &ShortfallChargeFilter,
+        page: &PageRequest,
+    ) -> Result<Page<WaiverShortfallCharge>, RepositoryError> {
+        let mut charges: Vec<WaiverShortfallCharge> = self
+            .state()
+            .shortfall_charges
+            .iter()
+            .filter(|charge| {
+                charge.company_id() == company_id
+                    && filter.status.is_none_or(|status| charge.status() == status)
+                    && filter
+                        .service_contract_id
+                        .is_none_or(|id| charge.service_contract_id() == id)
+                    && filter.partner_id.is_none_or(|id| charge.partner_id() == id)
+            })
+            .cloned()
+            .collect();
+        charges.sort_by_key(|charge| std::cmp::Reverse((charge.created_at(), charge.id())));
+        Ok(paginate(charges, page))
+    }
+
+    async fn shortfall_reductions(
+        &self,
+        company_id: Uuid,
+        charge_ids: &[Uuid],
+    ) -> Result<Vec<ShortfallReduction>, RepositoryError> {
+        let mut reductions: Vec<ShortfallReduction> = self
+            .state()
+            .shortfall_reductions
+            .iter()
+            .filter(|reduction| {
+                reduction.company_id == company_id && charge_ids.contains(&reduction.charge_id)
+            })
+            .cloned()
+            .collect();
+        reductions.sort_by_key(|reduction| (reduction.created_at, reduction.id));
+        Ok(reductions)
     }
 
     async fn shortfall_charge(

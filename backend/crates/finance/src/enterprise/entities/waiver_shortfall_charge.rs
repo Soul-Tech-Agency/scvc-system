@@ -8,7 +8,6 @@ use crate::enterprise::value_objects::waiver_shortfall::{
     LevelingCause, ShortfallChargeStatus, ShortfallOrigin,
 };
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub const MAX_REASON: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,7 +106,6 @@ impl Leveling {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn decided() -> DomainError {
     DomainError::Rule {
         code: "shortfall_charge_decided",
@@ -115,7 +113,6 @@ pub fn decided() -> DomainError {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 fn invalid(field: &'static str, message: &str) -> DomainError {
     DomainError::Invalid {
         field,
@@ -289,7 +286,6 @@ impl WaiverShortfallCharge {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     fn check_pending(&self) -> Result<(), DomainError> {
         if self.status != ShortfallChargeStatus::Pending {
             return Err(decided());
@@ -298,7 +294,6 @@ impl WaiverShortfallCharge {
     }
 
     /// Approves the charge at its current quantity; answers the value of its receivable.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn approve(
         &mut self,
         fee_per_sack: Option<i64>,
@@ -342,12 +337,10 @@ impl WaiverShortfallCharge {
         Ok(value)
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn set_title(&mut self, title_id: Uuid) {
         self.title_id = Some(title_id);
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn dismiss(
         &mut self,
         reason: &str,

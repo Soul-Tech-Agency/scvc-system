@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -17,8 +17,6 @@ pub const LABEL: &str = "Contrato de prestação de serviço";
 pub const CLOSED: &str = "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo.";
 pub const OPEN: &str = "Este contrato de serviço já está aberto.";
 pub const WAIVER_DATE_MISSING: &str = "Informe até quando a taxa de retirada fica isenta.";
-pub const WAIVER_DATE_WITHOUT_WAIVER: &str =
-    "A data de isenção só vale com a isenção da taxa de retirada ligada.";
 pub const WAIVER_BEFORE_PERIOD: &str =
     "A isenção não pode terminar antes do início do período do serviço.";
 pub const WAIVER_TOO_LATE: &str = "A isenção pode valer até 1 ano depois do fim do período.";
@@ -56,7 +54,6 @@ pub struct ServiceContractTerms<'a> {
     pub payment: PaymentTerms,
     pub delivery_from: NaiveDate,
     pub delivery_until: NaiveDate,
-    pub waiver_until: Option<NaiveDate>,
     pub notes: Option<&'a str>,
     pub lines: Vec<ServiceLine>,
 }
@@ -74,7 +71,6 @@ pub struct ServiceContract {
     payment: PaymentTerms,
     delivery_from: NaiveDate,
     delivery_until: NaiveDate,
-    waiver_until: Option<NaiveDate>,
     notes: Option<String>,
     lines: Vec<ServiceLine>,
     closed_at: Option<DateTime<Utc>>,
@@ -97,7 +93,6 @@ pub struct ServiceContractRecord {
     pub payment_due_on: Option<NaiveDate>,
     pub delivery_from: NaiveDate,
     pub delivery_until: NaiveDate,
-    pub waiver_until: Option<NaiveDate>,
     pub notes: Option<String>,
     pub lines: Vec<ServiceLine>,
     pub closed_at: Option<DateTime<Utc>>,
@@ -141,18 +136,6 @@ pub fn service_payment(
     PaymentTerms::new(modality, term_days, due_on, Pricing::Fixed(1))
 }
 
-pub fn waiver(waives: bool, until: Option<NaiveDate>) -> Result<Option<NaiveDate>, DomainError> {
-    match (waives, until) {
-        (true, None) => Err(invalid("waives_withdrawal_fee_until", WAIVER_DATE_MISSING)),
-        (false, Some(_)) => Err(invalid(
-            "waives_withdrawal_fee_until",
-            WAIVER_DATE_WITHOUT_WAIVER,
-        )),
-        (true, until) => Ok(until),
-        (false, None) => Ok(None),
-    }
-}
-
 pub fn closed_rule(field: &'static str) -> shared_kernel::UseCaseError {
     shared_kernel::UseCaseError::FieldRule {
         code: "service_contract_closed",
@@ -187,10 +170,6 @@ fn check_lines(lines: &[ServiceLine]) -> Result<(), DomainError> {
 
 pub const WAIVER_WINDOW_DAYS: u64 = 30;
 
-pub fn latest_waiver(delivery_until: NaiveDate) -> Option<NaiveDate> {
-    delivery_until.checked_add_months(Months::new(12))
-}
-
 struct Checked {
     notes: Option<String>,
 }
@@ -210,18 +189,6 @@ fn check(terms: &ServiceContractTerms<'_>) -> Result<Checked, DomainError> {
             "estimated_quantity",
             "A quantidade estimada deve ser maior que zero.",
         ));
-    }
-    if terms
-        .waiver_until
-        .is_some_and(|until| until < terms.delivery_from)
-    {
-        return Err(invalid("waives_withdrawal_fee_until", WAIVER_BEFORE_PERIOD));
-    }
-    if terms
-        .waiver_until
-        .is_some_and(|until| Some(until) > latest_waiver(terms.delivery_until))
-    {
-        return Err(invalid("waives_withdrawal_fee_until", WAIVER_TOO_LATE));
     }
     check_lines(&terms.lines)?;
     Ok(Checked {
@@ -248,7 +215,6 @@ impl ServiceContract {
             payment: terms.payment,
             delivery_from: terms.delivery_from,
             delivery_until: terms.delivery_until,
-            waiver_until: terms.waiver_until,
             notes: checked.notes,
             lines: terms.lines,
             closed_at: None,
@@ -273,7 +239,6 @@ impl ServiceContract {
             payment,
             delivery_from: record.delivery_from,
             delivery_until: record.delivery_until,
-            waiver_until: record.waiver_until,
             notes: record.notes.as_deref(),
             lines: record.lines.clone(),
         };
@@ -290,7 +255,6 @@ impl ServiceContract {
             payment,
             delivery_from: record.delivery_from,
             delivery_until: record.delivery_until,
-            waiver_until: record.waiver_until,
             notes: checked.notes,
             lines: record.lines,
             closed_at: record.closed_at,
@@ -311,7 +275,6 @@ impl ServiceContract {
             payment: self.payment,
             delivery_from: self.delivery_from,
             delivery_until: self.delivery_until,
-            waiver_until: self.waiver_until,
             notes: self.notes.as_deref(),
             lines: self.lines.clone(),
         }
@@ -327,7 +290,6 @@ impl ServiceContract {
         self.payment = terms.payment;
         self.delivery_from = terms.delivery_from;
         self.delivery_until = terms.delivery_until;
-        self.waiver_until = terms.waiver_until;
         self.notes = checked.notes;
         self.lines = terms.lines;
         Ok(())
@@ -365,14 +327,6 @@ impl ServiceContract {
         differs(
             "delivery_until",
             self.delivery_until != other.delivery_until,
-        );
-        differs(
-            "waives_withdrawal_fee",
-            self.waiver_until.is_some() != other.waiver_until.is_some(),
-        );
-        differs(
-            "waives_withdrawal_fee_until",
-            self.waiver_until != other.waiver_until,
         );
         differs("notes", self.notes != other.notes);
         differs("lines", self.lines != other.lines);
@@ -423,15 +377,6 @@ impl ServiceContract {
         self.delivery_until
     }
 
-    pub fn waives_withdrawal_fee(&self) -> bool {
-        self.waiver_until.is_some()
-    }
-
-    pub fn waiver_until(&self) -> Option<NaiveDate> {
-        self.waiver_until
-    }
-
-    #[cfg(test)]
     pub fn waiver_window_until(&self) -> NaiveDate {
         self.delivery_until + chrono::Days::new(WAIVER_WINDOW_DAYS)
     }
@@ -551,7 +496,6 @@ mod tests {
             payment: service_payment(PaymentModality::Term, Some(30), None).unwrap(),
             delivery_from: date("2026-11-01"),
             delivery_until: date("2026-11-30"),
-            waiver_until: None,
             notes: Some("  Porto  "),
             lines: vec![cleaning(), drying()],
         }
@@ -569,14 +513,13 @@ mod tests {
     }
 
     #[test]
-    fn a_new_contract_is_open_at_version_zero_with_trimmed_notes_and_no_waiver() {
+    fn a_new_contract_is_open_at_version_zero_with_trimmed_notes() {
         let contract = ServiceContract::new(Uuid::now_v7(), number(), terms()).unwrap();
 
         assert!(contract.is_open());
         assert_eq!(contract.status(), "open");
         assert_eq!(contract.version(), 0);
         assert_eq!(contract.notes(), Some("Porto"));
-        assert!(!contract.waives_withdrawal_fee());
     }
 
     #[test]
@@ -632,48 +575,6 @@ mod tests {
     }
 
     #[test]
-    fn the_waiver_date_is_set_only_with_the_waiver_and_not_before_the_period() {
-        assert_eq!(field_of(waiver(true, None)), "waives_withdrawal_fee_until");
-        assert_eq!(
-            field_of(waiver(false, Some(date("2026-12-20")))),
-            "waives_withdrawal_fee_until"
-        );
-        assert_eq!(waiver(false, None).unwrap(), None);
-        let mut early = terms();
-        early.waiver_until = Some(date("2026-10-31"));
-        assert_eq!(
-            field_of(ServiceContract::new(Uuid::now_v7(), number(), early)),
-            "waives_withdrawal_fee_until"
-        );
-        let mut after_the_period = terms();
-        after_the_period.waiver_until = Some(date("2026-12-20"));
-        assert!(ServiceContract::new(Uuid::now_v7(), number(), after_the_period).is_ok());
-    }
-
-    #[test]
-    fn the_waiver_ends_at_most_one_year_after_the_period() {
-        let mut last_day = terms();
-        last_day.waiver_until = Some(date("2027-11-30"));
-        let mut one_day_more = terms();
-        one_day_more.waiver_until = Some(date("2027-12-01"));
-        let mut leap = terms();
-        leap.delivery_from = date("2028-02-01");
-        leap.delivery_until = date("2028-02-29");
-        leap.waiver_until = Some(date("2029-03-01"));
-
-        assert!(ServiceContract::new(Uuid::now_v7(), number(), last_day).is_ok());
-        assert_eq!(
-            field_of(ServiceContract::new(Uuid::now_v7(), number(), one_day_more)),
-            "waives_withdrawal_fee_until"
-        );
-        assert_eq!(
-            field_of(ServiceContract::new(Uuid::now_v7(), number(), leap)),
-            "waives_withdrawal_fee_until"
-        );
-        assert_eq!(latest_waiver(date("2028-02-29")), Some(date("2029-02-28")));
-    }
-
-    #[test]
     fn the_waiver_window_runs_to_thirty_days_after_the_period_open_or_closed() {
         let mut contract = ServiceContract::new(Uuid::now_v7(), number(), terms()).unwrap();
         contract.close();
@@ -685,23 +586,6 @@ mod tests {
         assert!(!contract.waives_on(date("2026-12-31")));
         contract.remove();
         assert!(!contract.waives_on(date("2026-12-15")));
-    }
-
-    #[test]
-    fn changing_the_period_end_keeps_the_waiver_date() {
-        let mut waived = terms();
-        waived.waiver_until = Some(date("2026-11-30"));
-        let mut contract = ServiceContract::new(Uuid::now_v7(), number(), waived).unwrap();
-        let mut moved = contract.terms().clone();
-        moved.delivery_until = date("2026-12-31");
-        let moved = ServiceContractTerms {
-            notes: None,
-            ..moved
-        };
-
-        contract.amend(moved).unwrap();
-
-        assert_eq!(contract.waiver_until(), Some(date("2026-11-30")));
     }
 
     #[test]

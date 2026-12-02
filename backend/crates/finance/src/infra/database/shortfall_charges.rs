@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::RepositoryError;
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use super::corrupt;
 use super::service_contract_repository::WAIVER_AMOUNTS;
 use crate::application::repositories::traits::service_contract_repository::{
-    ServiceChanges, WAIVER_LEVELING_CHANGED, WaiverAmounts, WaiverGuard,
+    ServiceChanges, ShortfallChargeFilter, WAIVER_LEVELING_CHANGED, WaiverAmounts, WaiverGuard,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::waiver_shortfall_charge::{
@@ -111,6 +111,99 @@ pub async fn load(
     .fetch_all(&mut *conn)
     .await?;
     rows.into_iter().map(ChargeRow::into_charge).collect()
+}
+
+const CHARGE_FILTER: &str = "FROM finance.waiver_shortfall_charges
+     WHERE company_id = $1 AND ($2::text IS NULL OR status = $2)
+       AND ($3::uuid IS NULL OR service_contract_id = $3)
+       AND ($4::uuid IS NULL OR partner_id = $4)";
+
+pub async fn list(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    filter: &ShortfallChargeFilter,
+    page: &PageRequest,
+) -> Result<Page<WaiverShortfallCharge>, RepositoryError> {
+    let status = filter.status.map(|status| status.as_str());
+    let rows: Vec<ChargeRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {CHARGE_COLUMNS} {CHARGE_FILTER}
+         ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
+    )))
+    .bind(company_id)
+    .bind(status)
+    .bind(filter.service_contract_id)
+    .bind(filter.partner_id)
+    .bind(page.limit())
+    .bind(page.offset())
+    .fetch_all(&mut *conn)
+    .await?;
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) {CHARGE_FILTER}"
+    )))
+    .bind(company_id)
+    .bind(status)
+    .bind(filter.service_contract_id)
+    .bind(filter.partner_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let items = rows
+        .into_iter()
+        .map(ChargeRow::into_charge)
+        .collect::<Result<_, _>>()?;
+    Ok(Page { items, total })
+}
+
+#[derive(FromRow)]
+struct ReductionRow {
+    id: Uuid,
+    company_id: Uuid,
+    charge_id: Uuid,
+    quantity_before: i64,
+    quantity_after: i64,
+    cause: String,
+    ticket_id: Option<Uuid>,
+    withdrawal_id: Option<Uuid>,
+    movement_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    created_by: Option<Uuid>,
+}
+
+pub async fn reductions(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    charge_ids: &[Uuid],
+) -> Result<Vec<ShortfallReduction>, RepositoryError> {
+    if charge_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<ReductionRow> = sqlx::query_as(
+        "SELECT id, company_id, charge_id, quantity_before, quantity_after, cause, ticket_id,
+                withdrawal_id, movement_id, created_at, created_by
+         FROM finance.waiver_shortfall_charge_reductions
+         WHERE company_id = $1 AND charge_id = ANY($2)
+         ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .bind(charge_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(ShortfallReduction {
+                id: row.id,
+                company_id: row.company_id,
+                charge_id: row.charge_id,
+                quantity_before: row.quantity_before,
+                quantity_after: row.quantity_after,
+                cause: row.cause.parse().map_err(corrupt)?,
+                ticket_id: row.ticket_id,
+                withdrawal_id: row.withdrawal_id,
+                movement_id: row.movement_id,
+                created_at: row.created_at,
+                created_by: row.created_by,
+            })
+        })
+        .collect()
 }
 
 pub async fn amounts(

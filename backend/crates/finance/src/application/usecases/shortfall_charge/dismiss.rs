@@ -1,5 +1,3 @@
-#![cfg_attr(not(test), allow(dead_code))]
-
 use chrono::Utc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;

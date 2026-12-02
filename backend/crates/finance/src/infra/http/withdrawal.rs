@@ -56,6 +56,19 @@ pub struct WithdrawalWaiverData {
     number: String,
 }
 
+/// One service contract's share of the withdrawal's waiver (ADR 0034 D15.4), by `position`
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithdrawalWaiverAllocationData {
+    id: Uuid,
+    service_contract_id: Uuid,
+    /// The contract's number; `null` when the contract is no longer found
+    #[schema(required = true, example = "005/2026")]
+    number: Option<String>,
+    /// Grams waived by this contract
+    quantity: i64,
+    position: i16,
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkPartnerContractBody {
@@ -123,6 +136,14 @@ pub struct WithdrawalData {
     /// without `service_contract:read`
     #[schema(required = true)]
     waived_by_service_contract: Option<WithdrawalWaiverData>,
+    /// Grams waived by the client's service contracts (ADR 0034 D15.1); 0 when not waived
+    waived_quantity: i64,
+    /// Grams that pay the withdrawal fee: `quantity − waived_quantity`
+    charged_quantity: i64,
+    /// The service contracts that waived it, by `position` (FIFO with spill-over); `[]` when not
+    /// waived, and `null` for a caller without `service_contract:read`
+    #[schema(required = true)]
+    waiver_allocations: Option<Vec<WithdrawalWaiverAllocationData>>,
     created_at: DateTime<Utc>,
 }
 
@@ -205,6 +226,26 @@ impl WithdrawalData {
                             number: number.to_string(),
                         })
                 }),
+            waived_quantity: withdrawal.waived_quantity(),
+            charged_quantity: withdrawal.charged_quantity(),
+            waiver_allocations: actor.has("service_contract:read").then(|| {
+                let mut shares: Vec<WithdrawalWaiverAllocationData> = withdrawal
+                    .waiver()
+                    .active()
+                    .iter()
+                    .map(|share| WithdrawalWaiverAllocationData {
+                        id: share.id(),
+                        service_contract_id: share.target_id(),
+                        number: labels
+                            .service_contract_number(share.target_id())
+                            .map(str::to_string),
+                        quantity: share.quantity(),
+                        position: share.position(),
+                    })
+                    .collect();
+                shares.sort_by_key(|share| share.position);
+                shares
+            }),
             created_at: withdrawal.created_at(),
         }
     }
@@ -577,5 +618,54 @@ mod waiver_tests {
 
         assert_eq!(waiver.id, contract.id());
         assert_eq!(waiver.number, contract.number().as_str());
+    }
+
+    #[tokio::test]
+    async fn the_waived_and_charged_quantities_and_the_allocations_spill_over_by_position() {
+        let kit = Kit::new();
+        let first = registered(&kit).await;
+        let second = registered(&kit).await;
+        let mut withdrawal = kit.withdrawal(300, "2026-11-10T15:00:00Z");
+        withdrawal
+            .waive(&[
+                WaiverBalance {
+                    service_contract_id: first.id(),
+                    remaining: 6_000_000,
+                },
+                WaiverBalance {
+                    service_contract_id: second.id(),
+                    remaining: 3_000_000,
+                },
+            ])
+            .unwrap();
+        let labels = load_labels(
+            &kit.repositories,
+            &kit.ports,
+            kit.company_id,
+            label_ids(std::iter::once(&withdrawal)),
+        )
+        .await
+        .unwrap();
+
+        let seen = WithdrawalData::new(
+            &withdrawal,
+            &labels,
+            &kit.member(&["withdrawal:read", "service_contract:read"]),
+        );
+        let hidden = WithdrawalData::new(&withdrawal, &labels, &kit.member(&["withdrawal:read"]));
+
+        assert_eq!(seen.waived_quantity, 9_000_000);
+        assert_eq!(seen.charged_quantity, 18_000_000 - 9_000_000);
+        let shares = seen.waiver_allocations.unwrap();
+        assert_eq!(
+            shares
+                .iter()
+                .map(|share| (share.service_contract_id, share.quantity, share.position))
+                .collect::<Vec<_>>(),
+            [(first.id(), 6_000_000, 1), (second.id(), 3_000_000, 2)]
+        );
+        assert_eq!(shares[1].number.as_deref(), Some(second.number().as_str()));
+        assert_eq!(hidden.waiver_allocations.map(|shares| shares.len()), None);
+        assert_eq!(hidden.waived_quantity, 9_000_000);
     }
 }

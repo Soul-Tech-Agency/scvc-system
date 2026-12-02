@@ -23,7 +23,6 @@ pub struct RemoveServiceTicketLinkRequest {
     pub ticket_id: Uuid,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct RemoveServiceTicketLinkResponse {
     pub data: ServiceTicketLink,
     pub shortfall_charge: Option<WaiverShortfallCharge>,

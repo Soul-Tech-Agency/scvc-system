@@ -14,24 +14,13 @@ use crate::application::usecases::{
     Labels, Ports, Repositories, find_product, require_partner, rule,
 };
 use crate::enterprise::entities::service_contract::{
-    ServiceContract, ServiceContractTerms, closed_rule, service_payment, waiver,
+    ServiceContract, ServiceContractTerms, closed_rule, service_payment,
 };
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 
-const WHILE_CLOSED: [&str; 3] = [
-    "number",
-    "waives_withdrawal_fee",
-    "waives_withdrawal_fee_until",
-];
-const AFTER_BILLING: [&str; 6] = [
-    "number",
-    "notes",
-    "delivery_until",
-    "estimated_quantity",
-    "waives_withdrawal_fee",
-    "waives_withdrawal_fee_until",
-];
+const WHILE_CLOSED: [&str; 1] = ["number"];
+const AFTER_BILLING: [&str; 4] = ["number", "notes", "delivery_until", "estimated_quantity"];
 
 #[derive(Default)]
 pub struct UpdateServiceContractRequest {
@@ -48,8 +37,6 @@ pub struct UpdateServiceContractRequest {
     pub payment_due_on: Option<Option<NaiveDate>>,
     pub delivery_from: Option<NaiveDate>,
     pub delivery_until: Option<NaiveDate>,
-    pub waives_withdrawal_fee: Option<bool>,
-    pub waives_withdrawal_fee_until: Option<Option<NaiveDate>>,
     pub notes: Option<Option<String>>,
     pub lines: Option<Vec<ServiceLineInput>>,
     pub trading_field: Option<&'static str>,
@@ -85,14 +72,6 @@ fn merged(
         request.payment_term_days.unwrap_or(payment.term_days()),
         request.payment_due_on.unwrap_or(payment.due_on()),
     )?;
-    let waives = request
-        .waives_withdrawal_fee
-        .unwrap_or(stored.waives_withdrawal_fee());
-    let until = match request.waives_withdrawal_fee_until {
-        Some(until) => until,
-        None if !waives => None,
-        None => stored.waiver_until(),
-    };
     let lines = match &request.lines {
         Some(lines) => lines_of(lines)?,
         None => stored.lines().to_vec(),
@@ -115,7 +94,6 @@ fn merged(
         payment,
         delivery_from: request.delivery_from.unwrap_or(stored.delivery_from()),
         delivery_until: request.delivery_until.unwrap_or(stored.delivery_until()),
-        waiver_until: waiver(waives, until)?,
         notes: notes.as_deref(),
         lines,
     })?;
@@ -233,7 +211,7 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date};
     use crate::application::usecases::service_contract::fixtures::{
-        cleaning_line, code_of, linked, registered, registered_with, request, stored, ticket,
+        cleaning_line, code_of, linked, registered, stored, ticket,
     };
     use crate::application::usecases::service_statement::fixtures::confirmed;
 
@@ -263,8 +241,6 @@ mod tests {
             payment_due_on: Some(payment.due_on()),
             delivery_from: Some(contract.delivery_from()),
             delivery_until: Some(contract.delivery_until()),
-            waives_withdrawal_fee: Some(contract.waives_withdrawal_fee()),
-            waives_withdrawal_fee_until: Some(contract.waiver_until()),
             notes: Some(contract.notes().map(str::to_string)),
             lines: Some(
                 contract
@@ -350,160 +326,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn moving_delivery_from_past_the_stored_waiver_date_is_invalid_not_a_check_violation() {
-        let kit = Kit::new();
-        let mut waived = request(&kit);
-        waived.waives_withdrawal_fee = true;
-        waived.waives_withdrawal_fee_until = Some(date("2026-11-20"));
-        let contract = registered_with(&kit, waived).await;
-
-        assert_eq!(
-            code_of(
-                usecase(&kit)
-                    .handle(
-                        &kit.owner(),
-                        UpdateServiceContractRequest {
-                            delivery_from: Some(date("2026-11-25")),
-                            ..patch(&contract)
-                        }
-                    )
-                    .await
-            ),
-            "invalid:waives_withdrawal_fee_until"
-        );
-        assert_eq!(
-            stored(&kit, contract.id()).delivery_from(),
-            date("2026-11-01")
-        );
-    }
-
-    #[tokio::test]
-    async fn moving_delivery_until_back_past_a_year_before_the_waiver_end_is_invalid() {
-        let kit = Kit::new();
-        let mut waived = request(&kit);
-        waived.delivery_until = date("2026-12-31");
-        waived.waives_withdrawal_fee = true;
-        waived.waives_withdrawal_fee_until = Some(date("2027-12-31"));
-        let contract = registered_with(&kit, waived).await;
-        let usecase = usecase(&kit);
-
-        assert_eq!(
-            code_of(
-                usecase
-                    .handle(
-                        &kit.owner(),
-                        UpdateServiceContractRequest {
-                            delivery_until: Some(date("2026-11-30")),
-                            ..patch(&contract)
-                        }
-                    )
-                    .await
-            ),
-            "invalid:waives_withdrawal_fee_until"
-        );
-        assert_eq!(
-            code_of(
-                usecase
-                    .handle(
-                        &kit.owner(),
-                        UpdateServiceContractRequest {
-                            waives_withdrawal_fee_until: Some(Some(date("2028-01-01"))),
-                            ..patch(&contract)
-                        }
-                    )
-                    .await
-            ),
-            "invalid:waives_withdrawal_fee_until"
-        );
-        assert_eq!(
-            stored(&kit, contract.id()).delivery_until(),
-            date("2026-12-31")
-        );
-    }
-
-    #[tokio::test]
-    async fn the_waiver_rules_hold_on_the_merged_contract() {
-        let kit = Kit::new();
-        let contract = registered(&kit).await;
-        let usecase = usecase(&kit);
-
-        assert_eq!(
-            code_of(
-                usecase
-                    .handle(
-                        &kit.owner(),
-                        UpdateServiceContractRequest {
-                            waives_withdrawal_fee: Some(true),
-                            ..patch(&contract)
-                        }
-                    )
-                    .await
-            ),
-            "invalid:waives_withdrawal_fee_until"
-        );
-        assert_eq!(
-            code_of(
-                usecase
-                    .handle(
-                        &kit.owner(),
-                        UpdateServiceContractRequest {
-                            waives_withdrawal_fee_until: Some(Some(date("2026-12-20"))),
-                            ..patch(&contract)
-                        }
-                    )
-                    .await
-            ),
-            "invalid:waives_withdrawal_fee_until"
-        );
-        let on = usecase
-            .handle(
-                &kit.owner(),
-                UpdateServiceContractRequest {
-                    waives_withdrawal_fee: Some(true),
-                    waives_withdrawal_fee_until: Some(Some(date("2026-12-20"))),
-                    ..patch(&contract)
-                },
-            )
-            .await
-            .unwrap()
-            .data
-            .contract;
-        let moved = usecase
-            .handle(
-                &kit.owner(),
-                UpdateServiceContractRequest {
-                    delivery_until: Some(date("2026-12-31")),
-                    ..patch(&on)
-                },
-            )
-            .await
-            .unwrap()
-            .data
-            .contract;
-        assert_eq!(moved.waiver_until(), Some(date("2026-12-20")));
-        let off = usecase
-            .handle(
-                &kit.owner(),
-                UpdateServiceContractRequest {
-                    waives_withdrawal_fee: Some(false),
-                    ..patch(&moved)
-                },
-            )
-            .await
-            .unwrap()
-            .data
-            .contract;
-        assert_eq!(off.waiver_until(), None);
-        let action = kit.store.actions().pop().unwrap();
-        assert_eq!(
-            action.before.unwrap()["waives_withdrawal_fee_until"],
-            "2026-12-20"
-        );
-        assert!(action.after.unwrap()["waives_withdrawal_fee_until"].is_null());
-    }
-
-    #[tokio::test]
-    async fn a_closed_contract_takes_the_number_and_the_waiver_and_echoed_fields() {
+    async fn a_closed_contract_takes_the_number_and_echoed_fields() {
         let kit = Kit::new();
         let contract = registered(&kit).await;
         close(&kit, contract.id());
@@ -515,8 +338,6 @@ mod tests {
                 &kit.owner(),
                 UpdateServiceContractRequest {
                     number: Some(Some("CT-1".to_string())),
-                    waives_withdrawal_fee: Some(true),
-                    waives_withdrawal_fee_until: Some(Some(date("2026-12-20"))),
                     ..echo(&closed)
                 },
             )
@@ -525,7 +346,6 @@ mod tests {
             .data
             .contract;
         assert_eq!(renumbered.number().as_str(), "CT-1");
-        assert!(renumbered.waives_withdrawal_fee());
 
         for (refused, field) in [
             (
