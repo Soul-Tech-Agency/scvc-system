@@ -20,6 +20,12 @@ pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const SERVICE_STATEMENT_REGISTER: &str = "finance_service_statement_register";
+pub const SHORTFALL_CHARGE_APPROVE: &str = "finance_waiver_shortfall_charge_approve";
+pub const SHORTFALL_CHARGE_DISMISS: &str = "finance_waiver_shortfall_charge_dismiss";
+const SHORTFALL_CHARGE_GONE: &str = "Não encontrei essa cobrança de isenção nesta empresa.";
+const SHORTFALL_CHARGE_DECIDED: &str = "Esta cobrança de isenção já foi decidida.";
+pub const SHORTFALL_REASON_GIVEN: &str =
+    "Motivo da dispensa: informado (o texto não aparece na prévia)";
 const GRAMS_PER_SACA: u64 = 60_000;
 
 pub const ENRICHED: [&str; 18] = [
@@ -503,6 +509,97 @@ fn blocked(operation_id: &str, code: &str, message: &str) -> Enriched {
     }
 }
 
+/// The body and record fields a preview never shows, in its lines, `before`
+/// or `after`: a shortfall charge's reason is free personal text (ADR 0034
+/// D15.10, LGPD). The body still carries it to the API.
+pub fn hidden_fields(operation_id: &str) -> &'static [&'static str] {
+    match operation_id {
+        SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => &["reason"],
+        _ => &[],
+    }
+}
+
+fn shortfall_value(grams: i64, fee_per_sack: i64) -> i64 {
+    let product = i128::from(grams) * i128::from(fee_per_sack);
+    let divisor = i128::from(GRAMS_PER_SACA);
+    i64::try_from((product + divisor / 2) / divisor).unwrap_or(i64::MAX)
+}
+
+fn shortfall_blocked(code: &str, message: &str) -> Enriched {
+    Enriched {
+        lines: vec![message.to_owned()],
+        blocked: Some(json!({ "code": code, "message": message, "hint": null })),
+        ..Enriched::default()
+    }
+}
+
+/// ADR 0034 D15.10: what the member approves or dismisses, in pt-BR, from the
+/// charge as read: the client, the contract's number when the API shows it,
+/// the sacks, the fee, the value and the due date (an approval) or only that a
+/// reason is given (a dismissal, never its text). An approval without a
+/// `due_on` gets the charge's `proposed_due_on` (the Settings term), so what
+/// is shown is what is saved.
+pub fn shortfall_charge(operation_id: &str, charge: Option<&Value>, body: &Value) -> Enriched {
+    let Some(charge) = charge.filter(|charge| charge.is_object()) else {
+        return shortfall_blocked("not_found", SHORTFALL_CHARGE_GONE);
+    };
+    if charge["status"] != "pending" {
+        return shortfall_blocked("shortfall_charge_decided", SHORTFALL_CHARGE_DECIDED);
+    }
+    let quantity = cents(&charge["quantity"]);
+    let mut lines = vec![format!(
+        "Cliente: {}",
+        shown_name(&charge["partner_name"]).unwrap_or_else(|| "cliente sem nome".to_owned())
+    )];
+    if let Some(number) = shown_name(&charge["service_contract_number"]) {
+        lines.push(format!("Contrato de serviço: {number}"));
+    }
+    lines.push(format!("Sacas: {} sc", sacks(quantity)));
+    let fee = body["fee_per_sack"]
+        .as_i64()
+        .or_else(|| charge["fee_per_sack"].as_i64());
+    let value = fee.map(|fee| shortfall_value(quantity, fee));
+    if operation_id == SHORTFALL_CHARGE_DISMISS {
+        lines.push(match value {
+            Some(value) => format!("Valor que deixa de ser cobrado: {}", brl(value)),
+            None => "Valor: sem taxa por saca definida".to_owned(),
+        });
+        lines.push(SHORTFALL_REASON_GIVEN.to_owned());
+        return Enriched {
+            lines,
+            ..Enriched::default()
+        };
+    }
+    let mut saved = body.clone();
+    let due_on = match body.get("due_on").filter(|due_on| !due_on.is_null()) {
+        Some(due_on) => due_on.clone(),
+        None => {
+            let proposed = charge["proposed_due_on"].clone();
+            if !proposed.is_null() {
+                saved["due_on"] = proposed.clone();
+            }
+            proposed
+        }
+    };
+    match (fee, value) {
+        (Some(fee), Some(value)) => {
+            lines.push(format!("Taxa por saca: {}", brl(fee)));
+            lines.push(if value > 0 {
+                format!("Valor: {} (conta a receber do cliente)", brl(value))
+            } else {
+                format!("Valor: {} (sem conta a receber)", brl(value))
+            });
+        }
+        _ => lines.push("Taxa por saca: não informada (a aprovação pede a taxa)".to_owned()),
+    }
+    lines.push(format!("Vencimento: {}", date(&due_on)));
+    Enriched {
+        lines,
+        body: (saved != *body).then_some(saved),
+        ..Enriched::default()
+    }
+}
+
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
         MOVEMENT_REVERSE => Some("Desfaz o movimento no estoque (lança o movimento inverso)"),
@@ -722,6 +819,9 @@ impl Assistant {
             PURCHASE_REGISTER => Ok(self.purchase_balance(identity, body, batch).await),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, body).await,
+            SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
+                Ok(shortfall_charge(&operation.id, before, body))
+            }
             _ => Ok(Enriched::default()),
         }
     }

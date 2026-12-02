@@ -56740,7 +56740,7 @@
             }
           },
           "403": {
-            "description": "Missing `withdrawal:update` (`forbidden`)",
+            "description": "Neither the owner nor `withdrawal:update` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56867,7 +56867,7 @@
             }
           },
           "403": {
-            "description": "Missing `withdrawal:update` (`forbidden`)",
+            "description": "Neither the owner nor `withdrawal:update` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -81277,7 +81277,7 @@
               "integer",
               "null"
             ],
-            "description": "Not in `list`: the number of the contract's pending waiver shortfall charges; they are\nlisted by `GET /finance/service-contracts/waiver-shortfall-charges` with\n`service_contract_id` and `status=pending`",
+            "description": "Not in `list`: the number of the contract's pending waiver shortfall charges; they are\nlisted by `GET /waiver-shortfall-charges` with `service_contract_id` and `status=pending`",
             "minimum": 0
           },
           "product_id": {

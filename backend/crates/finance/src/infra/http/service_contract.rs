@@ -339,8 +339,7 @@ pub struct ServiceContractData {
     #[serde(skip_serializing_if = "Option::is_none")]
     waiver_balance: Option<WaiverBalanceData>,
     /// Not in `list`: the number of the contract's pending waiver shortfall charges; they are
-    /// listed by `GET /finance/service-contracts/waiver-shortfall-charges` with
-    /// `service_contract_id` and `status=pending`
+    /// listed by `GET /waiver-shortfall-charges` with `service_contract_id` and `status=pending`
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_shortfall_charges: Option<usize>,
     #[schema(required = true)]

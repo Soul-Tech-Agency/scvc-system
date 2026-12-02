@@ -113,6 +113,7 @@ pub enum Requirement {
     Owner,
 }
 
+const REQUIREMENT_PREFIXES: [&str; 2] = ["Missing `", "Neither the owner nor `"];
 const UNCONDITIONAL_AFTER: [&str; 3] = [",", " (", " here"];
 const OWNER_ONLY: [&str; 3] = ["Only an owner", "Only the owner", "Only owner"];
 
@@ -121,8 +122,9 @@ impl Requirement {
         let Some(description) = forbidden else {
             return Self::Nothing;
         };
-        if let Some((permission, after)) = description
-            .strip_prefix("Missing `")
+        if let Some((permission, after)) = REQUIREMENT_PREFIXES
+            .iter()
+            .find_map(|prefix| description.strip_prefix(prefix))
             .and_then(|rest| rest.split_once('`'))
             && permission.contains(':')
             && !permission.contains(' ')
@@ -842,6 +844,10 @@ mod tests {
         }
         for (description, permission) in [
             ("Missing `partner:create` (`forbidden`)", "partner:create"),
+            (
+                "Neither the owner nor `withdrawal:update` (`forbidden`)",
+                "withdrawal:update",
+            ),
             (
                 "Missing `observation:update`, also for its author (`forbidden`)",
                 "observation:update",
