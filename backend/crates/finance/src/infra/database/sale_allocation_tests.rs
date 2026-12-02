@@ -17,9 +17,11 @@ use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
+use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::fixation::Fixation;
+use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::sale::{Sale, SaleAllocations, SaleDraft};
 use crate::enterprise::value_objects::allocation::{AllocationChange, AllocationLine};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -978,4 +980,141 @@ async fn the_migration_goes_down_and_up_and_keeps_the_sales(pool: PgPool) {
         pg.find_sale(sale.id()).await.contract_id(),
         Some(contract.id())
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_canceled_sale_keeps_its_allocation_active(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract().await;
+    let sale = pg.sale(Some(pg.kit.buyer)).await;
+    pg.update(&sale, None, Some(&contract)).await;
+    let before = pg.rows(sale.id()).await;
+
+    CancelSaleUseCase::new(pg.repositories.clone())
+        .handle(&pg.owner, CancelSaleRequest { id: sale.id() })
+        .await
+        .unwrap();
+
+    assert_eq!(pg.rows(sale.id()).await, before);
+    assert_eq!(before[0].end_reason, None);
+    let loaded = pg.find_sale(sale.id()).await;
+    assert_eq!(loaded.contract_id(), Some(contract.id()));
+    assert_eq!(loaded.whole_allocation_id(), Some(before[0].id));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_offset_points_at_the_active_allocation_of_its_contract_only(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract().await;
+    let other = pg.contract().await;
+    let mut sale = pg.draft(Some(pg.kit.buyer));
+    sale.price_by_fixed_contract(contract.id(), 12_000, None)
+        .unwrap();
+    let offset = |contract_id: Uuid| {
+        Offset::restore(OffsetRecord {
+            id: Uuid::now_v7(),
+            company_id: pg.kit.company_id,
+            contract_id,
+            sale_id: sale.id(),
+            amount: 100,
+            settled_on: date("2026-03-20"),
+            created_at: moment("2026-03-20T15:00:00Z"),
+            deleted_at: None,
+        })
+        .unwrap()
+    };
+    let matching = offset(contract.id());
+    let elsewhere = offset(other.id());
+    let mut changes = pg.changes(sale.id());
+    changes.sales.push(Stored::New(sale.clone()));
+    changes.offsets.push(Stored::New(matching.clone()));
+    changes.offsets.push(Stored::New(elsewhere.clone()));
+
+    pg.save(changes).await;
+
+    let allocation = pg.rows(sale.id()).await[0].id;
+    let mut linked: Vec<(Uuid, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, allocation_id FROM finance.offsets WHERE sale_id = $1")
+            .bind(sale.id())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    linked.sort();
+    let mut expected = vec![(matching.id(), Some(allocation)), (elsewhere.id(), None)];
+    expected.sort();
+    assert_eq!(linked, expected);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_guard_is_a_deferred_constraint_trigger_with_a_fixed_search_path_and_no_definer(
+    pool: PgPool,
+) {
+    Pg::new(&pool).await;
+
+    let function: (bool, Option<Vec<String>>) = sqlx::query_as(
+        "SELECT prosecdef, proconfig::text[] FROM pg_proc
+         WHERE oid = to_regprocedure('finance.check_allocations_within_source()')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        function,
+        (
+            false,
+            Some(vec!["search_path=pg_catalog, finance".to_string()])
+        )
+    );
+    let trigger: (bool, bool, bool) = sqlx::query_as(
+        "SELECT tgconstraint <> 0, tgdeferrable, tginitdeferred FROM pg_trigger
+         WHERE tgrelid = 'finance.sale_allocations'::regclass
+           AND tgname = 'sale_allocations_within_sale'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(trigger, (true, true, true));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_up_reuses_existing_company_keys_and_the_down_keeps_one_another_table_needs(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract().await;
+    let sale = pg.sale(Some(pg.kit.buyer)).await;
+    pg.update(&sale, None, Some(&contract)).await;
+    down(&pool).await;
+    sqlx::raw_sql(
+        "ALTER TABLE finance.sales ADD CONSTRAINT sales_id_company_key UNIQUE (id, company_id);
+         ALTER TABLE finance.contracts
+           ADD CONSTRAINT contracts_id_company_key UNIQUE (id, company_id);
+         CREATE TABLE finance.qa_contract_users (
+           contract_id UUID NOT NULL, company_id UUID NOT NULL,
+           FOREIGN KEY (contract_id, company_id) REFERENCES finance.contracts (id, company_id));",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    up(&pool).await.unwrap();
+    down(&pool).await;
+
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint
+         WHERE conname IN ('sales_id_company_key', 'contracts_id_company_key')",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(names, vec!["contracts_id_company_key".to_string()]);
+
+    sqlx::raw_sql(
+        "ALTER TABLE finance.sales ADD CONSTRAINT sales_id_company_key UNIQUE (company_id, id);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let refused = up(&pool).await.unwrap_err().to_string();
+    assert!(refused.contains("another definition"), "{refused}");
 }
