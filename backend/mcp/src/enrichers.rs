@@ -19,8 +19,6 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
-const SERVICE_CONTRACT_REGISTER: &str = "finance_service_contract_register";
-const SERVICE_CONTRACT_UPDATE: &str = "finance_service_contract_update";
 const SERVICE_STATEMENT_REGISTER: &str = "finance_service_statement_register";
 const GRAMS_PER_SACA: u64 = 60_000;
 
@@ -528,41 +526,6 @@ pub struct Enriched {
     pub pinned: Option<usize>,
 }
 
-pub fn waiver_line(body: &Value, before: Option<&Value>) -> Option<String> {
-    let field = |name: &str| match body.get(name) {
-        Some(value) => Some(value),
-        None => before.map(|before| &before[name]),
-    };
-    let on = field("waives_withdrawal_fee").and_then(Value::as_bool) == Some(true);
-    let until = field("waives_withdrawal_fee_until").cloned();
-    let was = before.map(|before| {
-        (
-            before["waives_withdrawal_fee"].as_bool() == Some(true),
-            before["waives_withdrawal_fee_until"].clone(),
-        )
-    });
-    match (on, was) {
-        (true, None) => Some(format!(
-            "Isenta da taxa de retirada até {}",
-            date(until.as_ref().unwrap_or(&Value::Null))
-        )),
-        (true, Some((was_on, was_until))) => {
-            let until = until.unwrap_or(Value::Null);
-            let line = format!("Isenta da taxa de retirada até {}", date(&until));
-            Some(match was_on {
-                false => format!("{line} (antes: sem isenção)"),
-                true if was_until != until => format!("{line} (antes: {})", date(&was_until)),
-                true => line,
-            })
-        }
-        (false, Some((true, was_until))) => Some(format!(
-            "Isenção da taxa de retirada encerrada (antes: isenta até {})",
-            date(&was_until)
-        )),
-        (false, _) => None,
-    }
-}
-
 fn flag_text(code: &str) -> &'static str {
     match code {
         "ticket_not_linkable" => "não pode entrar neste contrato",
@@ -758,14 +721,6 @@ impl Assistant {
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
             PURCHASE_REGISTER => Ok(self.purchase_balance(identity, body, batch).await),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
-            SERVICE_CONTRACT_REGISTER => Ok(Enriched {
-                lines: waiver_line(body, None).into_iter().collect(),
-                ..Enriched::default()
-            }),
-            SERVICE_CONTRACT_UPDATE => Ok(Enriched {
-                lines: waiver_line(body, before).into_iter().collect(),
-                ..Enriched::default()
-            }),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, body).await,
             _ => Ok(Enriched::default()),
         }

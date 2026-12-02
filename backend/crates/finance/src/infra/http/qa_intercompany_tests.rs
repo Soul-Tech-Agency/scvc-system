@@ -1916,6 +1916,7 @@ async fn qa_migrations_down_up_down_up_restore_the_catalog_exactly_and_refuse_ov
     pool: PgPool,
 ) {
     migrate(&pool).await;
+    crate::infra::database::testing::revert_latest(&pool).await;
     raw(
         &pool,
         include_str!(
@@ -1980,6 +1981,7 @@ async fn qa_migrations_down_over_real_payments_refuses_and_changes_nothing(pool:
     );
     let full = fingerprint(&pool).await;
     let rows = q.snapshot().await;
+    crate::infra::database::testing::revert_latest(&pool).await;
     // 210 down is allowed over data? it only rewrites views; 190 down must refuse while rows exist
     let _ = raw(&pool, M210_DOWN).await;
     let _ = raw(&pool, M200_DOWN).await;
@@ -1989,6 +1991,7 @@ async fn qa_migrations_down_over_real_payments_refuses_and_changes_nothing(pool:
     // put 200/210 back and the catalog is as before; the payment still reads
     raw(&pool, M200_UP).await.unwrap();
     raw(&pool, M210_UP).await.unwrap();
+    crate::infra::database::testing::reapply_latest(&pool).await;
     assert_eq!(fingerprint(&pool).await, full);
     let (status, _) = q
         .sharing(

@@ -1,15 +1,18 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
+use std::collections::HashMap;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::allocations::{self, WITHDRAWAL_WAIVER_ALLOCATIONS};
 use super::corrupt;
 use crate::application::repositories::traits::withdrawal_repository::{
     WithdrawalFilter, WithdrawalRepository,
 };
 use crate::enterprise::entities::withdrawal::{
-    PartnerContractLink, Withdrawal, WithdrawalCharge, WithdrawalRecord,
+    PartnerContractLink, Withdrawal, WithdrawalCharge, WithdrawalRecord, WithdrawalWaiverAllocation,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
@@ -19,7 +22,7 @@ macro_rules! select_withdrawals {
                 w.quantity, w.withdrawn_on, w.harvest_id, w.status, w.version, w.created_at,
                 w.partner_contract_id, w.partner_contract_linked_at,
                 w.partner_contract_linked_by, w.waived_by_service_contract_id,
-                c.fee_per_sack, c.value AS charge_value
+                w.waived_quantity, c.fee_per_sack, c.value AS charge_value
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id"
     };
@@ -58,12 +61,16 @@ struct WithdrawalRow {
     partner_contract_linked_at: Option<DateTime<Utc>>,
     partner_contract_linked_by: Option<Uuid>,
     waived_by_service_contract_id: Option<Uuid>,
+    waived_quantity: i64,
     fee_per_sack: Option<i64>,
     charge_value: Option<i64>,
 }
 
 impl WithdrawalRow {
-    fn into_withdrawal(self) -> Result<Withdrawal, RepositoryError> {
+    fn into_withdrawal(
+        self,
+        waiver_allocations: Vec<WithdrawalWaiverAllocation>,
+    ) -> Result<Withdrawal, RepositoryError> {
         let charge = match (self.fee_per_sack, self.charge_value) {
             (Some(fee), Some(value)) => {
                 Some(WithdrawalCharge::restore(fee, value).map_err(corrupt)?)
@@ -100,6 +107,8 @@ impl WithdrawalRow {
                     }));
                 }
             },
+            waiver_allocations,
+            waived_quantity: self.waived_quantity,
             waived_by_service_contract_id: self.waived_by_service_contract_id,
             version: self.version,
             created_at: self.created_at,
@@ -123,13 +132,44 @@ impl PgWithdrawalRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Withdrawal>, RepositoryError> {
-        sqlx::query_as::<_, WithdrawalRow>(query)
+        let rows: Vec<WithdrawalRow> = sqlx::query_as(query)
             .bind(company_id)
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
-            .map(WithdrawalRow::into_withdrawal)
-            .transpose()
+            .into_iter()
+            .collect();
+        Ok(self.assemble(company_id, rows).await?.pop())
+    }
+
+    async fn assemble(
+        &self,
+        company_id: Uuid,
+        rows: Vec<WithdrawalRow>,
+    ) -> Result<Vec<Withdrawal>, RepositoryError> {
+        let waived: Vec<Uuid> = rows
+            .iter()
+            .filter(|row| row.waived_quantity > 0 || row.waived_by_service_contract_id.is_some())
+            .map(|row| row.id)
+            .collect();
+        let mut shares: HashMap<Uuid, Vec<WithdrawalWaiverAllocation>> = if waived.is_empty() {
+            HashMap::new()
+        } else {
+            let mut conn = self.pool.acquire().await?;
+            allocations::load(
+                &mut conn,
+                &WITHDRAWAL_WAIVER_ALLOCATIONS,
+                company_id,
+                &waived,
+            )
+            .await?
+        };
+        rows.into_iter()
+            .map(|row| {
+                let own = shares.remove(&row.id).unwrap_or_default();
+                row.into_withdrawal(own)
+            })
+            .collect()
     }
 }
 
@@ -174,7 +214,7 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         page: &PageRequest,
     ) -> Result<Page<Withdrawal>, RepositoryError> {
         let status = filter.status.map(|status| status.as_str());
-        let items = sqlx::query_as::<_, WithdrawalRow>(concat!(
+        let rows = sqlx::query_as::<_, WithdrawalRow>(concat!(
             select_withdrawals!(),
             filter_withdrawals!(),
             " ORDER BY w.withdrawn_on DESC, w.created_at DESC, w.id DESC LIMIT $11 OFFSET $12"
@@ -192,10 +232,8 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(WithdrawalRow::into_withdrawal)
-        .collect::<Result<_, _>>()?;
+        .await?;
+        let items = self.assemble(company_id, rows).await?;
         let total: i64 = sqlx::query_scalar(concat!(
             "SELECT count(*) FROM finance.withdrawals w",
             filter_withdrawals!()
@@ -216,16 +254,14 @@ impl WithdrawalRepository for PgWithdrawalRepository {
     }
 
     async fn pending(&self, company_id: Uuid) -> Result<Vec<Withdrawal>, RepositoryError> {
-        sqlx::query_as::<_, WithdrawalRow>(concat!(
+        let rows = sqlx::query_as::<_, WithdrawalRow>(concat!(
             select_withdrawals!(),
             " WHERE w.company_id = $1 AND w.status = 'pending'
               ORDER BY w.withdrawn_on, w.created_at, w.id"
         ))
         .bind(company_id)
         .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(WithdrawalRow::into_withdrawal)
-        .collect()
+        .await?;
+        self.assemble(company_id, rows).await
     }
 }

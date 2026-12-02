@@ -17,6 +17,7 @@ use super::contract_attachment::{
     CHUNKS_IN_FLIGHT, ContractAttachmentBody, ContractAttachmentData, Upload, bad_request,
     file_response, forward, received, too_large, too_slow,
 };
+use super::shortfall_charge::ShortfallChargeData;
 use crate::application::ports::ticket_directory::ServiceTicketInfo;
 use crate::application::usecases::Labels;
 use crate::application::usecases::contract_attachment::send::FileNameCell;
@@ -62,6 +63,7 @@ use crate::application::usecases::service_contract::update::{
     UpdateServiceContractRequest, UpdateServiceContractUseCase,
 };
 use crate::application::usecases::service_contract::{LinkView, ServiceContractView};
+use crate::application::usecases::shortfall_charge as shortfall_views;
 use crate::enterprise::entities::service_contract::LABEL;
 use crate::enterprise::entities::service_contract::ServiceContract;
 
@@ -125,10 +127,6 @@ pub struct RegisterServiceContractBody {
     delivery_from: NaiveDate,
     #[schema(example = "2026-12-31")]
     delivery_until: NaiveDate,
-    #[serde(default)]
-    waives_withdrawal_fee: bool,
-    #[schema(example = "2027-01-31")]
-    waives_withdrawal_fee_until: Option<NaiveDate>,
     notes: Option<String>,
     lines: Vec<ServiceLineBody>,
     #[serde(default, deserialize_with = "present")]
@@ -195,10 +193,6 @@ pub struct UpdateServiceContractBody {
     payment_due_on: Option<Option<NaiveDate>>,
     delivery_from: Option<NaiveDate>,
     delivery_until: Option<NaiveDate>,
-    waives_withdrawal_fee: Option<bool>,
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<NaiveDate>)]
-    waives_withdrawal_fee_until: Option<Option<NaiveDate>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     notes: Option<Option<String>>,
@@ -282,6 +276,21 @@ pub struct FlaggedTicketData {
     code: &'static str,
 }
 
+/// Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
+/// waiver, and the difference (signed: below 0 when more was waived than is measured now)
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WaiverBalanceData {
+    #[schema(example = 90_000_000)]
+    measured_quantity: i64,
+    #[schema(example = 60_000_000)]
+    waived_quantity: i64,
+    #[schema(example = 30_000_000)]
+    remaining_quantity: i64,
+    /// The last withdrawal date the waiver covers: `delivery_until` + 30 days, included
+    #[schema(example = "2027-01-30")]
+    until: NaiveDate,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ServiceContractData {
     id: Uuid,
@@ -312,9 +321,6 @@ pub struct ServiceContractData {
     payment_term_days: Option<i32>,
     #[schema(required = true)]
     payment_due_on: Option<NaiveDate>,
-    waives_withdrawal_fee: bool,
-    #[schema(required = true)]
-    waives_withdrawal_fee_until: Option<NaiveDate>,
     #[schema(required = true)]
     notes: Option<String>,
     lines: Vec<ServiceLineData>,
@@ -329,6 +335,14 @@ pub struct ServiceContractData {
     /// `get` and write answers only: every signed copy, removed ones included, in the order sent
     #[serde(skip_serializing_if = "Option::is_none")]
     attachments: Option<Vec<ContractAttachmentData>>,
+    /// Not in `list`: the withdrawal fee waiver's balance, computed on read
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waiver_balance: Option<WaiverBalanceData>,
+    /// Not in `list`: the number of the contract's pending waiver shortfall charges; they are
+    /// listed by `GET /finance/service-contracts/waiver-shortfall-charges` with
+    /// `service_contract_id` and `status=pending`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_shortfall_charges: Option<usize>,
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
@@ -378,8 +392,6 @@ impl ServiceContractData {
             payment_modality: payment.modality().as_str(),
             payment_term_days: payment.term_days(),
             payment_due_on: payment.due_on(),
-            waives_withdrawal_fee: contract.waives_withdrawal_fee(),
-            waives_withdrawal_fee_until: contract.waiver_until(),
             notes: contract.notes().map(str::to_string),
             lines: lines_of(contract),
             signed: view.signed,
@@ -417,6 +429,13 @@ impl ServiceContractData {
                     })
                     .collect()
             }),
+            waiver_balance: view.waiver.as_ref().map(|waiver| WaiverBalanceData {
+                measured_quantity: waiver.measured,
+                waived_quantity: waiver.waived,
+                remaining_quantity: waiver.remaining(),
+                until: waiver.until,
+            }),
+            pending_shortfall_charges: view.waiver.as_ref().map(|waiver| waiver.pending_charges),
             closed_at: contract.closed_at(),
             created_at: contract.created_at(),
             deleted_at: contract.deleted_at(),
@@ -535,9 +554,38 @@ pub struct ServiceTicketLinkListBody {
     meta: PageMeta,
 }
 
+/// A pending waiver shortfall charge the link reduced (ADR 0034 D15.3, Q-W15)
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReducedShortfallChargeData {
+    id: Uuid,
+    #[schema(example = 1_200_000)]
+    quantity_before: i64,
+    #[schema(example = 600_000)]
+    quantity_after: i64,
+    #[schema(example = "ticket_linked")]
+    cause: &'static str,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ServiceTicketLinksBody {
     data: Vec<ServiceTicketLinkData>,
+    /// The client's pending waiver shortfall charges the new measured weight canceled; `[]` when
+    /// none
+    canceled_shortfall_charge_ids: Vec<Uuid>,
+    /// The ones it reduced instead (at most one); `[]` when none
+    reduced_shortfall_charges: Vec<ReducedShortfallChargeData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ServiceTicketLinkRemovedData {
+    /// The pending waiver shortfall charge the unlink created; `null` when none
+    #[schema(required = true)]
+    shortfall_charge: Option<ShortfallChargeData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ServiceTicketLinkRemovedBody {
+    data: ServiceTicketLinkRemovedData,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -629,7 +677,7 @@ const CONTRACT_SHAPE: &str = "A service contract (contrato de prestação de ser
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterServiceContractBody,
-        description = "The client (a partner of the company), a `Grain` product, a harvest of its crop, the period, the payment (`term` with days or a date, or `on_delivery`), the billing basis (default `net_before_discounts`), the waiver with its end date `waives_withdrawal_fee_until` (required while on, not before `delivery_from`), notes, and 1 or 2 lines (one per `service_type`; `per_sack_per_moisture_point` only for `drying`, with `base_moisture`). Without `number`, the next of the service contracts' own sequence is taken when saved. A trading field (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, `on_fixation`), even `null`, is 422 on it; any other unknown field is 400. The company's first service contract ever also creates the categories \"Receita de limpeza\" and \"Receita de secagem\" if missing"
+        description = "The client (a partner of the company), a `Grain` product, a harvest of its crop, the period, the payment (`term` with days or a date, or `on_delivery`), the billing basis (default `net_before_discounts`), notes, and 1 or 2 lines (one per `service_type`; `per_sack_per_moisture_point` only for `drying`, with `base_moisture`). Without `number`, the next of the service contracts' own sequence is taken when saved. A trading field (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, `on_fixation`), even `null`, is 422 on it; any other unknown field is 400. The company's first service contract ever also creates the categories \"Receita de limpeza\" and \"Receita de secagem\" if missing"
     ),
     responses(
         (status = 201, description = CONTRACT_SHAPE, body = ServiceContractBody),
@@ -664,8 +712,6 @@ pub async fn register(
                     payment_due_on: body.payment_due_on,
                     delivery_from: body.delivery_from,
                     delivery_until: body.delivery_until,
-                    waives_withdrawal_fee: body.waives_withdrawal_fee,
-                    waives_withdrawal_fee_until: body.waives_withdrawal_fee_until,
                     notes: body.notes,
                     lines: body.lines.into_iter().map(ServiceLineBody::input).collect(),
                     trading_field,
@@ -793,7 +839,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The service contract's id")),
     request_body(
         content = UpdateServiceContractBody,
-        description = "`version` is the contract's current one; then only the fields that change (`null` clears the optional ones; `number` never `null`). `lines`, when sent, is the whole new set. The waiver's rules hold on the contract as it would be saved: `waives_withdrawal_fee_until` set only while the waiver is on (turning it off clears it) and not before `delivery_from`. The same trading-field and unknown-field rules as the register"
+        description = "`version` is the contract's current one; then only the fields that change (`null` clears the optional ones; `number` never `null`). `lines`, when sent, is the whole new set. The same trading-field and unknown-field rules as the register"
     ),
     responses(
         (status = 200, description = "The contract as saved. An update that changes nothing writes nothing", body = ServiceContractBody),
@@ -802,7 +848,7 @@ pub async fn get(
         (status = 403, description = "Missing `service_contract:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such service contract in the company, removed, a client, product or harvest not found, or a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract changed since `version` (`conflict`), or the number is another service contract's (`service_contract_number_in_use`)", body = ErrorBody),
-        (status = 422, description = "Invalid data or a trading field (`invalid`, with `field`); on a closed contract, a changed field other than the number and the waiver (`service_contract_closed`, with `field`); with a confirmed statement, a changed field other than the number, notes, `delivery_until`, `estimated_quantity` and the waiver (`service_contract_billed`, with `field`); the client or the product with linked tickets (`service_contract_in_use`, with `field`); `product_not_grain`; `harvest_crop_mismatch`", body = ErrorBody),
+        (status = 422, description = "Invalid data or a trading field (`invalid`, with `field`); on a closed contract, a changed field other than the number (`service_contract_closed`, with `field`); with a confirmed statement, a changed field other than the number, notes, `delivery_until`, `estimated_quantity` (`service_contract_billed`, with `field`); the client or the product with linked tickets (`service_contract_in_use`, with `field`); `product_not_grain`; `harvest_crop_mismatch`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -831,8 +877,6 @@ pub async fn update(
                     payment_due_on: body.payment_due_on,
                     delivery_from: body.delivery_from,
                     delivery_until: body.delivery_until,
-                    waives_withdrawal_fee: body.waives_withdrawal_fee,
-                    waives_withdrawal_fee_until: body.waives_withdrawal_fee_until,
                     notes: body.notes,
                     lines: body
                         .lines
@@ -1032,6 +1076,17 @@ pub async fn link_register(
                     .iter()
                     .map(ServiceTicketLinkData::of)
                     .collect(),
+                canceled_shortfall_charge_ids: response.canceled_shortfall_charge_ids,
+                reduced_shortfall_charges: response
+                    .reduced_shortfall_charges
+                    .iter()
+                    .map(|reduction| ReducedShortfallChargeData {
+                        id: reduction.charge_id,
+                        quantity_before: reduction.quantity_before,
+                        quantity_after: reduction.quantity_after,
+                        cause: reduction.cause.as_str(),
+                    })
+                    .collect(),
             }),
         )
             .into_response(),
@@ -1050,7 +1105,7 @@ pub async fn link_register(
         ("ticket_id" = Uuid, Path, description = "The linked ticket's id"),
     ),
     responses(
-        (status = 204, description = "The link is deleted; the ticket can be linked again"),
+        (status = 200, description = "The link is deleted; the ticket can be linked again. When the measured weight falls below what the client's withdrawals took with the waiver, the answer carries the pending waiver shortfall charge it created", body = ServiceTicketLinkRemovedBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `service_contract:update` (`forbidden`)", body = ErrorBody),
@@ -1064,7 +1119,7 @@ pub async fn link_remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath((id, ticket_id)): ApiPath<(Uuid, Uuid)>,
-) -> Result<StatusCode, UseCaseError> {
+) -> Result<Json<ServiceTicketLinkRemovedBody>, UseCaseError> {
     let response = RemoveServiceTicketLinkUseCase::new(finance.repositories.clone())
         .handle(
             &actor,
@@ -1075,7 +1130,22 @@ pub async fn link_remove(
         )
         .await?;
     tracing::debug!(link_id = %response.data.id(), "service ticket unlinked");
-    Ok(StatusCode::NO_CONTENT)
+    let shortfall_charge = match response.shortfall_charge {
+        Some(charge) => {
+            let (view, labels) = shortfall_views::view_one(
+                &finance.repositories,
+                &finance.ports,
+                actor.company_id(),
+                charge,
+            )
+            .await?;
+            Some(ShortfallChargeData::new(&view, &labels, &actor))
+        }
+        None => None,
+    };
+    Ok(Json(ServiceTicketLinkRemovedBody {
+        data: ServiceTicketLinkRemovedData { shortfall_charge },
+    }))
 }
 
 #[utoipa::path(

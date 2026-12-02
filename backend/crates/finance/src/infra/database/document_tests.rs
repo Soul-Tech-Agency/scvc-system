@@ -2281,7 +2281,9 @@ async fn the_migration_goes_down_and_up_again(pool: PgPool) {
     ))
     .unwrap();
     // 20261111210000 (ADR 0025 Delta 8) redefines four of this migration's views and drops its
-    // settlements_active_payment_idx: undo it first and redo it at the end too.
+    // settlements_active_payment_idx: undo it first and redo it at the end too. The latest
+    // migrations (ADR 0034 D15) hold foreign keys on titles_id_company_key: undo them before.
+    super::testing::revert_latest(&pool).await;
     let receipts_down = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/migrations/20261111210000_count_intercompany_receipts.down.sql"
@@ -2309,6 +2311,7 @@ async fn the_migration_goes_down_and_up_again(pool: PgPool) {
             .unwrap();
         tx.commit().await.unwrap();
     }
+    super::testing::reapply_latest(&pool).await;
     let docs = Docs::new(&pool).await;
     let title = docs.title().await;
     docs.attach(
