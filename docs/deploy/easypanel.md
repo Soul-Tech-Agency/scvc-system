@@ -552,14 +552,14 @@ As câmeras ao vivo (ADR 0033) chegam **desligadas**: sem as variáveis `MEDIA_*
 **Como o EasyPanel fica:**
 
 - A `api` está em duas redes: `default` (a de sempre, onde o Traefik a encontra pelo domínio `api.<domínio>`) e `media-link`, com o endereço fixo `172.31.255.2`. A porta interna das câmeras (8082) escuta **só** nesse endereço (`MEDIA_INTERNAL_BIND_ADDRESS=172.31.255.2:8082`) e não tem domínio.
-- A rede `media-link` (no Docker, `<projeto>_media-link`, por exemplo `scvc_media-link`) tem a faixa `172.31.255.0/29`; os endereços automáticos saem de `172.31.255.4/30`, então o `.2` é sempre da `api`. Nela ficam só a `api` e o `tailscale`: `web`, `mcp`, `rustfs` e os backups não alcançam nem a porta 8082 nem o proxy do `tailscale`.
+- A rede `media-link` (no Docker, `<projeto>_media-link`; no EasyPanel de produção, `scvc-system_compose_media-link`) tem a faixa `172.31.255.0/29`; os endereços automáticos saem de `172.31.255.4/30`, então o `.2` é sempre da `api`. Nela ficam só a `api` e o `tailscale`: `web`, `mcp`, `rustfs` e os backups não alcançam nem a porta 8082 nem o proxy do `tailscale`.
 - O `tailscale` (perfil `media`) fica só na `media-link`, sem porta e sem domínio. Ele entrega a porta 8082 da `api` à rede privada (só TCP 8082, Funnel desligado) e oferece à `api` um proxy de saída para essa rede (`http://tailscale:1055`). O estado dele fica no volume `tsstate`.
 - Num Deploy, enquanto a `api` está parada (backup e migrações), o servidor de vídeo não consegue autorizar: quem abrir uma câmera nesse tempo e câmeras que reconectarem são recusados; o que já está passando continua. Quando a `api` volta, tudo se ajusta sozinho.
 
 **Ordem para ligar (obrigatória):**
 
 1. **Primeiro, um Deploy sem nenhuma `MEDIA_*`.** Esta versão do compose já cria a rede `media-link` e põe a `api` em `172.31.255.2`. Confira:
-   - `docker network inspect scvc_media-link --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'` mostra a `api` em `172.31.255.2/29`;
+   - `docker network inspect scvc-system_compose_media-link --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'` mostra a `api` em `172.31.255.2/29`;
    - a faixa `172.31.255.0/29` não se sobrepõe a nenhuma outra rede do servidor: `docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'` não mostra outra rede dentro de `172.31.255.0/29` (se mostrar, pare e avise: a faixa é decisão do ADR 0033);
    - de fora do servidor, `curl https://api.<domínio>/health` continua respondendo 200 (o Traefik ainda chega à `api` pela rede `default`).
 
@@ -567,13 +567,14 @@ As câmeras ao vivo (ADR 0033) chegam **desligadas**: sem as variáveis `MEDIA_*
 2. **Tailscale:** a política da rede privada como em [media.md](media.md) ("Tailscale"), e uma chave de autenticação de uso único, pré-aprovada, com a tag `tag:scvc-api`.
 3. **Segredos e `tailscale`, ainda sem nenhuma `MEDIA_*`:** gere os três segredos (`openssl rand -hex 32` cada, todos diferentes) e guarde-os no cofre: `MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKEN_SECRET`. No Environment, só `TS_AUTHKEY` (a chave do passo 2) e `COMPOSE_PROFILES=rustfs,media`. **Deploy.** Quando o `tailscale` aparecer conectado no painel do Tailscale, leia o endereço dele: `docker exec scvc-tailscale tailscale ip -4` (`100.x.y.z`). Esse endereço é o `MEDIA_API_AUTH_HOST` do servidor de vídeo. Ele não muda enquanto o volume `tsstate` existir; se o `tailscale` virar um nó novo (volume perdido ou apagado), leia de novo e troque no `.env` do servidor de vídeo ([media.md](media.md), "Tailscale").
 4. **Servidor de vídeo** de pé, como em [media.md](media.md), com esse endereço e os mesmos `MEDIA_AUTH_SECRET` e `MEDIA_REMUX_SECRET`.
-5. **Variáveis** na aba Environment (tabela abaixo). **Deploy.**
+5. **Variáveis** na aba Environment (tabela abaixo), com `FEATURE_CAMERAS=true`. **Deploy.**
 6. As verificações abaixo e a lista de [media.md](media.md) ("Antes de liberar").
 
-**Variáveis das câmeras** (todas só no Environment; as sete primeiras vão todas juntas ou nenhuma, senão a API não inicia):
+**Variáveis das câmeras** (todas só no Environment; `FEATURE_CAMERAS=true` liga as câmeras, e as sete `MEDIA_*` seguintes vão todas juntas ou nenhuma, senão a API não inicia):
 
 | Variável | Como obter |
 |---|---|
+| `FEATURE_CAMERAS` | `true` (o padrão é `false`: sem ela, as câmeras ficam escondidas e nenhuma `MEDIA_*` é lida) |
 | `MEDIA_INTERNAL_BIND_ADDRESS` | `172.31.255.2:8082` (sempre esse valor) |
 | `MEDIA_AUTH_SECRET` | `openssl rand -hex 32`; o mesmo valor no `.env` do servidor de vídeo |
 | `MEDIA_REMUX_SECRET` | `openssl rand -hex 32`, diferente da anterior; o mesmo valor no `.env` do servidor de vídeo |
@@ -592,7 +593,7 @@ Os três segredos (`MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKE
 
 **Verificações no EasyPanel** (depois do Deploy com o perfil `media`):
 
-- [ ] `docker network inspect scvc_media-link` mostra **só** a `api` (em `172.31.255.2`) e o `tailscale` (dentro de `172.31.255.4/30`), mesmo quando o `tailscale` subiu antes da `api`.
+- [ ] `docker network inspect scvc-system_compose_media-link` mostra **só** a `api` (em `172.31.255.2`) e o `tailscale` (dentro de `172.31.255.4/30`), mesmo quando o `tailscale` subiu antes da `api`.
 - [ ] `docker inspect scvc-tailscale --format '{{json .NetworkSettings.Networks}}'` mostra só a `media-link`.
 - [ ] De dentro de `web`, `mcp`, `rustfs` e `backup` (`docker exec <contêiner> ...`, com o que a imagem tiver: `curl`, `wget` ou `node`), nenhum destes responde: `http://tailscale:1055`, `http://172.31.255.2:8082`, `http://api:8082`.
 - [ ] Dentro da `api`, a porta 8082 escuta só em `172.31.255.2` (`docker exec <api> cat /proc/net/tcp`: o endereço local da porta `1F92` é `02FF1FAC`, nunca `00000000`).
