@@ -579,6 +579,7 @@ function TicketsSection({ contract, onCount }: { contract: ServiceContract; onCo
           )
         }
         confirmLabel={SERVICE_PAGE_TEXTS.unlink}
+        variant="default"
         pendingLabel={SERVICE_PAGE_TEXTS.unlinkPending}
         codes={["ticket_billed"]}
         onConfirm={async () => {

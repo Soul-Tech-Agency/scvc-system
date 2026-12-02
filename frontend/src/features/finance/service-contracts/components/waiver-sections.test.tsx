@@ -282,6 +282,7 @@ describe("Desvincular with the waiver", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Desvincular" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Desvincular o ticket 48240?" });
     expect(within(dialog).getByText("O saldo de isenção fica em 150,00 sc.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Desvincular" })).toHaveAttribute("data-variant", "default");
   });
 });
 
