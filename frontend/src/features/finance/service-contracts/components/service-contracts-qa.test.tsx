@@ -354,17 +354,6 @@ describe("Um contrato de serviço (QA)", () => {
       ),
     ).toBeInTheDocument();
   });
-
-  it("shows the waiver's end date and says when it has passed", async () => {
-    serveServiceContract(
-      aServiceContract({ status: "closed", closed_at: "2026-01-10T12:00:00Z", delivery_from: "2025-11-01", delivery_until: "2025-12-31", waives_withdrawal_fee_until: "2026-01-31" }),
-    );
-    serveLinks([]);
-    serveStatements([]);
-    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
-    expect((await screen.findAllByText(/Isenta até 31\/01\/2026/)).length).toBeGreaterThan(0);
-    expect(screen.getByText("A isenção terminou em 31/01/2026.")).toBeInTheDocument();
-  });
 });
 
 describe("Sugerir tickets (QA)", () => {

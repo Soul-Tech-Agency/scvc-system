@@ -31,3 +31,12 @@ export type ServiceType = "cleaning" | "drying";
 export type ServicePricing = "per_sack" | "per_ton" | "per_sack_per_moisture_point";
 export type BillingBasis = "net_before_discounts" | "final_after_discounts";
 export type ServicePaymentModality = "term" | "on_delivery";
+
+export type ShortfallCharge = Schemas["ShortfallChargeData"];
+export type ShortfallChargeList = Schemas["ShortfallChargeListBody"];
+export type ShortfallReduction = Schemas["ShortfallReductionData"];
+export type ApproveShortfallChargeBody = Schemas["ApproveShortfallChargeBody"];
+export type DismissShortfallChargeBody = Schemas["DismissShortfallChargeBody"];
+export type WaiverBalance = Schemas["WaiverBalanceData"];
+export type TicketLinksResult = Schemas["ServiceTicketLinksBody"];
+export type ShortfallChargeListParams = NonNullable<operations["finance_waiver_shortfall_charge_list"]["parameters"]["query"]>;

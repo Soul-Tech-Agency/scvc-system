@@ -28,6 +28,7 @@ mod service_statement;
 mod settings;
 mod settlement;
 mod sharing;
+mod shortfall_charge;
 mod title;
 pub mod title_from_fiscal_note;
 mod transaction;
@@ -404,6 +405,16 @@ pub fn service_contracts_router(
             "/service-contracts/{id}/attachments/{attachment_id}/preview",
             get(service_contract::attachment_preview),
         )
+        .route("/waiver-shortfall-charges", get(shortfall_charge::list))
+        .route("/waiver-shortfall-charges/{id}", get(shortfall_charge::get))
+        .route(
+            "/waiver-shortfall-charges/{id}/approve",
+            post(shortfall_charge::approve),
+        )
+        .route(
+            "/waiver-shortfall-charges/{id}/dismiss",
+            post(shortfall_charge::dismiss),
+        )
         .route(
             "/service-statements",
             post(service_statement::register).get(service_statement::list),
@@ -644,6 +655,10 @@ pub struct DocumentsApiDoc;
         service_contract::attachment_file,
         service_contract::attachment_preview,
         service_contract::attachment_remove,
+        shortfall_charge::list,
+        shortfall_charge::get,
+        shortfall_charge::approve,
+        shortfall_charge::dismiss,
         service_statement::preview,
         service_statement::register,
         service_statement::list,
@@ -817,6 +832,16 @@ pub struct DocumentsApiDoc;
         service_contract::ServiceContractData,
         service_contract::ServiceContractBody,
         service_contract::ServiceContractListBody,
+        service_contract::WaiverBalanceData,
+        service_contract::ServiceTicketLinkRemovedData,
+        service_contract::ServiceTicketLinkRemovedBody,
+        service_contract::ReducedShortfallChargeData,
+        shortfall_charge::ShortfallReductionData,
+        shortfall_charge::ShortfallChargeData,
+        shortfall_charge::ShortfallChargeBody,
+        shortfall_charge::ShortfallChargeListBody,
+        shortfall_charge::ApproveShortfallChargeBody,
+        shortfall_charge::DismissShortfallChargeBody,
         service_contract::ServiceContractNumberData,
         service_contract::ServiceContractNumberBody,
         service_contract::TicketSummaryData,
@@ -883,6 +908,7 @@ pub struct DocumentsApiDoc;
         withdrawal::WithdrawalBody,
         withdrawal::WithdrawalPartnerContractData,
         withdrawal::WithdrawalWaiverData,
+        withdrawal::WithdrawalWaiverAllocationData,
         withdrawal::LinkPartnerContractBody,
         withdrawal::WithdrawalListBody,
         input_purchase::InputPurchaseItemBody,
@@ -1059,6 +1085,8 @@ mod qa_intercompany_tests;
 mod qa_service_tests;
 #[cfg(test)]
 mod sharing_tests;
+#[cfg(test)]
+mod shortfall_charge_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

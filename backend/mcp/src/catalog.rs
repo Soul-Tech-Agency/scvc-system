@@ -32,7 +32,11 @@ fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
 const GRAIN_MERCHANT_ONLY: &[&str] = &["drying", "weighing"];
 
-const SERVICE_CONTRACT_PATHS: &[&str] = &["/service-contracts", "/service-statements"];
+const SERVICE_CONTRACT_PATHS: &[&str] = &[
+    "/service-contracts",
+    "/service-statements",
+    "/waiver-shortfall-charges",
+];
 
 pub fn is_service_contract_path(path: &str) -> bool {
     SERVICE_CONTRACT_PATHS.iter().any(|prefix| {
@@ -601,10 +605,13 @@ mod tests {
         let catalog = catalog();
         let service: Vec<&Operation> = catalog
             .operations()
-            .filter(|operation| operation.id.starts_with("finance_service_"))
+            .filter(|operation| {
+                operation.id.starts_with("finance_service_")
+                    || operation.id.starts_with("finance_waiver_shortfall_charge_")
+            })
             .collect();
 
-        assert_eq!(service.len(), 17);
+        assert_eq!(service.len(), 21);
         for operation in service {
             assert!(!operation.serves("farm"), "{}", operation.id);
             assert!(operation.serves("grain_merchant"), "{}", operation.id);

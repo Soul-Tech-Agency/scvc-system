@@ -50,6 +50,9 @@ export const SETTINGS_SECTION_TEXTS = {
   buyerHelp: "Quantos dias úteis o comprador leva para pagar a companhia.",
   producer: "Prazo do produtor",
   producerHelp: "Quantos dias úteis a companhia leva para pagar o produtor.",
+  shortfall: "Prazo da cobrança de isenção",
+  shortfallHelp:
+    "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
   clearHelp: "Deixe em branco para limpar.",
   termsNote:
     "O painel só calcula a folga quando os dois prazos estão informados. Os prazos não mudam o vencimento das contas.",
@@ -287,7 +290,11 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
 }
 
 const TERMS_API_ERRORS: ApiErrorOptions<TermsFormInput> = {
-  fields: { buyer_payment_business_days: "buyer", producer_payment_business_days: "producer" },
+  fields: {
+    buyer_payment_business_days: "buyer",
+    producer_payment_business_days: "producer",
+    shortfall_charge_term_business_days: "shortfall",
+  },
 };
 
 function termText(days: number | null): string {
@@ -316,6 +323,7 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
     defaultValues: {
       buyer: termText(settings.buyer_payment_business_days),
       producer: termText(settings.producer_payment_business_days),
+      shortfall: termText(settings.shortfall_charge_term_business_days),
     },
   });
 
@@ -324,6 +332,9 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
     if (values.buyer !== settings.buyer_payment_business_days) body.buyer_payment_business_days = values.buyer;
     if (values.producer !== settings.producer_payment_business_days) {
       body.producer_payment_business_days = values.producer;
+    }
+    if (values.shortfall !== settings.shortfall_charge_term_business_days) {
+      body.shortfall_charge_term_business_days = values.shortfall;
     }
     if (Object.keys(body).length > 0) {
       await update.mutateAsync(body);
@@ -371,6 +382,31 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           label={termLabel(SETTINGS_SECTION_TEXTS.producer)}
           optional
           description={`${SETTINGS_SECTION_TEXTS.producerHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
+          render={({ field, controlProps }) => (
+            <InputGroup className="max-md:h-11 md:max-w-56">
+              <InputGroupInput
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={(event) => field.onChange(digitsOnly(event.target.value))}
+                onBlur={field.onBlur}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={SETTINGS_SECTION_TEXTS.notInformed}
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupText aria-hidden="true">{SETTINGS_SECTION_TEXTS.businessDays}</InputGroupText>
+              </InputGroupAddon>
+            </InputGroup>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="shortfall"
+          label={termLabel(SETTINGS_SECTION_TEXTS.shortfall)}
+          optional
+          description={`${SETTINGS_SECTION_TEXTS.shortfallHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
               <InputGroupInput
@@ -441,6 +477,7 @@ export function TermsReadOnly({ settings }: { settings: FinanceSettings }) {
       />
       <p>{`${SETTINGS_SECTION_TEXTS.buyer}: ${daysText(settings.buyer_payment_business_days)}`}</p>
       <p>{`${SETTINGS_SECTION_TEXTS.producer}: ${daysText(settings.producer_payment_business_days)}`}</p>
+      <p>{`${SETTINGS_SECTION_TEXTS.shortfall}: ${daysText(settings.shortfall_charge_term_business_days)}`}</p>
       <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.termsNote}</p>
     </section>
   );

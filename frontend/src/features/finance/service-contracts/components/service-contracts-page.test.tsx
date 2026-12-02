@@ -27,7 +27,7 @@ describe("ServiceContractsPage", () => {
     expect(screen.getByText("1 contrato")).toBeInTheDocument();
     expect(screen.getAllByText("Limpeza · R$ 1,50 / sc").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Secagem · R$ 1,00 / sc por ponto acima de 14%").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Isenta até 31/12/2026").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Isenta até/)).not.toBeInTheDocument();
     expect(screen.getAllByText("Sem via assinada").length).toBeGreaterThan(0);
     expect(served.queries[0]?.get("status")).toBe("open");
     expect(screen.getByRole("navigation", { name: "Contratos" })).toBeInTheDocument();

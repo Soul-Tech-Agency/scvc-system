@@ -17,7 +17,7 @@ import {
   aStatement,
   aTicket,
 } from "../test/factories";
-import { apiError, serveLinks, serveServiceContract, serveStatements } from "../test/serve";
+import { apiError, serveLinks, serveServiceContract, serveShortfallCharges, serveStatements } from "../test/serve";
 import { ServiceContractPage } from "./service-contract-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -43,6 +43,7 @@ function setup(overrides: Parameters<typeof aServiceContract>[0] = {}) {
     aLink({ ticket: null, ticket_id: "01960000-0000-7000-8000-000000000109" }),
   ]);
   serveStatements([aStatement(), aStatement({ id: "s2", status: "reversed", reversed_at: "2026-11-25T17:05:00Z" })]);
+  serveShortfallCharges([]);
 }
 
 describe("ServiceContractPage", () => {
@@ -54,7 +55,8 @@ describe("ServiceContractPage", () => {
     expect(screen.getByText("Limpeza · R$ 1,50 por saca")).toBeInTheDocument();
     expect(screen.getByText("Secagem · R$ 1,00 por saca por ponto acima de 14%")).toBeInTheDocument();
     expect(screen.getByText("Cada medição é cobrada 30 dias depois dela.")).toBeInTheDocument();
-    expect(screen.getByText("Isenta: retiradas de Soja de 01/11/2026 a 31/12/2026")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(screen.queryByText("Mudar a isenção")).not.toBeInTheDocument();
     expect(screen.getByText("24% da estimativa")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Tickets vinculados (4)" })).toBeInTheDocument();
     expect(screen.getAllByText("Ticket alterado depois da medição").length).toBeGreaterThan(0);
@@ -111,7 +113,7 @@ describe("ServiceContractPage", () => {
     server.use(
       http.delete("/service-contracts/{id}/tickets/{ticket_id}", ({ params, response }) => {
         removed.push(String(params.ticket_id));
-        return response(204).empty();
+        return response(200).json({ data: { shortfall_charge: null } });
       }),
     );
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
@@ -122,26 +124,6 @@ describe("ServiceContractPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Desvincular" }));
     await waitFor(() => expect(removed).toEqual([AMBIGUOUS_TICKET.id]));
     expect(success).toHaveBeenCalledWith("Ticket desvinculado.");
-  });
-
-  it("changes the waiver with the version", async () => {
-    const user = userEvent.setup();
-    setup();
-    const bodies: unknown[] = [];
-    server.use(
-      http.patch("/service-contracts/{id}", async ({ request, response }) => {
-        bodies.push(await request.json());
-        return response(200).json({ data: aServiceContract({ waives_withdrawal_fee: false, waives_withdrawal_fee_until: null }) });
-      }),
-    );
-    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
-    await user.click(await screen.findByRole("button", { name: "Mudar a isenção" }));
-    const dialog = await screen.findByRole("dialog", { name: "Mudar a isenção da taxa de retirada" });
-    await user.click(within(dialog).getByRole("checkbox", { name: "Isenta taxa de retirada" }));
-    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
-    await waitFor(() =>
-      expect(bodies).toEqual([{ version: 3, waives_withdrawal_fee: false, waives_withdrawal_fee_until: null }]),
-    );
   });
 
   it("puts a number in use under the field", async () => {

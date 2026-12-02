@@ -3,12 +3,17 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::tickets::{check_count, check_link, unique_ids};
+use super::tickets::{check_count, check_link, measured_grams, unique_ids};
 use super::{LinkView, UPDATE, closed, explain, find_contract, service_tickets};
 use crate::application::repositories::traits::service_contract_repository::ServiceContractTouch;
 use crate::application::repositories::traits::unit_of_work::Changes;
+use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts};
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+use crate::enterprise::entities::waiver_shortfall_charge::{
+    LevelingSubject, ShortfallReduction, WaiverChange, WaiverContract,
+};
+use crate::enterprise::value_objects::waiver_shortfall::LevelingCause;
 
 pub struct RegisterServiceTicketLinksRequest {
     pub service_contract_id: Uuid,
@@ -17,6 +22,8 @@ pub struct RegisterServiceTicketLinksRequest {
 
 pub struct RegisterServiceTicketLinksResponse {
     pub data: Vec<LinkView>,
+    pub canceled_shortfall_charge_ids: Vec<Uuid>,
+    pub reduced_shortfall_charges: Vec<ShortfallReduction>,
 }
 
 pub struct RegisterServiceTicketLinksUseCase {
@@ -62,7 +69,14 @@ impl RegisterServiceTicketLinksUseCase {
         }
         let links: Vec<ServiceTicketLink> = ids
             .iter()
-            .map(|id| ServiceTicketLink::new(company_id, contract.id(), *id))
+            .filter_map(|id| {
+                let ticket = tickets.get(id)?;
+                let grams = measured_grams(ticket)?;
+                Some(
+                    ServiceTicketLink::new(company_id, contract.id(), *id, grams)
+                        .with_entry(ticket.stock_movement_id),
+                )
+            })
             .collect();
         let mut changes = Changes::audited(
             ActionPerformed::new(
@@ -71,7 +85,17 @@ impl RegisterServiceTicketLinksUseCase {
                 "service_contract",
                 contract.id(),
             )
-            .after(json!({ "service_contract_id": contract.id(), "ticket_ids": ids }))
+            .after(json!({
+                "service_contract_id": contract.id(),
+                "ticket_ids": ids,
+                "links": links
+                    .iter()
+                    .map(|link| json!({
+                        "ticket_id": link.ticket_id(),
+                        "measured_grams": link.measured_grams(),
+                    }))
+                    .collect::<Vec<_>>(),
+            }))
             .subject_ids([contract.partner_id()]),
         );
         changes.service.touched.push(ServiceContractTouch {
@@ -81,6 +105,28 @@ impl RegisterServiceTicketLinksUseCase {
             open_only: true,
         });
         changes.service.links = links.clone();
+        let leveled = level_contracts(
+            &self.repositories,
+            actor,
+            &[WaiverDelta {
+                contract: WaiverContract {
+                    company_id,
+                    service_contract_id: contract.id(),
+                    partner_id: contract.partner_id(),
+                    product_id: contract.product_id(),
+                },
+                measured: links.iter().map(ServiceTicketLink::measured_grams).sum(),
+                waived: 0,
+            }],
+            WaiverChange::Rose(LevelingSubject {
+                cause: LevelingCause::TicketLinked,
+                ticket_id: links.first().map(ServiceTicketLink::ticket_id),
+                withdrawal_id: None,
+                movement_id: None,
+            }),
+            &mut changes,
+        )
+        .await?;
         if let Err(error) = self.repositories.unit_of_work.commit(changes).await {
             return Err(explain(&self.repositories, company_id, contract.id(), true, error).await);
         }
@@ -93,6 +139,8 @@ impl RegisterServiceTicketLinksUseCase {
                     link,
                 })
                 .collect(),
+            canceled_shortfall_charge_ids: leveled.canceled,
+            reduced_shortfall_charges: leveled.reduced,
         })
     }
 }
@@ -133,7 +181,14 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.data.len(), 2);
-        assert_eq!(kit.store.state().service_links.len(), 2);
+        let links = kit.store.state().service_links.clone();
+        assert_eq!(links.len(), 2);
+        let first_link = links
+            .iter()
+            .find(|link| link.ticket_id() == first.id)
+            .unwrap();
+        assert_eq!(first_link.entry_movement_id(), first.stock_movement_id);
+        assert!(first_link.entry_movement_id().is_some());
         assert_eq!(
             stored(&kit, contract.id()).version(),
             contract.version() + 1
@@ -291,5 +346,65 @@ mod tests {
             ),
             "forbidden:service_contract:update"
         );
+    }
+
+    #[tokio::test]
+    async fn a_new_link_cancels_pending_charges_newest_first_and_reduces_the_last_reached() {
+        use crate::application::usecases::fixtures::sacks;
+        use crate::application::usecases::shortfall_charge::tests::{charges, pending_on, waived};
+        use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
+
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        waived(&kit, contract.id(), sacks(40));
+        let older = pending_on(&kit, contract.id(), sacks(10), None);
+        let newer = pending_on(&kit, contract.id(), sacks(30), None);
+        let mut small = ticket(&kit);
+        small.final_weight_grams = Some(sacks(35));
+        kit.tickets.set_service(kit.company_id, small.clone());
+
+        let response = usecase(&kit)
+            .handle(&kit.owner(), request(contract.id(), vec![small.id]))
+            .await
+            .unwrap();
+
+        assert_eq!(response.canceled_shortfall_charge_ids, [newer.id()]);
+        let reduction = &response.reduced_shortfall_charges[0];
+        assert_eq!(reduction.charge_id, older.id());
+        assert_eq!(
+            (reduction.quantity_before, reduction.quantity_after),
+            (sacks(10), sacks(5))
+        );
+        assert_eq!(reduction.ticket_id, Some(small.id));
+        assert_eq!(
+            charges(&kit),
+            [
+                (sacks(5), ShortfallChargeStatus::Pending),
+                (sacks(30), ShortfallChargeStatus::Canceled)
+            ]
+        );
+        let state = kit.store.state();
+        assert_eq!(state.shortfall_reductions.len(), 1);
+        assert_eq!(state.shortfall_charges[0].version(), older.version() + 1);
+        assert_eq!(state.shortfall_charges[0].original_quantity(), sacks(10));
+        assert_eq!(
+            state.shortfall_charges[1].reason(),
+            Some("Novo ticket vinculado ao contrato")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_link_without_pending_charges_answers_empty_lists() {
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let free = ticket(&kit);
+
+        let response = usecase(&kit)
+            .handle(&kit.owner(), request(contract.id(), vec![free.id]))
+            .await
+            .unwrap();
+
+        assert!(response.canceled_shortfall_charge_ids.is_empty());
+        assert!(response.reduced_shortfall_charges.is_empty());
     }
 }

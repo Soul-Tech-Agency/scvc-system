@@ -15,17 +15,24 @@ use crate::application::usecases::commercial::{
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::sale::sale_json;
+use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
 use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, system_category, withholding,
 };
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
+use crate::enterprise::entities::service_contract::ServiceContract;
+use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+use crate::enterprise::entities::waiver_shortfall_charge::{
+    LevelingSubject, WaiverChange, WaiverContract,
+};
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::waiver_shortfall::{LevelingCause, ShortfallOrigin};
 
 const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
@@ -48,6 +55,7 @@ pub enum MovementOutcome {
     SaleUndone(Uuid),
     WithdrawalUndone(Uuid),
     InputPurchaseUndone(Uuid),
+    LinkMeasured(Uuid),
 }
 
 impl MovementOutcome {
@@ -62,6 +70,7 @@ impl MovementOutcome {
             MovementOutcome::SaleUndone(_) => "sale_undone",
             MovementOutcome::WithdrawalUndone(_) => "withdrawal_undone",
             MovementOutcome::InputPurchaseUndone(_) => "input_purchase_undone",
+            MovementOutcome::LinkMeasured(_) => "link_measured",
         }
     }
 }
@@ -111,6 +120,10 @@ impl ApplyMovementUseCase {
                         .await?
                 }
                 (MovementKind::Exit, _) => self.exit(actor, movement, &own, &mut changes).await?,
+                (MovementKind::Entry, _) => {
+                    self.correct_link(actor, movement, &own, &mut changes)
+                        .await?
+                }
                 (MovementKind::Transfer, Some(TransferPurpose::Sale)) => {
                     self.sale_to_producer(actor, movement, &own, &mut changes)
                         .await?
@@ -226,21 +239,22 @@ impl ApplyMovementUseCase {
                     occurred_at: movement.occurred_at,
                     harvest_id: change.harvest_id,
                 })?;
-                let waiving = self
+                let balances = self
                     .repositories
                     .service_contracts
-                    .waiving(
+                    .waiver_balances(
                         actor.company_id(),
                         producer_id,
                         movement.product_id,
                         withdrawal.withdrawn_on(),
                     )
                     .await?;
+                withdrawal.waive(&balances)?;
                 let settings = self.repositories.settings.get(actor.company_id()).await?;
                 let mut title = None;
-                if let Some(contract) = waiving {
-                    withdrawal.waive(contract.id())?;
-                } else if let Some(fee) = settings.drying_cleaning_fee_per_sack() {
+                if withdrawal.charged_quantity() > 0
+                    && let Some(fee) = settings.drying_cleaning_fee_per_sack()
+                {
                     withdrawal.charge_fee(fee)?;
                     let category = system_category(
                         &self.repositories,
@@ -466,6 +480,15 @@ impl ApplyMovementUseCase {
                 .await?;
                 let kept = undo_title(title, changes);
                 withdrawal.undo(kept);
+                return_waiver(
+                    &self.repositories,
+                    actor,
+                    &stored,
+                    LevelingCause::WithdrawalReversed,
+                    Some(movement.movement_id),
+                    changes,
+                )
+                .await?;
                 changes.actions.push(
                     ActionPerformed::new(actor, ACTION_WITHDRAWAL, "withdrawal", withdrawal.id())
                         .before(withdrawal_json(&stored))
@@ -503,10 +526,161 @@ impl ApplyMovementUseCase {
             changes.withdrawals.push(Stored::Changed(withdrawal));
             return Ok(MovementOutcome::WithdrawalUndone(id));
         }
+        if let Some(outcome) = self
+            .revert_link(actor, movement, reversed_id, changes)
+            .await?
+        {
+            return Ok(outcome);
+        }
         if reverses_an_exit_or_a_sale(own) {
             return Err(UseCaseError::NotFound("sale"));
         }
         Ok(MovementOutcome::Ignored)
+    }
+
+    async fn linked(
+        &self,
+        actor: &Actor,
+        ticket_id: Option<Uuid>,
+    ) -> Result<Option<(ServiceTicketLink, ServiceContract)>, UseCaseError> {
+        let Some(ticket_id) = ticket_id else {
+            return Ok(None);
+        };
+        let Some(link) = self
+            .repositories
+            .service_contracts
+            .links_of_tickets(actor.company_id(), &[ticket_id])
+            .await?
+            .pop()
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .repositories
+            .service_contracts
+            .find_any(actor.company_id(), &[link.service_contract_id()])
+            .await?
+            .pop()
+            .map(|contract| (link, contract)))
+    }
+
+    async fn correct_link(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        own: &[&BalanceChange],
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let Some((link, contract)) = self.linked(actor, movement.source_ticket_id).await? else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        let grams: i64 = own
+            .iter()
+            .filter(|change| {
+                change.delta > 0
+                    && change.owner_id == Some(contract.partner_id())
+                    && change.product_id == contract.product_id()
+            })
+            .map(|change| change.delta)
+            .sum();
+        self.measure(actor, movement, link, &contract, grams, changes)
+            .await
+    }
+
+    async fn revert_link(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        reversed_id: Uuid,
+        changes: &mut Changes,
+    ) -> Result<Option<MovementOutcome>, UseCaseError> {
+        let Some((link, contract)) = self.linked(actor, movement.source_ticket_id).await? else {
+            return Ok(None);
+        };
+        if link
+            .entry_movement_id()
+            .is_some_and(|entry| entry != reversed_id)
+        {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.measure(actor, movement, link, &contract, 0, changes)
+                .await?,
+        ))
+    }
+
+    async fn measure(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        link: ServiceTicketLink,
+        contract: &ServiceContract,
+        grams: i64,
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let entry = (movement.kind == MovementKind::Entry).then_some(movement.movement_id);
+        let mut measured = link.clone();
+        measured.measure(grams, entry);
+        if measured == link {
+            return Ok(MovementOutcome::Ignored);
+        }
+        let json_of = |link: &ServiceTicketLink| {
+            json!({
+                "service_contract_id": link.service_contract_id(),
+                "ticket_id": link.ticket_id(),
+                "measured_grams": link.measured_grams(),
+                "entry_movement_id": link.entry_movement_id(),
+            })
+        };
+        changes.actions.push(
+            ActionPerformed::new(
+                actor,
+                "finance.service_ticket_link.measure",
+                "service_contract",
+                contract.id(),
+            )
+            .before(json_of(&link))
+            .after(json!({
+                "link": json_of(&measured),
+                "movement_id": movement.movement_id,
+            }))
+            .subject_ids([contract.partner_id()]),
+        );
+        let delta = measured.measured_grams() - link.measured_grams();
+        changes.service.measured.push(measured);
+        let change = if delta < 0 {
+            WaiverChange::Fell {
+                origin: ShortfallOrigin::TicketCorrected,
+                ticket_id: link.ticket_id(),
+            }
+        } else {
+            WaiverChange::Rose(LevelingSubject {
+                cause: LevelingCause::TicketCorrectedUp,
+                ticket_id: Some(link.ticket_id()),
+                withdrawal_id: None,
+                movement_id: Some(movement.movement_id),
+            })
+        };
+        if delta != 0 {
+            level_contracts(
+                &self.repositories,
+                actor,
+                &[WaiverDelta {
+                    contract: WaiverContract {
+                        company_id: actor.company_id(),
+                        service_contract_id: contract.id(),
+                        partner_id: contract.partner_id(),
+                        product_id: contract.product_id(),
+                    },
+                    measured: delta,
+                    waived: 0,
+                }],
+                change,
+                changes,
+            )
+            .await?;
+        }
+        Ok(MovementOutcome::LinkMeasured(link.id()))
     }
 
     async fn undo_commission(
@@ -722,33 +896,59 @@ mod tests {
         assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
     }
 
-    async fn service_contract(kit: &Kit, waiver_until: Option<&str>) -> Uuid {
+    async fn service_contract(kit: &Kit, measured_sacks: i64) -> Uuid {
         let mut request = crate::application::usecases::service_contract::fixtures::request(kit);
-        request.waives_withdrawal_fee = waiver_until.is_some();
-        request.waives_withdrawal_fee_until = waiver_until.map(date);
         request.delivery_from = date("2026-03-01");
         request.delivery_until = date("2026-03-05");
-        crate::application::usecases::service_contract::fixtures::registered_with(kit, request)
-            .await
-            .id()
+        let contract =
+            crate::application::usecases::service_contract::fixtures::registered_with(kit, request)
+                .await
+                .id();
+        measure(kit, contract, measured_sacks);
+        contract
+    }
+
+    fn measure(kit: &Kit, contract: Uuid, measured_sacks: i64) {
+        use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+        kit.store.seed(|state| {
+            state.service_links.push(ServiceTicketLink::new(
+                kit.company_id,
+                contract,
+                Uuid::now_v7(),
+                sacks(measured_sacks),
+            ))
+        });
     }
 
     fn exit_on(kit: &Kit, at: &str) -> MovementRegistered {
+        exit_of(kit, at, 300)
+    }
+
+    fn exit_of(kit: &Kit, at: &str, sacks_count: i64) -> MovementRegistered {
         MovementRegistered {
             occurred_at: moment(at),
             ..movement(
                 kit,
                 MovementKind::Exit,
                 None,
-                vec![change(kit, Some(kit.producer), -sacks(300))],
+                vec![change(kit, Some(kit.producer), -sacks(sacks_count))],
             )
         }
     }
 
+    fn shares(kit: &Kit, index: usize) -> Vec<(Uuid, i64, i16)> {
+        kit.store.state().withdrawals[index]
+            .waiver()
+            .active()
+            .iter()
+            .map(|share| (share.target_id(), share.quantity(), share.position()))
+            .collect()
+    }
+
     #[tokio::test]
-    async fn a_withdrawal_up_to_the_waiver_end_is_waived_even_after_the_period_and_without_a_fee() {
+    async fn a_withdrawal_inside_the_remaining_and_the_window_is_waived_without_a_fee() {
         let kit = Kit::new();
-        let contract = service_contract(&kit, Some("2026-03-20")).await;
+        let contract = service_contract(&kit, 400).await;
 
         apply(&kit, exit_on(&kit, "2026-03-20T15:00:00Z"))
             .await
@@ -756,51 +956,198 @@ mod tests {
 
         let withdrawal = kit.store.state().withdrawals[0].clone();
         assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 0);
         assert_eq!(withdrawal.charge().unwrap().value(), 0);
         assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
+        assert_eq!(withdrawal.waived_quantity(), sacks(300));
+        assert_eq!(withdrawal.charged_quantity(), 0);
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(300), 1)]);
         assert!(kit.store.titles().is_empty());
-        let action = kit.store.actions().pop().unwrap();
+        let after = kit.store.actions().pop().unwrap().after.unwrap();
         assert_eq!(
-            action.after.unwrap()["withdrawal"]["waived_by_service_contract_id"],
+            after["withdrawal"]["waived_by_service_contract_id"],
+            serde_json::json!(contract)
+        );
+        assert_eq!(
+            after["withdrawal"]["waived_quantity"],
+            serde_json::json!(sacks(300))
+        );
+        assert_eq!(
+            after["withdrawal"]["charged_quantity"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            after["withdrawal"]["waiver_allocations"][0]["service_contract_id"],
             serde_json::json!(contract)
         );
     }
 
     #[tokio::test]
-    async fn a_withdrawal_the_day_after_the_waiver_end_pays_the_fee() {
+    async fn the_excess_over_the_remaining_pays_the_settings_fee() {
         let kit = Kit::new();
-        kit.settings(Some(350));
-        service_contract(&kit, Some("2026-03-20")).await;
+        kit.settings(Some(200));
+        let contract = service_contract(&kit, 100).await;
 
-        apply(&kit, exit_on(&kit, "2026-03-21T15:00:00Z"))
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 150))
             .await
             .unwrap();
 
         let withdrawal = kit.store.state().withdrawals[0].clone();
-        assert_eq!(withdrawal.waived_by_service_contract_id(), None);
-        assert_eq!(withdrawal.charge().unwrap().value(), 105_000);
+        assert_eq!(withdrawal.waived_quantity(), sacks(100));
+        assert_eq!(withdrawal.charged_quantity(), sacks(50));
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 200);
+        assert_eq!(withdrawal.charge().unwrap().value(), 10_000);
+        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
+        assert_eq!(kit.store.live_titles()[0].amount(), 10_000);
     }
 
     #[tokio::test]
-    async fn a_closed_contract_still_waives_a_removed_one_never_and_the_oldest_is_named() {
+    async fn a_partly_waived_withdrawal_without_a_settings_fee_waits() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 150))
+            .await
+            .unwrap();
+
+        let withdrawal = kit.store.state().withdrawals[0].clone();
+        assert_eq!(withdrawal.status(), CommercialStatus::Pending);
+        assert_eq!(withdrawal.charge(), None);
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(100), 1)]);
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_waiver_spills_over_to_the_next_contract_oldest_first() {
+        let kit = Kit::new();
+        let older = service_contract(&kit, 40).await;
+        let newer = service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 70))
+            .await
+            .unwrap();
+
+        let withdrawal = kit.store.state().withdrawals[0].clone();
+        assert_eq!(
+            shares(&kit, 0),
+            vec![(older, sacks(40), 1), (newer, sacks(30), 2)]
+        );
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(older));
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_above_every_remaining_is_charged_only_the_rest() {
+        let kit = Kit::new();
+        kit.settings(Some(200));
+        service_contract(&kit, 40).await;
+        service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 160))
+            .await
+            .unwrap();
+
+        let withdrawal = kit.store.state().withdrawals[0].clone();
+        assert_eq!(withdrawal.waived_quantity(), sacks(140));
+        assert_eq!(withdrawal.charged_quantity(), sacks(20));
+        assert_eq!(withdrawal.charge().unwrap().value(), 4_000);
+    }
+
+    #[tokio::test]
+    async fn a_second_withdrawal_takes_only_what_the_first_left() {
+        let kit = Kit::new();
+        kit.settings(Some(200));
+        let contract = service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 70))
+            .await
+            .unwrap();
+        apply(&kit, exit_of(&kit, "2026-03-03T15:00:00Z", 70))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 1), vec![(contract, sacks(30), 1)]);
+        assert_eq!(
+            kit.store.state().withdrawals[1].charge().unwrap().value(),
+            8_000
+        );
+    }
+
+    #[tokio::test]
+    async fn the_window_includes_thirty_days_after_the_period_and_not_one_more() {
         let kit = Kit::new();
         kit.settings(Some(350));
-        let oldest = service_contract(&kit, Some("2026-03-20")).await;
-        service_contract(&kit, Some("2026-03-20")).await;
-        kit.store.seed(|state| {
-            for contract in &mut state.service_contracts {
-                contract.close();
-            }
-        });
+        let contract = service_contract(&kit, 1_000).await;
+
+        apply(&kit, exit_on(&kit, "2026-04-04T15:00:00Z"))
+            .await
+            .unwrap();
+        apply(&kit, exit_on(&kit, "2026-04-05T15:00:00Z"))
+            .await
+            .unwrap();
+        apply(&kit, exit_on(&kit, "2026-02-28T15:00:00Z"))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(
+            state.withdrawals[0].waived_by_service_contract_id(),
+            Some(contract)
+        );
+        assert_eq!(state.withdrawals[1].waived_by_service_contract_id(), None);
+        assert_eq!(state.withdrawals[1].charge().unwrap().value(), 105_000);
+        assert_eq!(state.withdrawals[2].waived_by_service_contract_id(), None);
+    }
+
+    #[tokio::test]
+    async fn the_window_is_read_on_the_brasilia_date() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 1_000).await;
+
+        apply(&kit, exit_on(&kit, "2026-04-05T02:30:00Z"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            kit.store.state().withdrawals[0].waived_by_service_contract_id(),
+            Some(contract)
+        );
+    }
+
+    #[tokio::test]
+    async fn another_harvest_is_waived_and_another_product_pays() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 1_000).await;
+        let mut other_harvest = exit_on(&kit, "2026-03-02T15:00:00Z");
+        other_harvest.changes[0].harvest_id = Some(Uuid::now_v7());
+        let other_product = MovementRegistered {
+            product_id: Uuid::now_v7(),
+            ..exit_on(&kit, "2026-03-02T15:00:00Z")
+        };
+
+        apply(&kit, other_harvest).await.unwrap();
+        apply(&kit, other_product).await.unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(
+            state.withdrawals[0].waived_by_service_contract_id(),
+            Some(contract)
+        );
+        assert_eq!(state.withdrawals[1].waived_by_service_contract_id(), None);
+        assert_eq!(state.withdrawals[1].status(), CommercialStatus::Pending);
+    }
+
+    #[tokio::test]
+    async fn a_closed_contract_still_waives_and_a_removed_one_never() {
+        let kit = Kit::new();
+        kit.settings(Some(350));
+        let contract = service_contract(&kit, 1_000).await;
+        kit.store.seed(|state| state.service_contracts[0].close());
 
         apply(&kit, exit_on(&kit, "2026-03-10T15:00:00Z"))
             .await
             .unwrap();
-        kit.store.seed(|state| {
-            for contract in &mut state.service_contracts {
-                contract.remove();
-            }
-        });
+        kit.store.seed(|state| state.service_contracts[0].remove());
         apply(&kit, exit_on(&kit, "2026-03-11T15:00:00Z"))
             .await
             .unwrap();
@@ -808,16 +1155,16 @@ mod tests {
         let state = kit.store.state();
         assert_eq!(
             state.withdrawals[0].waived_by_service_contract_id(),
-            Some(oldest)
+            Some(contract)
         );
         assert_eq!(state.withdrawals[1].waived_by_service_contract_id(), None);
         assert_eq!(state.withdrawals[1].charge().unwrap().value(), 105_000);
     }
 
     #[tokio::test]
-    async fn without_the_waiver_or_for_another_product_the_withdrawal_is_as_today() {
+    async fn nothing_measured_waives_nothing() {
         let kit = Kit::new();
-        service_contract(&kit, None).await;
+        service_contract(&kit, 0).await;
 
         apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z"))
             .await
@@ -826,37 +1173,331 @@ mod tests {
         let withdrawal = kit.store.state().withdrawals[0].clone();
         assert_eq!(withdrawal.status(), CommercialStatus::Pending);
         assert_eq!(withdrawal.waived_by_service_contract_id(), None);
+        assert!(withdrawal.waiver().active().is_empty());
+    }
+
+    fn entry_of(kit: &Kit, ticket_id: Uuid, grams: i64) -> MovementRegistered {
+        MovementRegistered {
+            source_ticket_id: Some(ticket_id),
+            ..movement(
+                kit,
+                MovementKind::Entry,
+                None,
+                vec![change(kit, Some(kit.producer), grams)],
+            )
+        }
+    }
+
+    fn charged(kit: &Kit) -> Vec<(i64, &'static str)> {
+        kit.store
+            .state()
+            .shortfall_charges
+            .iter()
+            .map(|charge| (charge.quantity(), charge.status().as_str()))
+            .collect()
+    }
+
+    async fn waived_and_measured(kit: &Kit) -> (Uuid, Uuid) {
+        let contract = service_contract(kit, 300).await;
+        apply(kit, exit_on(kit, "2026-03-02T15:00:00Z"))
+            .await
+            .unwrap();
+        let ticket_id = kit.store.state().service_links[0].ticket_id();
+        (contract, ticket_id)
     }
 
     #[tokio::test]
-    async fn turning_the_waiver_off_leaves_existing_withdrawals_as_they_are() {
+    async fn a_correction_down_charges_the_shortfall_and_records_the_entry() {
         let kit = Kit::new();
-        let contract = service_contract(&kit, Some("2026-03-20")).await;
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = entry_of(&kit, ticket_id, sacks(250));
+
+        let outcome = apply(&kit, entry.clone()).await.unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(
+            outcome,
+            MovementOutcome::LinkMeasured(state.service_links[0].id())
+        );
+        assert_eq!(state.service_links[0].measured_grams(), sacks(250));
+        assert_eq!(
+            state.service_links[0].entry_movement_id(),
+            Some(entry.movement_id)
+        );
+        let charge = &state.shortfall_charges[0];
+        assert_eq!(charge.quantity(), sacks(50));
+        assert_eq!(charge.origin().as_str(), "ticket_corrected");
+        assert_eq!(charge.ticket_id(), ticket_id);
+        assert_eq!(charge.created_by(), None);
+        assert!(
+            state
+                .actions
+                .iter()
+                .any(|action| action.action == "finance.service_ticket_link.measure")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reverted_ticket_measures_zero_and_its_repost_at_the_same_weight_cancels_the_charges()
+    {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = entry_of(&kit, ticket_id, sacks(300));
+        apply(&kit, entry.clone()).await.unwrap();
+        assert!(kit.store.state().shortfall_charges.is_empty());
+
+        apply(&kit, reversal_of(&entry)).await.unwrap();
+        assert_eq!(charged(&kit), [(sacks(300), "pending")]);
+        assert_eq!(kit.store.state().service_links[0].measured_grams(), 0);
+        assert_eq!(
+            kit.store.state().service_links[0].entry_movement_id(),
+            Some(entry.movement_id)
+        );
+
+        apply(&kit, entry_of(&kit, ticket_id, sacks(300)))
+            .await
+            .unwrap();
+        assert_eq!(charged(&kit), [(sacks(300), "canceled")]);
+        let state = kit.store.state();
+        let subject = state.shortfall_charges[0].cancel_subject().unwrap();
+        assert_eq!(subject.cause.as_str(), "ticket_corrected_up");
+        assert_eq!(subject.ticket_id, Some(ticket_id));
+    }
+
+    #[tokio::test]
+    async fn a_repost_at_a_lower_weight_reduces_the_charge() {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = entry_of(&kit, ticket_id, sacks(300));
+        apply(&kit, entry.clone()).await.unwrap();
+        apply(&kit, reversal_of(&entry)).await.unwrap();
+
+        apply(&kit, entry_of(&kit, ticket_id, sacks(280)))
+            .await
+            .unwrap();
+
+        assert_eq!(charged(&kit), [(sacks(20), "pending")]);
+        let state = kit.store.state();
+        assert_eq!(state.shortfall_charges[0].original_quantity(), sacks(300));
+        assert_eq!(state.shortfall_reductions[0].quantity_after, sacks(20));
+        assert_eq!(
+            state.shortfall_reductions[0].cause.as_str(),
+            "ticket_corrected_up"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_an_older_entry_or_an_unlinked_ticket_changes_nothing() {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let old = entry_of(&kit, ticket_id, sacks(300));
+        apply(&kit, entry_of(&kit, ticket_id, sacks(300)))
+            .await
+            .unwrap();
+
+        let stale = apply(&kit, reversal_of(&old)).await.unwrap();
+        let unlinked = apply(&kit, entry_of(&kit, Uuid::now_v7(), sacks(10)))
+            .await
+            .unwrap();
+
+        assert_eq!(stale, MovementOutcome::Ignored);
+        assert_eq!(unlinked, MovementOutcome::Ignored);
+        assert_eq!(
+            kit.store.state().service_links[0].measured_grams(),
+            sacks(300)
+        );
+        assert!(kit.store.state().shortfall_charges.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_entry_of_another_owner_measures_zero() {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = MovementRegistered {
+            source_ticket_id: Some(ticket_id),
+            ..movement(
+                &kit,
+                MovementKind::Entry,
+                None,
+                vec![change(&kit, Some(kit.buyer), sacks(300))],
+            )
+        };
+
+        apply(&kit, entry).await.unwrap();
+
+        assert_eq!(charged(&kit), [(sacks(300), "pending")]);
+    }
+
+    #[tokio::test]
+    async fn a_reverted_waived_withdrawal_cancels_the_pending_charge_with_its_reversal() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 300).await;
+        let exit = exit_on(&kit, "2026-03-02T15:00:00Z");
+        apply(&kit, exit.clone()).await.unwrap();
+        let ticket_id = kit.store.state().service_links[0].ticket_id();
+        apply(&kit, entry_of(&kit, ticket_id, sacks(200)))
+            .await
+            .unwrap();
+        assert_eq!(charged(&kit), [(sacks(100), "pending")]);
+        let reversal = reversal_of(&exit);
+
+        apply(&kit, reversal.clone()).await.unwrap();
+
+        assert_eq!(charged(&kit), [(sacks(100), "canceled")]);
+        let state = kit.store.state();
+        let subject = state.shortfall_charges[0].cancel_subject().unwrap();
+        assert_eq!(subject.cause.as_str(), "withdrawal_reversed");
+        assert_eq!(subject.withdrawal_id, Some(state.withdrawals[0].id()));
+        assert_eq!(subject.movement_id, Some(reversal.movement_id));
+        assert_eq!(state.shortfall_charges[0].service_contract_id(), contract);
+    }
+
+    #[tokio::test]
+    async fn a_reverted_waived_withdrawal_keeps_its_allocations_and_returns_its_sacks() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 300).await;
+        let first = exit_on(&kit, "2026-03-02T15:00:00Z");
+        apply(&kit, first.clone()).await.unwrap();
+
+        apply(&kit, reversal_of(&first)).await.unwrap();
+        apply(&kit, exit_on(&kit, "2026-03-03T15:00:00Z"))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(300), 1)]);
+        assert_eq!(shares(&kit, 1), vec![(contract, sacks(300), 1)]);
+        let state = kit.store.state();
+        assert!(state.withdrawals[0].is_undone());
+        assert_eq!(state.withdrawals[1].charged_quantity(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_remaining_of_another_company_is_never_used() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 1_000).await;
+        kit.store.seed(|state| {
+            let link = state.service_links.pop().unwrap();
+            state.service_links.push(
+                crate::enterprise::entities::service_ticket_link::ServiceTicketLink::new(
+                    Uuid::now_v7(),
+                    contract,
+                    link.ticket_id(),
+                    link.measured_grams(),
+                ),
+            );
+        });
+
         apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z"))
             .await
             .unwrap();
-        let stored =
-            crate::application::usecases::service_contract::fixtures::stored(&kit, contract);
-        crate::application::usecases::service_contract::update::UpdateServiceContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-        )
-        .handle(
-            &kit.owner(),
-            crate::application::usecases::service_contract::update::UpdateServiceContractRequest {
-                id: contract,
-                version: stored.version(),
-                waives_withdrawal_fee: Some(false),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
 
         assert_eq!(
             kit.store.state().withdrawals[0].waived_by_service_contract_id(),
-            Some(contract)
+            None
         );
+    }
+
+    #[tokio::test]
+    async fn a_member_cancel_of_a_waived_withdrawal_returns_its_sacks_and_keeps_its_allocations() {
+        use crate::application::usecases::withdrawal::cancel::{
+            CancelWithdrawalRequest, CancelWithdrawalUseCase,
+        };
+        let kit = Kit::new();
+        kit.settings(Some(200));
+        let contract = service_contract(&kit, 100).await;
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 100))
+            .await
+            .unwrap();
+        let first = kit.store.state().withdrawals[0].id();
+
+        CancelWithdrawalUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["withdrawal:update"]),
+                CancelWithdrawalRequest { id: first },
+            )
+            .await
+            .unwrap();
+        apply(&kit, exit_of(&kit, "2026-03-03T15:00:00Z", 100))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(100), 1)]);
+        assert_eq!(shares(&kit, 1), vec![(contract, sacks(100), 1)]);
+        assert!(kit.store.live_titles().is_empty());
+        let state = kit.store.state();
+        assert_eq!(state.withdrawals[0].status(), CommercialStatus::Canceled);
+        assert_eq!(state.withdrawals[0].waived_quantity(), sacks(100));
+        assert_eq!(state.withdrawals[1].charged_quantity(), 0);
+        assert_eq!(state.withdrawals[1].charge().unwrap().value(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_fee_set_later_on_a_partly_waived_withdrawal_values_only_the_charged_quantity() {
+        use crate::application::usecases::withdrawal::update::{
+            UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
+        };
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 100).await;
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 150))
+            .await
+            .unwrap();
+        let id = kit.store.state().withdrawals[0].id();
+
+        let updated = UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["withdrawal:update"]),
+                UpdateWithdrawalRequest {
+                    id,
+                    fee_per_sack: Some(200),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.status(), CommercialStatus::Priced);
+        assert_eq!(updated.charge().unwrap().value(), 10_000);
+        assert_eq!(updated.waived_quantity(), sacks(100));
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(100), 1)]);
+        assert_eq!(kit.store.live_titles()[0].amount(), 10_000);
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(
+            action.before.unwrap()["waived_quantity"],
+            serde_json::json!(sacks(100))
+        );
+        assert_eq!(
+            action.after.unwrap()["withdrawal"]["charged_quantity"],
+            serde_json::json!(sacks(50))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_contract_measured_below_its_waived_sacks_is_skipped_and_the_next_one_covers() {
+        let kit = Kit::new();
+        let short = service_contract(&kit, 100).await;
+        let next = service_contract(&kit, 100).await;
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 100))
+            .await
+            .unwrap();
+        kit.store.seed(|state| {
+            state
+                .service_links
+                .retain(|link| link.service_contract_id() != short);
+            state.service_links.push(
+                crate::enterprise::entities::service_ticket_link::ServiceTicketLink::new(
+                    kit.company_id,
+                    short,
+                    Uuid::now_v7(),
+                    sacks(60),
+                ),
+            );
+        });
+
+        apply(&kit, exit_of(&kit, "2026-03-03T15:00:00Z", 30))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 1), vec![(next, sacks(30), 1)]);
     }
 
     #[tokio::test]

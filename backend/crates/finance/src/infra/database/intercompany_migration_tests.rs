@@ -5,9 +5,11 @@ const SERVICE_ORIGIN_DOWN: &str =
     include_str!("../../../migrations/20261125100200_add_service_statement_title_origin.down.sql");
 
 /// The migrations up to the intercompany ones as the latest: the later service statement
-/// origin (ADR 0034) is taken back first, so these tests see the catalog they were written for.
+/// origins (ADR 0034) are taken back first, newest first, so these tests see the catalog they
+/// were written for.
 async fn migrate(pool: &PgPool) {
     super::testing::migrate(pool).await;
+    super::testing::revert_latest(pool).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(SERVICE_ORIGIN_DOWN))
         .execute(pool)
         .await

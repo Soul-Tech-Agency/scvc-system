@@ -23,7 +23,7 @@ async function continueTo(page: Page, step: string | RegExp) {
 }
 
 test.describe("Contratos de serviço: jornadas", () => {
-  test("registers a service contract step by step with typed prices and the waiver", async ({ page }) => {
+  test("registers a service contract step by step with typed prices and the waiver line", async ({ page }) => {
     test.slow();
     const state = serviceState();
     await openService(page, `${BASE}/novo`, state);
@@ -61,9 +61,8 @@ test.describe("Contratos de serviço: jornadas", () => {
     await expect(page.getByText("Cada medição é cobrada 30 dias depois dela.").first()).toBeVisible();
     await expectAccessible(page);
 
-    await continueTo(page, /Estimativa e retirada/);
-    await page.getByRole("checkbox", { name: "Isenta taxa de retirada" }).check();
-    await expect(page.getByRole("textbox", { name: "Isenta até" })).not.toHaveValue("");
+    await continueTo(page, /Estimativa e observações/);
+    await expect(page.getByText(/^Taxa de retirada: as retiradas de Soja deste cliente/)).toBeVisible();
     await expectAccessible(page);
 
     await continueTo(page, "Conferir");
@@ -82,8 +81,8 @@ test.describe("Contratos de serviço: jornadas", () => {
       { service_type: "cleaning", pricing: "per_sack", price: 150 },
       { service_type: "drying", pricing: "per_sack_per_moisture_point", price: 100, base_moisture: "14" },
     ]);
-    expect(body).toMatchObject({ payment_modality: "term", payment_term_days: 30, waives_withdrawal_fee: true });
-    for (const field of ["pricing", "price_per_sack", "premium", "quantity", "brokerage", "quality_items", "additional_buyer_ids", "barter", "on_fixation"]) {
+    expect(body).toMatchObject({ payment_modality: "term", payment_term_days: 30 });
+    for (const field of ["waives_withdrawal_fee", "waives_withdrawal_fee_until", "pricing", "price_per_sack", "premium", "quantity", "brokerage", "quality_items", "additional_buyer_ids", "barter", "on_fixation"]) {
       expect(body).not.toHaveProperty(field);
     }
   });
@@ -238,7 +237,6 @@ test.describe("Contratos de serviço: a aba e a lista", () => {
       "page",
     );
     await expect(page.getByRole("link", { name: "Contrato de serviço 001/2026 · Porto Cereais" })).toBeVisible();
-    await expect(page.getByText("Isenta até 31/12/2026").filter({ visible: true }).first()).toBeVisible();
     await expectAccessible(page);
   });
 

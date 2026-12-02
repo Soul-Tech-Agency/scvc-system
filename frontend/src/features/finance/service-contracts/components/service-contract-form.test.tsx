@@ -66,7 +66,7 @@ describe("ServiceContractNewPage", () => {
     await userEvent.click(screen.getByRole("radio", { name: /No dia da medição/ }));
     expect(screen.getAllByText("Cada medição é cobrada no dia dela.").length).toBeGreaterThan(0);
     await next();
-    await heading(/Estimativa e retirada/);
+    await heading(/Estimativa e observações/);
     await next();
     await heading("Conferir");
     expect(screen.getByText("R$ 1,50 por saca")).toBeInTheDocument();
@@ -84,7 +84,6 @@ describe("ServiceContractNewPage", () => {
       delivery_from: TODAY,
       delivery_until: addDays(TODAY, 100),
       payment_modality: "on_delivery",
-      waives_withdrawal_fee: false,
     });
     expect(success).toHaveBeenCalledWith("Contrato de serviço 005/2026 cadastrado.");
   });
@@ -135,7 +134,7 @@ describe("ServiceContractNewPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("follows the period's end with the waiver date and explains the waiver", async () => {
+  it("explains the automatic waiver without a field", async () => {
     setup();
     renderPage(<ServiceContractNewPage />, { searchParams: PREFILL });
     await heading("Serviços e preços");
@@ -146,10 +145,13 @@ describe("ServiceContractNewPage", () => {
     await heading("Período e pagamento");
     await userEvent.click(screen.getByRole("radio", { name: /No dia da medição/ }));
     await next();
-    await heading(/Estimativa e retirada/);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Isenta taxa de retirada" }));
-    expect(screen.getByText(/O cliente não paga a taxa de secagem e limpeza nas retiradas de Soja/)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: /Isenta até/ })).toBeInTheDocument();
+    await heading(/Estimativa e observações/);
+    expect(
+      screen.getByText(
+        /^Taxa de retirada: as retiradas de Soja deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período \(\d{2}\/\d{2}\/\d{4}\)\. O que passar paga a taxa\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Isenta taxa de retirada" })).not.toBeInTheDocument();
   });
 
   it("shows NotAvailableState on a farm", async () => {

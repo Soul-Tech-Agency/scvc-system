@@ -124,6 +124,7 @@ fn service_ticket(
         id: ticket.id,
         direction: direction(&ticket.direction)?,
         stock_status: stock_status(&ticket.stock_status),
+        stock_movement_id: ticket.stock_movement_id,
         scale_code: ticket.scale_code,
         third_party: ticket.third_party,
         net_weight_kg: ticket.net_weight_kg,

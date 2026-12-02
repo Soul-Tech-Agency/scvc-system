@@ -48,8 +48,6 @@ pub fn request(kit: &Kit) -> RegisterServiceContractRequest {
         payment_due_on: None,
         delivery_from: date("2026-11-01"),
         delivery_until: date("2026-11-30"),
-        waives_withdrawal_fee: false,
-        waives_withdrawal_fee_until: None,
         notes: Some("Serviço do Porto".to_string()),
         lines: vec![cleaning_line(), drying_line()],
         trading_field: None,
@@ -94,6 +92,7 @@ pub fn ticket_at(kit: &Kit, at: DateTime<Utc>, moisture: &[&str]) -> ServiceTick
         owner_id: Some(kit.producer),
         product_id: Some(kit.soybean.id),
         stock_status: TicketStockStatus::Posted,
+        stock_movement_id: Some(Uuid::now_v7()),
         moisture_values: moisture
             .iter()
             .map(|value| value.parse().unwrap())
@@ -113,7 +112,12 @@ pub fn linked(
     contract: &ServiceContract,
     ticket: &ServiceTicketInfo,
 ) -> ServiceTicketLink {
-    let link = ServiceTicketLink::new(kit.company_id, contract.id(), ticket.id);
+    let link = ServiceTicketLink::new(
+        kit.company_id,
+        contract.id(),
+        ticket.id,
+        ticket.final_weight_grams.unwrap_or_default(),
+    );
     kit.store
         .seed(|state| state.service_links.push(link.clone()));
     link

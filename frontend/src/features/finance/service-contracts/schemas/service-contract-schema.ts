@@ -4,7 +4,6 @@ import { DATE_MESSAGES, isInvalidNumber, type NumberFieldValue } from "@/lib/for
 import { isCalendarDate } from "@/lib/validators";
 
 import type { BillingBasis, ServiceLineBody, ServicePaymentModality, ServicePricing, ServiceType } from "../api/types";
-import { waiverLimit } from "../lib/names";
 
 export const SERVICE_NUMBER_MAX_LENGTH = 30;
 export const QUANTITY_UNITS = ["sc", "kg"] as const;
@@ -34,9 +33,6 @@ export const SERVICE_FORM_MESSAGES = {
   daysInvalid: "Use um número inteiro, de 0 em diante.",
   dueOn: "Informe a data de vencimento.",
   estimate: "A quantidade deve ser maior que zero.",
-  waiverUntil: "Informe até quando a taxa é isenta.",
-  waiverBefore: "A data não pode ser antes do início do período.",
-  waiverLimit: "A isenção pode valer até 1 ano depois do fim do período.",
 };
 
 export type ServiceLineInput = {
@@ -64,9 +60,6 @@ export type ServiceContractFormInput = {
   dueOn: string;
   estimate: NumberFieldValue;
   unit: (typeof QUANTITY_UNITS)[number];
-  waives: boolean;
-  waivesUntil: string;
-  waivesUntilTouched: boolean;
   notes: string;
 };
 
@@ -84,8 +77,6 @@ export type ServiceContractFormValues = {
   payment_term_days: number | null;
   payment_due_on: string | null;
   estimated_quantity: number | null;
-  waives_withdrawal_fee: boolean;
-  waives_withdrawal_fee_until: string | null;
   notes: string | null;
 };
 
@@ -130,9 +121,6 @@ export function serviceContractSchema({ editing = false }: { editing?: boolean }
       dueOn: z.string(),
       estimate: z.custom<NumberFieldValue>(),
       unit: z.enum(QUANTITY_UNITS),
-      waives: z.boolean(),
-      waivesUntil: z.string(),
-      waivesUntilTouched: z.boolean(),
       notes: z.string(),
     })
     .transform((values, context): ServiceContractFormValues => {
@@ -208,16 +196,6 @@ export function serviceContractSchema({ editing = false }: { editing?: boolean }
       if (isInvalidNumber(estimate)) add(["estimate"], estimate.invalid);
       else if (typeof estimate === "number" && estimate <= 0) add(["estimate"], SERVICE_FORM_MESSAGES.estimate);
 
-      let waivesUntil: string | null = null;
-      if (values.waives) {
-        const text = values.waivesUntil.trim();
-        if (text === "") add(["waivesUntil"], SERVICE_FORM_MESSAGES.waiverUntil);
-        else if (!isCalendarDate(text)) add(["waivesUntil"], DATE_MESSAGES.invalid);
-        else if (isCalendarDate(from) && text < from) add(["waivesUntil"], SERVICE_FORM_MESSAGES.waiverBefore);
-        else if (isCalendarDate(until) && text > waiverLimit(until)) add(["waivesUntil"], SERVICE_FORM_MESSAGES.waiverLimit);
-        else waivesUntil = text;
-      }
-
       if (
         failed ||
         values.partner === null ||
@@ -243,8 +221,6 @@ export function serviceContractSchema({ editing = false }: { editing?: boolean }
         payment_term_days: days,
         payment_due_on: dueOn,
         estimated_quantity: typeof estimate === "number" ? estimate : null,
-        waives_withdrawal_fee: values.waives,
-        waives_withdrawal_fee_until: waivesUntil,
         notes: notes === "" ? null : notes,
       };
     });
