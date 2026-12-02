@@ -13,7 +13,7 @@ This file holds only what #123 adds; everything else on those screens is unchang
 | `GET`/`PATCH /finance/settings` | `shareholder_withdrawals_fee_free: boolean` | the switch; `PATCH` owner only; absent = unchanged |
 | `GET /withdrawals`, `GET /withdrawals/{id}` | `fee_exemption: "shareholder" \| null` | the withdrawal was exempt as a sócio at its creation; never changes afterwards |
 | `GET /withdrawals` | `fee_exemption=shareholder` | only the exempt ones |
-| `GET /withdrawals` | `shareholder_with_fee=true` | not canceled, the producer is a sócio **now**, fee value above 0 (the office's worklist) |
+| `GET /withdrawals` | `shareholder_with_fee=true` | not canceled and not undone (Não cobrada and Desfeita are left out, Q26 (b), user 2026-12-02 16:02), the producer is a sócio **now**, fee value above 0 (the office's worklist) |
 
 **Derived on screen, not sent by the API** (ADR 0039 D3):
 
@@ -85,7 +85,7 @@ A new control in the `FilterBar`, after "Situação" (inside the "Filtros" sheet
 
 ### "Sócios com taxa": the office's worklist (AC-9a)
 
-With `socio=com-taxa` the list changes in three ways and stays read-only (no checkbox, no bulk action):
+With `socio=com-taxa` the list shows only withdrawals in Sem taxa or Taxa definida: Não cobrada and Desfeita never appear in it (Q26 (b)), so the "Situação" filter offers only Todas, Sem taxa and Taxa definida while it is on (a `situacao` of `canceled` or `reverted` in the URL is dropped without a message). The list changes in three ways and stays read-only (no checkbox, no bulk action):
 
 ```
 | (i) Retiradas de sócios com taxa                                                                     |
@@ -185,5 +185,4 @@ AC-2, AC-4, AC-8, AC-9, AC-12, AC-13, AC-14 have no screen of their own (backend
 
 ## Open points
 
-- The texts of this file wait for the user's approval (sent with the UX-123 report, 2026-12-02).
-- "Sócio · taxa manual" is a design proposal: the spec names only "Sócio · sem taxa"; showing "sem taxa" on a withdrawal that has a fee would contradict the "Taxa" and "Valor" columns.
+None. Decided by the user on 2026-12-02 16:02 (`docs/delivery/decisions.md`): the texts of this file approved as designed; the badge "Sócio · taxa manual" (Q27 yes); no attention-strip line with a count of sócio withdrawals with a fee, the filter covers it (Q28 no); "Sócios com taxa" leaves out undone withdrawals as well as canceled ones (Q26 (b)).
