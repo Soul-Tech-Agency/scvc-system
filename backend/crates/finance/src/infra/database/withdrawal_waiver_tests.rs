@@ -729,3 +729,114 @@ async fn the_migration_goes_down_and_up_and_keeps_whole_waivers(pool: PgPool) {
     assert_eq!(after.waived_by_service_contract_id(), Some(contract.id()));
     assert_eq!(after.charge(), before.charge());
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_member_cancel_through_postgres_gives_the_sacks_back_and_keeps_the_allocations(
+    pool: PgPool,
+) {
+    use crate::application::usecases::withdrawal::cancel::{
+        CancelWithdrawalRequest, CancelWithdrawalUseCase,
+    };
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(100).await;
+    pg.exit(ON, 100).await;
+    let first = pg.withdrawals().await.remove(0);
+    assert_eq!(
+        remaining_of(&pg.balances("2026-11-10").await, contract.id()),
+        Some(0)
+    );
+
+    CancelWithdrawalUseCase::new(pg.repositories.clone())
+        .handle(
+            &pg.kit.member(&["withdrawal:update"]),
+            CancelWithdrawalRequest { id: first.id() },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        remaining_of(&pg.balances("2026-11-10").await, contract.id()),
+        Some(sacks(100))
+    );
+    let canceled = pg.withdrawals().await.remove(0);
+    assert_eq!(canceled.status(), CommercialStatus::Canceled);
+    assert_eq!(canceled.waived_quantity(), sacks(100));
+    assert_eq!(pg.shares(first.id()).await.len(), 1);
+    pg.exit(ON, 100).await;
+    let second = pg.withdrawals().await.remove(1);
+    assert_eq!(second.waived_quantity(), sacks(100));
+    assert_eq!(second.charged_quantity(), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_partly_waived_withdrawal_round_trips_and_a_later_fee_values_only_the_charged_part(
+    pool: PgPool,
+) {
+    use crate::application::usecases::withdrawal::update::{
+        UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
+    };
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(100).await;
+    pg.exit(ON, 150).await;
+    let stored = pg.withdrawals().await.remove(0);
+    assert_eq!(stored.status(), CommercialStatus::Pending);
+    assert_eq!(stored.waived_quantity(), sacks(100));
+    assert_eq!(stored.charged_quantity(), sacks(50));
+    assert_eq!(stored.waived_by_service_contract_id(), Some(contract.id()));
+
+    let updated = UpdateWithdrawalUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            UpdateWithdrawalRequest {
+                id: stored.id(),
+                fee_per_sack: Some(200),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(updated.charge().unwrap().value(), 10_000);
+    let reread = pg.withdrawals().await.remove(0);
+    assert_eq!(reread.charge().unwrap().value(), 10_000);
+    assert_eq!(reread.waived_quantity(), sacks(100));
+    let amounts: Vec<i64> = sqlx::query_scalar(
+        "SELECT i.amount FROM finance.titles t
+         JOIN finance.installments i ON i.title_id = t.id
+         WHERE t.company_id = $1 AND t.origin_id = $2 AND t.deleted_at IS NULL",
+    )
+    .bind(pg.kit.company_id)
+    .bind(stored.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(amounts, vec![10_000]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_remaining_below_zero_is_signed_in_sql_and_the_fifo_skips_it(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let short = pg.contract(100).await;
+    let next = pg.contract(100).await;
+    pg.exit(ON, 100).await;
+    sqlx::query("UPDATE finance.service_ticket_links SET measured_grams = $2 WHERE service_contract_id = $1")
+        .bind(short.id())
+        .bind(sacks(60))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let balances = pg.balances("2026-11-10").await;
+    assert_eq!(remaining_of(&balances, short.id()), Some(-sacks(40)));
+    pg.exit(ON, 30).await;
+
+    let second = pg.withdrawals().await.remove(1);
+    let shares = pg.shares(second.id()).await;
+    assert_eq!(
+        shares
+            .iter()
+            .map(|(contract, quantity, position, _, _)| (*contract, *quantity, *position))
+            .collect::<Vec<_>>(),
+        vec![(next.id(), sacks(30), 1)]
+    );
+}

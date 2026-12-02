@@ -1049,6 +1049,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_member_cancel_of_a_waived_withdrawal_returns_its_sacks_and_keeps_its_allocations() {
+        use crate::application::usecases::withdrawal::cancel::{
+            CancelWithdrawalRequest, CancelWithdrawalUseCase,
+        };
+        let kit = Kit::new();
+        kit.settings(Some(200));
+        let contract = service_contract(&kit, 100).await;
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 100))
+            .await
+            .unwrap();
+        let first = kit.store.state().withdrawals[0].id();
+
+        CancelWithdrawalUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["withdrawal:update"]),
+                CancelWithdrawalRequest { id: first },
+            )
+            .await
+            .unwrap();
+        apply(&kit, exit_of(&kit, "2026-03-03T15:00:00Z", 100))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(100), 1)]);
+        assert_eq!(shares(&kit, 1), vec![(contract, sacks(100), 1)]);
+        assert!(kit.store.live_titles().is_empty());
+        let state = kit.store.state();
+        assert_eq!(state.withdrawals[0].status(), CommercialStatus::Canceled);
+        assert_eq!(state.withdrawals[0].waived_quantity(), sacks(100));
+        assert_eq!(state.withdrawals[1].charged_quantity(), 0);
+        assert_eq!(state.withdrawals[1].charge().unwrap().value(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_fee_set_later_on_a_partly_waived_withdrawal_values_only_the_charged_quantity() {
+        use crate::application::usecases::withdrawal::update::{
+            UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
+        };
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 100).await;
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 150))
+            .await
+            .unwrap();
+        let id = kit.store.state().withdrawals[0].id();
+
+        let updated = UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["withdrawal:update"]),
+                UpdateWithdrawalRequest {
+                    id,
+                    fee_per_sack: Some(200),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.status(), CommercialStatus::Priced);
+        assert_eq!(updated.charge().unwrap().value(), 10_000);
+        assert_eq!(updated.waived_quantity(), sacks(100));
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(100), 1)]);
+        assert_eq!(kit.store.live_titles()[0].amount(), 10_000);
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(
+            action.before.unwrap()["waived_quantity"],
+            serde_json::json!(sacks(100))
+        );
+        assert_eq!(
+            action.after.unwrap()["withdrawal"]["charged_quantity"],
+            serde_json::json!(sacks(50))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_contract_measured_below_its_waived_sacks_is_skipped_and_the_next_one_covers() {
+        let kit = Kit::new();
+        let short = service_contract(&kit, 100).await;
+        let next = service_contract(&kit, 100).await;
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 100))
+            .await
+            .unwrap();
+        kit.store.seed(|state| {
+            state
+                .service_links
+                .retain(|link| link.service_contract_id() != short);
+            state.service_links.push(
+                crate::enterprise::entities::service_ticket_link::ServiceTicketLink::new(
+                    kit.company_id,
+                    short,
+                    Uuid::now_v7(),
+                    sacks(60),
+                ),
+            );
+        });
+
+        apply(&kit, exit_of(&kit, "2026-03-03T15:00:00Z", 30))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 1), vec![(next, sacks(30), 1)]);
+    }
+
+    #[tokio::test]
     async fn without_a_fee_the_withdrawal_waits() {
         let kit = Kit::new();
         let exit = movement(
