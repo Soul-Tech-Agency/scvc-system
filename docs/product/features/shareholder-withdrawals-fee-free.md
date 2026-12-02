@@ -34,7 +34,7 @@ Texts users read are pt-BR. Quantities are grams in the API, sacas of 60 kg on s
 
 **Creation**
 
-- **AC-0** (Q-6) Given the release, then every company has the switch **off** (the migration adds it off) and nothing changes until the owner turns it on; a new company starts with it off. The owner (only, like every Settings field) turns it on or off in Settings; the change affects only withdrawals created afterwards and is audited like any Settings update. For the existing SCVC company the owner turns it on in Settings right after the deploy (pending the user's final confirmation).
+- **AC-0** (Q-6) Given the release, then every company has the switch **off** (the migration adds it off) and nothing changes until the owner turns it on; a new company starts with it off. The owner (only, like every Settings field) turns it on or off in Settings; the change affects only withdrawals created afterwards and is audited like any Settings update. Decided (user, 2026-12-02): the owner turns it on by hand in Settings only in the grain-merchant company SCVC, after the deploy that carries #123; every other company keeps it off.
 - **AC-1** Given the switch on, Marco in Settings `shareholder_ids` and a drying and cleaning fee of R$ 1,50 per saca, when an exit of 600,00 sc of Marco's balance is applied (an outbound ticket or a manual exit), then the `Withdrawal` is created `Priced` with `fee_per_sack` 0, value 0, **no receivable**, and marked exempt as a sócio (`fee_exemption` = `Shareholder`; the name and storage are the Architect's).
 - **AC-2** Given a producer not in `shareholder_ids`, or the switch off, then nothing changes: the Settings fee, the service-contract waiver (#84), the receivable, as today.
 - **AC-3** Given a sócio's withdrawal while Settings has no fee set, then it is created `Priced` with fee 0 and the exemption mark, never `Pending` waiting for a fee (Q-3).
@@ -85,7 +85,7 @@ New defaulted columns only: the switch on `finance.settings` (`NOT NULL DEFAULT 
 | Q-3 | No fee in Settings: a sócio's withdrawal is priced at 0, not `Pending` (AC-3) | `Pending` like everyone's |
 | Q-4 | Sócio status taken at the withdrawal's creation (AC-5) | at `withdrawn_on`, with a history of the list |
 | Q-5 | A fee typed by hand on a sócio's withdrawal is allowed, audited (AC-6) | refused |
-| Q-6 | A per-company Settings switch "Retiradas de sócios sem taxa", off for new companies; the migration adds it off for everyone; the owner turns it on for SCVC in Settings right after the deploy (pending the user's final confirmation) (AC-0, AC-11) | always on for every company |
+| Q-6 | A per-company Settings switch "Retiradas de sócios sem taxa", off for new companies; the migration adds it off for everyone; the owner turns it on by hand in Settings only in the grain-merchant company SCVC, after the deploy that carries #123 (confirmed by the user 2026-12-02) (AC-0, AC-11) | always on for every company |
 
 ## Open questions
 
