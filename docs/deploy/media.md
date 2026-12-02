@@ -25,16 +25,15 @@ Os dois contêineres rodam sem capacidades (o Caddy só com a de abrir as portas
 ## Servidor
 
 - VPS dedicada (ADR 0033 A7): 4 vCPU, 8 GB, 100 GB SSD, Ubuntu 24.04, em São Paulo se houver. Só este compose, o Tailscale e o sistema operacional; nenhum usuário de login além do administrador, nenhum agente de terceiros.
-- **DNS:** `media.<domínio>` tem **só registro A** (o IPv4 deste servidor), nunca AAAA: pelo IPv6 o Caddy veria todos os clientes com um endereço só, e o limite por endereço deixaria de funcionar.
+- **DNS:** `media.<domínio>` tem **só registro A** (o IPv4 deste servidor), nunca AAAA: pelo IPv6 o Caddy veria todos os clientes com um endereço só, e o limite por endereço deixaria de funcionar. **Na Cloudflare, o registro fica em "DNS only" (nuvem cinza)**: com o proxy ligado, o Caddy não obtém o certificado (visto em 2026-12-02), o RTMP (1935) e o WebRTC (8189/udp) não passam pelo proxy, e o Caddy veria só os endereços da Cloudflare. Produção: `media.scvc.com.br`, A para o IP da VPS, DNS only.
 - **Relógio:** NTP ligado (`timedatectl` mostra `System clock synchronized: yes`). O mesmo no servidor do EasyPanel: a troca de chave de uma câmera conta com no máximo 30 s de diferença entre os dois.
 - **Processos escondidos:** `/proc` com `hidepid=2` (a linha de comando do FFmpeg leva a senha da cópia interna). Em `/etc/fstab`: `proc /proc proc defaults,hidepid=2 0 0`, e `sudo mount -o remount,hidepid=2 /proc`. Confira: um `ps aux` de um usuário que não é root não mostra nenhuma linha `ffmpeg`.
-- **Docker** e **Docker Compose** instalados pelo repositório oficial.
+- **Docker** e **Docker Compose** instalados pelo script oficial da Docker, que configura o repositório oficial: `curl -fsSL https://get.docker.com -o get-docker.sh`, leia o script, e `sudo sh get-docker.sh` (usado em 2026-12-02). Confira com `docker --version` e `docker compose version`.
 - **Arquivos:** copie a pasta `deploy/media/` do repositório para `/opt/scvc-media` (dono root). Todos os comandos deste guia rodam de dentro dela (`cd /opt/scvc-media`).
 
 ## Tailscale
 
-1. No servidor de vídeo: instale o Tailscale e entre na rede com a tag `tag:media` (`sudo tailscale up --advertise-tags=tag:media`). Anote o endereço dele (`tailscale ip -4`, `100.x.y.z`): é o `MEDIA_TAILSCALE_IP` daqui e entra no `MEDIA_API_URL` do EasyPanel.
-2. **Política da rede privada** (painel do Tailscale → Access controls). A política padrão do Tailscale libera tudo: ela é **substituída**, não acrescentada. Fica exatamente assim:
+1. **Política da rede privada primeiro** (painel do Tailscale → Access controls), antes de qualquer `tailscale up` com tag: uma tag só pode ser anunciada depois que a política salva a declara em `tagOwners`; sem isso o `--advertise-tags` é recusado. A política padrão do Tailscale libera tudo: ela é **substituída**, não acrescentada. Fica exatamente assim:
 
    ```json
    {
@@ -50,8 +49,11 @@ Os dois contêineres rodam sem capacidades (o Caddy só com a de abrir as portas
    ```
 
    Nenhuma regra `*:*` e nenhuma outra regra que chegue a `tag:media`: um aparelho sem tag (o notebook do administrador) nunca alcança 9996 nem 9997. Qualquer mudança nessa política volta ao ADR 0033 antes.
+2. No servidor de vídeo, com a política já salva: instale o Tailscale e entre na rede com a tag `tag:media` (`sudo tailscale up --advertise-tags=tag:media`). No painel, a máquina aparece com a tag `tag:media`. Anote o endereço dele (`tailscale ip -4`, `100.x.y.z`): é o `MEDIA_TAILSCALE_IP` daqui e entra no `MEDIA_API_URL` do EasyPanel.
 3. Gere a chave de autenticação do lado do EasyPanel: uso único, pré-aprovada, tag `tag:scvc-api` (vai em `TS_AUTHKEY`, veja [easypanel.md](easypanel.md)).
 4. **Endereço do `tailscale` do EasyPanel** (`MEDIA_API_AUTH_HOST` daqui): o **IPv4 Tailscale** dele, lido no servidor do EasyPanel com `docker exec scvc-tailscale tailscale ip -4` (`100.x.y.z`). Ele não muda enquanto o volume `tsstate` existir; se o `tailscale` virar um nó novo (volume perdido ou apagado), leia o endereço de novo, troque no `.env` daqui e recrie o `mediamtx` (`docker compose up -d --force-recreate mediamtx`). O nome `scvc-api.<tailnet>.ts.net.` (completo, com o ponto final) só pode ser usado se resolver de dentro do `mediamtx` (item "Nome" de "Antes de liberar"); nunca um nome curto.
+
+**Tailnet de produção (2026-12-02):** uma tailnet nova, só com estas duas máquinas, **sem Tailnet Lock**. A anterior tinha o Tailnet Lock ligado com a chave de assinatura num aparelho que não existe mais, o que impedia aprovar máquinas novas. Se o Tailnet Lock for ligado um dia, guarde a chave de recuperação (disablement secret) no cofre e assine cada máquina nova (`tailscale lock sign`) antes de ela conversar com as outras. Endereços: servidor de vídeo `100.97.106.87` (`tag:media`), `tailscale` do EasyPanel `100.79.165.125` (`tag:scvc-api`); a lista de conferência com comandos está em [media-go-live-checklist.md](media-go-live-checklist.md).
 
 ## Firewall
 
