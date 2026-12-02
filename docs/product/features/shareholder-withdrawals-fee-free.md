@@ -1,6 +1,6 @@
 # Sócio withdrawals fee-free
 
-**Status:** **ready**: the rule decided by the user on 2026-12-01 18:20 ([decisions](../../delivery/decisions.md), entry "contracts 015 and 006, partner withdrawals", Q-16) and Q-1 to Q-6 answered on 2026-12-02 (Decisions below) · **Backlog:** #123 · **Track:** Full (money: receivables; a migration adding a Settings column) · **Modules:** `finance` (withdrawals, settings, export, audit), `mcp` (the assistant's previews), frontend (withdrawal screens, settings) · **Company kinds:** those that have withdrawals today ([company kinds](../../../backend/crates/finance/docs/company-kinds.md)); no change
+**Status:** **ready**: the rule decided by the user on 2026-12-01 18:20 ([decisions](../../delivery/decisions.md), entry "contracts 015 and 006, partner withdrawals", Q-16) Q-1 to Q-6 answered on 2026-12-02, and the screen texts and Q-26 to Q-28 on 2026-12-02 16:02 (Decisions below) · **Backlog:** #123 · **Track:** Full (money: receivables; a migration adding a Settings column) · **Modules:** `finance` (withdrawals, settings, export, audit), `mcp` (the assistant's previews), frontend (withdrawal screens, settings) · **Company kinds:** those that have withdrawals today ([company kinds](../../../backend/crates/finance/docs/company-kinds.md)); no change
 
 The rules live in [finance, Withdrawal](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md) (Sócios) and [Settings](../../../backend/crates/finance/docs/board-price-and-settings.md#settings); this spec holds the stories, the acceptance criteria and the decisions.
 
@@ -50,20 +50,21 @@ Texts users read are pt-BR. Quantities are grams in the API, sacas of 60 kg on s
 **Existing withdrawals**
 
 - **AC-9** The release changes no existing withdrawal, fee, receivable or settlement (no backfill; [production data](../../../backend/docs/production-data.md)). Sócio withdrawals that still carry a fee stay for the office to handle by hand, as today (Q-1 (c)).
-- **AC-9a** (Q-1 (c), the read-only list) Given a user with `withdrawal:read`, when they filter the withdrawals list by "Sócios com taxa" (`shareholder_with_fee=true`), then it lists the withdrawals not `Canceled` whose producer is a sócio **now** and whose fee value is above 0, with the receivable's situation (open, partly or fully settled); the page only reads: each line opens the withdrawal, where the office changes the fee or cancels by hand as today (AC-6). No bulk action.
+- **AC-9a** (Q-1 (c), the read-only list) Given a user with `withdrawal:read`, when they filter the withdrawals list by "Sócios com taxa" (`shareholder_with_fee=true`), then it lists the withdrawals neither `Canceled` nor `Reverted` (Não cobrada and Desfeita on screen; Q-26 (b)) whose producer is a sócio **now** and whose fee value is above 0, with the receivable's situation (open, partly or fully settled); the page only reads: each line opens the withdrawal, where the office changes the fee or cancels by hand as today (AC-6). No bulk action.
 
 **Reads, screens, export, audit**
 
-- **AC-10** The withdrawal's `get` and `list` answer `fee_exemption` (`shareholder` or `null`); the list filter `fee_exemption=shareholder` lists them. The withdrawal page and list show the badge **Sócio · sem taxa** beside the situation, and on the page: "Retirada de sócio: a taxa de secagem e limpeza não é cobrada (política da empresa)." When a fee was set by hand afterwards (AC-6): "Retirada de sócio com taxa definida manualmente."
+- **AC-10** The withdrawal's `get` and `list` answer `fee_exemption` (`shareholder` or `null`); the list filter `fee_exemption=shareholder` lists them. The withdrawal page and list show the badge **Sócio · sem taxa** beside the situation, and on the page: "Retirada de sócio: a taxa de secagem e limpeza não é cobrada (política da empresa)." When a fee above 0 was set by hand afterwards (AC-6), the badge becomes **Sócio · taxa manual** (Q-27) and the page adds: "Retirada de sócio com taxa definida manualmente."; setting the fee back to 0 returns it to **Sócio · sem taxa**. The badge is derived on screen from `fee_exemption` and the fee (ADR 0039), always beside the situation badge, never in its place.
+- **AC-10a** (screen texts) The other pt-BR texts of the switch, the badges, the "Sócio" filter, the "Sócios com taxa" worklist and the "Definir taxa" dialog are the ones approved by the user on 2026-12-02 16:02, as written in the screen spec `frontend/docs/design/screens/finance/shareholder-withdrawal-exemption.md` (design UX-123, agent/ux123), which is canonical for them; this spec does not repeat them.
 - **AC-11** The settings page shows, under "Sócios", the switch "Retiradas de sócios sem taxa" (owner only; others see it read-only) with the help text "Quando ligado, as retiradas dos sócios não pagam a taxa de secagem e limpeza. Vale só para as retiradas registradas depois."
-- **AC-12** `export_company`: `retiradas.csv` gains `isencao_taxa` (`socio` or empty) as its last column.
+- **AC-12** `export_company`: `retiradas.csv` gains the column "Isenção da taxa" (`Sócio` or empty) as its last column, after #84's columns (pt-BR header and values, the export rule; ADR 0039).
 - **AC-13** The withdrawal's `finance.withdrawal.register` audit record carries `fee_exemption`; a later fee change is audited as today (`finance.withdrawal.update`), with the sócio in `subject_ids`.
 - **AC-14** The assistant's `preview_write` for anything that creates a sócio's withdrawal (a manual exit) says "Retirada de sócio: sem taxa de secagem e limpeza."; the read operations return `fee_exemption`.
 - **AC-15** Figures: an exempt withdrawal has no receivable, so it enters no receivables list, category report, or dashboard metric; stock, harvest position and receiving capacity don't change (they never read fees).
 
 **Tests**
 
-Usecase and API: AC-0 (switch off: a sócio pays; on: exempt; off again: pays), AC-1 (sócio, fee set), AC-2 (not a sócio), AC-3 (no fee set), AC-4 (sócio with a service contract), AC-5 (added and removed later, existing withdrawal untouched), AC-6 (manual fee and back to 0), AC-7 (reversal), AC-9 (an existing sócio withdrawal with a fee is untouched by the migration), AC-9a (the list: sócio now, fee above 0, not canceled).
+Usecase and API: AC-0 (switch off: a sócio pays; on: exempt; off again: pays), AC-1 (sócio, fee set), AC-2 (not a sócio), AC-3 (no fee set), AC-4 (sócio with a service contract), AC-5 (added and removed later, existing withdrawal untouched), AC-6 (manual fee and back to 0), AC-7 (reversal), AC-9 (an existing sócio withdrawal with a fee is untouched by the migration), AC-9a (the list: sócio now, fee above 0; a canceled and a reverted withdrawal are left out).
 
 ## Out of scope
 
@@ -71,6 +72,7 @@ Usecase and API: AC-0 (switch off: a sócio pays; on: exempt; off again: pays), 
 - Service-contract statements billed to a sócio (#84): unchanged.
 - Changing what makes a partner a sócio, or the partner contract (#122).
 - Exempting other producers (e.g. family members not in Settings).
+- An attention band (strip line) with a count of sócio withdrawals that still carry a fee: not for now; the "Sócios com taxa" filter covers it (Q-28, user 2026-12-02 16:02).
 
 ## Production data
 
@@ -86,6 +88,10 @@ New defaulted columns only: the switch on `finance.settings` (`NOT NULL DEFAULT 
 | Q-4 | Sócio status taken at the withdrawal's creation (AC-5) | at `withdrawn_on`, with a history of the list |
 | Q-5 | A fee typed by hand on a sócio's withdrawal is allowed, audited (AC-6) | refused |
 | Q-6 | A per-company Settings switch "Retiradas de sócios sem taxa", off for new companies; the migration adds it off for everyone; the owner turns it on by hand in Settings only in the grain-merchant company SCVC, after the deploy that carries #123 (confirmed by the user 2026-12-02) (AC-0, AC-11) | always on for every company |
+| Texts | The 12 pt-BR texts of the screen spec (UX-123) approved as designed (user, 2026-12-02 16:02) (AC-10a) | — |
+| Q-26 | (b) "Sócios com taxa" leaves out reverted withdrawals as well as canceled ones (AC-9a) | (a) only canceled ones left out |
+| Q-27 | Yes: the badge **Sócio · taxa manual** when a fee above 0 is set later on a sócio's withdrawal (AC-10) | keep **Sócio · sem taxa** |
+| Q-28 | No attention band with a counter for now; the filter covers it (Out of scope) | a strip line with the count |
 
 ## Open questions
 
