@@ -40,7 +40,7 @@ Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`appli
 
 - `finance.settings.shareholder_withdrawals_fee_free BOOLEAN NOT NULL DEFAULT false` (D6). The repository answers `false` for a company with no Settings row (as it defaults the other fields), so a new company starts off.
 - Entity `Settings`: the field, `set_shareholder_withdrawals_fee_free(bool)`, and `exempts_shareholder(partner_id) -> bool`.
-- `GET /finance/settings` and `PATCH /finance/settings` gain `shareholder_withdrawals_fee_free: boolean` (`PATCH`: optional; absent = unchanged; `null` = 422 `invalid`, `field: shareholder_withdrawals_fee_free`). **Owner only**, as every Settings write (`require_owner`). Turning it changes no withdrawal (D1).
+- `GET /finance/settings` and `PATCH /finance/settings` gain `shareholder_withdrawals_fee_free: boolean` (`PATCH`: optional; absent or `null` = unchanged, like the sibling Settings fields; a non-boolean value is the JSON extractor's 400). **Owner only**, as every Settings write (`require_owner`). Turning it changes no withdrawal (D1).
 - Audit: `settings_json` gains the field, so `finance.settings.update` carries it before and after.
 - Export: the Settings file of `export_company` gains the column "Retiradas de sócios sem taxa" (`Sim`/`Não`) at the end.
 - **Turning it on is not a migration:** the owner does it by hand in Settings, only in the grain-merchant company SCVC, after the deploy that carries #123 (user, 2026-12-02). DevOps's release notes say so.
@@ -51,8 +51,8 @@ No new route. `GET /withdrawals` and `GET /withdrawals/{id}` (permission `withdr
 
 - answer `fee_exemption: "shareholder" | null` (required, nullable);
 - `GET /withdrawals` gains two filters, combined with the others by AND:
-  - `fee_exemption=shareholder` (any other value 422 `invalid`, `field: fee_exemption`): `w.fee_exemption = 'shareholder'`;
-  - `shareholder_with_fee=true` ("Sócios com taxa"; `false` or absent = no filter): `w.status <> 'canceled' AND EXISTS (SELECT 1 FROM finance.settings_shareholders s WHERE s.company_id = w.company_id AND s.partner_id = w.producer_id) AND EXISTS (SELECT 1 FROM finance.withdrawal_charges c WHERE c.withdrawal_id = w.id AND c.value > 0)`. "Sócio" is the list **now**, whatever the switch (Q-1 (c): it is the office's worklist of the existing fees).
+  - `fee_exemption=shareholder` (any other value is the `Query` extractor's 400, as the list's other typed filters): `w.fee_exemption = 'shareholder'`;
+  - `shareholder_with_fee=true` ("Sócios com taxa"; `false` or absent = no filter; a non-boolean value is the `Query` extractor's 400): `w.status <> 'canceled' AND EXISTS (SELECT 1 FROM finance.settings_shareholders s WHERE s.company_id = w.company_id AND s.partner_id = w.producer_id) AND EXISTS (SELECT 1 FROM finance.withdrawal_charges c WHERE c.withdrawal_id = w.id AND c.value > 0)`. "Sócio" is the list **now**, whatever the switch (Q-1 (c): it is the office's worklist of the existing fees).
 - The receivable's situation per row is the list's existing title summary (`title_status`, `title_overdue`, `title_next_due_on`); no new field. The list only reads: no bulk action, no new write.
 - Company isolation: both filters run inside the list's `company_id` filter; the `EXISTS` joins on `company_id` too.
 - No new index: `settings_shareholders`' key `(company_id, partner_id)` serves the `EXISTS`, `withdrawal_charges`' primary key the other; a company's withdrawals are few thousand at most.
@@ -78,7 +78,7 @@ After `20261202100400` (D15). `SET LOCAL lock_timeout = '5s'` at the top of each
 ### D7 Audit, export, assistant
 
 - **Audit:** `withdrawal_json` gains `fee_exemption`, so `finance.withdrawal.register` (AC-13), `.update`, `.cancel` and `.price` carry it; `subject_ids` unchanged (the producer).
-- **Export:** `retiradas.csv` gains `isencao_taxa` (`socio` or empty) as its **last** column, after D15's columns (AC-12). `backend/crates/data_export/docs/contents-and-format.md` by the integration task.
+- **Export:** `retiradas.csv` gains the column "Isenção da taxa" (`Sócio` or empty) as its **last** column, after D15's columns, following the export rule (pt-BR header and label values; the spec's AC-12 wording `isencao_taxa`/`socio` goes to the PO). `backend/crates/data_export/docs/contents-and-format.md` by the integration task.
 - **Assistant** (`backend/mcp`, integration): the reads follow `openapi.json` (`fee_exemption`, the two filters). The preview of a manual exit (`inventory_movement_register`, `inventory_movement_batch_register`), for each taking line on a producer's balance, reads `GET /finance/settings` once per preview (any member may read it) and, when the switch is on and the owner is in `shareholders`, adds "Retirada de sócio: sem taxa de secagem e limpeza." (AC-14). If Settings can't be read, the line is left out (the preview never promises an exemption it didn't check); the withdrawal follows D1 at creation anyway. The `finance_settings_update` enricher shows the new field as "Retiradas de sócios sem taxa: Ligado/Desligado".
 
 ### D8 Tests
@@ -86,8 +86,8 @@ After `20261202100400` (D15). `SET LOCAL lock_timeout = '5s'` at the top of each
 - **Domain (`withdrawal.rs`):** `exempt_as_shareholder` gives `Priced`, fee 0, value 0, the mark; refuses an undone, a charged or a waived withdrawal; `waive` refuses an exempt one; `charge_fee(150)` on an exempt one values the whole quantity and keeps the mark; back to 0.
 - **Use case (`movement/apply.rs`, fakes):** AC-0 (switch off: a sócio pays; on: exempt; off again: pays); AC-1 (sócio, fee set: no title, mark, audit carries `fee_exemption`); AC-2 (not a sócio, switch on: the fee, as today); AC-3 (sócio, no Settings fee: `Priced` 0, not `Pending`); AC-4 (sócio who is a service client inside the window with remaining: no allocation, `waived_quantity` 0, the contract's remaining unchanged); AC-5 (added later: earlier withdrawal untouched; removed later: the next pays); a Settings fee set afterwards prices only non-exempt `Pending` ones.
 - **Use case (`withdrawal/update.rs`, `cancel.rs`):** AC-6 (manual fee creates the receivable, audit, mark kept; back to 0 removes it); AC-7 (cancel and reversal of an exempt one: nothing to remove, no leveling).
-- **Settings:** `GET`/`PATCH` the field, owner only (403 otherwise), `null` 422, audit before and after, a company without a row answers `false`.
-- **Postgres (repository and API):** the three `CHECK`s; the list filters `fee_exemption=shareholder` and `shareholder_with_fee=true` (sócio now with fee > 0 listed; canceled, fee 0, non-sócio, another company's sócio left out); isolation between companies; AC-9 migration test (D6).
+- **Settings:** `GET`/`PATCH` the field, owner only (403 otherwise), `null` leaves it unchanged, a non-boolean 400, audit before and after, a company without a row answers `false`.
+- **Postgres (repository and API):** the three `CHECK`s; the list filters `fee_exemption=shareholder` and `shareholder_with_fee=true` (sócio now with fee > 0 listed; canceled, fee 0, non-sócio, another company's sócio left out); an invalid filter value answers 400; isolation between companies; AC-9 migration test (D6).
 - **Export:** the two new columns.
 - **MCP:** the preview line for a sócio's exit with the switch on, none with it off or for a non-sócio, none when Settings can't be read.
 
