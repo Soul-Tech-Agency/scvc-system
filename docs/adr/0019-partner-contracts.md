@@ -15,7 +15,7 @@ A sócio sells his own grain, kept in the company's warehouse, to a buyer. The c
 
 What already works and must not change:
 
-- A sócio's load is an outbound ticket from his balance. It becomes a `Withdrawal`, with the drying and cleaning fee as a receivable from him.
+- A sócio's load is an outbound ticket from his balance. It becomes a `Withdrawal`, with the drying and cleaning fee as a receivable from him. Amended by ADR 0039 (#123): while Settings `shareholder_withdrawals_fee_free` is on, a withdrawal created for a sócio has no fee and no receivable (`fee_exemption` = `shareholder`).
 - Under ADR 0013 D1 (integrated in `build/first-round` @ a22c9210, not yet deployed), that load may take his balance below zero with a warning.
 - `inventory` and `weighing` know nothing about contracts.
 
