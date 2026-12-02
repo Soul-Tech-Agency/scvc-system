@@ -4,6 +4,7 @@ mod labels;
 mod partner_attachments;
 mod service;
 mod service_attachments;
+mod waiver;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -142,6 +143,9 @@ async fn tables(
         service::links(&mut tx, company_id).await?,
         service::statements(&mut tx, company_id).await?,
         service::items(&mut tx, company_id).await?,
+        waiver::allocations(&mut tx, company_id).await?,
+        waiver::charges(&mut tx, company_id).await?,
+        waiver::reductions(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;
@@ -1117,6 +1121,7 @@ struct WithdrawalRow {
     partner_contract_linked_at: Option<DateTime<Utc>>,
     partner_contract_linked_by: Option<Uuid>,
     waived_by_service_contract_id: Option<Uuid>,
+    waived_quantity: i64,
 }
 
 async fn withdrawals(
@@ -1140,13 +1145,15 @@ async fn withdrawals(
         "Ligada ao contrato de sócio em",
         "Ligada ao contrato de sócio por",
         "Isenta pelo contrato de serviço",
+        "Quantidade isenta (kg)",
+        "Quantidade cobrada (kg)",
     ]);
     each_row(
         conn,
         "SELECT w.id, w.movement_id, w.ticket_id, w.producer_id, w.product_id, w.quantity,
                 w.withdrawn_on, w.harvest_id, c.fee_per_sack, c.value, w.status, w.created_at,
                 w.partner_contract_id, w.partner_contract_linked_at, w.partner_contract_linked_by,
-                w.waived_by_service_contract_id
+                w.waived_by_service_contract_id, w.waived_quantity
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id
          WHERE w.company_id = $1 AND w.id > $2
@@ -1182,6 +1189,8 @@ async fn withdrawals(
                 row.waived_by_service_contract_id
                     .map(CsvField::uuid)
                     .unwrap_or_default(),
+                kilograms(row.waived_quantity),
+                kilograms(row.quantity.saturating_sub(row.waived_quantity)),
             ]);
             Ok(())
         },
@@ -1494,6 +1503,7 @@ struct SettingsRow {
     drying_cleaning_fee_per_sack: Option<i64>,
     buyer_payment_business_days: Option<i32>,
     producer_payment_business_days: Option<i32>,
+    shortfall_charge_term_business_days: Option<i32>,
 }
 
 async fn settings(
@@ -1502,7 +1512,8 @@ async fn settings(
 ) -> Result<ExportEntry, RepositoryError> {
     let row: Option<SettingsRow> = sqlx::query_as(
         "SELECT company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
-                buyer_payment_business_days, producer_payment_business_days
+                buyer_payment_business_days, producer_payment_business_days,
+                shortfall_charge_term_business_days
          FROM finance.settings
          WHERE company_id = $1",
     )
@@ -1525,6 +1536,9 @@ async fn settings(
                 .set_producer_payment_days(row.producer_payment_business_days)
                 .map_err(corrupt)?;
             settings
+                .set_shortfall_charge_term(row.shortfall_charge_term_business_days)
+                .map_err(corrupt)?;
+            settings
         }
         None => Settings::defaults(company_id),
     };
@@ -1535,6 +1549,7 @@ async fn settings(
         "Taxa de secagem e limpeza (por saca)",
         "Prazo do comprador (dias úteis)",
         "Prazo do produtor (dias úteis)",
+        "Prazo da cobrança de isenção (dias úteis)",
     ]);
     let days = |days: Option<i32>| {
         days.map(|days| CsvField::integer(i64::from(days)))
@@ -1549,6 +1564,7 @@ async fn settings(
             .unwrap_or_default(),
         days(settings.buyer_payment_business_days()),
         days(settings.producer_payment_business_days()),
+        days(settings.shortfall_charge_term_business_days()),
     ]);
     csv.finish(SETTINGS).map_err(corrupt)
 }

@@ -1719,7 +1719,8 @@ const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor
                                   Taxa por saca;Valor da taxa;Situação;Criada em;\
                                   Id do contrato de sócio;Ligada ao contrato de sócio em;\
                                   Ligada ao contrato de sócio por;\
-                                  Isenta pelo contrato de serviço";
+                                  Isenta pelo contrato de serviço;\
+                                  Quantidade isenta (kg);Quantidade cobrada (kg)";
 const SERVICE_CONTRACTS_HEADER: &str = "Id;Número;Id do cliente;Id do produto;Id da safra;\
                                         Quantidade estimada (kg);Base de cobrança;Pagamento;\
                                         Dias de prazo;Vencimento;Período de;Período até;\
@@ -1728,12 +1729,27 @@ const SERVICE_CONTRACTS_HEADER: &str = "Id;Número;Id do cliente;Id do produto;I
 const SERVICE_LINES_HEADER: &str =
     "Id do contrato de serviço;Serviço;Cobrança;Preço;Umidade base (%)";
 const SERVICE_LINKS_HEADER: &str =
-    "Id;Id do contrato de serviço;Id do ticket;Id da medição;Vinculado em";
+    "Id;Id do contrato de serviço;Id do ticket;Id da medição;Vinculado em;Peso medido (kg)";
 const SERVICE_STATEMENTS_HEADER: &str = "Id;Id do contrato de serviço;Data;Id da categoria;\
                                          Total;Situação;Estornada em;Criada em";
 const SERVICE_ITEMS_HEADER: &str = "Id da medição;Id do ticket;Ticket;Pesagem em;Serviço;\
                                     Cobrança;Preço;Umidade base (%);Peso cobrado (kg);\
                                     Umidade medida (%);Pontos de umidade;Valor";
+const WAIVER_ALLOCATIONS_HEADER: &str = "Id;Id da retirada;Id do contrato de serviço;\
+                                         Quantidade isenta (kg);Posição;Criada em;Criada por;\
+                                         Encerrada em;Encerrada por;Motivo do encerramento;\
+                                         Nota da correção";
+const SHORTFALL_CHARGES_HEADER: &str = "Id;Id do contrato de serviço;Id do cliente;Id do produto;\
+                                        Quantidade (kg);Quantidade original (kg);Origem;\
+                                        Id do ticket;Taxa por saca;Situação;Vencimento;\
+                                        Decidida por;Decidida em;Motivo;Id do título;\
+                                        Causa do cancelamento;Id do ticket do cancelamento;\
+                                        Id da retirada do cancelamento;\
+                                        Id do movimento do cancelamento;Criada por;Versão;\
+                                        Criada em";
+const SHORTFALL_REDUCTIONS_HEADER: &str = "Id;Id da cobrança;Quantidade antes (kg);\
+                                           Quantidade depois (kg);Causa;Id do ticket;\
+                                           Id da retirada;Id do movimento;Criada em;Criada por";
 const SERVICE_ATTACHMENTS_HEADER: &str = "Id;Id do contrato de serviço;Número do contrato;\
                                           Caminho no arquivo;Tipo;Formato;Tamanho em bytes;\
                                           SHA-256;Enviado por;Enviado em;Removido por;\
@@ -1749,7 +1765,8 @@ const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição d
                                Criado em;Removido em";
 const SETTINGS_HEADER: &str = "Id da companhia;Acréscimo na compra para retirada (por saca);\
                                Taxa de secagem e limpeza (por saca);\
-                               Prazo do comprador (dias úteis);Prazo do produtor (dias úteis)";
+                               Prazo do comprador (dias úteis);Prazo do produtor (dias úteis);\
+                               Prazo da cobrança de isenção (dias úteis)";
 const SHAREHOLDERS_HEADER: &str = "Id do sócio";
 const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;Ativo;\
                                         Id do favorecido;Dia de vencimento;Ajuste do vencimento;\
@@ -1795,7 +1812,7 @@ const DOCUMENTS_HEADER: &str = "Id;Tipo;Nome do arquivo;Nome original;Foto tirad
 const DOCUMENT_LINKS_HEADER: &str = "Id;Id do documento;Destino;Id da conta;Id da baixa;Baixa estornada;Vinculado por;Vinculado em;Desvinculado por;Desvinculado em";
 const DOCUMENT_VERSIONS_HEADER: &str = "Id;Id do documento;Número;Atual;Tipo de arquivo;Formato;Tamanho em bytes;SHA-256;Nome original;Foto tirada em;Enviado por;Enviado em;Substituído em;Eliminado em;Caminho no arquivo";
 
-fn headers() -> [(&'static str, &'static str); 47] {
+fn headers() -> [(&'static str, &'static str); 50] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1884,6 +1901,18 @@ fn headers() -> [(&'static str, &'static str); 47] {
         ("financeiro/medicoes.csv", SERVICE_STATEMENTS_HEADER),
         ("financeiro/itens_das_medicoes.csv", SERVICE_ITEMS_HEADER),
         (
+            "financeiro/alocacoes_de_isencao_das_retiradas.csv",
+            WAIVER_ALLOCATIONS_HEADER,
+        ),
+        (
+            "financeiro/cobrancas_de_isencao_excedida.csv",
+            SHORTFALL_CHARGES_HEADER,
+        ),
+        (
+            "financeiro/reducoes_das_cobrancas_de_isencao.csv",
+            SHORTFALL_REDUCTIONS_HEADER,
+        ),
+        (
             "financeiro/anexos_dos_contratos.csv",
             CONTRACT_ATTACHMENTS_HEADER,
         ),
@@ -1911,7 +1940,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 47] = [
+    let rows: [Vec<String>; 50] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2087,7 +2116,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};",
+                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000",
                 s.charged,
                 s.withdrawal_movement,
                 s.withdrawal_ticket,
@@ -2098,7 +2127,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.partner_member
             ),
             format!(
-                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;",
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;600",
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],
@@ -2142,7 +2171,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.fixed, s.carrier
             ),
         ],
-        vec![format!("{};10,00;2,50;2;3", s.company)],
+        vec![format!("{};10,00;2,50;2;3;", s.company)],
         vec![
             format!(
                 "{};Funrural;1,63;Sim;Sim;{};20;Antecipa para o dia útil anterior;\
@@ -2274,6 +2303,9 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -2527,7 +2559,7 @@ async fn a_company_without_finance_data_gets_its_header_only_files_and_the_defau
             .map(|(path, header)| {
                 let mut lines = vec![header.to_string()];
                 if path == "financeiro/configuracoes.csv" {
-                    lines.push(format!("{company};10,00;;;"));
+                    lines.push(format!("{company};10,00;;;;"));
                 }
                 (path.to_string(), csv(&lines))
             })
@@ -2561,7 +2593,7 @@ async fn a_company_that_never_saved_its_settings_exports_what_get_answers(pool: 
         file(&files, "financeiro/configuracoes.csv"),
         with_header(
             SETTINGS_HEADER,
-            vec![format!("{};10,00;;;", company.company)]
+            vec![format!("{};10,00;;;;", company.company)]
         )
     );
 }

@@ -80,6 +80,8 @@ finance_title_update title:update
 finance_transaction_register transaction:create
 finance_transaction_remove transaction:delete
 finance_transaction_update transaction:update
+finance_waiver_shortfall_charge_approve withdrawal:update
+finance_waiver_shortfall_charge_dismiss withdrawal:update
 finance_withdrawal_cancel withdrawal:update
 finance_withdrawal_update withdrawal:update
 finance_withholding_tax_register withholding_tax:create

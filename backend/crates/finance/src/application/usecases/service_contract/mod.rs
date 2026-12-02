@@ -17,6 +17,7 @@ pub mod update;
 
 use std::collections::HashMap;
 
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
@@ -37,6 +38,7 @@ use crate::enterprise::entities::service_contract::{
 use crate::enterprise::entities::service_statement::ServiceStatement;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
 
 pub const READ: &str = "service_contract:read";
 pub const CREATE: &str = "service_contract:create";
@@ -85,13 +87,13 @@ pub fn write_error(error: RepositoryError, typed: Option<&ContractNumber>) -> Us
         return number_in_use(number);
     }
     if named(&error, WAIVER_CHECK) {
-        return invalid("waives_withdrawal_fee_until", WAIVER_DATE_MISSING);
+        return invalid("delivery_until", WAIVER_DATE_MISSING);
     }
     if named(&error, WAIVER_START_CHECK) {
-        return invalid("waives_withdrawal_fee_until", WAIVER_BEFORE_PERIOD);
+        return invalid("delivery_from", WAIVER_BEFORE_PERIOD);
     }
     if named(&error, WAIVER_END_CHECK) {
-        return invalid("waives_withdrawal_fee_until", WAIVER_TOO_LATE);
+        return invalid("delivery_until", WAIVER_TOO_LATE);
     }
     error.into()
 }
@@ -169,8 +171,6 @@ pub fn contract_json(contract: &ServiceContract) -> serde_json::Value {
         "payment_due_on": payment.due_on(),
         "delivery_from": contract.delivery_from(),
         "delivery_until": contract.delivery_until(),
-        "waives_withdrawal_fee": contract.waives_withdrawal_fee(),
-        "waives_withdrawal_fee_until": contract.waiver_until(),
         "notes": contract.notes(),
         "lines": contract.lines().iter().map(|line| json!({
             "service_type": line.service_type().as_str(),
@@ -274,6 +274,23 @@ pub struct ServiceContractView {
     pub signed: bool,
     pub attachments: Option<Vec<ContractAttachment>>,
     pub flagged: Option<Flagged>,
+    pub waiver: Option<ContractWaiver>,
+}
+
+/// The contract's withdrawal fee waiver (ADR 0034 D15.1, D15.5), in grams: `remaining` is
+/// `measured − waived`, signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContractWaiver {
+    pub measured: i64,
+    pub waived: i64,
+    pub until: NaiveDate,
+    pub pending_charges: usize,
+}
+
+impl ContractWaiver {
+    pub fn remaining(&self) -> i64 {
+        self.measured.saturating_sub(self.waived)
+    }
 }
 
 fn figures_of(
@@ -397,6 +414,20 @@ pub async fn views(
         }
     }
     let labels = load_labels(repositories, ports, company_id, label_ids).await?;
+    let (amounts, charges) = if detailed {
+        (
+            repositories
+                .service_contracts
+                .waiver_amounts(company_id, &ids)
+                .await?,
+            repositories
+                .service_contracts
+                .shortfall_charges(company_id, &ids)
+                .await?,
+        )
+    } else {
+        (HashMap::new(), Vec::new())
+    };
     let mut views = Vec::with_capacity(contracts.len());
     for contract in contracts {
         let own: Vec<&ServiceStatement> = statements
@@ -420,6 +451,21 @@ pub async fn views(
                 .any(|attachment| !attachment.is_removed()),
             attachments: detailed.then_some(own_attachments),
             flagged,
+            waiver: detailed.then(|| {
+                let amounts = amounts.get(&contract.id()).copied().unwrap_or_default();
+                ContractWaiver {
+                    measured: amounts.measured,
+                    waived: amounts.waived,
+                    until: contract.waiver_window_until(),
+                    pending_charges: charges
+                        .iter()
+                        .filter(|charge| {
+                            charge.service_contract_id() == contract.id()
+                                && charge.status() == ShortfallChargeStatus::Pending
+                        })
+                        .count(),
+                }
+            }),
             contract,
         });
     }
@@ -437,4 +483,28 @@ pub async fn view_one(
         .pop()
         .ok_or(UseCaseError::NotFound("service_contract"))?;
     Ok((view, labels))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared_kernel::DomainError;
+
+    #[test]
+    fn an_old_waiver_check_points_to_the_period_never_to_the_waiver_fields() {
+        for (constraint, field) in [
+            (WAIVER_CHECK, "delivery_until"),
+            (WAIVER_START_CHECK, "delivery_from"),
+            (WAIVER_END_CHECK, "delivery_until"),
+        ] {
+            let error = write_error(RepositoryError::Conflict(constraint.to_owned()), None);
+            assert!(
+                matches!(
+                    &error,
+                    UseCaseError::Domain(DomainError::Invalid { field: found, .. }) if *found == field
+                ),
+                "{constraint}: {error:?}"
+            );
+        }
+    }
 }

@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::testing::migrate;
+use super::testing::{migrate, revert_latest};
 
 const UP: &str = include_str!("../../../migrations/20261111170000_allow_card_accounts.up.sql");
 const DOWN: &str = include_str!("../../../migrations/20261111170000_allow_card_accounts.down.sql");
@@ -56,6 +56,7 @@ async fn the_check_is_named_and_takes_the_three_kinds_only(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_down_migration_refuses_while_a_card_exists_even_a_removed_one(pool: PgPool) {
     migrate(&pool).await;
+    revert_latest(&pool).await;
     insert(&pool, "card").await.unwrap();
     sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE kind = 'card'")
         .execute(&pool)
@@ -117,6 +118,7 @@ async fn the_up_migration_refuses_a_constraint_that_is_not_a_check(pool: PgPool)
 #[sqlx::test(migrations = false)]
 async fn the_down_migration_refuses_a_missing_check(pool: PgPool) {
     migrate(&pool).await;
+    revert_latest(&pool).await;
     sqlx::query("ALTER TABLE finance.accounts DROP CONSTRAINT accounts_kind_check")
         .execute(&pool)
         .await
@@ -134,6 +136,7 @@ async fn the_down_migration_refuses_a_missing_check(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_down_migration_restores_the_two_value_check_when_no_card_exists(pool: PgPool) {
     migrate(&pool).await;
+    revert_latest(&pool).await;
     insert(&pool, "bank").await.unwrap();
 
     let mut tx = pool.begin().await.unwrap();

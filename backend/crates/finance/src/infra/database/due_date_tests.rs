@@ -16,7 +16,7 @@ use crate::application::usecases::withholding_tax::update::{
 };
 use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, describe};
 use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
-use crate::infra::database::testing::migrate;
+use crate::infra::database::testing::{migrate, revert_latest};
 
 const UP: &str = include_str!(
     "../../../migrations/20261127100000_add_withholding_taxes_due_day_adjustment.up.sql"
@@ -123,6 +123,7 @@ async fn a_tax_that_existed_before_the_release_moves_its_due_date_to_the_previou
     pool: PgPool,
 ) {
     migrate(&pool).await;
+    revert_latest(&pool).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(DOWN))
         .execute(&pool)
         .await
@@ -827,6 +828,7 @@ async fn the_e5_query_computes_the_same_date_as_the_rule_for_every_due_day_and_m
 #[sqlx::test(migrations = false)]
 async fn the_release_migration_adds_the_column_without_rewriting_the_table(pool: PgPool) {
     migrate(&pool).await;
+    revert_latest(&pool).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(DOWN))
         .execute(&pool)
         .await

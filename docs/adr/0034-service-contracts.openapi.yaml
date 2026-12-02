@@ -33,19 +33,17 @@ paths:
               billing_basis: net_before_discounts
               payment_modality: term
               payment_term_days: 30
-              waives_withdrawal_fee: true
-              waives_withdrawal_fee_until: "2027-01-31"
               lines:
                 - { service_type: cleaning, pricing: per_sack, price: 150 }
                 - { service_type: drying, pricing: per_sack_per_moisture_point, price: 100, base_moisture: "14" }
       responses:
         "201": { description: The contract., content: { application/json: { schema: { $ref: '#/components/schemas/ServiceContractBody' } } } }
-        "400": { description: "bad_request (malformed body, unknown field other than the trading ones)" }
+        "400": { description: "bad_request (malformed body, unknown field other than the trading ones; waives_withdrawal_fee and waives_withdrawal_fee_until included, D15.5)" }
         "403": { description: "Missing service_contract:create (forbidden)" }
         "404": { description: "not_found (a Farm company)" }
         "409": { description: "service_contract_number_in_use (typed number only); conflict (without number: the suggested number hit a unique conflict 5 times)" }
         "422":
-          description: invalid with field (waives_withdrawal_fee_until missing while the waiver is on, or set while it is off); product_not_grain; harvest_crop_mismatch
+          description: invalid with field; product_not_grain; harvest_crop_mismatch
           content:
             application/json:
               examples:
@@ -106,7 +104,7 @@ paths:
     get:
       operationId: finance_service_contract_get
       tags: [finance]
-      description: The contract, its figures, flagged tickets and attachments. Requires service_contract:read.
+      description: The contract, its figures, flagged tickets, attachments, waiver_balance and pending_shortfall_charges. Requires service_contract:read.
       responses:
         "200": { description: The contract., content: { application/json: { schema: { $ref: '#/components/schemas/ServiceContractBody' } } } }
         "404": { description: not_found }
@@ -114,9 +112,11 @@ paths:
       operationId: finance_service_contract_update
       tags: [finance]
       description: >-
-        Partial update with version. The number at any time; with a confirmed statement only notes, delivery_until,
-        estimated_quantity, waives_withdrawal_fee and waives_withdrawal_fee_until (else 422 service_contract_billed); on a closed
-        contract only number, waives_withdrawal_fee and waives_withdrawal_fee_until (else 422 service_contract_closed).
+        Partial update with version. The number at any time; with a confirmed statement only notes, delivery_until and
+        estimated_quantity (else 422 service_contract_billed); on a closed contract only number (else 422
+        service_contract_closed). waives_withdrawal_fee and waives_withdrawal_fee_until are 400 bad_request (D15.5); a
+        contract stored with the old waiver keeps it until release B drops the columns, and moving its period so that the
+        stored waiver date breaks the old CHECKs is 422 invalid on delivery_from or delivery_until.
         Requires service_contract:update.
       requestBody:
         required: true
@@ -215,7 +215,23 @@ paths:
           description: The new links.
           content:
             application/json:
-              schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/ServiceTicketLink' } } } }
+              schema:
+                type: object
+                required: [data, canceled_shortfall_charge_ids, reduced_shortfall_charges]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ServiceTicketLink' } }
+                  canceled_shortfall_charge_ids: { type: array, items: { type: string, format: uuid }, description: "the client's pending shortfall charges the new measured weight canceled; [] when none (D15.5)" }
+                  reduced_shortfall_charges:
+                    type: array
+                    description: "the ones it reduced instead (at most one); [] when none"
+                    items:
+                      type: object
+                      required: [id, quantity_before, quantity_after, cause]
+                      properties:
+                        id: { type: string, format: uuid }
+                        quantity_before: { type: integer }
+                        quantity_after: { type: integer }
+                        cause: { type: string, enum: [ticket_linked] }
         "409": { description: "conflict (a concurrent link of the same ticket)" }
         "422":
           description: "ticket_not_linkable, ticket_already_linked, service_contract_closed; error.ticket_id names the ticket"
@@ -226,13 +242,26 @@ paths:
     delete:
       operationId: finance_service_ticket_link_remove
       tags: [finance]
-      description: Hard delete of the link, only while statement_id is null (422 ticket_billed); 404 when the ticket isn't linked to this contract. Requires service_contract:update.
+      description: >-
+        Hard delete of the link, only while statement_id is null (422 ticket_billed); 404 when the ticket isn't linked to this
+        contract. In the same commit, the leveling of the shortfall charges (D15.3). Requires service_contract:update.
       parameters:
         - { $ref: '#/components/parameters/XCompanyId' }
         - { $ref: '#/components/parameters/Id' }
         - { name: ticket_id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        "204": { description: Removed. }
+        "200":
+          description: "Removed (D15.5; was 204): the shortfall charge the unlink created, null when none"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [shortfall_charge]
+                    properties: { shortfall_charge: { oneOf: [ { $ref: '#/components/schemas/ShortfallCharge' }, { type: "null" } ] } }
         "404": { description: "not_found: no such contract in the company, or the ticket isn't linked to it" }
         "422": { description: ticket_billed }
   /service-contracts/{id}/ticket-suggestions:
@@ -415,6 +444,96 @@ paths:
         "200": { description: The statement, reversed., content: { application/json: { schema: { $ref: '#/components/schemas/StatementBody' } } } }
         "409": { description: "conflict (the title changed, e.g. a settlement, during the reverse)" }
         "422": { description: "title_has_settlements; statement_reversed" }
+  /waiver-shortfall-charges:
+    get:
+      operationId: finance_waiver_shortfall_charge_list
+      tags: [finance]
+      description: >-
+        The company's waiver shortfall charges, created_at DESC, id DESC, without their reductions (reduced tells whether there
+        are any) (D15.5). Requires withdrawal:read.
+      parameters:
+        - { $ref: '#/components/parameters/XCompanyId' }
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, dismissed, canceled] } }
+        - { name: service_contract_id, in: query, schema: { type: string, format: uuid } }
+        - { name: partner_id, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: A page of charges.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ShortfallCharge' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        "403": { description: "Missing withdrawal:read (forbidden)" }
+        "422": { description: "invalid (an unknown status, a page out of range)" }
+  /waiver-shortfall-charges/{id}:
+    get:
+      operationId: finance_waiver_shortfall_charge_get
+      tags: [finance]
+      description: The charge with its reductions, oldest first. Requires withdrawal:read.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
+      responses:
+        "200": { description: The charge., content: { application/json: { schema: { $ref: '#/components/schemas/ShortfallChargeBody' } } } }
+        "404": { description: not_found }
+  /waiver-shortfall-charges/{id}/approve:
+    post:
+      operationId: finance_waiver_shortfall_charge_approve
+      tags: [finance]
+      description: >-
+        Approves a pending charge with version; creates its receivable when the value is above 0. Owner or withdrawal:update.
+        The assistant's preview shows, in pt-BR, the client, the contract's number (when the API shows it), the sacks, the fee,
+        the value and the due date, and binds proposed_due_on as due_on when the body has none.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: integer }
+                fee_per_sack: { type: integer, minimum: 1, description: "required when the charge has no fee" }
+                due_on: { type: string, format: date, description: "not before today (Brasília); default proposed_due_on" }
+      responses:
+        "200": { description: The charge, approved., content: { application/json: { schema: { $ref: '#/components/schemas/ShortfallChargeBody' } } } }
+        "403": { description: "Neither the owner nor withdrawal:update (forbidden)" }
+        "404": { description: not_found }
+        "409": { description: "conflict (stale version: reduced, canceled or decided meanwhile)" }
+        "422": { description: "shortfall_charge_decided; invalid on fee_per_sack or due_on" }
+  /waiver-shortfall-charges/{id}/dismiss:
+    post:
+      operationId: finance_waiver_shortfall_charge_dismiss
+      tags: [finance]
+      description: >-
+        Dismisses a pending charge with version and a reason. The reason is free text and personal data: audit personal field
+        /reason, never in logs nor anywhere in the assistant's preview (its lines, summary, before and after); the preview
+        shows the client, the contract's number, the sacks and the value, and that a reason is given. Only the apply
+        envelope carries the body to the API. Owner or withdrawal:update.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' }, { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, reason]
+              properties:
+                version: { type: integer }
+                reason: { type: string, minLength: 1, maxLength: 500, description: "trimmed; no control character" }
+      responses:
+        "200": { description: The charge, dismissed., content: { application/json: { schema: { $ref: '#/components/schemas/ShortfallChargeBody' } } } }
+        "403": { description: "Neither the owner nor withdrawal:update (forbidden)" }
+        "404": { description: not_found }
+        "409": { description: "conflict (stale version)" }
+        "422": { description: "shortfall_charge_decided; invalid on reason" }
 components:
   parameters:
     XCompanyId: { name: X-Company-Id, in: header, required: true, schema: { type: string, format: uuid } }
@@ -450,8 +569,6 @@ components:
         payment_modality: { type: string, enum: [term, on_delivery] }
         payment_term_days: { type: [integer, "null"], minimum: 0 }
         payment_due_on: { type: [string, "null"], format: date }
-        waives_withdrawal_fee: { type: boolean, default: false }
-        waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "Isenta até (#84 Q-6 (b), D13.8): required while waives_withdrawal_fee is on, null while off (else 422 invalid); not before delivery_from; at most delivery_until + 1 year (#84 Q-9); the screen proposes delivery_until" }
         notes: { type: [string, "null"] }
         lines: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/ServiceLine' } }
         pricing: { description: "trading field: present (even null) is 422 invalid" }
@@ -482,8 +599,6 @@ components:
         payment_modality: { type: string, enum: [term, on_delivery] }
         payment_term_days: { type: [integer, "null"] }
         payment_due_on: { type: [string, "null"], format: date }
-        waives_withdrawal_fee: { type: boolean }
-        waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "as in ServiceContractInput; changeable also on a closed contract. The waiver rules are checked on the stored contract merged with the body: moving delivery_from past the stored date is 422 invalid on waives_withdrawal_fee_until. Turning the waiver off sends null here. At most delivery_until + 1 year, checked on the merged contract (#84 Q-9)" }
         notes: { type: [string, "null"] }
         lines: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/ServiceLine' } }
         pricing: { description: "trading field: present (even null) is 422 invalid" }
@@ -505,7 +620,7 @@ components:
             product_name: { type: [string, "null"] }
             harvest_name: { type: [string, "null"] }
         - type: object
-          required: [number, label, partner_id, product_id, harvest_id, estimated_quantity, delivery_from, delivery_until, billing_basis, payment_modality, payment_term_days, payment_due_on, waives_withdrawal_fee, waives_withdrawal_fee_until, notes, lines]
+          required: [number, label, partner_id, product_id, harvest_id, estimated_quantity, delivery_from, delivery_until, billing_basis, payment_modality, payment_term_days, payment_due_on, notes, lines]
           properties:
             number: { type: string }
             label: { type: string, description: "always \"Contrato de prestação de serviço\" (D4)" }
@@ -519,8 +634,6 @@ components:
             payment_modality: { type: string, enum: [term, on_delivery] }
             payment_term_days: { type: [integer, "null"] }
             payment_due_on: { type: [string, "null"], format: date }
-            waives_withdrawal_fee: { type: boolean }
-            waives_withdrawal_fee_until: { type: [string, "null"], format: date, description: "always returned, closed contracts included; the screens show Isenta até {data} (#84 Q-9)" }
             notes: { type: [string, "null"] }
             lines: { type: array, items: { $ref: '#/components/schemas/ServiceLine' } }
         - type: object
@@ -555,6 +668,16 @@ components:
                   statement_id: { type: string, format: uuid }
                   code: { type: string, enum: [ticket_changed_after_billing] }
             attachments: { type: array, description: "get and write answers only; as contract attachments", items: { type: object } }
+            waiver_balance:
+              type: object
+              description: "not in list (D15.5): grams, computed on read"
+              required: [measured_quantity, waived_quantity, remaining_quantity, until]
+              properties:
+                measured_quantity: { type: integer }
+                waived_quantity: { type: integer }
+                remaining_quantity: { type: integer, description: "measured − waived, signed" }
+                until: { type: string, format: date, description: "delivery_until + 30 days, included" }
+            pending_shortfall_charges: { type: integer, description: "not in list: the count of its pending shortfall charges (listed by GET /waiver-shortfall-charges?service_contract_id=&status=pending)" }
     ServiceContractBody:
       type: object
       required: [data]
@@ -627,6 +750,69 @@ components:
       properties:
         id: { type: string, format: uuid }
         number: { type: string }
+    WithdrawalWaiverQuantities:
+      description: >-
+        Added to the existing withdrawal get and list answers (D15.5): waived_quantity and charged_quantity (grams, charged =
+        quantity − waived), and waiver_allocations (by position; null without service_contract:read).
+      type: object
+      required: [waived_quantity, charged_quantity, waiver_allocations]
+      properties:
+        waived_quantity: { type: integer }
+        charged_quantity: { type: integer }
+        waiver_allocations:
+          type: [array, "null"]
+          items:
+            type: object
+            required: [id, service_contract_id, number, quantity, position]
+            properties:
+              id: { type: string, format: uuid }
+              service_contract_id: { type: string, format: uuid }
+              number: { type: [string, "null"] }
+              quantity: { type: integer }
+              position: { type: integer }
+    ShortfallCharge:
+      type: object
+      description: "D15.5; as finance's ShortfallChargeData in openapi.json (names, value, the receivable's title_* fields)"
+      required: [id, service_contract_id, service_contract_number, partner_id, product_id, quantity, original_quantity, reduced, origin, ticket_id, fee_per_sack, value, status, due_on, proposed_due_on, reason, cancel_cause, version, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        service_contract_id: { type: string, format: uuid }
+        service_contract_number: { type: [string, "null"], description: "null without service_contract:read" }
+        partner_id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        quantity: { type: integer, description: grams, lowered by each reduction }
+        original_quantity: { type: integer }
+        reduced: { type: boolean }
+        origin: { type: string, enum: [ticket_unlinked, ticket_corrected] }
+        ticket_id: { type: string, format: uuid }
+        fee_per_sack: { type: [integer, "null"] }
+        value: { type: [integer, "null"] }
+        status: { type: string, enum: [pending, approved, dismissed, canceled] }
+        due_on: { type: [string, "null"], format: date }
+        proposed_due_on: { type: [string, "null"], format: date, description: "while pending: today plus Settings shortfall_charge_term_business_days" }
+        reason: { type: [string, "null"], description: "the dismissal's reason (personal data) or an automatic cancel's text" }
+        cancel_cause: { type: [string, "null"], enum: [ticket_linked, ticket_corrected_up, withdrawal_canceled, withdrawal_reversed, null] }
+        reductions: { type: array, description: "get, approve and dismiss answers only; oldest first", items: { $ref: '#/components/schemas/ShortfallReduction' } }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+    ShortfallReduction:
+      type: object
+      description: "D15.5; as finance's ShortfallReductionData in openapi.json"
+      required: [quantity_before, quantity_after, cause, cause_text, ticket_id, ticket_scale_code, withdrawal_id, created_at, created_by_name]
+      properties:
+        quantity_before: { type: integer, description: grams }
+        quantity_after: { type: integer, description: grams }
+        cause: { type: string, enum: [ticket_linked, ticket_corrected_up, withdrawal_canceled, withdrawal_reversed] }
+        cause_text: { type: string, description: "the cause's text, as a cancel's reason shows it" }
+        ticket_id: { type: [string, "null"], format: uuid }
+        ticket_scale_code: { type: [string, "null"] }
+        withdrawal_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        created_by_name: { type: [string, "null"], description: "who linked or canceled; null for the system or a member no longer found" }
+    ShortfallChargeBody:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/ShortfallCharge' } }
     ServiceClientGrain:
       type: object
       required: [partner_id, partner_name, product_id, product_name, quantity]
