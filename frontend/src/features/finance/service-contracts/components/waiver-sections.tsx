@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { ReceiptText, TriangleAlert } from "lucide-react";
 import { parseAsInteger, parseAsString, useQueryState } from "nuqs";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
@@ -23,6 +23,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -295,9 +296,17 @@ function SituationCell({ charge }: { charge: ShortfallCharge }) {
       {charge.status === "dismissed" || charge.status === "canceled" ? (
         <span className="flex max-w-64 flex-col text-sm text-muted-foreground">
           {charge.reason ? (
-            <span className="line-clamp-2 wrap-anywhere" title={charge.reason}>
-              {charge.reason}
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={0}
+                  className="line-clamp-2 rounded-sm wrap-anywhere focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {charge.reason}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs wrap-anywhere">{charge.reason}</TooltipContent>
+            </Tooltip>
           ) : null}
           <span>{`${byText(charge.decided_by_name)}${charge.decided_at ? ` · ${formatDate(charge.decided_at)}` : ""}`}</span>
         </span>
@@ -506,7 +515,12 @@ type Blocking = { message: string } | null;
 
 function blockingOf(error: unknown): Blocking {
   if (isApiError(error) && (error.code === "shortfall_charge_decided" || error.code === "conflict")) {
-    return { message: error.code === "conflict" ? "Esta cobrança mudou desde que você abriu. Atualize e tente de novo." : error.message };
+    return {
+      message:
+        error.code === "conflict"
+          ? "Esta cobrança mudou desde que você abriu. Atualize e tente de novo."
+          : "Esta cobrança já foi decidida.",
+    };
   }
   return null;
 }
@@ -549,10 +563,12 @@ function ApproveForm({
   contract,
   charge,
   onClose,
+  onDecided,
 }: {
   contract: ServiceContract;
   charge: ShortfallCharge;
   onClose: () => void;
+  onDecided: () => void;
 }) {
   const [today] = useState(() => todayInBrasilia());
   const settings = useFinanceSettings();
@@ -583,7 +599,7 @@ function ApproveForm({
     }
     notify.success(value === 0 ? WAIVER_TEXTS.approvedZero : WAIVER_TEXTS.approved);
     onClose();
-    window.setTimeout(focusCharges, 0);
+    onDecided();
   };
 
   const dueHelp =
@@ -655,10 +671,12 @@ function DismissForm({
   contract,
   charge,
   onClose,
+  onDecided,
 }: {
   contract: ServiceContract;
   charge: ShortfallCharge;
   onClose: () => void;
+  onDecided: () => void;
 }) {
   const dismiss = useDismissShortfallCharge(charge);
   const { blocking, refresh, handle } = useDecisionDialog(contract, (open) => {
@@ -684,7 +702,7 @@ function DismissForm({
     }
     notify.success(WAIVER_TEXTS.dismissed);
     onClose();
-    window.setTimeout(focusCharges, 0);
+    onDecided();
   };
 
   return (
@@ -724,15 +742,22 @@ function DecisionDialog({
   title,
   description,
   onOpenChange,
+  decidedRef,
   children,
 }: {
   charge: ShortfallCharge | null;
   title: string;
   description: ReactNode;
   onOpenChange: (open: boolean) => void;
+  decidedRef: RefObject<boolean>;
   children: ReactNode;
 }) {
-  const returnFocus = useReturnFocus();
+  const returnFocus = useReturnFocus((event) => {
+    if (!decidedRef.current) return;
+    decidedRef.current = false;
+    event.preventDefault();
+    focusCharges();
+  });
   return (
     <Dialog open={charge !== null} onOpenChange={onOpenChange}>
       <DialogContent
@@ -766,6 +791,7 @@ export function ApproveChargeDialog({
   charge: ShortfallCharge | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const decidedRef = useRef(false);
   return (
     <DecisionDialog
       charge={charge}
@@ -777,8 +803,19 @@ export function ApproveChargeDialog({
         </>
       }
       onOpenChange={onOpenChange}
+      decidedRef={decidedRef}
     >
-      {charge ? <ApproveForm key={charge.id} contract={contract} charge={charge} onClose={() => onOpenChange(false)} /> : null}
+      {charge ? (
+        <ApproveForm
+          key={charge.id}
+          contract={contract}
+          charge={charge}
+          onClose={() => onOpenChange(false)}
+          onDecided={() => {
+            decidedRef.current = true;
+          }}
+        />
+      ) : null}
     </DecisionDialog>
   );
 }
@@ -792,6 +829,7 @@ export function DismissChargeDialog({
   charge: ShortfallCharge | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const decidedRef = useRef(false);
   return (
     <DecisionDialog
       charge={charge}
@@ -804,8 +842,19 @@ export function DismissChargeDialog({
         </>
       }
       onOpenChange={onOpenChange}
+      decidedRef={decidedRef}
     >
-      {charge ? <DismissForm key={charge.id} contract={contract} charge={charge} onClose={() => onOpenChange(false)} /> : null}
+      {charge ? (
+        <DismissForm
+          key={charge.id}
+          contract={contract}
+          charge={charge}
+          onClose={() => onOpenChange(false)}
+          onDecided={() => {
+            decidedRef.current = true;
+          }}
+        />
+      ) : null}
     </DecisionDialog>
   );
 }

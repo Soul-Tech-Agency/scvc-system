@@ -124,6 +124,7 @@ describe("Taxas de retirada a cobrar", () => {
     await user.click(within(dialog).getByRole("button", { name: "Aprovar cobrança" }));
     await waitFor(() => expect(bodies).toEqual([{ version: 1, due_on: PROPOSED }]));
     expect(success).toHaveBeenCalledWith("Cobrança aprovada. Conta a receber criada.");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Taxas de retirada a cobrar" })).toHaveFocus());
   });
 
   it("asks for the fee when the charge has none", async () => {
@@ -143,7 +144,7 @@ describe("Taxas de retirada a cobrar", () => {
     setup();
     server.use(
       http.post("/waiver-shortfall-charges/{id}/approve", ({ response }) =>
-        response(422).json(apiError("shortfall_charge_decided", "Esta cobrança já foi decidida.")),
+        response(422).json(apiError("shortfall_charge_decided", "Cobrança dispensada por outra pessoa.")),
       ),
     );
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
@@ -178,6 +179,20 @@ describe("Taxas de retirada a cobrar", () => {
     await user.click(within(dialog).getByRole("button", { name: "Dispensar cobrança" }));
     await waitFor(() => expect(bodies).toEqual([{ version: 1, reason: "Cliente parceiro" }]));
     expect(success).toHaveBeenCalledWith("Cobrança dispensada.");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Taxas de retirada a cobrar" })).toHaveFocus());
+  });
+
+  it("shows a dismissed charge's reason in a tooltip reachable by keyboard", async () => {
+    const reason = "Cliente parceiro de longa data, a diretoria decidiu não cobrar esta diferença.";
+    setup(aServiceContract(), [
+      aShortfallCharge({ status: "dismissed", reason, decided_by_name: "Bia Lima", decided_at: "2026-12-03T13:00:00Z" }),
+    ]);
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />, { searchParams: "?cobrancas=todas" });
+    const [trigger] = await screen.findAllByText(reason);
+    expect(trigger).toHaveAttribute("tabindex", "0");
+    expect(trigger).not.toHaveAttribute("title");
+    (trigger as HTMLElement).focus();
+    expect((await screen.findAllByRole("tooltip")).length).toBeGreaterThan(0);
   });
 
   it("shows a reduced charge and reads its reductions by id", async () => {

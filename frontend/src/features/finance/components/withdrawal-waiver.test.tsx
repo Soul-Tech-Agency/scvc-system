@@ -80,6 +80,15 @@ describe("A retirada isenta pelo contrato de serviço", () => {
     expect(screen.queryByRole("link", { name: /contrato 001\/2026/ })).not.toBeInTheDocument();
   });
 
+  it("leaves out Ver o contrato when the contract number did not come", async () => {
+    serveSettings();
+    serveWithdrawal(() => ({ ...fully, waiver_allocations: null }));
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, { membership: restrictedTo("withdrawal:read") });
+    expect(await screen.findByRole("heading", { level: 2, name: /Isenta pelo contrato de serviço/ })).toBeInTheDocument();
+    expect(plain(screen.getByText(/^A taxa de secagem e limpeza não foi cobrada/).textContent)).toMatch(/de um contrato de serviço\.$/);
+    expect(screen.queryByRole("link", { name: "Ver o contrato" })).not.toBeInTheDocument();
+  });
+
   it("values only the charged sacas in Definir taxa", async () => {
     const user = userEvent.setup();
     serveSettings();

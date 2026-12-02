@@ -165,7 +165,7 @@ function WithdrawalStatus({
       : [];
 
   if (isFullyWaived(withdrawal) && (withdrawal.status === "pending" || withdrawal.status === "priced")) {
-    const first = sortedAllocations(withdrawal)[0];
+    const first = sortedAllocations(withdrawal).find((allocation) => allocation.number !== null);
     return (
       <StatusBlock variant="success" icon={FileSignature} title={WITHDRAWAL_WAIVER_TEXTS.waivedTitle} headingRef={headingRef}>
         <p>{fullyWaivedSentence(withdrawal)}</p>
