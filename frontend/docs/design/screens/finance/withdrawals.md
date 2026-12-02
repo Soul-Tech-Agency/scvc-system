@@ -43,6 +43,8 @@ The second line of the strip, "A taxa de secagem e limpeza ainda não foi defini
 
 Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each retirada is a list item: the producer as the link and the badge at the top, "Milho · Milho 2025" and the quantity below, the fee and the value last.
 
+**Sócios sem taxa (#123):** the badges **Sócio · sem taxa** and **Sócio · taxa manual** beside the situation, the filter "Sócio" (Sócios sem taxa, Sócios com taxa) and the read-only worklist "Sócios com taxa" with its column "Conta a receber" are in `shareholder-withdrawal-exemption.md`, section 3.
+
 **Contrato de sócio (#75):** the third line "Contrato de sócio {número}" in "Retirada" and the row menu items "Ligar a contrato de sócio", "Trocar o contrato de sócio" and "Desligar do contrato de sócio" are in `partner-contract-link.md`.
 
 ## Components

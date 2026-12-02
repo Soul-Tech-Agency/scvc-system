@@ -96,6 +96,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Gerar medição (choose, preview, confirm) | `/comercial/contratos/servico/{id}/medicoes/nova` | `screens/finance/service-statement-form.md` |
 | Uma medição (and its estorno) | `/comercial/contratos/servico/{id}/medicoes/{medicao}` | `screens/finance/service-statement.md` |
 | Contratos de serviço: every error text, the provisional register, the API additions the screens need | none | `screens/finance/service-contract-messages.md` |
+| Retiradas de sócios sem taxa (the Settings switch, the sócio badges, the filter and the worklist "Sócios com taxa", the withdrawal's block and fee note; #123) | `/financeiro/configuracoes#socios`, `/comercial/retiradas` | `screens/finance/shareholder-withdrawal-exemption.md` |
 | Isenção da taxa de retirada por sacas medidas (the balance block and the shortfall charges on a service contract, approve and dismiss, the unlink warning, the withdrawal's waived and charged sacas; #84 W1) | `/comercial/contratos/servico/{id}#isencao`, `#cobrancas` | `screens/finance/service-contract-waiver.md` |
 
 Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
