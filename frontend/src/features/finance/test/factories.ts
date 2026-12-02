@@ -212,6 +212,7 @@ export function someSettings(overrides: Partial<SettingsData> = {}): SettingsDat
     shareholders: [],
     buyer_payment_business_days: null,
     producer_payment_business_days: null,
+    shortfall_charge_term_business_days: null,
     ...overrides,
   };
 }

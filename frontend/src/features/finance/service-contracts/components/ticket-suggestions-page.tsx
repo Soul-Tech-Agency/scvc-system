@@ -28,7 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { NETWORK_ERROR_MESSAGE, errorMessage, isApiError, isNetworkError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
-import { notify } from "@/lib/notify";
+import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { formatQuantity } from "@/lib/units";
 
 import { BlocksSkeleton, TitleSkeleton } from "../../components/detail-parts";
@@ -92,6 +92,14 @@ export function linkButtonText(count: number): string {
 
 export function linkedText(count: number): string {
   return count === 1 ? "1 ticket vinculado." : `${formatCount(count)} tickets vinculados.`;
+}
+
+export function leveledChargesText(canceled: number, reduced: number): string | null {
+  const parts = [
+    canceled > 0 ? `${formatCount(canceled)} ${canceled === 1 ? "cancelada" : "canceladas"}` : null,
+    reduced > 0 ? `${formatCount(reduced)} ${reduced === 1 ? "reduzida" : "reduzidas"}` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length === 0 ? null : `Taxas de retirada a cobrar: ${parts.join(", ")}. O saldo voltou.`;
 }
 
 type Refusal =
@@ -212,7 +220,9 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
     const ids = selectedRows.map((row) => row.id);
     try {
       const linked = await link.mutateAsync(ids);
-      notify.success(linkedText(linked.length || ids.length));
+      const leveled = leveledChargesText(linked.canceled_shortfall_charge_ids.length, linked.reduced_shortfall_charges.length);
+      const text = linkedText(linked.data.length || ids.length);
+      notify.success(leveled ? `${text} ${leveled}` : text, leveled ? { duration: LONG_TOAST_DURATION } : {});
       router.push(`${serviceContractPath(contract.id)}#tickets`);
     } catch (error) {
       if (isNetworkError(error)) {

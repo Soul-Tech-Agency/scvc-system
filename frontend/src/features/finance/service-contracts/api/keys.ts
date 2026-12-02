@@ -1,4 +1,9 @@
-import type { ServiceContractListParams, StatementListParams, TicketLinkListParams } from "./types";
+import type {
+  ServiceContractListParams,
+  ShortfallChargeListParams,
+  StatementListParams,
+  TicketLinkListParams,
+} from "./types";
 
 const all = ["finance", "service-contracts"] as const;
 
@@ -21,4 +26,13 @@ export const serviceStatementKeys = {
   lists: () => [...statements, "list"] as const,
   list: (params: StatementListParams) => [...statements, "list", params] as const,
   detail: (id: string) => [...statements, "detail", id] as const,
+};
+
+const shortfallCharges = ["finance", "waiver-shortfall-charges"] as const;
+
+export const shortfallChargeKeys = {
+  all: shortfallCharges,
+  lists: () => [...shortfallCharges, "list"] as const,
+  list: (params: ShortfallChargeListParams) => [...shortfallCharges, "list", params] as const,
+  detail: (id: string) => [...shortfallCharges, "detail", id] as const,
 };

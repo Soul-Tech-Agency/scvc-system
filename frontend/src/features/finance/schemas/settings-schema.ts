@@ -39,7 +39,7 @@ const termSchema = z
   .refine((value) => value === "" || (/^\d{1,3}$/.test(value) && Number(value) <= 365), TERMS_MESSAGES.term)
   .transform((value) => (value === "" ? null : Number(value)));
 
-export const termsFormSchema = z.object({ buyer: termSchema, producer: termSchema });
+export const termsFormSchema = z.object({ buyer: termSchema, producer: termSchema, shortfall: termSchema });
 
 export type TermsFormInput = z.input<typeof termsFormSchema>;
 export type TermsFormValues = z.output<typeof termsFormSchema>;
