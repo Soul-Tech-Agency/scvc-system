@@ -87,6 +87,20 @@ impl CompanyDataRepository for FakeFinance {
                 .map(|statement| statement.items().len() as i64)
                 .sum(),
             service_contract_attachments: count!(state.service_contract_attachments, company_id),
+            withdrawal_waiver_allocations: state
+                .withdrawals
+                .iter()
+                .filter(|withdrawal| withdrawal.company_id() == company_id)
+                .map(|withdrawal| {
+                    (withdrawal.waiver().active().len() + withdrawal.waiver().ended().len()) as i64
+                })
+                .sum(),
+            waiver_shortfall_charges: count!(state.shortfall_charges, company_id),
+            waiver_shortfall_charge_reductions: state
+                .shortfall_reductions
+                .iter()
+                .filter(|reduction| reduction.company_id == company_id)
+                .count() as i64,
             ..CompanyFinanceCounts::default()
         })
     }
@@ -136,6 +150,12 @@ impl CompanyDataRepository for FakeFinance {
         state
             .service_links
             .retain(|item| item.company_id() != company_id);
+        state
+            .shortfall_charges
+            .retain(|item| item.company_id() != company_id);
+        state
+            .shortfall_reductions
+            .retain(|item| item.company_id != company_id);
         state
             .service_statements
             .retain(|item| item.company_id() != company_id);

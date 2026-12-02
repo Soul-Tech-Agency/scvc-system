@@ -7,9 +7,11 @@ use super::withdrawal_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::title_of;
+use crate::application::usecases::shortfall_charge::return_waiver;
 use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::waiver_shortfall::LevelingCause;
 
 pub struct CancelWithdrawalRequest {
     pub id: Uuid,
@@ -72,6 +74,15 @@ impl CancelWithdrawalUseCase {
             title.remove();
             changes.titles.push(Stored::Changed(title));
         }
+        return_waiver(
+            &self.repositories,
+            actor,
+            &stored,
+            LevelingCause::WithdrawalCanceled,
+            None,
+            &mut changes,
+        )
+        .await?;
         changes
             .withdrawals
             .push(Stored::Changed(withdrawal.clone()));
@@ -174,5 +185,43 @@ mod tests {
         let action = &kit.store.actions()[0];
         assert!(action.personal_fields.is_empty());
         assert_eq!(action.subject_ids, [kit.producer]);
+    }
+
+    #[tokio::test]
+    async fn a_waived_withdrawal_canceled_gives_its_sacks_back_and_cancels_the_charge() {
+        use crate::application::usecases::fixtures::sacks;
+        use crate::application::usecases::service_contract::fixtures::registered;
+        use crate::application::usecases::shortfall_charge::tests::{charges, pending_on, waived};
+        use crate::enterprise::value_objects::waiver_shortfall::{
+            LevelingCause, ShortfallChargeStatus,
+        };
+
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let withdrawal = waived(&kit, contract.id(), sacks(30));
+        pending_on(&kit, contract.id(), sacks(30), None);
+
+        CancelWithdrawalUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["withdrawal:update"]),
+                CancelWithdrawalRequest {
+                    id: withdrawal.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            charges(&kit),
+            [(sacks(30), ShortfallChargeStatus::Canceled)]
+        );
+        let state = kit.store.state();
+        let subject = state.shortfall_charges[0].cancel_subject().unwrap();
+        assert_eq!(subject.cause, LevelingCause::WithdrawalCanceled);
+        assert_eq!(subject.withdrawal_id, Some(withdrawal.id()));
+        assert_eq!(
+            state.shortfall_charges[0].reason(),
+            Some("Retirada isenta cancelada")
+        );
     }
 }

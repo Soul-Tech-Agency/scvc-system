@@ -103,6 +103,10 @@ pub struct State {
     pub service_links: Vec<crate::enterprise::entities::service_ticket_link::ServiceTicketLink>,
     pub service_statements: Vec<crate::enterprise::entities::service_statement::ServiceStatement>,
     pub service_contract_attachments: Vec<ContractAttachment>,
+    pub shortfall_charges:
+        Vec<crate::enterprise::entities::waiver_shortfall_charge::WaiverShortfallCharge>,
+    pub shortfall_reductions:
+        Vec<crate::enterprise::entities::waiver_shortfall_charge::ShortfallReduction>,
     /// Service contracts another request commits just before the next commit that registers one
     /// (a race on the number).
     pub service_contract_race: Vec<crate::enterprise::entities::service_contract::ServiceContract>,

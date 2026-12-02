@@ -1,6 +1,7 @@
-//! ADR 0034 D9.1, D9.2 (Delta 12): the service contracts' previews show the withdrawal-fee
-//! waiver in pt-BR, and the statement register reads the API's preview, fills
-//! `contract_version` and `total`, and shows the contract, client, ticket count and total.
+//! ADR 0034 D9.1, D9.2 (Delta 12), D15.5: the service contracts' previews refuse the old
+//! withdrawal-fee waiver fields and show no waiver line, and the statement register reads the
+//! API's preview, fills `contract_version` and `total`, and shows the contract, client, ticket
+//! count and total.
 
 use std::sync::{Arc, Mutex};
 
@@ -32,13 +33,10 @@ const REFUSED: &str =
 type Asked = Arc<Mutex<Vec<Value>>>;
 
 fn contract(id: &str) -> Value {
-    let waived = id == WAIVED;
     json!({ "data": {
         "id": id, "number": "005/2026", "version": 4,
         "partner_id": PARTNER,
         "partner_name": if id == NAMELESS { Value::Null } else { json!("Porto Cereais") },
-        "waives_withdrawal_fee": waived,
-        "waives_withdrawal_fee_until": if waived { json!("2026-12-31") } else { Value::Null },
         "notes": null,
     } })
 }
@@ -149,7 +147,7 @@ fn waiver_lines(shown: &Value) -> Vec<String> {
         .collect()
 }
 
-fn register_body(waives: bool) -> Value {
+fn register_body() -> Value {
     json!({
         "partner_id": PARTNER,
         "product_id": FIRST,
@@ -157,8 +155,6 @@ fn register_body(waives: bool) -> Value {
         "payment_modality": "on_delivery",
         "delivery_from": "2026-11-01",
         "delivery_until": "2026-11-30",
-        "waives_withdrawal_fee": waives,
-        "waives_withdrawal_fee_until": if waives { json!("2026-12-31") } else { Value::Null },
         "lines": [{ "service_type": "cleaning", "pricing": "per_sack", "price": 150 }],
     })
 }
@@ -187,106 +183,60 @@ fn statement(contract: &str) -> Value {
 }
 
 #[tokio::test]
-async fn a_contract_register_with_the_waiver_shows_its_end_date() {
+async fn a_contract_register_or_update_with_an_old_waiver_field_is_refused() {
+    let (server, _) = server().await;
+
+    for field in ["waives_withdrawal_fee", "waives_withdrawal_fee_until"] {
+        let mut body = register_body();
+        body[field] = json!(null);
+        let (is_error, shown) = preview(
+            &server,
+            json!({ "operation_id": "finance_service_contract_register", "body": body }),
+        )
+        .await;
+        assert!(is_error, "{field}: {shown}");
+        assert!(
+            shown
+                .to_string()
+                .contains(&format!("body: campo desconhecido {field}.")),
+            "{shown}"
+        );
+
+        let (is_error, shown) = preview(
+            &server,
+            json!({
+                "operation_id": "finance_service_contract_update",
+                "path_params": { "id": WAIVED },
+                "body": { "version": 4, field: null },
+            }),
+        )
+        .await;
+        assert!(is_error, "{field}: {shown}");
+        assert!(
+            shown
+                .to_string()
+                .contains(&format!("body: campo desconhecido {field}.")),
+            "{shown}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_contract_register_or_update_shows_no_waiver_line() {
     let (server, _) = server().await;
 
     let (is_error, shown) = preview(
         &server,
-        json!({ "operation_id": "finance_service_contract_register", "body": register_body(true) }),
+        json!({ "operation_id": "finance_service_contract_register", "body": register_body() }),
     )
     .await;
-
-    assert!(!is_error, "{shown}");
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 31/12/2026"]
-    );
-}
-
-#[tokio::test]
-async fn a_contract_register_without_the_waiver_shows_no_waiver_line() {
-    let (server, _) = server().await;
-
-    let (is_error, shown) = preview(
-        &server,
-        json!({ "operation_id": "finance_service_contract_register", "body": register_body(false) }),
-    )
-    .await;
-
     assert!(!is_error, "{shown}");
     assert!(waiver_lines(&shown).is_empty(), "{shown}");
-}
 
-#[tokio::test]
-async fn an_update_of_a_waived_contract_shows_the_waiver_even_when_it_does_not_change() {
-    let (server, _) = server().await;
-
-    let shown = update(&server, WAIVED, json!({ "notes": "Safra nova" })).await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 31/12/2026"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_that_moves_the_waiver_shows_the_date_before() {
-    let (server, _) = server().await;
-
-    let shown = update(
-        &server,
-        WAIVED,
-        json!({ "waives_withdrawal_fee_until": "2027-01-15" }),
-    )
-    .await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 15/01/2027 (antes: 31/12/2026)"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_that_turns_the_waiver_on_says_there_was_none() {
-    let (server, _) = server().await;
-
-    let shown = update(
-        &server,
-        CHARGED,
-        json!({ "waives_withdrawal_fee": true, "waives_withdrawal_fee_until": "2026-12-31" }),
-    )
-    .await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenta da taxa de retirada até 31/12/2026 (antes: sem isenção)"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_that_turns_the_waiver_off_says_it_ended() {
-    let (server, _) = server().await;
-
-    let shown = update(
-        &server,
-        WAIVED,
-        json!({ "waives_withdrawal_fee": false, "waives_withdrawal_fee_until": null }),
-    )
-    .await;
-
-    assert_eq!(
-        waiver_lines(&shown),
-        ["Isenção da taxa de retirada encerrada (antes: isenta até 31/12/2026)"]
-    );
-}
-
-#[tokio::test]
-async fn an_update_without_the_waiver_before_or_after_shows_no_waiver_line() {
-    let (server, _) = server().await;
-
-    let shown = update(&server, CHARGED, json!({ "notes": "Safra nova" })).await;
-
-    assert!(waiver_lines(&shown).is_empty(), "{shown}");
+    for id in [WAIVED, CHARGED] {
+        let shown = update(&server, id, json!({ "notes": "Safra nova" })).await;
+        assert!(waiver_lines(&shown).is_empty(), "{shown}");
+    }
 }
 
 #[tokio::test]
@@ -481,4 +431,198 @@ async fn the_statement_register_counts_a_repeated_ticket_once() {
     let lines = lines(&shown);
     assert!(lines.contains(&"Tickets: 1".to_owned()), "{lines:?}");
     assert!(!lines.contains(&"Tickets: 2".to_owned()), "{lines:?}");
+}
+
+const CHARGE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d1";
+const FEELESS: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d2";
+const DISMISSED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d3";
+const HIDDEN_NUMBER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d4";
+const OLD_REASON: &str = "Motivo antigo do sócio João";
+const NEW_REASON: &str = "Cliente parceiro, combinado com o João por telefone";
+
+fn charge(id: &str) -> Value {
+    json!({ "data": {
+        "id": id, "version": 3,
+        "service_contract_id": FIRST,
+        "service_contract_number": if id == HIDDEN_NUMBER { Value::Null } else { json!("005/2026") },
+        "partner_id": PARTNER, "partner_name": "Porto Cereais",
+        "product_id": SECOND, "product_name": "Soja",
+        "quantity": 1_230_000, "original_quantity": 1_800_000, "reduced": true,
+        "origin": "ticket_unlinked", "ticket_id": FIRST, "ticket_scale_code": "7001",
+        "fee_per_sack": if id == FEELESS { Value::Null } else { json!(350) },
+        "value": if id == FEELESS { Value::Null } else { json!(7_175) },
+        "status": if id == DISMISSED { "dismissed" } else { "pending" },
+        "due_on": null,
+        "proposed_due_on": if id == DISMISSED { Value::Null } else { json!("2026-12-09") },
+        "reason": if id == DISMISSED { json!(OLD_REASON) } else { Value::Null },
+        "cancel_cause": null,
+        "created_by": null, "created_by_name": null,
+        "decided_by": null, "decided_by_name": null, "decided_at": null,
+        "reductions": [],
+        "created_at": "2026-12-01T12:00:00Z",
+    } })
+}
+
+async fn charge_server() -> (super::Server, Shared) {
+    let ledger = Shared::default();
+    let shared = ledger.clone();
+    let server = server_with(move |resource| {
+        Router::new()
+            .route("/company", get(grain_merchant))
+            .fallback_service(write_api(resource, shared.clone()).route(
+                "/waiver-shortfall-charges/{id}",
+                get(|Path(id): Path<String>| async move { Json(charge(&id)) }),
+            ))
+    })
+    .await;
+    (server, ledger)
+}
+
+async fn charge_preview(server: &super::Server, action: &str, id: &str, body: Value) -> Value {
+    let (is_error, shown) = preview(
+        server,
+        json!({
+            "operation_id": format!("finance_waiver_shortfall_charge_{action}"),
+            "path_params": { "id": id },
+            "body": body,
+        }),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    shown
+}
+
+fn charge_lines(shown: &Value) -> Vec<String> {
+    lines(shown)
+        .into_iter()
+        .filter(|line| !line.starts_with("Empresa:"))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_approval_shows_the_client_contract_sacks_fee_value_and_the_proposed_due_date_it_saves()
+{
+    let (server, _) = charge_server().await;
+
+    let shown = charge_preview(&server, "approve", CHARGE, json!({ "version": 3 })).await;
+
+    assert_eq!(
+        charge_lines(&shown),
+        [
+            "Cliente: Porto Cereais",
+            "Contrato de serviço: 005/2026",
+            "Sacas: 20,50 sc",
+            "Taxa por saca: R$ 3,50",
+            "Valor: R$ 71,75 (conta a receber do cliente)",
+            "Vencimento: 09/12/2026",
+        ]
+    );
+    assert_eq!(shown["apply"]["items"][0]["body"]["due_on"], "2026-12-09");
+    assert_eq!(shown["items"][0]["after"]["due_on"], "2026-12-09");
+}
+
+#[tokio::test]
+async fn an_approval_shows_the_fee_and_due_date_the_member_typed() {
+    let (server, _) = charge_server().await;
+
+    let shown = charge_preview(
+        &server,
+        "approve",
+        FEELESS,
+        json!({ "version": 3, "fee_per_sack": 1_000, "due_on": "2026-12-20" }),
+    )
+    .await;
+
+    assert_eq!(
+        charge_lines(&shown)[2..],
+        [
+            "Sacas: 20,50 sc",
+            "Taxa por saca: R$ 10,00",
+            "Valor: R$ 205,00 (conta a receber do cliente)",
+            "Vencimento: 20/12/2026",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_approval_without_a_fee_says_the_fee_is_missing_and_hides_a_number_the_api_hid() {
+    let (server, _) = charge_server().await;
+
+    let shown = charge_preview(&server, "approve", FEELESS, json!({ "version": 3 })).await;
+    assert!(
+        charge_lines(&shown)
+            .contains(&"Taxa por saca: não informada (a aprovação pede a taxa)".to_owned()),
+        "{shown}"
+    );
+
+    let shown = charge_preview(&server, "approve", HIDDEN_NUMBER, json!({ "version": 3 })).await;
+    assert!(
+        !charge_lines(&shown)
+            .iter()
+            .any(|line| line.starts_with("Contrato de serviço")),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn a_decided_charge_blocks_the_preview_and_registers_nothing() {
+    let (server, ledger) = charge_server().await;
+
+    let shown = charge_preview(
+        &server,
+        "dismiss",
+        DISMISSED,
+        json!({ "version": 3, "reason": NEW_REASON }),
+    )
+    .await;
+
+    assert_eq!(
+        shown["items"][0]["check"]["code"],
+        "shortfall_charge_decided"
+    );
+    assert!(shown["apply"].is_null(), "{shown}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+    assert!(!shown.to_string().contains(OLD_REASON), "{shown}");
+    assert!(!shown.to_string().contains(NEW_REASON), "{shown}");
+}
+
+#[tokio::test]
+async fn a_dismissal_shows_the_charge_and_never_the_reason_text_but_still_sends_it() {
+    let (server, ledger) = charge_server().await;
+
+    let shown = charge_preview(
+        &server,
+        "dismiss",
+        CHARGE,
+        json!({ "version": 3, "reason": NEW_REASON }),
+    )
+    .await;
+
+    assert_eq!(
+        charge_lines(&shown),
+        [
+            "Cliente: Porto Cereais",
+            "Contrato de serviço: 005/2026",
+            "Sacas: 20,50 sc",
+            "Valor que deixa de ser cobrado: R$ 71,75",
+            "Motivo da dispensa: informado (o texto não aparece na prévia)",
+        ]
+    );
+    let mut previewed = shown.clone();
+    let sent = previewed["apply"].take();
+    assert!(!previewed.to_string().contains(NEW_REASON), "{previewed}");
+    assert!(
+        shown["items"][0]["after"].get("reason").is_none(),
+        "{shown}"
+    );
+    assert!(
+        shown["items"][0]["before"].get("reason").is_none(),
+        "{shown}"
+    );
+    assert_eq!(sent["items"][0]["body"]["reason"], NEW_REASON);
+    let registered = ledger.lock().unwrap().previews.clone();
+    assert!(
+        !registered[0][0]["summary"].to_string().contains(NEW_REASON),
+        "{registered:?}"
+    );
 }

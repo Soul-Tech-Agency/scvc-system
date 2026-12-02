@@ -13,12 +13,40 @@ use crate::application::repositories::traits::contract_attachment_repository::{
 };
 use crate::application::repositories::traits::service_contract_repository::{
     ServiceContractFilter, ServiceContractRepository, ServiceContractUsage, ServiceStatementFilter,
+    ShortfallChargeFilter, WaiverAmounts,
 };
 use crate::enterprise::entities::contract_attachment::{ContractAttachment, LIMIT};
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_statement::ServiceStatement;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+use crate::enterprise::entities::waiver_shortfall_charge::{
+    ShortfallReduction, WaiverShortfallCharge,
+};
+use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+
+pub fn waiver_remaining(state: &State, company_id: Uuid, contract_id: Uuid) -> i64 {
+    let amounts = waiver_amounts(state, company_id, contract_id);
+    amounts.measured - amounts.waived
+}
+
+pub fn waiver_amounts(state: &State, company_id: Uuid, contract_id: Uuid) -> WaiverAmounts {
+    let measured: i64 = state
+        .service_links
+        .iter()
+        .filter(|link| link.company_id() == company_id && link.service_contract_id() == contract_id)
+        .map(ServiceTicketLink::measured_grams)
+        .sum();
+    let waived: i64 = state
+        .withdrawals
+        .iter()
+        .filter(|withdrawal| withdrawal.company_id() == company_id && !withdrawal.is_undone())
+        .flat_map(|withdrawal| withdrawal.waiver().active())
+        .filter(|share| share.target_id() == contract_id)
+        .map(|share| share.quantity())
+        .sum();
+    WaiverAmounts { measured, waived }
+}
 
 pub fn highest_service_sequence(
     contracts: &[ServiceContract],
@@ -162,13 +190,13 @@ impl ServiceContractRepository for FakeFinance {
         ))
     }
 
-    async fn waiving(
+    async fn waiver_balances(
         &self,
         company_id: Uuid,
         partner_id: Uuid,
         product_id: Uuid,
         on: NaiveDate,
-    ) -> Result<Option<ServiceContract>, RepositoryError> {
+    ) -> Result<Vec<WaiverBalance>, RepositoryError> {
         let state = self.state();
         let mut matching: Vec<&ServiceContract> = state
             .service_contracts
@@ -181,7 +209,103 @@ impl ServiceContractRepository for FakeFinance {
             })
             .collect();
         matching.sort_by_key(|contract| (contract.created_at(), contract.id()));
-        Ok(matching.first().map(|contract| (*contract).clone()))
+        Ok(matching
+            .into_iter()
+            .map(|contract| WaiverBalance {
+                service_contract_id: contract.id(),
+                remaining: waiver_remaining(&state, company_id, contract.id()),
+            })
+            .collect())
+    }
+
+    async fn waiver_amounts(
+        &self,
+        company_id: Uuid,
+        contract_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, WaiverAmounts>, RepositoryError> {
+        let state = self.state();
+        Ok(contract_ids
+            .iter()
+            .filter(|id| {
+                state
+                    .service_contracts
+                    .iter()
+                    .any(|contract| contract.company_id() == company_id && contract.id() == **id)
+            })
+            .map(|id| (*id, waiver_amounts(&state, company_id, *id)))
+            .collect())
+    }
+
+    async fn list_shortfall_charges(
+        &self,
+        company_id: Uuid,
+        filter: &ShortfallChargeFilter,
+        page: &PageRequest,
+    ) -> Result<Page<WaiverShortfallCharge>, RepositoryError> {
+        let mut charges: Vec<WaiverShortfallCharge> = self
+            .state()
+            .shortfall_charges
+            .iter()
+            .filter(|charge| {
+                charge.company_id() == company_id
+                    && filter.status.is_none_or(|status| charge.status() == status)
+                    && filter
+                        .service_contract_id
+                        .is_none_or(|id| charge.service_contract_id() == id)
+                    && filter.partner_id.is_none_or(|id| charge.partner_id() == id)
+            })
+            .cloned()
+            .collect();
+        charges.sort_by_key(|charge| std::cmp::Reverse((charge.created_at(), charge.id())));
+        Ok(paginate(charges, page))
+    }
+
+    async fn shortfall_reductions(
+        &self,
+        company_id: Uuid,
+        charge_ids: &[Uuid],
+    ) -> Result<Vec<ShortfallReduction>, RepositoryError> {
+        let mut reductions: Vec<ShortfallReduction> = self
+            .state()
+            .shortfall_reductions
+            .iter()
+            .filter(|reduction| {
+                reduction.company_id == company_id && charge_ids.contains(&reduction.charge_id)
+            })
+            .cloned()
+            .collect();
+        reductions.sort_by_key(|reduction| (reduction.created_at, reduction.id));
+        Ok(reductions)
+    }
+
+    async fn shortfall_charge(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<WaiverShortfallCharge>, RepositoryError> {
+        Ok(self
+            .state()
+            .shortfall_charges
+            .iter()
+            .find(|charge| charge.company_id() == company_id && charge.id() == id)
+            .cloned())
+    }
+
+    async fn shortfall_charges(
+        &self,
+        company_id: Uuid,
+        contract_ids: &[Uuid],
+    ) -> Result<Vec<WaiverShortfallCharge>, RepositoryError> {
+        Ok(self
+            .state()
+            .shortfall_charges
+            .iter()
+            .filter(|charge| {
+                charge.company_id() == company_id
+                    && contract_ids.contains(&charge.service_contract_id())
+            })
+            .cloned()
+            .collect())
     }
 
     async fn usage(
