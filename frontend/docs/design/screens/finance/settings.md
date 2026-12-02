@@ -104,6 +104,8 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 
 **Confirmation when the list is saved (`simple`).** Changing who is a sócio changes what the panel says the company owes, so the page says it first. Title "Mudar os sócios?"; text: "Entram: {nomes}." and "Saem: {nomes}." (each line only when it applies; "Entra:" and "Sai:" for one name), then "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros da posição da safra. Os fechamentos de safra que já foram feitos não mudam." On a farm the sentence leaves out "na conta do que a companhia deve aos produtores, na capacidade de recebimento e". With no one leaving, only the first sentence of that paragraph stays. Buttons "Cancelar" and "Mudar sócios" (`default`, pending "Salvando…"). Success: toast "Alterações salvas." and the list shows the stored one.
 
+**Retiradas de sócios sem taxa (#123):** the switch at the end of the section "Sócios" (owner only, applies at once, read-only "Ligado"/"Desligado" for the others) is in `shareholder-withdrawal-exemption.md`, section 1.
+
 ### Prazos de pagamento (cerealista)
 
 | Label | Type and mask | Required | Default | Validation message | API field |

@@ -53,6 +53,8 @@ Desktop, a retirada with the fee defined:
 
 `max-w-3xl`. The title is "Retirada de {produto}". Phone (360 px): the status block first (`text-base`, buttons full width), the pairs stack.
 
+**Sócios sem taxa (#123):** the sócio badge in the header, the status block "Sócio · sem taxa", the second sentence of a fee set by hand, the rows, "Como corrigir" and the audit note of "Definir taxa" on a sócio's withdrawal are in `shareholder-withdrawal-exemption.md`, section 4.
+
 **Contrato de sócio (#75):** the row "Contrato de sócio" in "A retirada", the menu items "Ligar a contrato de sócio", "Trocar" and "Desligar", and their dialog are in `partner-contract-link.md`.
 
 ## Components
