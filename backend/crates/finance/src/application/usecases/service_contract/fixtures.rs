@@ -113,7 +113,12 @@ pub fn linked(
     contract: &ServiceContract,
     ticket: &ServiceTicketInfo,
 ) -> ServiceTicketLink {
-    let link = ServiceTicketLink::new(kit.company_id, contract.id(), ticket.id);
+    let link = ServiceTicketLink::new(
+        kit.company_id,
+        contract.id(),
+        ticket.id,
+        ticket.final_weight_grams.unwrap_or_default(),
+    );
     kit.store
         .seed(|state| state.service_links.push(link.clone()));
     link

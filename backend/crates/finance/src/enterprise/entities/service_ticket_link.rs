@@ -8,6 +8,7 @@ pub struct ServiceTicketLink {
     service_contract_id: Uuid,
     ticket_id: Uuid,
     statement_id: Option<Uuid>,
+    measured_grams: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -17,17 +18,24 @@ pub struct ServiceTicketLinkRecord {
     pub service_contract_id: Uuid,
     pub ticket_id: Uuid,
     pub statement_id: Option<Uuid>,
+    pub measured_grams: i64,
     pub created_at: DateTime<Utc>,
 }
 
 impl ServiceTicketLink {
-    pub fn new(company_id: Uuid, service_contract_id: Uuid, ticket_id: Uuid) -> Self {
+    pub fn new(
+        company_id: Uuid,
+        service_contract_id: Uuid,
+        ticket_id: Uuid,
+        measured_grams: i64,
+    ) -> Self {
         Self {
             id: Uuid::now_v7(),
             company_id,
             service_contract_id,
             ticket_id,
             statement_id: None,
+            measured_grams,
             created_at: Utc::now(),
         }
     }
@@ -39,6 +47,7 @@ impl ServiceTicketLink {
             service_contract_id: record.service_contract_id,
             ticket_id: record.ticket_id,
             statement_id: record.statement_id,
+            measured_grams: record.measured_grams,
             created_at: record.created_at,
         }
     }
@@ -61,6 +70,10 @@ impl ServiceTicketLink {
 
     pub fn statement_id(&self) -> Option<Uuid> {
         self.statement_id
+    }
+
+    pub fn measured_grams(&self) -> i64 {
+        self.measured_grams
     }
 
     pub fn is_billed(&self) -> bool {
@@ -88,7 +101,8 @@ mod tests {
 
     #[test]
     fn a_new_link_is_unbilled_until_a_statement_bills_it_and_a_reverse_frees_it() {
-        let mut link = ServiceTicketLink::new(Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let mut link =
+            ServiceTicketLink::new(Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), 1_000);
         let statement = Uuid::now_v7();
 
         assert!(!link.is_billed());

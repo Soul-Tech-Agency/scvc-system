@@ -994,7 +994,10 @@ async fn the_migration_goes_down_and_up_and_keeps_the_sales(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(guard, None);
+    assert_eq!(
+        guard.as_deref(),
+        Some("finance.check_allocations_within_source()")
+    );
 
     up(&pool).await.unwrap();
 

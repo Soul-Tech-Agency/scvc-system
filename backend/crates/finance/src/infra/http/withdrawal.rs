@@ -486,11 +486,17 @@ mod waiver_tests {
     use crate::application::usecases::load_labels;
     use crate::application::usecases::service_contract::fixtures::registered;
     use crate::application::usecases::withdrawal::label_ids;
+    use crate::enterprise::entities::withdrawal::WaiverBalance;
 
     async fn seen_by(kit: &Kit, actor: &Actor) -> Option<String> {
         let contract = registered(kit).await;
         let mut withdrawal = kit.withdrawal(300, "2026-11-10T15:00:00Z");
-        withdrawal.waive(contract.id()).unwrap();
+        withdrawal
+            .waive(&[WaiverBalance {
+                service_contract_id: contract.id(),
+                remaining: i64::MAX,
+            }])
+            .unwrap();
         let labels = load_labels(
             &kit.repositories,
             &kit.ports,
@@ -549,7 +555,12 @@ mod waiver_tests {
         let kit = Kit::new();
         let contract = registered(&kit).await;
         let mut withdrawal = kit.withdrawal(300, "2026-11-10T15:00:00Z");
-        withdrawal.waive(contract.id()).unwrap();
+        withdrawal
+            .waive(&[WaiverBalance {
+                service_contract_id: contract.id(),
+                remaining: i64::MAX,
+            }])
+            .unwrap();
         kit.store.seed(|state| state.service_contracts[0].remove());
         let labels = load_labels(
             &kit.repositories,

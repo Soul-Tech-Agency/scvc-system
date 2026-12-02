@@ -185,6 +185,8 @@ fn check_lines(lines: &[ServiceLine]) -> Result<(), DomainError> {
     Ok(())
 }
 
+pub const WAIVER_WINDOW_DAYS: u64 = 30;
+
 pub fn latest_waiver(delivery_until: NaiveDate) -> Option<NaiveDate> {
     delivery_until.checked_add_months(Months::new(12))
 }
@@ -430,11 +432,15 @@ impl ServiceContract {
     }
 
     #[cfg(test)]
+    pub fn waiver_window_until(&self) -> NaiveDate {
+        self.delivery_until + chrono::Days::new(WAIVER_WINDOW_DAYS)
+    }
+
+    #[cfg(test)]
     pub fn waives_on(&self, date: NaiveDate) -> bool {
         self.deleted_at.is_none()
-            && self
-                .waiver_until
-                .is_some_and(|until| self.delivery_from <= date && date <= until)
+            && self.delivery_from <= date
+            && date <= self.waiver_window_until()
     }
 
     pub fn notes(&self) -> Option<&str> {
@@ -668,17 +674,15 @@ mod tests {
     }
 
     #[test]
-    fn the_waiver_covers_from_the_period_start_to_its_own_end_open_or_closed() {
-        let mut waived = terms();
-        waived.waiver_until = Some(date("2026-12-20"));
-        let mut contract = ServiceContract::new(Uuid::now_v7(), number(), waived).unwrap();
+    fn the_waiver_window_runs_to_thirty_days_after_the_period_open_or_closed() {
+        let mut contract = ServiceContract::new(Uuid::now_v7(), number(), terms()).unwrap();
         contract.close();
 
+        assert_eq!(contract.waiver_window_until(), date("2026-12-30"));
         assert!(!contract.waives_on(date("2026-10-31")));
         assert!(contract.waives_on(date("2026-11-01")));
-        assert!(contract.waives_on(date("2026-12-15")));
-        assert!(contract.waives_on(date("2026-12-20")));
-        assert!(!contract.waives_on(date("2026-12-21")));
+        assert!(contract.waives_on(date("2026-12-30")));
+        assert!(!contract.waives_on(date("2026-12-31")));
         contract.remove();
         assert!(!contract.waives_on(date("2026-12-15")));
     }

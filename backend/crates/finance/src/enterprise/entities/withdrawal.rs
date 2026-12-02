@@ -2,6 +2,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::allocation::{
+    Allocation, AllocationChange, AllocationLine, AllocationSource, Allocations,
+};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::money::value_of;
@@ -43,6 +46,44 @@ pub struct PartnerContractLink {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaiverShares;
+
+impl AllocationSource for WaiverShares {
+    const MAX_ALLOCATIONS: usize = i16::MAX as usize;
+    const EXCEEDS_CODE: &'static str = "allocation_exceeds_withdrawal";
+    const EXCEEDS_MESSAGE: &'static str = "A soma das isenções passa da quantidade da retirada.";
+}
+
+pub type WithdrawalWaiverAllocation = Allocation;
+pub type WithdrawalWaiverAllocations = Allocations<WaiverShares>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaiverBalance {
+    pub service_contract_id: Uuid,
+    pub remaining: i64,
+}
+
+pub fn waiver_lines(balances: &[WaiverBalance], quantity: i64) -> Vec<AllocationLine> {
+    let mut left = quantity;
+    let mut lines = Vec::new();
+    for balance in balances {
+        if left <= 0 {
+            break;
+        }
+        if balance.remaining <= 0 {
+            continue;
+        }
+        let share = balance.remaining.min(left);
+        lines.push(AllocationLine {
+            target_id: balance.service_contract_id,
+            quantity: share,
+        });
+        left -= share;
+    }
+    lines
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Withdrawal {
     id: Uuid,
     company_id: Uuid,
@@ -56,7 +97,7 @@ pub struct Withdrawal {
     charge: Option<WithdrawalCharge>,
     status: CommercialStatus,
     partner_contract: Option<PartnerContractLink>,
-    waived_by_service_contract_id: Option<Uuid>,
+    waiver: WithdrawalWaiverAllocations,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -85,6 +126,8 @@ pub struct WithdrawalRecord {
     pub charge: Option<WithdrawalCharge>,
     pub status: CommercialStatus,
     pub partner_contract: Option<PartnerContractLink>,
+    pub waiver_allocations: Vec<WithdrawalWaiverAllocation>,
+    pub waived_quantity: i64,
     pub waived_by_service_contract_id: Option<Uuid>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -116,7 +159,7 @@ impl Withdrawal {
             charge: None,
             status: CommercialStatus::Pending,
             partner_contract: None,
-            waived_by_service_contract_id: None,
+            waiver: WithdrawalWaiverAllocations::empty(),
             version: 0,
             created_at: Utc::now(),
         })
@@ -124,6 +167,16 @@ impl Withdrawal {
 
     pub fn restore(record: WithdrawalRecord) -> Result<Self, DomainError> {
         check_quantity(record.quantity)?;
+        let waiver =
+            WithdrawalWaiverAllocations::restore(record.waiver_allocations, record.quantity)?;
+        let first = waiver.active().first().map(Allocation::target_id);
+        let waived: i64 = waiver.active().iter().map(Allocation::quantity).sum();
+        if waived != record.waived_quantity || first != record.waived_by_service_contract_id {
+            return Err(DomainError::Invalid {
+                field: "waived_quantity",
+                message: "As isenções gravadas não batem com a retirada.".to_string(),
+            });
+        }
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -137,7 +190,7 @@ impl Withdrawal {
             charge: record.charge,
             status: record.status,
             partner_contract: record.partner_contract,
-            waived_by_service_contract_id: record.waived_by_service_contract_id,
+            waiver,
             version: record.version,
             created_at: record.created_at,
         })
@@ -196,7 +249,19 @@ impl Withdrawal {
     }
 
     pub fn waived_by_service_contract_id(&self) -> Option<Uuid> {
-        self.waived_by_service_contract_id
+        self.waiver.active().first().map(Allocation::target_id)
+    }
+
+    pub fn waiver(&self) -> &WithdrawalWaiverAllocations {
+        &self.waiver
+    }
+
+    pub fn waived_quantity(&self) -> i64 {
+        self.waiver.active().iter().map(Allocation::quantity).sum()
+    }
+
+    pub fn charged_quantity(&self) -> i64 {
+        self.quantity - self.waived_quantity()
     }
 
     pub fn version(&self) -> i64 {
@@ -240,15 +305,29 @@ impl Withdrawal {
         }
         self.charge = Some(WithdrawalCharge {
             fee_per_sack,
-            value: value_of(self.quantity, fee_per_sack)?,
+            value: value_of(self.charged_quantity(), fee_per_sack)?,
         });
         self.status = CommercialStatus::Priced;
         Ok(())
     }
 
-    pub fn waive(&mut self, service_contract_id: Uuid) -> Result<(), DomainError> {
-        self.charge_fee(0)?;
-        self.waived_by_service_contract_id = Some(service_contract_id);
+    pub fn waive(&mut self, balances: &[WaiverBalance]) -> Result<(), DomainError> {
+        self.check_chargeable()?;
+        if !self.waiver.active().is_empty() || self.charge.is_some() {
+            return Err(DomainError::Rule {
+                code: "withdrawal_waiver_written",
+                message: "A isenção da retirada já foi gravada.".to_string(),
+            });
+        }
+        let lines = waiver_lines(balances, self.quantity);
+        if lines.is_empty() {
+            return Ok(());
+        }
+        self.waiver
+            .replace(&lines, self.quantity, AllocationChange::replaced(None))?;
+        if self.charged_quantity() == 0 {
+            self.charge_fee(0)?;
+        }
         Ok(())
     }
 
@@ -325,19 +404,182 @@ mod tests {
         assert!(withdrawal.charge_fee(-1).is_err());
     }
 
-    #[test]
-    fn a_waived_withdrawal_is_priced_at_zero_and_names_the_service_contract() {
-        let mut withdrawal = withdrawal();
-        let contract = Uuid::now_v7();
+    const SACK: i64 = 60_000;
 
-        withdrawal.waive(contract).unwrap();
+    fn balance(remaining_sacks: i64) -> WaiverBalance {
+        WaiverBalance {
+            service_contract_id: Uuid::now_v7(),
+            remaining: remaining_sacks * SACK,
+        }
+    }
+
+    #[test]
+    fn a_withdrawal_inside_the_remaining_is_priced_at_zero_with_one_allocation() {
+        let mut withdrawal = withdrawal();
+        let contract = balance(400);
+
+        withdrawal.waive(&[contract]).unwrap();
 
         assert_eq!(withdrawal.status(), CommercialStatus::Priced);
         assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 0);
         assert_eq!(withdrawal.charge().unwrap().value(), 0);
-        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
+        assert_eq!(withdrawal.waived_quantity(), 18_000_000);
+        assert_eq!(withdrawal.charged_quantity(), 0);
+        let shares = withdrawal.waiver().active();
+        assert_eq!(shares.len(), 1);
+        assert_eq!(shares[0].position(), 1);
+        assert_eq!(shares[0].created_by(), None);
+        assert_eq!(
+            withdrawal.waived_by_service_contract_id(),
+            Some(contract.service_contract_id)
+        );
+    }
+
+    #[test]
+    fn the_excess_over_the_remaining_pays_the_fee() {
+        let mut withdrawal = withdrawal();
+
+        withdrawal.waive(&[balance(100)]).unwrap();
+
+        assert_eq!(withdrawal.status(), CommercialStatus::Pending);
+        assert_eq!(withdrawal.waived_quantity(), 100 * SACK);
+        assert_eq!(withdrawal.charged_quantity(), 200 * SACK);
+        withdrawal.charge_fee(200).unwrap();
+        assert_eq!(withdrawal.charge().unwrap().value(), 40_000);
+    }
+
+    #[test]
+    fn the_waiver_spills_over_to_the_next_contract_in_fifo_order() {
+        let (older, empty, newer) = (balance(40), balance(-5), balance(100));
+        let lines = waiver_lines(&[older, empty, newer], 70 * SACK);
+
+        assert_eq!(
+            lines,
+            vec![
+                AllocationLine {
+                    target_id: older.service_contract_id,
+                    quantity: 40 * SACK,
+                },
+                AllocationLine {
+                    target_id: newer.service_contract_id,
+                    quantity: 30 * SACK,
+                },
+            ]
+        );
+        let lines = waiver_lines(&[older, empty, newer], 160 * SACK);
+        assert_eq!(
+            lines.iter().map(|line| line.quantity).sum::<i64>(),
+            140 * SACK
+        );
+    }
+
+    #[test]
+    fn spill_over_waives_the_whole_withdrawal_naming_the_first_contract() {
+        let mut withdrawal = withdrawal();
+        let (older, newer) = (balance(40), balance(400));
+
+        withdrawal.waive(&[older, newer]).unwrap();
+
+        let shares = withdrawal.waiver().active();
+        assert_eq!(shares.len(), 2);
+        assert_eq!(
+            (
+                shares[0].target_id(),
+                shares[0].quantity(),
+                shares[0].position()
+            ),
+            (older.service_contract_id, 40 * SACK, 1)
+        );
+        assert_eq!(
+            (
+                shares[1].target_id(),
+                shares[1].quantity(),
+                shares[1].position()
+            ),
+            (newer.service_contract_id, 260 * SACK, 2)
+        );
+        assert_eq!(withdrawal.charged_quantity(), 0);
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(
+            withdrawal.waived_by_service_contract_id(),
+            Some(older.service_contract_id)
+        );
+    }
+
+    #[test]
+    fn no_remaining_leaves_the_withdrawal_without_allocations() {
+        let mut withdrawal = withdrawal();
+
+        withdrawal.waive(&[balance(0), balance(-3)]).unwrap();
+
+        assert!(withdrawal.waiver().active().is_empty());
+        assert_eq!(withdrawal.waived_by_service_contract_id(), None);
+        assert_eq!(withdrawal.status(), CommercialStatus::Pending);
+    }
+
+    #[test]
+    fn a_fully_waived_withdrawal_stays_at_zero_after_a_fee_update() {
+        let mut withdrawal = withdrawal();
+        withdrawal.waive(&[balance(300)]).unwrap();
+
         withdrawal.charge_fee(350).unwrap();
-        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
+
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(withdrawal.waived_quantity(), 18_000_000);
+    }
+
+    #[test]
+    fn the_waiver_is_written_only_once() {
+        let mut withdrawal = withdrawal();
+        withdrawal.waive(&[balance(10)]).unwrap();
+
+        assert!(matches!(
+            withdrawal.waive(&[balance(10)]),
+            Err(DomainError::Rule {
+                code: "withdrawal_waiver_written",
+                ..
+            })
+        ));
+    }
+
+    fn record_of(withdrawal: &Withdrawal) -> WithdrawalRecord {
+        WithdrawalRecord {
+            id: withdrawal.id(),
+            company_id: withdrawal.company_id(),
+            movement_id: withdrawal.movement_id(),
+            ticket_id: None,
+            producer_id: withdrawal.producer_id(),
+            product_id: withdrawal.product_id(),
+            quantity: withdrawal.quantity(),
+            withdrawn_on: withdrawal.withdrawn_on(),
+            harvest_id: None,
+            charge: withdrawal.charge(),
+            status: withdrawal.status(),
+            partner_contract: None,
+            waiver_allocations: withdrawal.waiver().active().to_vec(),
+            waived_quantity: withdrawal.waived_quantity(),
+            waived_by_service_contract_id: withdrawal.waived_by_service_contract_id(),
+            version: 0,
+            created_at: withdrawal.created_at(),
+        }
+    }
+
+    #[test]
+    fn restore_refuses_mirrors_that_do_not_match_the_allocations() {
+        let mut withdrawal = withdrawal();
+        withdrawal.waive(&[balance(40), balance(400)]).unwrap();
+        let restored = Withdrawal::restore(record_of(&withdrawal)).unwrap();
+        assert_eq!(restored.waiver().active(), withdrawal.waiver().active());
+
+        let mut wrong_sum = record_of(&withdrawal);
+        wrong_sum.waived_quantity -= 1;
+        assert!(Withdrawal::restore(wrong_sum).is_err());
+        let mut wrong_first = record_of(&withdrawal);
+        wrong_first.waived_by_service_contract_id = Some(Uuid::now_v7());
+        assert!(Withdrawal::restore(wrong_first).is_err());
+        let mut no_shares = record_of(&withdrawal);
+        no_shares.waiver_allocations.clear();
+        assert!(Withdrawal::restore(no_shares).is_err());
     }
 
     #[test]

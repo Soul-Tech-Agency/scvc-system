@@ -15,7 +15,7 @@ use crate::application::repositories::traits::service_contract_repository::{
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::service_contract::{
-    ServiceContract, ServiceContractRecord, ServiceLine,
+    ServiceContract, ServiceContractRecord, ServiceLine, WAIVER_WINDOW_DAYS,
 };
 use crate::enterprise::entities::service_statement::{
     ServiceStatement, ServiceStatementItem, ServiceStatementRecord,
@@ -23,6 +23,7 @@ use crate::enterprise::entities::service_statement::{
 use crate::enterprise::entities::service_ticket_link::{
     ServiceTicketLink, ServiceTicketLinkRecord,
 };
+use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::service_pricing::ServicePricing;
 
@@ -36,8 +37,18 @@ const CONTRACT_COLUMNS: &str = "c.id, c.company_id, c.number, c.partner_id, c.pr
 const STATEMENT_COLUMNS: &str = "s.id, s.company_id, s.service_contract_id, s.issued_on,
      s.category_id, s.total, s.status, s.reversed_at, s.created_at";
 
+pub const WAIVER_REMAINING: &str = "(COALESCE((SELECT SUM(l.measured_grams)
+       FROM finance.service_ticket_links l
+       WHERE l.company_id = c.company_id AND l.service_contract_id = c.id), 0)
+     - COALESCE((SELECT SUM(a.quantity)
+       FROM finance.withdrawal_waiver_allocations a
+       JOIN finance.withdrawals w ON w.id = a.withdrawal_id AND w.company_id = a.company_id
+       WHERE a.company_id = c.company_id AND a.service_contract_id = c.id
+         AND a.ended_at IS NULL AND w.status IN ('pending', 'priced')), 0))::bigint";
+
 const LINK_COLUMNS: &str =
-    "l.id, l.company_id, l.service_contract_id, l.ticket_id, l.statement_id, l.created_at";
+    "l.id, l.company_id, l.service_contract_id, l.ticket_id, l.statement_id, l.measured_grams,
+     l.created_at";
 
 fn service_error(error: sqlx::Error) -> RepositoryError {
     match error.as_database_error() {
@@ -120,6 +131,7 @@ struct LinkRow {
     service_contract_id: Uuid,
     ticket_id: Uuid,
     statement_id: Option<Uuid>,
+    measured_grams: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -131,6 +143,7 @@ impl LinkRow {
             service_contract_id: self.service_contract_id,
             ticket_id: self.ticket_id,
             statement_id: self.statement_id,
+            measured_grams: self.measured_grams,
             created_at: self.created_at,
         })
     }
@@ -597,14 +610,16 @@ pub async fn write_service(
     for link in &changes.links {
         sqlx::query(
             "INSERT INTO finance.service_ticket_links
-               (id, company_id, service_contract_id, ticket_id, statement_id, created_at)
-             VALUES ($1, $2, $3, $4, NULL, $5)",
+               (id, company_id, service_contract_id, ticket_id, statement_id, created_at,
+                measured_grams)
+             VALUES ($1, $2, $3, $4, NULL, $5, $6)",
         )
         .bind(link.id())
         .bind(link.company_id())
         .bind(link.service_contract_id())
         .bind(link.ticket_id())
         .bind(link.created_at())
+        .bind(link.measured_grams())
         .execute(&mut *conn)
         .await
         .map_err(service_error)?;
@@ -799,29 +814,35 @@ impl ServiceContractRepository for PgServiceContractRepository {
         highest_sequence(&mut conn, company_id, year).await
     }
 
-    async fn waiving(
+    async fn waiver_balances(
         &self,
         company_id: Uuid,
         partner_id: Uuid,
         product_id: Uuid,
         on: NaiveDate,
-    ) -> Result<Option<ServiceContract>, RepositoryError> {
-        let mut conn = self.pool.acquire().await?;
-        let rows: Vec<ContractRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT {CONTRACT_COLUMNS} FROM finance.service_contracts c
+    ) -> Result<Vec<WaiverBalance>, RepositoryError> {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT c.id, {WAIVER_REMAINING} AS remaining
+             FROM finance.service_contracts c
              WHERE c.company_id = $1 AND c.partner_id = $2 AND c.product_id = $3
-               AND c.waives_withdrawal_fee AND c.deleted_at IS NULL
-               AND c.delivery_from <= $4 AND $4 <= c.waives_withdrawal_fee_until
-             ORDER BY c.created_at, c.id
-             LIMIT 1"
+               AND c.deleted_at IS NULL
+               AND c.delivery_from <= $4 AND $4 <= c.delivery_until + $5::integer
+             ORDER BY c.created_at, c.id"
         )))
         .bind(company_id)
         .bind(partner_id)
         .bind(product_id)
         .bind(on)
-        .fetch_all(&mut *conn)
+        .bind(WAIVER_WINDOW_DAYS as i32)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(assemble(&mut conn, rows).await?.pop())
+        Ok(rows
+            .into_iter()
+            .map(|(service_contract_id, remaining)| WaiverBalance {
+                service_contract_id,
+                remaining,
+            })
+            .collect())
     }
 
     async fn usage(

@@ -197,6 +197,8 @@ mod sharing_tests;
 mod tests;
 #[cfg(test)]
 mod transaction_correction_tests;
+#[cfg(test)]
+mod withdrawal_waiver_tests;
 
 #[cfg(test)]
 pub(crate) mod testing {
