@@ -131,12 +131,7 @@ async fn renumber<S: AllocationSource>(
     source_id: Uuid,
     allocations: &Allocations<S>,
 ) -> Result<(), RepositoryError> {
-    let created: Vec<Uuid> = allocations.created().map(Allocation::id).collect();
-    let kept: Vec<&Allocation> = allocations
-        .active()
-        .iter()
-        .filter(|allocation| !created.contains(&allocation.id()))
-        .collect();
+    let kept: Vec<&Allocation> = allocations.moved().collect();
     if kept.is_empty() {
         return Ok(());
     }

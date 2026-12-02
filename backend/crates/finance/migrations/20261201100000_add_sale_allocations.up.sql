@@ -1,20 +1,5 @@
 SET LOCAL lock_timeout = '5s';
-
-DO $$
-DECLARE def text;
-BEGIN
-  SELECT pg_get_constraintdef(c.oid) INTO def FROM pg_constraint c
-   WHERE c.conrelid = 'finance.sales'::regclass
-     AND c.conname = 'sales_id_company_key' AND c.contype = 'u';
-  IF def IS NULL THEN
-    IF to_regclass('finance.sales_id_company_key') IS NOT NULL THEN
-      RAISE EXCEPTION 'finance.sales_id_company_key exists but is not a unique constraint of finance.sales';
-    END IF;
-    ALTER TABLE finance.sales ADD CONSTRAINT sales_id_company_key UNIQUE (id, company_id);
-  ELSIF def <> 'UNIQUE (id, company_id)' THEN
-    RAISE EXCEPTION 'finance.sales_id_company_key exists with another definition: %', def;
-  END IF;
-END $$;
+LOCK TABLE finance.contracts, finance.sales IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 DECLARE def text;
@@ -29,6 +14,22 @@ BEGIN
     ALTER TABLE finance.contracts ADD CONSTRAINT contracts_id_company_key UNIQUE (id, company_id);
   ELSIF def <> 'UNIQUE (id, company_id)' THEN
     RAISE EXCEPTION 'finance.contracts_id_company_key exists with another definition: %', def;
+  END IF;
+END $$;
+
+DO $$
+DECLARE def text;
+BEGIN
+  SELECT pg_get_constraintdef(c.oid) INTO def FROM pg_constraint c
+   WHERE c.conrelid = 'finance.sales'::regclass
+     AND c.conname = 'sales_id_company_key' AND c.contype = 'u';
+  IF def IS NULL THEN
+    IF to_regclass('finance.sales_id_company_key') IS NOT NULL THEN
+      RAISE EXCEPTION 'finance.sales_id_company_key exists but is not a unique constraint of finance.sales';
+    END IF;
+    ALTER TABLE finance.sales ADD CONSTRAINT sales_id_company_key UNIQUE (id, company_id);
+  ELSIF def <> 'UNIQUE (id, company_id)' THEN
+    RAISE EXCEPTION 'finance.sales_id_company_key exists with another definition: %', def;
   END IF;
 END $$;
 
@@ -56,10 +57,10 @@ CREATE TABLE finance.sale_allocations (
   ended_by        UUID,
   end_reason      TEXT,
   correction_note TEXT,
-  CONSTRAINT sale_allocations_sale_fkey FOREIGN KEY (sale_id, company_id)
-    REFERENCES finance.sales (id, company_id),
   CONSTRAINT sale_allocations_contract_fkey FOREIGN KEY (contract_id, company_id)
     REFERENCES finance.contracts (id, company_id),
+  CONSTRAINT sale_allocations_sale_fkey FOREIGN KEY (sale_id, company_id)
+    REFERENCES finance.sales (id, company_id),
   CONSTRAINT sale_allocations_id_sale_key UNIQUE (id, sale_id),
   CONSTRAINT sale_allocations_quantity_check CHECK (quantity > 0),
   CONSTRAINT sale_allocations_position_check CHECK (position > 0),
@@ -75,7 +76,7 @@ CREATE UNIQUE INDEX sale_allocations_position_key
   ON finance.sale_allocations (sale_id, position) WHERE ended_at IS NULL;
 CREATE INDEX sale_allocations_contract_idx
   ON finance.sale_allocations (contract_id) WHERE ended_at IS NULL;
-CREATE INDEX sale_allocations_company_idx ON finance.sale_allocations (company_id);
+CREATE INDEX sale_allocations_company_idx ON finance.sale_allocations (company_id, sale_id);
 
 ALTER TABLE finance.sale_items ADD COLUMN allocation_id UUID,
   ADD CONSTRAINT sale_items_allocation_fkey FOREIGN KEY (allocation_id, sale_id)
@@ -86,6 +87,8 @@ CREATE INDEX sale_items_allocation_idx
 ALTER TABLE finance.offsets ADD COLUMN allocation_id UUID,
   ADD CONSTRAINT offsets_allocation_fkey FOREIGN KEY (allocation_id, sale_id)
     REFERENCES finance.sale_allocations (id, sale_id);
+CREATE INDEX offsets_allocation_idx
+  ON finance.offsets (allocation_id) WHERE allocation_id IS NOT NULL;
 
 INSERT INTO finance.sale_allocations
   (id, company_id, sale_id, contract_id, quantity, position, created_at, created_by)

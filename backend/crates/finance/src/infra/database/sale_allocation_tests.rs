@@ -678,6 +678,32 @@ async fn commits_touching_the_same_contracts_in_crossed_orders_never_deadlock(po
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_contract_touched_twice_is_touched_once_and_two_versions_of_it_conflict(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let read = pg.contract().await;
+    let mut twice = pg.changes(read.id());
+    twice.touched_contracts = vec![read.clone(), read.clone()];
+
+    pg.save(twice).await;
+
+    let current = pg.find_contract(pg.kit.company_id, read.id()).await;
+    assert_eq!(current.version(), read.version() + 1);
+    let mut mixed = pg.changes(read.id());
+    mixed.touched_contracts = vec![current.clone(), read];
+    let refused = pg.repositories.unit_of_work.commit(mixed).await;
+    assert!(
+        matches!(&refused, Err(RepositoryError::Conflict(name)) if name == "finance.contracts"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        pg.find_contract(pg.kit.company_id, current.id())
+            .await
+            .version(),
+        current.version()
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_company_purge_deletes_its_allocations(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract().await;

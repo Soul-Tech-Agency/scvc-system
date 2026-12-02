@@ -2116,11 +2116,17 @@ fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
     }
 }
 
-fn touched_in_order(contracts: &[Contract]) -> Vec<&Contract> {
+fn touched_in_order(contracts: &[Contract]) -> Result<Vec<&Contract>, RepositoryError> {
     let mut ordered: Vec<&Contract> = contracts.iter().collect();
     ordered.sort_by_key(|contract| contract.id());
+    if ordered
+        .windows(2)
+        .any(|pair| pair[0].id() == pair[1].id() && pair[0].version() != pair[1].version())
+    {
+        return Err(conflict("contracts"));
+    }
     ordered.dedup_by_key(|contract| contract.id());
-    ordered
+    Ok(ordered)
 }
 
 impl PgUnitOfWork {
@@ -2156,7 +2162,7 @@ impl PgUnitOfWork {
         for account in &changes.purged_accounts {
             delete_offers_of_account(&mut tx, account.id(), account.company_id()).await?;
         }
-        for contract in touched_in_order(&changes.touched_contracts) {
+        for contract in touched_in_order(&changes.touched_contracts)? {
             touch_contract(&mut tx, contract).await?;
         }
         for change in &changes.categories {
@@ -2478,6 +2484,25 @@ mod tests {
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
     use crate::infra::database::testing::migrate;
+
+    #[sqlx::test(migrations = false)]
+    async fn deadlocks_and_serialization_failures_answer_a_contention_conflict(pool: PgPool) {
+        for code in ["40001", "40P01"] {
+            let error = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "DO $$ BEGIN RAISE EXCEPTION 'contention' USING ERRCODE = '{code}'; END $$"
+            )))
+            .execute(&pool)
+            .await
+            .unwrap_err();
+
+            let mapped = contention_is_conflict(RepositoryError::from(error));
+
+            assert!(
+                matches!(&mapped, RepositoryError::Conflict(name) if name == "finance.contention"),
+                "{code}: {mapped:?}"
+            );
+        }
+    }
 
     #[test]
     fn the_salary_month_key_is_pinned() {

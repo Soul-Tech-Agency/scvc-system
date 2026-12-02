@@ -124,6 +124,7 @@ pub struct Allocations<S> {
     active: Vec<Allocation>,
     ended: Vec<EndedAllocation>,
     created: HashSet<Uuid>,
+    moved: HashSet<Uuid>,
     source: PhantomData<fn() -> S>,
 }
 
@@ -144,6 +145,7 @@ impl<S: AllocationSource> Allocations<S> {
             active: Vec::new(),
             ended: Vec::new(),
             created: HashSet::new(),
+            moved: HashSet::new(),
             source: PhantomData,
         }
     }
@@ -166,6 +168,7 @@ impl<S: AllocationSource> Allocations<S> {
             active,
             ended: Vec::new(),
             created: HashSet::new(),
+            moved: HashSet::new(),
             source: PhantomData,
         })
     }
@@ -176,6 +179,12 @@ impl<S: AllocationSource> Allocations<S> {
 
     pub fn ended(&self) -> &[EndedAllocation] {
         &self.ended
+    }
+
+    pub fn moved(&self) -> impl Iterator<Item = &Allocation> {
+        self.active
+            .iter()
+            .filter(|allocation| self.moved.contains(&allocation.id))
     }
 
     pub fn created(&self) -> impl Iterator<Item = &Allocation> {
@@ -232,6 +241,9 @@ impl<S: AllocationSource> Allocations<S> {
             match unchanged {
                 Some(found) => {
                     let mut kept = remaining.swap_remove(found);
+                    if kept.position != position && !self.created.contains(&kept.id) {
+                        self.moved.insert(kept.id);
+                    }
                     kept.position = position;
                     diff.kept.push(kept.clone());
                     active.push(kept);
@@ -253,6 +265,7 @@ impl<S: AllocationSource> Allocations<S> {
         }
         remaining.sort_by_key(Allocation::position);
         for ended in remaining {
+            self.moved.remove(&ended.id);
             if !self.created.remove(&ended.id) {
                 self.ended.push(EndedAllocation {
                     id: ended.id,
@@ -354,6 +367,23 @@ mod tests {
             .collect();
         assert_eq!(order, vec![(b, 1), (a, 2)]);
         assert_eq!(allocations.created().count(), 2);
+    }
+
+    #[test]
+    fn only_kept_shares_whose_position_changed_are_moved() {
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut allocations = stored(&[line(a, 10), line(b, 20)], 30);
+
+        allocations
+            .replace(&[line(a, 10), line(b, 20)], 30, replaced())
+            .unwrap();
+        assert_eq!(allocations.moved().count(), 0);
+
+        allocations
+            .replace(&[line(b, 20), line(a, 10)], 30, replaced())
+            .unwrap();
+        assert_eq!(allocations.moved().count(), 2);
+        assert_eq!(allocations.created().count(), 0);
     }
 
     #[test]
