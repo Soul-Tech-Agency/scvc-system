@@ -1372,6 +1372,20 @@ mod service_ticket_tests {
         assert_eq!(s.ids(None, 200).await, [first, middle, last]);
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn search_returns_the_stock_movement_of_each_posted_ticket(pool: PgPool) {
+        migrate(&pool).await;
+        let s = Search::new(&pool).await;
+        let id = s.c.ticket(s.posted("2026-03-01T12:00:00-03:00")).await;
+
+        let found = search_service_tickets(s.c.pool, s.c.id, s.search(None, 200))
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].stock_movement_id, Some(s.c.movement(id).await));
+    }
+
     type Excluded = fn(&Search<'_>, Uuid, Uuid) -> Weighing;
 
     #[sqlx::test(migrations = false)]
