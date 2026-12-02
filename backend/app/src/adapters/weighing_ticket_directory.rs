@@ -497,6 +497,7 @@ mod tests {
         ticket_id: Uuid,
         partner_id: Uuid,
         product_id: Uuid,
+        movement_id: Option<Uuid>,
     }
 
     async fn posted_service_ticket(
@@ -612,6 +613,7 @@ mod tests {
             ticket_id,
             partner_id,
             product_id,
+            movement_id,
         }
     }
 
@@ -646,6 +648,8 @@ mod tests {
         assert_eq!(first.owner_id, Some(posted.partner_id));
         assert_eq!(first.product_id, Some(posted.product_id));
         assert_eq!(first.stock_status, finance::TicketStockStatus::Posted);
+        assert!(posted.movement_id.is_some());
+        assert_eq!(first.stock_movement_id, posted.movement_id);
         assert_eq!(
             first
                 .moisture_values
@@ -662,6 +666,7 @@ mod tests {
         );
         assert_eq!(tickets[1].id, skipped.ticket_id);
         assert_eq!(tickets[1].stock_status, finance::TicketStockStatus::Other);
+        assert_eq!(tickets[1].stock_movement_id, None);
     }
 
     #[sqlx::test]
