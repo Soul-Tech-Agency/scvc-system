@@ -112,12 +112,30 @@ mod tests {
         assert!(matches!(
             usecase
                 .handle(
-                    &restricted(company_id, &["camera:watch"]),
+                    &restricted(company_id, &["camera:update"]),
                     GetCameraRequest { id: stored.id() }
                 )
                 .await,
             Err(UseCaseError::Forbidden("camera:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn camera_watch_alone_reads_through_the_implied_camera_read() {
+        let company_id = Uuid::now_v7();
+        let stored = camera(company_id, "Portaria");
+        let usecase =
+            GetCameraUseCase::new(Arc::new(FakeCameraRepository::with(vec![stored.clone()])));
+
+        let response = usecase
+            .handle(
+                &restricted(company_id, &["camera:watch"]),
+                GetCameraRequest { id: stored.id() },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.id(), stored.id());
     }
 
     #[tokio::test]
