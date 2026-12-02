@@ -1710,8 +1710,13 @@ async fn lock_waiver_targets(
     let mut clients: Vec<(Uuid, Uuid, Uuid)> = changes
         .withdrawals
         .iter()
+        .filter(|change| match change {
+            Stored::New(withdrawal) => !withdrawal.waiver().active().is_empty(),
+            Stored::Changed(withdrawal) => {
+                withdrawal.is_undone() && !withdrawal.waiver().active().is_empty()
+            }
+        })
         .map(Stored::entity)
-        .filter(|withdrawal| !withdrawal.waiver().active().is_empty())
         .map(|withdrawal| {
             (
                 withdrawal.company_id(),
