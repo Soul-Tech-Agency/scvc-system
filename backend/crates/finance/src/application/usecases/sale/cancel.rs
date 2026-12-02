@@ -119,7 +119,7 @@ mod tests {
     async fn a_priced_sale_is_not_canceled_by_hand() {
         let kit = Kit::new();
         let mut sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        sale.price_typed(6_500).unwrap();
+        sale.price_typed(6_500, None).unwrap();
         kit.store_sale(&sale);
 
         assert!(matches!(

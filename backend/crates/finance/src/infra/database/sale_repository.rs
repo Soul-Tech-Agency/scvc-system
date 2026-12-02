@@ -7,6 +7,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::allocations::{self, SALE_ALLOCATIONS};
 use super::corrupt;
 use crate::application::repositories::traits::sale_repository::{SaleFilter, SaleRepository};
 use crate::enterprise::entities::sale::{Sale, SaleItem, SaleRecord};
@@ -94,6 +95,13 @@ pub(super) async fn assemble(
             .map_err(corrupt)?,
         );
     }
+    let mut companies: Vec<Uuid> = rows.iter().map(|row| row.company_id).collect();
+    companies.sort();
+    companies.dedup();
+    let mut shares = HashMap::new();
+    for company_id in companies {
+        shares.extend(allocations::load(conn, &SALE_ALLOCATIONS, company_id, &ids).await?);
+    }
     rows.into_iter()
         .map(|row| {
             Sale::restore(SaleRecord {
@@ -118,6 +126,7 @@ pub(super) async fn assemble(
                 harvest_id: row.harvest_id,
                 price_per_sack: row.price_per_sack,
                 contract_id: row.contract_id,
+                allocations: shares.remove(&row.id).unwrap_or_default(),
                 items: items.remove(&row.id).unwrap_or_default(),
                 status: row.status.parse::<CommercialStatus>().map_err(corrupt)?,
                 version: row.version,

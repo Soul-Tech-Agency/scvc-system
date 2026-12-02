@@ -485,7 +485,8 @@ pub(crate) mod testing {
 
     pub fn delivered_sale_at(kit: &Kit, contract: &Contract, count: i64, price: i64) -> Sale {
         let mut sale = kit.sale(kit.buyer, count, "2026-03-12T12:00:00Z");
-        sale.price_by_fixed_contract(contract.id(), price).unwrap();
+        sale.price_by_fixed_contract(contract.id(), price, None)
+            .unwrap();
         kit.store_sale(&sale);
         sale
     }
@@ -795,13 +796,13 @@ mod tests {
         let selling = sale_contract(&kit, 1_000, Pricing::ToBeFixed);
         let fixation = kit.fixation(&selling, 600, 11_800, "2026-03-01");
         let mut priced = kit.sale(kit.buyer, 500, "2026-03-12T12:00:00Z");
-        priced.allocate_to_be_fixed(selling.id()).unwrap();
+        priced.allocate_to_be_fixed(selling.id(), None).unwrap();
         priced
             .take_from_fixation(fixation.id(), 11_800, sacks(500))
             .unwrap();
         kit.store_sale(&priced);
         let mut waiting = kit.sale(kit.buyer, 100, "2026-03-13T12:00:00Z");
-        waiting.allocate_to_be_fixed(selling.id()).unwrap();
+        waiting.allocate_to_be_fixed(selling.id(), None).unwrap();
         kit.store_sale(&waiting);
 
         let response = totals(&kit, input()).await;
@@ -823,13 +824,13 @@ mod tests {
         let selling = sale_contract(&kit, 1_000, Pricing::ToBeFixed);
         let fixation = kit.fixation(&selling, 600, 11_800, "2026-03-01");
         let mut priced = kit.sale(kit.buyer, 500, "2026-03-12T12:00:00Z");
-        priced.allocate_to_be_fixed(selling.id()).unwrap();
+        priced.allocate_to_be_fixed(selling.id(), None).unwrap();
         priced
             .take_from_fixation(fixation.id(), 11_800, sacks(500))
             .unwrap();
         kit.store_sale(&priced);
         let mut waiting = kit.sale(kit.buyer, 100, "2026-03-13T12:00:00Z");
-        waiting.allocate_to_be_fixed(selling.id()).unwrap();
+        waiting.allocate_to_be_fixed(selling.id(), None).unwrap();
         kit.store_sale(&waiting);
 
         let capacity = ReceivingCapacityUseCase::new(kit.repositories.clone(), kit.ports.clone())

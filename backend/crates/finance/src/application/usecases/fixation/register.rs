@@ -473,7 +473,7 @@ mod tests {
                 },
             )
             .unwrap();
-            sale.allocate_to_be_fixed(contract.id()).unwrap();
+            sale.allocate_to_be_fixed(contract.id(), None).unwrap();
             kit.store_sale(&sale);
         }
 

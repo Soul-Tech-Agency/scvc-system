@@ -59,6 +59,7 @@ macro_rules! text_enum_tests {
 }
 
 pub mod account_kind;
+pub mod allocation;
 pub mod billing_basis;
 pub mod boleto_line;
 pub mod calendar;

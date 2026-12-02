@@ -1,4 +1,5 @@
 pub mod account_repository;
+pub mod allocations;
 pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod category_repository;
@@ -182,6 +183,8 @@ mod qa_salary_amount_tests;
 mod salary_amount_tests;
 #[cfg(test)]
 mod salary_month_tests;
+#[cfg(test)]
+mod sale_allocation_tests;
 #[cfg(test)]
 mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
