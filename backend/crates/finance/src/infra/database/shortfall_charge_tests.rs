@@ -592,3 +592,244 @@ async fn the_migration_refuses_an_unknown_origin_set(pool: PgPool) {
 
     assert!(refused.contains("not in a known shape"), "{refused}");
 }
+
+impl Pg {
+    fn exit_movement(&self, sacks_count: i64) -> MovementRegistered {
+        MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            company_id: self.kit.company_id,
+            product_id: self.kit.soybean.id,
+            category: "grain".to_string(),
+            kind: MovementKind::Exit,
+            transfer_purpose: None,
+            counterparty_id: None,
+            source_ticket_id: None,
+            input_purchase_id: None,
+            purchase_id: None,
+            reverses_id: None,
+            occurred_at: moment(ON),
+            changes: vec![BalanceChange {
+                company_id: self.kit.company_id,
+                product_id: self.kit.soybean.id,
+                owner_id: Some(self.kit.producer),
+                harvest_id: Some(self.kit.harvest.id),
+                delta: -sacks(sacks_count),
+            }],
+        }
+    }
+
+    async fn apply(&self, movement: MovementRegistered) -> Result<(), UseCaseError> {
+        ApplyMovementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.system(),
+                ApplyMovementRequest {
+                    movement,
+                    inbox: inbox("finance.MovementRegistered"),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn withdrawal_of(&self, movement_id: Uuid) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM finance.withdrawals WHERE movement_id = $1")
+            .bind(movement_id)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    async fn uncovered_beyond_charges(&self, contract: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT (GREATEST(0,
+                 COALESCE((SELECT SUM(a.quantity) FROM finance.withdrawal_waiver_allocations a
+                           JOIN finance.withdrawals w ON w.id = a.withdrawal_id
+                           WHERE a.service_contract_id = $1 AND a.ended_at IS NULL
+                             AND w.status IN ('pending', 'priced')), 0)
+               - COALESCE((SELECT SUM(measured_grams) FROM finance.service_ticket_links
+                           WHERE service_contract_id = $1), 0))
+               - COALESCE((SELECT SUM(quantity) FROM finance.waiver_shortfall_charges
+                           WHERE service_contract_id = $1 AND status <> 'canceled'), 0))::bigint",
+        )
+        .bind(contract)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_waived_withdrawal_canceled_reduces_the_charge_and_one_reversed_cancels_it(pool: PgPool) {
+    use crate::application::usecases::withdrawal::cancel::{
+        CancelWithdrawalRequest, CancelWithdrawalUseCase,
+    };
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract().await.id();
+    let ticket = pg.ticket(40);
+    pg.link(contract, &ticket).await.unwrap();
+    let (first, second) = (pg.exit_movement(20), pg.exit_movement(20));
+    pg.apply(first.clone()).await.unwrap();
+    pg.apply(second.clone()).await.unwrap();
+    pg.unlink(contract, &ticket).await.unwrap().unwrap();
+    let first_id = pg.withdrawal_of(first.movement_id).await;
+    let second_id = pg.withdrawal_of(second.movement_id).await;
+
+    CancelWithdrawalUseCase::new(pg.repositories.clone())
+        .handle(
+            &pg.kit.member(&["withdrawal:update"]),
+            CancelWithdrawalRequest { id: first_id },
+        )
+        .await
+        .unwrap();
+
+    let reduction: (i64, i64, String, Option<Uuid>, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "SELECT quantity_before, quantity_after, cause, ticket_id, withdrawal_id, movement_id
+             FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
+    )
+    .bind(pg.kit.company_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        reduction,
+        (
+            sacks(40),
+            sacks(20),
+            "withdrawal_canceled".to_string(),
+            None,
+            Some(first_id),
+            None
+        )
+    );
+    let rows = pg.rows().await;
+    assert_eq!(
+        (rows[0].0, rows[0].1, rows[0].2.as_str(), rows[0].5),
+        (sacks(20), sacks(40), "pending", 2)
+    );
+
+    let reversal = MovementRegistered {
+        movement_id: Uuid::now_v7(),
+        kind: MovementKind::Reversal,
+        reverses_id: Some(second.movement_id),
+        changes: second
+            .changes
+            .iter()
+            .map(|change| BalanceChange {
+                delta: -change.delta,
+                ..change.clone()
+            })
+            .collect(),
+        ..second.clone()
+    };
+    pg.apply(reversal.clone()).await.unwrap();
+
+    let canceled: (
+        String,
+        Option<String>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        String,
+    ) = sqlx::query_as(
+        "SELECT status, cancel_cause, cancel_ticket_id, cancel_withdrawal_id,
+                    cancel_movement_id, reason
+             FROM finance.waiver_shortfall_charges WHERE company_id = $1",
+    )
+    .bind(pg.kit.company_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        canceled,
+        (
+            "canceled".to_string(),
+            Some("withdrawal_reversed".to_string()),
+            None,
+            Some(second_id),
+            Some(reversal.movement_id),
+            "Retirada isenta estornada".to_string()
+        )
+    );
+    assert_eq!(pg.uncovered_beyond_charges(contract).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_canceled_withdrawal_spilled_over_two_contracts_levels_both(pool: PgPool) {
+    use crate::application::usecases::withdrawal::cancel::{
+        CancelWithdrawalRequest, CancelWithdrawalUseCase,
+    };
+    let pg = Pg::new(&pool).await;
+    let older = pg.contract().await.id();
+    let newer = pg.contract().await.id();
+    let (left, right) = (pg.ticket(40), pg.ticket(30));
+    pg.link(older, &left).await.unwrap();
+    pg.link(newer, &right).await.unwrap();
+    let exit = pg.exit_movement(70);
+    pg.apply(exit.clone()).await.unwrap();
+    pg.unlink(older, &left).await.unwrap().unwrap();
+    pg.unlink(newer, &right).await.unwrap().unwrap();
+
+    CancelWithdrawalUseCase::new(pg.repositories.clone())
+        .handle(
+            &pg.kit.owner(),
+            CancelWithdrawalRequest {
+                id: pg.withdrawal_of(exit.movement_id).await,
+            },
+        )
+        .await
+        .unwrap();
+
+    let statuses: Vec<(i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT quantity, status, cancel_cause FROM finance.waiver_shortfall_charges
+         WHERE company_id = $1 ORDER BY quantity",
+    )
+    .bind(pg.kit.company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        statuses,
+        vec![
+            (
+                sacks(30),
+                "canceled".to_string(),
+                Some("withdrawal_canceled".to_string())
+            ),
+            (
+                sacks(40),
+                "canceled".to_string(),
+                Some("withdrawal_canceled".to_string())
+            ),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_correction_and_a_withdrawal_at_once_never_deadlock_nor_leave_sacks_uncovered(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract().await.id();
+    for _ in 0..4 {
+        let ticket = pg.ticket(100);
+        pg.link(contract, &ticket).await.unwrap();
+        let correction = MovementRegistered {
+            kind: MovementKind::Entry,
+            source_ticket_id: Some(ticket.id),
+            changes: vec![BalanceChange {
+                company_id: pg.kit.company_id,
+                product_id: pg.kit.soybean.id,
+                owner_id: Some(pg.kit.producer),
+                harvest_id: Some(pg.kit.harvest.id),
+                delta: sacks(40),
+            }],
+            ..pg.exit_movement(0)
+        };
+
+        let (corrected, exited) = tokio::join!(pg.apply(correction), pg.exit(80));
+
+        assert!(corrected.is_ok() || conflict(&corrected), "{corrected:?}");
+        assert!(exited.is_ok() || conflict(&exited), "{exited:?}");
+        assert!(pg.uncovered_beyond_charges(contract).await <= 0);
+    }
+}
