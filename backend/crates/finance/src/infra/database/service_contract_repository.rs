@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::corrupt;
 use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_SEQUENCE, ServiceChanges, ServiceContractFilter,
-    ServiceContractRepository, ServiceContractUsage, ServiceStatementFilter,
+    ServiceContractRepository, ServiceContractUsage, ServiceStatementFilter, WaiverAmounts,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::service_contract::{
@@ -23,6 +23,7 @@ use crate::enterprise::entities::service_statement::{
 use crate::enterprise::entities::service_ticket_link::{
     ServiceTicketLink, ServiceTicketLinkRecord,
 };
+use crate::enterprise::entities::waiver_shortfall_charge::WaiverShortfallCharge;
 use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::service_pricing::ServicePricing;
@@ -37,18 +38,42 @@ const CONTRACT_COLUMNS: &str = "c.id, c.company_id, c.number, c.partner_id, c.pr
 const STATEMENT_COLUMNS: &str = "s.id, s.company_id, s.service_contract_id, s.issued_on,
      s.category_id, s.total, s.status, s.reversed_at, s.created_at";
 
-pub const WAIVER_REMAINING: &str = "(COALESCE((SELECT SUM(l.measured_grams)
+macro_rules! waiver_measured {
+    () => {
+        "COALESCE((SELECT SUM(l.measured_grams)
        FROM finance.service_ticket_links l
-       WHERE l.company_id = c.company_id AND l.service_contract_id = c.id), 0)
-     - COALESCE((SELECT SUM(a.quantity)
+       WHERE l.company_id = c.company_id AND l.service_contract_id = c.id), 0)"
+    };
+}
+
+macro_rules! waiver_waived {
+    () => {
+        "COALESCE((SELECT SUM(a.quantity)
        FROM finance.withdrawal_waiver_allocations a
        JOIN finance.withdrawals w ON w.id = a.withdrawal_id AND w.company_id = a.company_id
        WHERE a.company_id = c.company_id AND a.service_contract_id = c.id
-         AND a.ended_at IS NULL AND w.status IN ('pending', 'priced')), 0))::bigint";
+         AND a.ended_at IS NULL AND w.status IN ('pending', 'priced')), 0)"
+    };
+}
+
+pub const WAIVER_REMAINING: &str = concat!(
+    "(",
+    waiver_measured!(),
+    " - ",
+    waiver_waived!(),
+    ")::bigint"
+);
+
+pub const WAIVER_AMOUNTS: &str = concat!(
+    waiver_measured!(),
+    "::bigint, ",
+    waiver_waived!(),
+    "::bigint"
+);
 
 const LINK_COLUMNS: &str =
     "l.id, l.company_id, l.service_contract_id, l.ticket_id, l.statement_id, l.measured_grams,
-     l.created_at";
+     l.entry_movement_id, l.created_at";
 
 fn service_error(error: sqlx::Error) -> RepositoryError {
     match error.as_database_error() {
@@ -132,6 +157,7 @@ struct LinkRow {
     ticket_id: Uuid,
     statement_id: Option<Uuid>,
     measured_grams: i64,
+    entry_movement_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -144,6 +170,7 @@ impl LinkRow {
             ticket_id: self.ticket_id,
             statement_id: self.statement_id,
             measured_grams: self.measured_grams,
+            entry_movement_id: self.entry_movement_id,
             created_at: self.created_at,
         })
     }
@@ -611,8 +638,8 @@ pub async fn write_service(
         sqlx::query(
             "INSERT INTO finance.service_ticket_links
                (id, company_id, service_contract_id, ticket_id, statement_id, created_at,
-                measured_grams)
-             VALUES ($1, $2, $3, $4, NULL, $5, $6)",
+                measured_grams, entry_movement_id)
+             VALUES ($1, $2, $3, $4, NULL, $5, $6, $7)",
         )
         .bind(link.id())
         .bind(link.company_id())
@@ -620,6 +647,7 @@ pub async fn write_service(
         .bind(link.ticket_id())
         .bind(link.created_at())
         .bind(link.measured_grams())
+        .bind(link.entry_movement_id())
         .execute(&mut *conn)
         .await
         .map_err(service_error)?;
@@ -636,6 +664,23 @@ pub async fn write_service(
         .execute(&mut *conn)
         .await?;
         if deleted.rows_affected() != 1 {
+            return Err(conflict(LINKS_CHANGED));
+        }
+    }
+    for link in &changes.measured {
+        let updated = sqlx::query(
+            "UPDATE finance.service_ticket_links SET measured_grams = $4, entry_movement_id = $5
+             WHERE id = $1 AND company_id = $2 AND service_contract_id = $3",
+        )
+        .bind(link.id())
+        .bind(link.company_id())
+        .bind(link.service_contract_id())
+        .bind(link.measured_grams())
+        .bind(link.entry_movement_id())
+        .execute(&mut *conn)
+        .await
+        .map_err(service_error)?;
+        if updated.rows_affected() != 1 {
             return Err(conflict(LINKS_CHANGED));
         }
     }
@@ -843,6 +888,37 @@ impl ServiceContractRepository for PgServiceContractRepository {
                 remaining,
             })
             .collect())
+    }
+
+    async fn waiver_amounts(
+        &self,
+        company_id: Uuid,
+        contract_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, WaiverAmounts>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        super::shortfall_charges::amounts(&mut conn, company_id, contract_ids).await
+    }
+
+    async fn shortfall_charge(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<WaiverShortfallCharge>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        Ok(
+            super::shortfall_charges::load(&mut conn, company_id, None, &[id])
+                .await?
+                .pop(),
+        )
+    }
+
+    async fn shortfall_charges(
+        &self,
+        company_id: Uuid,
+        contract_ids: &[Uuid],
+    ) -> Result<Vec<WaiverShortfallCharge>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        super::shortfall_charges::load(&mut conn, company_id, Some(contract_ids), &[]).await
     }
 
     async fn usage(

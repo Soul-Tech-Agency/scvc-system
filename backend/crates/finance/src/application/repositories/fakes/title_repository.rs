@@ -160,6 +160,11 @@ impl TitleRepository for FakeFinance {
                     .iter()
                     .find(|statement| statement.company_id() == company_id && statement.id() == *id)
                     .map(|statement| statement.status().as_str()),
+                TitleOrigin::WaiverShortfallCharge(id) => state
+                    .shortfall_charges
+                    .iter()
+                    .find(|charge| charge.company_id() == company_id && charge.id() == *id)
+                    .map(|charge| charge.status().as_str()),
                 TitleOrigin::InputPurchase(id) => state
                     .input_purchases
                     .iter()

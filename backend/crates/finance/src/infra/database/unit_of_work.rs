@@ -20,6 +20,7 @@ use super::service_contract_repository::{WAIVER_REMAINING, write_service};
 use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
+use super::shortfall_charges;
 use super::title_repository::{TitleRow, assemble};
 use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, conflict, corrupt, write_error};
@@ -776,8 +777,9 @@ async fn write_settings(
     sqlx::query(
         "INSERT INTO finance.settings
            (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
-            buyer_payment_business_days, producer_payment_business_days)
-         VALUES ($1, $2, $3, $6, $7)
+            buyer_payment_business_days, producer_payment_business_days,
+            shortfall_charge_term_business_days)
+         VALUES ($1, $2, $3, $6, $7, $10)
          ON CONFLICT (company_id) DO UPDATE
          SET withdrawal_markup_per_sack = CASE WHEN $4
                THEN EXCLUDED.withdrawal_markup_per_sack
@@ -790,7 +792,10 @@ async fn write_settings(
                ELSE finance.settings.buyer_payment_business_days END,
              producer_payment_business_days = CASE WHEN $9
                THEN EXCLUDED.producer_payment_business_days
-               ELSE finance.settings.producer_payment_business_days END",
+               ELSE finance.settings.producer_payment_business_days END,
+             shortfall_charge_term_business_days = CASE WHEN $11
+               THEN EXCLUDED.shortfall_charge_term_business_days
+               ELSE finance.settings.shortfall_charge_term_business_days END",
     )
     .bind(after.company_id())
     .bind(after.withdrawal_markup_per_sack())
@@ -801,6 +806,10 @@ async fn write_settings(
     .bind(after.producer_payment_business_days())
     .bind(before.buyer_payment_business_days() != after.buyer_payment_business_days())
     .bind(before.producer_payment_business_days() != after.producer_payment_business_days())
+    .bind(after.shortfall_charge_term_business_days())
+    .bind(
+        before.shortfall_charge_term_business_days() != after.shortfall_charge_term_business_days(),
+    )
     .execute(&mut *conn)
     .await?;
     if before.shareholder_ids() != after.shareholder_ids() {
@@ -1695,9 +1704,11 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
 
 async fn lock_waiver_targets(
     conn: &mut PgConnection,
-    withdrawals: &[Stored<Withdrawal>],
+    changes: &Changes,
 ) -> Result<(), RepositoryError> {
-    let mut clients: Vec<(Uuid, Uuid, Uuid)> = withdrawals
+    let service = &changes.service;
+    let mut clients: Vec<(Uuid, Uuid, Uuid)> = changes
+        .withdrawals
         .iter()
         .map(Stored::entity)
         .filter(|withdrawal| !withdrawal.waiver().active().is_empty())
@@ -1708,35 +1719,56 @@ async fn lock_waiver_targets(
                 withdrawal.product_id(),
             )
         })
+        .chain(
+            service
+                .waiver_guards
+                .iter()
+                .map(|guard| (guard.company_id, guard.partner_id, guard.product_id)),
+        )
+        .chain(service.shortfall_charges.iter().map(|change| {
+            let charge = change.entity();
+            (
+                charge.company_id(),
+                charge.partner_id(),
+                charge.product_id(),
+            )
+        }))
         .collect();
     clients.sort();
     clients.dedup();
-    for (company_id, partner_id, product_id) in clients {
+    let mut companies: Vec<Uuid> = clients
+        .iter()
+        .map(|(company_id, _, _)| *company_id)
+        .collect();
+    companies.dedup();
+    for company_id in companies {
+        let (partners, products): (Vec<Uuid>, Vec<Uuid>) = clients
+            .iter()
+            .filter(|(company, _, _)| *company == company_id)
+            .map(|(_, partner_id, product_id)| (*partner_id, *product_id))
+            .unzip();
         sqlx::query(
             "SELECT id FROM finance.service_contracts
-             WHERE company_id = $1 AND partner_id = $2 AND product_id = $3
-               AND deleted_at IS NULL
+             WHERE company_id = $1 AND deleted_at IS NULL
+               AND (partner_id, product_id) IN
+                 (SELECT * FROM UNNEST($2::uuid[], $3::uuid[]))
              ORDER BY id
              FOR UPDATE",
         )
         .bind(company_id)
-        .bind(partner_id)
-        .bind(product_id)
+        .bind(&partners)
+        .bind(&products)
         .execute(&mut *conn)
         .await?;
-        for change in withdrawals {
-            let Stored::New(withdrawal) = change else {
-                continue;
-            };
-            if withdrawal.company_id() == company_id
-                && withdrawal.producer_id() == partner_id
-                && withdrawal.product_id() == product_id
-            {
-                check_waiver_remaining(conn, withdrawal).await?;
-            }
+    }
+    for change in &changes.withdrawals {
+        if let Stored::New(withdrawal) = change
+            && !withdrawal.waiver().active().is_empty()
+        {
+            check_waiver_remaining(conn, withdrawal).await?;
         }
     }
-    Ok(())
+    shortfall_charges::check_guards(conn, &service.waiver_guards).await
 }
 
 async fn check_waiver_remaining(
@@ -2230,7 +2262,7 @@ impl PgUnitOfWork {
         {
             return Ok(false);
         }
-        lock_waiver_targets(&mut tx, &changes.withdrawals).await?;
+        lock_waiver_targets(&mut tx, &changes).await?;
         if !changes.purchases.is_empty() || !changes.monthly_withholdings.is_empty() {
             sqlx::query("SET LOCAL lock_timeout = '10s'")
                 .execute(&mut *tx)
@@ -2384,6 +2416,7 @@ impl PgUnitOfWork {
         for change in titles {
             write_title(&mut tx, change).await?;
         }
+        shortfall_charges::write(&mut tx, &changes.service).await?;
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
         write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
         for title in &changes.purged_titles {

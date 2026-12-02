@@ -6,10 +6,11 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::registered_salaries;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
-use super::service_contract_repository::highest_service_sequence;
+use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_KEY, NUMBER_SEQUENCE, ServiceChanges,
+    WAIVER_LEVELING_CHANGED,
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
@@ -407,6 +408,31 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
             return Err(service_conflict(LINKS_CHANGED));
         }
     }
+    for link in &service.measured {
+        if !state
+            .service_links
+            .iter()
+            .any(|stored| stored.id() == link.id())
+        {
+            return Err(service_conflict(LINKS_CHANGED));
+        }
+    }
+    for guard in &service.waiver_guards {
+        if waiver_amounts(state, guard.company_id, guard.service_contract_id) != guard.amounts {
+            return Err(service_conflict(WAIVER_LEVELING_CHANGED));
+        }
+    }
+    for change in &service.shortfall_charges {
+        if let Stored::Changed(charge) = change
+            && !state.shortfall_charges.iter().any(|stored| {
+                stored.id() == charge.id()
+                    && stored.company_id() == charge.company_id()
+                    && stored.version() == charge.version()
+            })
+        {
+            return Err(service_conflict(WAIVER_LEVELING_CHANGED));
+        }
+    }
     for change in &service.statements {
         match change {
             Stored::New(statement) => {
@@ -444,6 +470,10 @@ fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<A
         touched,
         links,
         unlinked,
+        measured,
+        waiver_guards: _,
+        shortfall_charges,
+        shortfall_reductions,
         statements,
         removed_attachments,
     } = service;
@@ -477,6 +507,30 @@ fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<A
     state
         .service_links
         .retain(|stored| !unlinked.iter().any(|gone| gone.id() == stored.id()));
+    for link in measured {
+        if let Some(slot) = state
+            .service_links
+            .iter_mut()
+            .find(|stored| stored.id() == link.id())
+        {
+            *slot = link;
+        }
+    }
+    for change in shortfall_charges {
+        match change {
+            Stored::New(charge) => state.shortfall_charges.push(charge),
+            Stored::Changed(charge) => {
+                if let Some(slot) = state
+                    .shortfall_charges
+                    .iter_mut()
+                    .find(|stored| stored.id() == charge.id())
+                {
+                    *slot = charge.next_version();
+                }
+            }
+        }
+    }
+    state.shortfall_reductions.extend(shortfall_reductions);
     for change in statements {
         match change {
             Stored::New(statement) => {
@@ -1091,6 +1145,13 @@ impl UnitOfWork for FakeFinance {
             {
                 current
                     .set_producer_payment_days(change.after.producer_payment_business_days())
+                    .unwrap();
+            }
+            if change.before.shortfall_charge_term_business_days()
+                != change.after.shortfall_charge_term_business_days()
+            {
+                current
+                    .set_shortfall_charge_term(change.after.shortfall_charge_term_business_days())
                     .unwrap();
             }
             state
