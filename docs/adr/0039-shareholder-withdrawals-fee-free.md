@@ -40,7 +40,7 @@ Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`appli
 
 - `finance.settings.shareholder_withdrawals_fee_free BOOLEAN NOT NULL DEFAULT false` (D6). The repository answers `false` for a company with no Settings row (as it defaults the other fields), so a new company starts off.
 - Entity `Settings`: the field, `set_shareholder_withdrawals_fee_free(bool)`, and `exempts_shareholder(partner_id) -> bool`.
-- `GET /finance/settings` and `PATCH /finance/settings` gain `shareholder_withdrawals_fee_free: boolean` (`PATCH`: optional; absent or `null` = unchanged, like the sibling Settings fields; a non-boolean value is the JSON extractor's 400). **Owner only**, as every Settings write (`require_owner`). Turning it changes no withdrawal (D1).
+- `GET /finance/settings` and `PATCH /finance/settings` gain `shareholder_withdrawals_fee_free: boolean` (`PATCH`: optional; absent or `null` = unchanged, like the sibling Settings fields; a non-boolean value is the JSON extractor's 400). **L1 decided:** `null` is treated as absent (200, field unchanged), aligned with the siblings: plain `Option<bool>` with `#[serde(default)]`, no present-deserializer and no 422; the field can't be cleared (it is `NOT NULL`), so `null` has no other meaning to carry. **Owner only**, as every Settings write (`require_owner`). Turning it changes no withdrawal (D1).
 - Audit: `settings_json` gains the field, so `finance.settings.update` carries it before and after.
 - Export: the Settings file of `export_company` gains the column "Retiradas de sócios sem taxa" (`Sim`/`Não`) at the end.
 - **Turning it on is not a migration:** the owner does it by hand in Settings, only in the grain-merchant company SCVC, after the deploy that carries #123 (user, 2026-12-02). DevOps's release notes say so.
@@ -51,11 +51,12 @@ No new route. `GET /withdrawals` and `GET /withdrawals/{id}` (permission `withdr
 
 - answer `fee_exemption: "shareholder" | null` (required, nullable);
 - `GET /withdrawals` gains two filters, combined with the others by AND:
-  - `fee_exemption=shareholder` (any other value is the `Query` extractor's 400, as the list's other typed filters): `w.fee_exemption = 'shareholder'`;
-  - `shareholder_with_fee=true` ("Sócios com taxa"; `false` or absent = no filter; a non-boolean value is the `Query` extractor's 400): `w.status <> 'canceled' AND EXISTS (SELECT 1 FROM finance.settings_shareholders s WHERE s.company_id = w.company_id AND s.partner_id = w.producer_id) AND EXISTS (SELECT 1 FROM finance.withdrawal_charges c WHERE c.withdrawal_id = w.id AND c.value > 0)`. "Sócio" is the list **now**, whatever the switch (Q-1 (c): it is the office's worklist of the existing fees).
+  - `fee_exemption=shareholder` (absent = no filter): `w.fee_exemption = 'shareholder'`;
+  - `shareholder_with_fee=true` ("Sócios com taxa"; `false` or absent = no filter): `w.status NOT IN ('canceled', 'reverted') AND EXISTS (SELECT 1 FROM finance.settings_shareholders s WHERE s.company_id = w.company_id AND s.partner_id = w.producer_id) AND EXISTS (SELECT 1 FROM finance.withdrawal_charges c WHERE c.withdrawal_id = w.id AND c.value > 0)`. "Sócio" is the list **now**, whatever the switch (Q-1 (c): it is the office's worklist of the existing fees). The list holds only live withdrawals: a **canceled** one and a **reverted** one (its stock movement reversed) are both left out, even when their charge row still carries a value (Q26 (b), user 2026-12-02), so a row means a fee the office may still have to remove by hand.
+- **Invalid values (N1):** any `fee_exemption` value other than `shareholder` (including an empty string) and any `shareholder_with_fee` value that is not `true`/`false` answer **400** from the `Query` extractor (axum's query rejection, before the handler), as the list's other typed filters; no `ApiError` code of its own. Both are typed in the query struct (`fee_exemption: Option<FeeExemptionFilter>` with the one variant `shareholder`, `shareholder_with_fee: Option<bool>`), so no hand parsing.
 - The receivable's situation per row is the list's existing title summary (`title_status`, `title_overdue`, `title_next_due_on`); no new field. The list only reads: no bulk action, no new write.
 - Company isolation: both filters run inside the list's `company_id` filter; the `EXISTS` joins on `company_id` too.
-- No new index: `settings_shareholders`' key `(company_id, partner_id)` serves the `EXISTS`, `withdrawal_charges`' primary key the other; a company's withdrawals are few thousand at most.
+- No new index: `settings_shareholders`' key `(company_id, partner_id)` serves the `EXISTS`, `withdrawal_charges`' primary key the other; the status test is a filter on rows the list's `company_id` scan already reads (a partial index on live withdrawals isn't worth it at a few thousand rows per company); a company's withdrawals are few thousand at most.
 
 ### D6 Migrations (Database Architect view)
 
@@ -87,7 +88,7 @@ After `20261202100400` (D15). `SET LOCAL lock_timeout = '5s'` at the top of each
 - **Use case (`movement/apply.rs`, fakes):** AC-0 (switch off: a sócio pays; on: exempt; off again: pays); AC-1 (sócio, fee set: no title, mark, audit carries `fee_exemption`); AC-2 (not a sócio, switch on: the fee, as today); AC-3 (sócio, no Settings fee: `Priced` 0, not `Pending`); AC-4 (sócio who is a service client inside the window with remaining: no allocation, `waived_quantity` 0, the contract's remaining unchanged); AC-5 (added later: earlier withdrawal untouched; removed later: the next pays); a Settings fee set afterwards prices only non-exempt `Pending` ones.
 - **Use case (`withdrawal/update.rs`, `cancel.rs`):** AC-6 (manual fee creates the receivable, audit, mark kept; back to 0 removes it); AC-7 (cancel and reversal of an exempt one: nothing to remove, no leveling).
 - **Settings:** `GET`/`PATCH` the field, owner only (403 otherwise), `null` leaves it unchanged, a non-boolean 400, audit before and after, a company without a row answers `false`.
-- **Postgres (repository and API):** the three `CHECK`s; the list filters `fee_exemption=shareholder` and `shareholder_with_fee=true` (sócio now with fee > 0 listed; canceled, fee 0, non-sócio, another company's sócio left out); an invalid filter value answers 400; isolation between companies; AC-9 migration test (D6).
+- **Postgres (repository and API):** the three `CHECK`s; the list filters `fee_exemption=shareholder` and `shareholder_with_fee=true` (sócio now with fee > 0 listed; canceled, reverted, fee 0, non-sócio, another company's sócio left out); an invalid filter value answers 400 (`fee_exemption=foo`, `fee_exemption=`, `shareholder_with_fee=sim`); isolation between companies; AC-9 migration test (D6).
 - **Export:** the two new columns.
 - **MCP:** the preview line for a sócio's exit with the switch on, none with it off or for a non-sócio, none when Settings can't be read.
 
@@ -117,3 +118,11 @@ Release notes (DevOps): migrations add two defaulted or nullable columns and thr
 - **Ordering with #84:** #123 waits for release A; if release A slips, so does #123 (UX-123 isn't blocked).
 - **The sócio list is the source of truth:** a producer wrongly added to `shareholder_ids` while the switch is on gets fee-free withdrawals; Settings is owner-only and audited, and D5's filter and the mark make them visible.
 - **Preview vs creation:** the assistant's line is a forecast; a Settings change between preview and confirm makes the withdrawal follow D1.
+
+## Deltas
+
+### Delta 1 (2026-12-02, arch123b): reverted withdrawals leave "Sócios com taxa"; N1; L1
+
+- **Q26 (b)** (user, 2026-12-02 16:02): D5's `shareholder_with_fee=true` now excludes **reverted** withdrawals as well as canceled ones: `w.status NOT IN ('canceled', 'reverted')` (was `<> 'canceled'`, CR N2). The CSV of the list and AC-9a/AC-12 follow (PO). No index change. D8's list test adds a reverted sócio withdrawal with a fee, left out.
+- **N1:** D5 states that invalid `fee_exemption` / `shareholder_with_fee` values answer 400 from the `Query` extractor (typed query fields), with D8's cases.
+- **L1:** D4 decides `PATCH /finance/settings` with `shareholder_withdrawals_fee_free: null` = unchanged (200), as the sibling fields; no explicit present-deserializer, no 422. D8's "`null` leaves it unchanged" stands.
