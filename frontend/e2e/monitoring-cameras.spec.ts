@@ -7,6 +7,9 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
+const MEDIA_ORIGIN = process.env.NEXT_PUBLIC_MEDIA_URL ? new URL(process.env.NEXT_PUBLIC_MEDIA_URL).origin : null;
+const MEDIA_CONFIGURED = MEDIA_ORIGIN !== null;
+
 const farmOwner = aCompany({ id: "c1", name: "Fazenda Boa Vista", kind: "farm" });
 
 const portaria = aCamera();
@@ -77,14 +80,24 @@ test.describe("Câmeras", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("says the video server is not configured for an online camera when the build has no media URL", async ({ page }) => {
-    await mockApi(page, camerasApi({ "POST /cameras/*/viewer-tokens": () => ({ status: 200, body: { data: aViewerToken() } }) }));
-    await page.goto(`/cameras/${CAMERA_ID}`);
-    await waitForHydration(page);
-    const player = page.getByRole("region", { name: "Vídeo ao vivo da câmera Portaria" });
-    await expect(player.getByText("Servidor de vídeo não configurado", { exact: true }).first()).toBeVisible();
-    expect(await wcagViolations(page)).toEqual([]);
-  });
+  test(
+    MEDIA_CONFIGURED
+      ? "never says the video server is not configured for an online camera when the build has a media URL"
+      : "says the video server is not configured for an online camera when the build has no media URL",
+    async ({ page }) => {
+      const calls = await mockApi(page, camerasApi({ "POST /cameras/*/viewer-tokens": () => ({ status: 200, body: { data: aViewerToken() } }) }));
+      if (MEDIA_ORIGIN) await page.route(`${MEDIA_ORIGIN}/**`, (route) => route.abort());
+      const mediaRequest = MEDIA_ORIGIN ? page.waitForRequest((request) => request.url().startsWith(`${MEDIA_ORIGIN}/cam/${CAMERA_ID}/`)) : null;
+      await page.goto(`/cameras/${CAMERA_ID}`);
+      await waitForHydration(page);
+      const player = page.getByRole("region", { name: "Vídeo ao vivo da câmera Portaria" });
+      await expect(player).toBeVisible();
+      await expect.poll(() => calls.filter((call) => call === `POST /cameras/${CAMERA_ID}/viewer-tokens`).length).toBe(1);
+      const notice = player.getByText("Servidor de vídeo não configurado", { exact: true });
+      await (mediaRequest ? mediaRequest.then(() => expect(notice).toHaveCount(0)) : expect(notice.first()).toBeVisible());
+      expect(await wcagViolations(page)).toEqual([]);
+    },
+  );
 
   test("registers a camera with the keyboard and shows the URL once", async ({ page }) => {
     const registered = aCamera({ location: null });
