@@ -109,8 +109,8 @@ Outro valor só com o motivo registrado. Revise a tabela a cada câmera nova ou 
 
 | Data | Limite | Contagem usada | Valor | Motivo, se diferente da regra |
 |---|---|---|---|---|
-| (a preencher na primeira subida) | 1935, `C` | câmeras do maior local: | | |
-| (a preencher na primeira subida) | 1935, `R` | câmeras do maior local: | | |
+| 2026-12-02 | 1935, `C` | câmeras do maior local: 1 | 2 | |
+| 2026-12-02 | 1935, `R` | câmeras do maior local: 1 | 6 | |
 | 2026-11-26 | 443, sessões por minuto por endereço | 16 câmeras × 3 usuários × 2 | 120 | |
 
 ## Logs
