@@ -1,6 +1,7 @@
 //! ADR 0034 D15.7, D15.10 (#84 S3-A): the four waiver shortfall charge operations reach the
 //! assistant with their classes (list and get read, approve and dismiss write), and a dismiss
-//! preview never puts the free-text reason (personal data) in its lines or registered summary.
+//! preview never puts the free-text reason (personal data) in any part of the preview: lines,
+//! summary, registered summary, `before` or `after`; only `apply` carries it.
 
 use axum::Router;
 use axum::extract::Path;
@@ -176,6 +177,14 @@ async fn a_dismiss_preview_keeps_the_reason_out_of_its_lines_and_registered_summ
         "{}",
         shown["items"][0]["lines"]
     );
+    let mut previewed = shown.clone();
+    previewed["apply"] = Value::Null;
+    assert!(!previewed.to_string().contains("Zé"), "{previewed}");
+    assert!(
+        shown["items"][0]["after"].get("reason").is_none(),
+        "{shown}"
+    );
+    assert_eq!(shown["apply"]["items"][0]["body"]["reason"], REASON);
     let registered = ledger.lock().unwrap().previews.last().cloned().unwrap();
     assert_eq!(registered.as_array().unwrap().len(), 1);
     let summary = registered[0]["summary"].to_string();
