@@ -3,6 +3,8 @@
 -- 'waiver_shortfall_charge', with or without ADR 0037's 'sale_allocation'. The new CHECK is NOT
 -- VALID; 20261202100400 validates it.
 SET LOCAL lock_timeout = '5s';
+LOCK TABLE finance.service_contracts, finance.withdrawals, finance.titles, finance.settings
+  IN ACCESS EXCLUSIVE MODE;
 
 CREATE TABLE finance.waiver_shortfall_charges (
   id                   UUID PRIMARY KEY,
@@ -61,9 +63,12 @@ CREATE TABLE finance.waiver_shortfall_charges (
 );
 CREATE INDEX waiver_shortfall_charges_company_idx
   ON finance.waiver_shortfall_charges (company_id, created_at DESC, id DESC);
-CREATE INDEX waiver_shortfall_charges_pending_idx
-  ON finance.waiver_shortfall_charges (service_contract_id, created_at DESC, id DESC)
-  WHERE status = 'pending';
+CREATE INDEX waiver_shortfall_charges_contract_idx
+  ON finance.waiver_shortfall_charges (service_contract_id, created_at DESC, id DESC);
+CREATE INDEX waiver_shortfall_charges_title_idx
+  ON finance.waiver_shortfall_charges (title_id) WHERE title_id IS NOT NULL;
+CREATE INDEX waiver_shortfall_charges_cancel_withdrawal_idx
+  ON finance.waiver_shortfall_charges (cancel_withdrawal_id) WHERE cancel_withdrawal_id IS NOT NULL;
 
 CREATE TABLE finance.waiver_shortfall_charge_reductions (
   id              UUID PRIMARY KEY,
@@ -93,6 +98,8 @@ CREATE INDEX waiver_shortfall_charge_reductions_charge_idx
   ON finance.waiver_shortfall_charge_reductions (charge_id, created_at);
 CREATE INDEX waiver_shortfall_charge_reductions_company_idx
   ON finance.waiver_shortfall_charge_reductions (company_id, charge_id);
+CREATE INDEX waiver_shortfall_charge_reductions_withdrawal_idx
+  ON finance.waiver_shortfall_charge_reductions (withdrawal_id) WHERE withdrawal_id IS NOT NULL;
 
 ALTER TABLE finance.settings ADD COLUMN shortfall_charge_term_business_days INTEGER,
   ADD CONSTRAINT settings_shortfall_charge_term_check

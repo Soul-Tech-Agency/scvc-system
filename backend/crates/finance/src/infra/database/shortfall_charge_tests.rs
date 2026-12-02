@@ -314,6 +314,12 @@ async fn an_approval_writes_its_receivable_and_a_dismissal_its_reason(pool: PgPo
         .unwrap();
     assert_eq!(statuses[&approved.id()], "approved");
     let stored = pg.charges(contract).await;
+    let reloaded = stored
+        .iter()
+        .find(|stored| stored.id() == approved.id())
+        .unwrap();
+    assert_eq!(charge.version(), approved.version() + 1);
+    assert_eq!(reloaded.version(), charge.version());
     let dismissed = stored
         .iter()
         .find(|charge| charge.id() == dismissed.id())

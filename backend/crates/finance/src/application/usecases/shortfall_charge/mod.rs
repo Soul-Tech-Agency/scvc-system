@@ -159,9 +159,9 @@ pub async fn level_contracts(
     };
     let now = Utc::now();
     for delta in deltas {
-        let Some(before) = amounts.get(&delta.contract.service_contract_id) else {
-            continue;
-        };
+        let before = amounts
+            .get(&delta.contract.service_contract_id)
+            .ok_or(UseCaseError::NotFound("service_contract"))?;
         changes.service.waiver_guards.push(WaiverGuard {
             company_id,
             service_contract_id: delta.contract.service_contract_id,

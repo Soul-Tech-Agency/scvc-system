@@ -85,8 +85,17 @@ mod tests {
 
         assert_eq!(dismissed.status(), ShortfallChargeStatus::Dismissed);
         assert_eq!(dismissed.reason(), Some("Cliente parceiro"));
+        assert_eq!(dismissed.version(), charge.version() + 1);
+        assert_eq!(
+            kit.store.state().shortfall_charges[0].version(),
+            dismissed.version()
+        );
         assert!(kit.store.live_titles().is_empty());
         let action = kit.store.actions().pop().unwrap();
+        assert_eq!(
+            action.after.as_ref().unwrap()["version"],
+            dismissed.version()
+        );
         assert_eq!(action.action, "finance.waiver_shortfall_charge.dismiss");
         assert_eq!(action.personal_fields, ["/reason"]);
         assert_eq!(action.subject_ids, [kit.producer]);

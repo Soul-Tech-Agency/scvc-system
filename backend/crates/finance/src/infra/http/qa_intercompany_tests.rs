@@ -1918,6 +1918,12 @@ async fn qa_migrations_down_up_down_up_restore_the_catalog_exactly_and_refuse_ov
     migrate(&pool).await;
     raw(
         &pool,
+        include_str!("../../../migrations/20261202100300_add_waiver_shortfall_charges.down.sql"),
+    )
+    .await
+    .unwrap();
+    raw(
+        &pool,
         include_str!(
             "../../../migrations/20261125100200_add_service_statement_title_origin.down.sql"
         ),

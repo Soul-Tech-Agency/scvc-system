@@ -190,12 +190,12 @@ async fn update_charge(
          SET quantity = $4, fee_per_sack = $5, status = $6, due_on = $7, decided_by = $8,
              decided_at = $9, reason = $10, title_id = $11, cancel_cause = $12,
              cancel_ticket_id = $13, cancel_withdrawal_id = $14, cancel_movement_id = $15,
-             version = version + 1
+             version = $16
          WHERE id = $1 AND company_id = $2 AND version = $3 AND status = 'pending'",
     )
     .bind(charge.id())
     .bind(charge.company_id())
-    .bind(charge.version())
+    .bind(charge.stored_version())
     .bind(charge.quantity())
     .bind(charge.fee_per_sack())
     .bind(charge.status().as_str())
@@ -208,6 +208,7 @@ async fn update_charge(
     .bind(cancel.and_then(|subject| subject.ticket_id))
     .bind(cancel.and_then(|subject| subject.withdrawal_id))
     .bind(cancel.and_then(|subject| subject.movement_id))
+    .bind(charge.version())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {

@@ -69,6 +69,7 @@ pub struct WaiverShortfallCharge {
     cancel: Option<LevelingSubject>,
     created_by: Option<Uuid>,
     version: i64,
+    stored_version: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -222,6 +223,7 @@ impl WaiverShortfallCharge {
             cancel: None,
             created_by,
             version: 1,
+            stored_version: 1,
             created_at: now,
         }
     }
@@ -244,11 +246,17 @@ impl WaiverShortfallCharge {
             cancel: record.cancel,
             created_by: record.created_by,
             version: record.version,
+            stored_version: record.version,
             created_at: record.created_at,
         }
     }
 
+    fn touch(&mut self) {
+        self.version = self.stored_version + 1;
+    }
+
     fn cancel(&mut self, subject: &LevelingSubject, actor: Option<Uuid>, now: DateTime<Utc>) {
+        self.touch();
         self.status = ShortfallChargeStatus::Canceled;
         self.decided_by = actor;
         self.decided_at = Some(now);
@@ -263,6 +271,7 @@ impl WaiverShortfallCharge {
         actor: Option<Uuid>,
         now: DateTime<Utc>,
     ) -> ShortfallReduction {
+        self.touch();
         let before = self.quantity;
         self.quantity -= by;
         ShortfallReduction {
@@ -324,18 +333,13 @@ impl WaiverShortfallCharge {
             ));
         }
         let value = value_of(self.quantity, fee)?;
+        self.touch();
         self.fee_per_sack = Some(fee);
         self.due_on = Some(due_on);
         self.status = ShortfallChargeStatus::Approved;
         self.decided_by = actor;
         self.decided_at = Some(now);
         Ok(value)
-    }
-
-    #[cfg(test)]
-    pub fn next_version(mut self) -> Self {
-        self.version += 1;
-        self
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -364,6 +368,7 @@ impl WaiverShortfallCharge {
                 "O motivo deve ter no máximo 500 caracteres.",
             ));
         }
+        self.touch();
         self.status = ShortfallChargeStatus::Dismissed;
         self.reason = Some(reason.to_string());
         self.decided_by = actor;
@@ -445,6 +450,16 @@ impl WaiverShortfallCharge {
 
     pub fn version(&self) -> i64 {
         self.version
+    }
+
+    pub fn stored_version(&self) -> i64 {
+        self.stored_version
+    }
+
+    #[cfg(test)]
+    pub fn persisted(mut self) -> Self {
+        self.stored_version = self.version;
+        self
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -626,6 +641,26 @@ mod tests {
         assert_eq!(reduction.cause, LevelingCause::TicketLinked);
         assert_eq!(reduction.created_by, Some(actor));
         assert!(leveling.created.is_none());
+        assert_eq!(canceled.version(), newest.version() + 1);
+        assert_eq!(reduced.version(), middle.version() + 1);
+        assert_eq!(reduced.stored_version(), middle.version());
+    }
+
+    #[test]
+    fn a_decision_bumps_the_version_once_from_the_stored_one() {
+        let contract = contract();
+        let mut approved = charge(&contract, 10, 0);
+        let mut dismissed = charge(&contract, 10, 0);
+        let today = date("2026-12-02");
+
+        approved
+            .approve(None, today, today, None, Utc::now())
+            .unwrap();
+        approved.set_title(Uuid::now_v7());
+        dismissed.dismiss("Acordo", None, Utc::now()).unwrap();
+
+        assert_eq!((approved.stored_version(), approved.version()), (1, 2));
+        assert_eq!((dismissed.stored_version(), dismissed.version()), (1, 2));
     }
 
     #[test]

@@ -28,6 +28,7 @@ use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
 
 type MonthPlan = (Vec<MonthlyWithholding>, Vec<Stored<Title>>);
 
@@ -427,7 +428,8 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
             && !state.shortfall_charges.iter().any(|stored| {
                 stored.id() == charge.id()
                     && stored.company_id() == charge.company_id()
-                    && stored.version() == charge.version()
+                    && stored.version() == charge.stored_version()
+                    && stored.status() == ShortfallChargeStatus::Pending
             })
         {
             return Err(service_conflict(WAIVER_LEVELING_CHANGED));
@@ -518,14 +520,14 @@ fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<A
     }
     for change in shortfall_charges {
         match change {
-            Stored::New(charge) => state.shortfall_charges.push(charge),
+            Stored::New(charge) => state.shortfall_charges.push(charge.persisted()),
             Stored::Changed(charge) => {
                 if let Some(slot) = state
                     .shortfall_charges
                     .iter_mut()
                     .find(|stored| stored.id() == charge.id())
                 {
-                    *slot = charge.next_version();
+                    *slot = charge.persisted();
                 }
             }
         }
