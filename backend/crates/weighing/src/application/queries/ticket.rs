@@ -42,6 +42,7 @@ pub struct ServiceTicketSummary {
     pub owner_id: Option<Uuid>,
     pub product_id: Option<Uuid>,
     pub stock_status: String,
+    pub stock_movement_id: Option<Uuid>,
     pub moisture_values: Vec<Decimal>,
     pub second_weighing_at: DateTime<Utc>,
 }
