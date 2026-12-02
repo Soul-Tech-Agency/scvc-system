@@ -164,7 +164,7 @@ pub async fn find_refused_own_stock_exits(
 macro_rules! service_ticket_select {
     () => {
         "SELECT t.id, t.scale_code, t.direction, t.third_party, t.net_weight_kg, t.final_weight_grams,
-                pra.partner_id AS owner_id, pa.product_id, k.stock_status,
+                pra.partner_id AS owner_id, pa.product_id, k.stock_status, k.stock_movement_id,
                 coalesce((
                   SELECT array_agg(d.measured_value ORDER BY d.position)
                   FROM weighing.ticket_discounts d
@@ -194,6 +194,7 @@ struct ServiceTicketRow {
     owner_id: Option<Uuid>,
     product_id: Option<Uuid>,
     stock_status: String,
+    stock_movement_id: Option<Uuid>,
     moisture_values: Vec<Decimal>,
     second_weighing_at: DateTime<Utc>,
 }
@@ -210,6 +211,7 @@ impl From<ServiceTicketRow> for ServiceTicketSummary {
             owner_id: row.owner_id,
             product_id: row.product_id,
             stock_status: row.stock_status,
+            stock_movement_id: row.stock_movement_id,
             moisture_values: row.moisture_values,
             second_weighing_at: row.second_weighing_at,
         }
@@ -1062,6 +1064,18 @@ mod service_ticket_tests {
         }
     }
 
+    impl Company<'_> {
+        async fn movement(&self, ticket_id: Uuid) -> Uuid {
+            sqlx::query_scalar(
+                "SELECT stock_movement_id FROM weighing.ticket_stock WHERE ticket_id = $1",
+            )
+            .bind(ticket_id)
+            .fetch_one(self.pool)
+            .await
+            .unwrap()
+        }
+    }
+
     fn decimal(value: &str) -> Decimal {
         value.parse().unwrap()
     }
@@ -1103,10 +1117,51 @@ mod service_ticket_tests {
                 owner_id: Some(partner),
                 product_id: Some(soy),
                 stock_status: "posted".to_string(),
+                stock_movement_id: Some(c.movement(id).await),
                 moisture_values: vec![decimal("14.200")],
                 second_weighing_at: "2026-03-01T12:00:00-03:00".parse().unwrap(),
             }]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn returns_the_stock_movement_only_while_the_ticket_holds_one(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let at = "2026-03-01T12:00:00-03:00";
+        let with_status = |stock_status| Weighing {
+            stock_status,
+            ..posted(at, producer, product)
+        };
+        let posted_id = c.ticket(with_status("posted")).await;
+        let reversing = c.ticket(with_status("reversal_requested")).await;
+        let requested = c.ticket(with_status("requested")).await;
+        let reverted = c.ticket(with_status("reverted")).await;
+        let skipped = c.ticket(with_status("skipped")).await;
+
+        let found = find_service_tickets(
+            &pool,
+            c.id,
+            &[posted_id, reversing, requested, reverted, skipped],
+        )
+        .await
+        .unwrap();
+        let movement = |id: Uuid| {
+            found
+                .iter()
+                .find(|ticket| ticket.id == id)
+                .unwrap()
+                .stock_movement_id
+        };
+
+        assert_eq!(movement(posted_id), Some(c.movement(posted_id).await));
+        assert_eq!(movement(reversing), Some(c.movement(reversing).await));
+        assert_ne!(movement(posted_id), movement(reversing));
+        assert_eq!(movement(requested), None);
+        assert_eq!(movement(reverted), None);
+        assert_eq!(movement(skipped), None);
     }
 
     #[sqlx::test(migrations = false)]
