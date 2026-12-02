@@ -198,6 +198,70 @@ describe("QA: decisions on a shortfall charge", () => {
   });
 });
 
+describe("QA r2: delta 1", () => {
+  it("shows the spec text for a decided charge whatever the API message", async () => {
+    const user = userEvent.setup();
+    setup();
+    server.use(
+      http.post("/waiver-shortfall-charges/{id}/dismiss", ({ response }) =>
+        response(422).json(apiError("shortfall_charge_decided", "Outra mensagem da API.")),
+      ),
+    );
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
+    const dialog = await openDismiss(user);
+    await user.type(within(dialog).getByRole("textbox", { name: /Motivo/ }), "Motivo");
+    await user.click(within(dialog).getByRole("button", { name: "Dispensar cobrança" }));
+    expect(await within(dialog).findByText("Esta cobrança já foi decidida.")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Outra mensagem da API.")).not.toBeInTheDocument();
+  });
+
+  it("puts the focus on the charges heading after approving", async () => {
+    const user = userEvent.setup();
+    setup();
+    vi.spyOn(notify, "success").mockImplementation(() => undefined as never);
+    server.use(
+      http.post("/waiver-shortfall-charges/{id}/approve", ({ response }) =>
+        response(200).json({ data: aShortfallCharge({ status: "approved" }) }),
+      ),
+    );
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
+    const dialog = await openApprove(user);
+    await user.click(within(dialog).getByRole("button", { name: "Aprovar cobrança" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Taxas de retirada a cobrar" })).toHaveFocus());
+  });
+
+  it("returns the focus to the opener when the dialog is canceled", async () => {
+    const user = userEvent.setup();
+    setup();
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
+    const dialog = await openApprove(user);
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Taxas de retirada a cobrar" })).not.toHaveFocus();
+  });
+
+  it("makes the dismissed reason reachable by keyboard with the full text in a tooltip", async () => {
+    const user = userEvent.setup();
+    const reason = "Cliente parceiro de longa data com acordo verbal";
+    setup(aServiceContract(), [aShortfallCharge({ status: "dismissed", reason, decided_by_name: "Ana Souza", decided_at: "2026-12-02T13:00:00Z" })]);
+    server.use(
+      http.get("/waiver-shortfall-charges", ({ response }) =>
+        response(200).json({
+          data: [aShortfallCharge({ status: "dismissed", reason, decided_by_name: "Ana Souza", decided_at: "2026-12-02T13:00:00Z" })],
+          meta: { page: 1, per_page: 20, total: 1 },
+        }),
+      ),
+    );
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
+    const [cell] = await screen.findAllByText(reason);
+    expect(cell).toHaveAttribute("tabindex", "0");
+    (cell as HTMLElement).focus();
+    expect((await screen.findAllByRole("tooltip")).some((tip) => tip.textContent?.includes(reason))).toBe(true);
+    await user.keyboard("{Escape}");
+  });
+});
+
 describe("QA: permissions on the charges", () => {
   it("hides Aprovar and Dispensar without withdrawal:update", async () => {
     setup();
@@ -260,6 +324,7 @@ describe("QA: accessibility of the new sections", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Desvincular o ticket 48240?" });
     const description = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
     expect(description).toHaveTextContent(/O saldo de isenção ficará negativo em 30,00\ssc\./);
+    expect(within(dialog).getByRole("button", { name: "Desvincular" })).not.toHaveClass("bg-destructive");
   });
 
   it("toasts the plain text when the unlink creates no charge", async () => {
