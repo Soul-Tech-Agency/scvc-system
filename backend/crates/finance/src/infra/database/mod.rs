@@ -215,6 +215,70 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
+    const LATEST: [(&str, &str, &str); 4] = [
+        (
+            "20261202100000",
+            include_str!(
+                "../../../migrations/20261202100000_add_withdrawal_waiver_allocations.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261202100000_add_withdrawal_waiver_allocations.down.sql"
+            ),
+        ),
+        (
+            "20261202100200",
+            include_str!("../../../migrations/20261202100200_validate_waiver_constraints.up.sql"),
+            include_str!("../../../migrations/20261202100200_validate_waiver_constraints.down.sql"),
+        ),
+        (
+            "20261202100300",
+            include_str!("../../../migrations/20261202100300_add_waiver_shortfall_charges.up.sql"),
+            include_str!(
+                "../../../migrations/20261202100300_add_waiver_shortfall_charges.down.sql"
+            ),
+        ),
+        (
+            "20261202100400",
+            include_str!(
+                "../../../migrations/20261202100400_validate_waiver_charge_constraints.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261202100400_validate_waiver_charge_constraints.down.sql"
+            ),
+        ),
+    ];
+
+    async fn run(pool: &PgPool, sql: &'static str) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    /// Takes back, newest first, the migrations that build on older ones a test reverts.
+    pub async fn revert_latest(pool: &PgPool) {
+        revert_after(pool, "").await;
+    }
+
+    /// Takes back, newest first, the latest migrations numbered after `version`.
+    pub async fn revert_after(pool: &PgPool, version: &str) {
+        for (_, _, down) in LATEST.iter().rev().filter(|(number, ..)| *number > version) {
+            run(pool, down).await;
+        }
+    }
+
+    /// Applies again, oldest first, what `revert_latest` took back.
+    pub async fn reapply_latest(pool: &PgPool) {
+        reapply_after(pool, "").await;
+    }
+
+    /// Applies again, oldest first, the latest migrations numbered after `version`.
+    pub async fn reapply_after(pool: &PgPool, version: &str) {
+        for (_, up, _) in LATEST.iter().filter(|(number, ..)| *number > version) {
+            run(pool, up).await;
+        }
+    }
+
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
         sqlx::query_scalar("SELECT event_type FROM outbox.events ORDER BY event_type")
             .fetch_all(pool)

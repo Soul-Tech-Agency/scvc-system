@@ -542,6 +542,7 @@ async fn the_migration_widens_the_origin_with_or_without_sale_allocation_and_goe
     };
     assert!(origins().await.contains("waiver_shortfall_charge"));
 
+    super::testing::revert_after(&pool, "20261202100300").await;
     run(&pool, DOWN).await.unwrap();
     assert!(!origins().await.contains("waiver_shortfall_charge"));
     let column: Option<String> = sqlx::query_scalar(
@@ -584,6 +585,7 @@ async fn the_migration_widens_the_origin_with_or_without_sale_allocation_and_goe
 #[sqlx::test(migrations = false)]
 async fn the_migration_refuses_an_unknown_origin_set(pool: PgPool) {
     Pg::new(&pool).await;
+    super::testing::revert_after(&pool, "20261202100300").await;
     run(&pool, DOWN).await.unwrap();
     sqlx::raw_sql(
         "ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check;

@@ -991,6 +991,7 @@ async fn the_competence_down_migration_refuses_while_a_month_moved(pool: PgPool)
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-28").await;
     case.note(&purchase, Some("2026-10-02"), 1, false).await;
+    super::testing::revert_latest(&pool).await;
 
     let mut tx = pool.begin().await.unwrap();
     let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(COMPETENCE_DOWN))

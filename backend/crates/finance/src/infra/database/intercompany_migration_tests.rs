@@ -1,8 +1,6 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const SHORTFALL_CHARGES_DOWN: &str =
-    include_str!("../../../migrations/20261202100300_add_waiver_shortfall_charges.down.sql");
 const SERVICE_ORIGIN_DOWN: &str =
     include_str!("../../../migrations/20261125100200_add_service_statement_title_origin.down.sql");
 
@@ -11,12 +9,11 @@ const SERVICE_ORIGIN_DOWN: &str =
 /// were written for.
 async fn migrate(pool: &PgPool) {
     super::testing::migrate(pool).await;
-    for down in [SHORTFALL_CHARGES_DOWN, SERVICE_ORIGIN_DOWN] {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(down))
-            .execute(pool)
-            .await
-            .unwrap();
-    }
+    super::testing::revert_latest(pool).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(SERVICE_ORIGIN_DOWN))
+        .execute(pool)
+        .await
+        .unwrap();
 }
 const CATALOG_UP: &str =
     include_str!("../../../migrations/20261111190000_add_intercompany_payments_catalog.up.sql");

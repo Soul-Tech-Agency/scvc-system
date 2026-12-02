@@ -594,6 +594,7 @@ async fn the_backfill_gives_each_waived_withdrawal_one_whole_allocation_and_meas
 ) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract(0).await;
+    super::testing::revert_after(&pool, "20261202100200").await;
     run(&pool, VALIDATE_DOWN).await.unwrap();
     run(&pool, DOWN).await.unwrap();
     weighing_tickets(&pool).await;
@@ -609,6 +610,7 @@ async fn the_backfill_gives_each_waived_withdrawal_one_whole_allocation_and_meas
 
     run(&pool, UP).await.unwrap();
     run(&pool, VALIDATE_UP).await.unwrap();
+    super::testing::reapply_after(&pool, "20261202100200").await;
 
     assert_eq!(
         pg.shares(waived).await,
@@ -688,6 +690,7 @@ async fn the_backfill_measures_only_live_tickets_with_a_stock_movement_of_the_sa
 ) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract(0).await;
+    super::testing::revert_after(&pool, "20261202100200").await;
     run(&pool, VALIDATE_DOWN).await.unwrap();
     run(&pool, DOWN).await.unwrap();
     weighing_tickets(&pool).await;
@@ -723,6 +726,7 @@ async fn the_backfill_measures_only_live_tickets_with_a_stock_movement_of_the_sa
 
     run(&pool, UP).await.unwrap();
     run(&pool, VALIDATE_UP).await.unwrap();
+    super::testing::reapply_after(&pool, "20261202100200").await;
 
     let links: Vec<(Uuid, i64, Option<Uuid>)> = sqlx::query_as(
         "SELECT ticket_id, measured_grams, entry_movement_id FROM finance.service_ticket_links
@@ -755,6 +759,7 @@ async fn the_down_file_refuses_a_split_or_partial_waiver(pool: PgPool) {
     pg.contract(40).await;
     pg.contract(100).await;
     pg.exit(ON, 70).await;
+    super::testing::revert_after(&pool, "20261202100200").await;
     run(&pool, VALIDATE_DOWN).await.unwrap();
 
     let refused = run(&pool, DOWN).await.unwrap_err();
@@ -779,6 +784,7 @@ async fn the_migration_goes_down_and_up_and_keeps_whole_waivers(pool: PgPool) {
         .await
         .unwrap();
 
+    super::testing::revert_after(&pool, "20261202100200").await;
     run(&pool, VALIDATE_DOWN).await.unwrap();
     run(&pool, DOWN).await.unwrap();
     let function: Option<String> = sqlx::query_scalar(
@@ -790,6 +796,7 @@ async fn the_migration_goes_down_and_up_and_keeps_whole_waivers(pool: PgPool) {
     assert!(function.is_some());
     run(&pool, UP).await.unwrap();
     run(&pool, VALIDATE_UP).await.unwrap();
+    super::testing::reapply_after(&pool, "20261202100200").await;
 
     let after = pg.withdrawals().await.remove(0);
     assert_eq!(after.waived_quantity(), before.waived_quantity());

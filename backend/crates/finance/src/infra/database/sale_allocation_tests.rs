@@ -733,6 +733,7 @@ async fn the_company_purge_deletes_its_allocations(pool: PgPool) {
 }
 
 async fn down(pool: &PgPool) {
+    super::testing::revert_latest(pool).await;
     let mut tx = pool.begin().await.unwrap();
     sqlx::raw_sql(AssertSqlSafe(DOWN))
         .execute(&mut *tx)
@@ -744,7 +745,9 @@ async fn down(pool: &PgPool) {
 async fn up(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::raw_sql(AssertSqlSafe(UP)).execute(&mut *tx).await?;
-    tx.commit().await
+    tx.commit().await?;
+    super::testing::reapply_latest(pool).await;
+    Ok(())
 }
 
 const DELIVERED_BY_SALES: &str = "SELECT s.contract_id, SUM(i.quantity)::bigint,
@@ -936,6 +939,7 @@ async fn the_down_file_refuses_while_an_allocation_was_ended_or_split(pool: PgPo
     let sale = pg.sale(Some(pg.kit.buyer)).await;
     pg.update(&sale, None, Some(&first)).await;
     pg.update(&sale, None, Some(&second)).await;
+    super::testing::revert_latest(&pool).await;
 
     let mut tx = pool.begin().await.unwrap();
     let refused = sqlx::raw_sql(AssertSqlSafe(DOWN))
@@ -994,10 +998,7 @@ async fn the_migration_goes_down_and_up_and_keeps_the_sales(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(
-        guard.as_deref(),
-        Some("finance.check_allocations_within_source()")
-    );
+    assert_eq!(guard, None);
 
     up(&pool).await.unwrap();
 
