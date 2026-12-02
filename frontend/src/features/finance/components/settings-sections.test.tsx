@@ -121,6 +121,20 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     expect(bodies).toEqual([{ buyer_payment_business_days: null }]);
   });
 
+  it("saves the shortfall charge term in business days", async () => {
+    serveSettings(someSettings());
+    const bodies = capturePatch(() => someSettings({ shortfall_charge_term_business_days: 5 }));
+    renderPage(<FinanceSettingsPage />);
+
+    const term = await screen.findByRole("textbox", { name: /^Prazo da cobrança de isenção em dias úteis/ });
+    expect(term).toHaveAccessibleDescription(
+      "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação. Deixe em branco para limpar.",
+    );
+    await userEvent.type(term, "5");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar prazos" }));
+    await waitFor(() => expect(bodies).toEqual([{ shortfall_charge_term_business_days: 5 }]));
+  });
+
   it("refuses a term above 365", async () => {
     serveSettings(someSettings());
     const bodies = capturePatch(() => someSettings());
@@ -139,6 +153,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     expect(await screen.findByText("Marco Antonio Martins Ramos")).toBeInTheDocument();
     expect(screen.getByText("Prazo do comprador: 2 dias úteis")).toBeInTheDocument();
     expect(screen.getByText("Prazo do produtor: Não informado")).toBeInTheDocument();
+    expect(screen.getByText("Prazo da cobrança de isenção: Não informado")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Salvar/ })).not.toBeInTheDocument();
   });
 

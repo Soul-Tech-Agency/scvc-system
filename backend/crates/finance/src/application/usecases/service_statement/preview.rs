@@ -353,6 +353,7 @@ mod tests {
                     kit.company_id,
                     contract.id(),
                     Uuid::now_v7(),
+                    60_000,
                 ));
             }
         });
@@ -392,6 +393,7 @@ mod tests {
                     kit.company_id,
                     contract.id(),
                     Uuid::now_v7(),
+                    60_000,
                 ));
             }
         });

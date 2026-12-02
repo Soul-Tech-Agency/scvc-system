@@ -52,7 +52,7 @@ import {
   shortPeriodText,
   suggestionsPath,
 } from "../lib/names";
-import { ServiceBadge, ServiceStatusBadge, WaiverBadge } from "./service-badges";
+import { ServiceBadge, ServiceStatusBadge } from "./service-badges";
 import {
   CloseServiceContractDialog,
   RemoveServiceContractDialog,
@@ -152,9 +152,6 @@ function StatusCell({ contract }: { contract: ServiceContract }) {
     <span className="flex flex-col items-start gap-1">
       <ServiceStatusBadge status={contract.status} />
       <SignedBadge signed={contract.signed} />
-      {contract.waives_withdrawal_fee && contract.waives_withdrawal_fee_until ? (
-        <WaiverBadge until={contract.waives_withdrawal_fee_until} />
-      ) : null}
     </span>
   );
 }
@@ -599,9 +596,6 @@ function ServiceContractsList() {
             <span className="flex flex-wrap gap-1">
               <ServiceStatusBadge status={contract.status} />
               <SignedBadge signed={contract.signed} />
-              {contract.waives_withdrawal_fee && contract.waives_withdrawal_fee_until ? (
-                <WaiverBadge until={contract.waives_withdrawal_fee_until} />
-              ) : null}
             </span>
             <span className="text-sm text-muted-foreground">{productLine(contract)}</span>
             <span className="text-sm tabular-nums">

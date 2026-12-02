@@ -958,6 +958,13 @@ impl Assistant {
             if item.body.as_object().is_some_and(|body| !body.is_empty()) {
                 entry["after"] = item.body.clone();
             }
+            for field in enrichers::hidden_fields(&operation.id) {
+                for side in ["before", "after"] {
+                    if let Some(shown) = entry[side].as_object_mut() {
+                        shown.remove(*field);
+                    }
+                }
+            }
             if !extra.detail.is_null() {
                 entry["detail"] = extra.detail.clone();
             }

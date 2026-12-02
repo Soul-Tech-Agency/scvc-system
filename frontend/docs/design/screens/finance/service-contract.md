@@ -187,7 +187,7 @@ A `Table`, caption "Tickets vinculados ao contrato de serviço {número}" (hidde
 
 ### Desvincular (`simple`)
 
-Title "Desvincular o ticket 48213?". Text "Ele sai deste contrato e deixa de poder ser cobrado nele. O ticket, o estoque e o saldo do cliente não mudam." Then the waiver line or warning of `service-contract-waiver.md`, section 3 ("O saldo de isenção fica em {x} sc." or "O saldo de isenção ficará negativo em {x} sc. Será criada uma cobrança pendente…", AC-20h). Buttons "Cancelar" and "Desvincular" (pending "Desvinculando…"). Success: toast "Ticket desvinculado." (or "Ticket desvinculado. Cobrança pendente de {x} sc criada." when the answer carries `shortfall_charge`) and the page reads the links, the contract, and the charges again. Errors: `ticket_billed` shows its message in an `Alert` inside the dialog and the dialog stays open; a 404 (already unlinked) closes it and reads the list again. v1 unlinks one ticket at a time (the API has no bulk call; a question in `service-contract-messages.md`).
+Title "Desvincular o ticket 48213?". Text "Ele sai deste contrato e deixa de poder ser cobrado nele. O ticket, o estoque e o saldo do cliente não mudam." Then the waiver line or warning of `service-contract-waiver.md`, section 3 ("O saldo de isenção fica em {x} sc." or "O saldo de isenção ficará negativo em {x} sc. Será criada uma cobrança pendente…", AC-20h). Buttons "Cancelar" and "Desvincular" (pending "Desvinculando…"). Success: toast "Ticket desvinculado." (or "Ticket desvinculado. Cobrança pendente de {x} sc criada." when the answer's `data.shortfall_charge` is not null) and the page reads the links, the contract, and the charges again. Errors: `ticket_billed` shows its message in an `Alert` inside the dialog and the dialog stays open; a 404 (already unlinked) closes it and reads the list again. v1 unlinks one ticket at a time (the API has no bulk call; a question in `service-contract-messages.md`).
 
 ## Medições (AC-11 to AC-14)
 
@@ -245,7 +245,7 @@ The section `contract-signed-copies.md` ("The section", "Open and download", "Ad
 | Reabrir contrato | `POST /service-contracts/{id}/reopen` with `{ version }` (ADR 0034 D13.7) |
 | Aprovar / Dispensar cobrança | `POST /waiver-shortfall-charges/{id}/approve` `{ version, fee_per_sack?, due_on }`; `POST /waiver-shortfall-charges/{id}/dismiss` `{ version, reason }`; the list `GET /waiver-shortfall-charges?service_contract_id={id}&status=` (`service-contract-waiver.md`) |
 | Remover | `DELETE /service-contracts/{id}` |
-| Desvincular | `DELETE /service-contracts/{id}/tickets/{ticket_id}` (`finance_service_ticket_link_remove`; 204) |
+| Desvincular | `DELETE /service-contracts/{id}/tickets/{ticket_id}` (`finance_service_ticket_link_remove`; 200 `{ data: { shortfall_charge } }`, `null` when the unlink created no charge) |
 | Vias assinadas | as above |
 | Sugerir tickets, Gerar medição, Estornar medição | `service-contract-ticket-suggestions.md`, `service-statement-form.md`, `service-statement.md` |
 

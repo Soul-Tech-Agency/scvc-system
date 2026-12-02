@@ -5353,6 +5353,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/waiver-shortfall-charges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_waiver_shortfall_charge_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/waiver-shortfall-charges/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_waiver_shortfall_charge_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/waiver-shortfall-charges/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_waiver_shortfall_charge_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/waiver-shortfall-charges/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_waiver_shortfall_charge_dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/withdrawals": {
         parameters: {
             query?: never;
@@ -5737,6 +5801,22 @@ export interface components {
             quote_id: string | null;
             /** @example Loja C */
             store_name: string;
+        };
+        ApproveShortfallChargeBody: {
+            /**
+             * Format: date
+             * @description Not before today (Brasília); default `proposed_due_on`
+             * @example 2026-12-09
+             */
+            due_on?: string | null;
+            /**
+             * Format: int64
+             * @description Required when the charge has no fee; > 0
+             * @example 350
+             */
+            fee_per_sack?: number | null;
+            /** Format: int64 */
+            version: number;
         };
         AreaBody: {
             data: components["schemas"]["AreaData"];
@@ -7472,6 +7552,15 @@ export interface components {
             measured_value?: string | null;
             /** @example 540.5 */
             weight_kg: string;
+        };
+        DismissShortfallChargeBody: {
+            /**
+             * @description Free text, 1 to 500 characters after trimming, no control character (personal data)
+             * @example Cliente parceiro
+             */
+            reason: string;
+            /** Format: int64 */
+            version: number;
         };
         DisregardPunchBody: {
             /** @example Marcação em duplicidade */
@@ -11188,6 +11277,23 @@ export interface components {
             /** @example https://claude.ai/api/mcp/auth_callback?code=...&iss=...&state=... */
             redirect_to: string;
         };
+        /** @description A pending waiver shortfall charge the link reduced (ADR 0034 D15.3, Q-W15) */
+        ReducedShortfallChargeData: {
+            /** @example ticket_linked */
+            cause: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 600000
+             */
+            quantity_after: number;
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            quantity_before: number;
+        };
         RefData: {
             /** Format: uuid */
             id: string;
@@ -11874,12 +11980,6 @@ export interface components {
             product_id: string;
             quality_items?: Record<string, never> | null;
             quantity?: Record<string, never> | null;
-            waives_withdrawal_fee?: boolean;
-            /**
-             * Format: date
-             * @example 2027-01-31
-             */
-            waives_withdrawal_fee_until?: string | null;
         };
         RegisterServiceStatementBody: {
             /** Format: uuid */
@@ -12979,6 +13079,11 @@ export interface components {
             payment_modality: string;
             /** Format: int32 */
             payment_term_days: number | null;
+            /**
+             * @description Not in `list`: the number of the contract's pending waiver shortfall charges; they are
+             *     listed by `GET /waiver-shortfall-charges` with `service_contract_id` and `status=pending`
+             */
+            pending_shortfall_charges?: number | null;
             /** Format: uuid */
             product_id: string;
             /** @example Soja */
@@ -12988,9 +13093,7 @@ export interface components {
             status: string;
             /** Format: int64 */
             version: number;
-            waives_withdrawal_fee: boolean;
-            /** Format: date */
-            waives_withdrawal_fee_until: string | null;
+            waiver_balance?: components["schemas"]["WaiverBalanceData"] | null;
         };
         ServiceContractListBody: {
             data: components["schemas"]["ServiceContractData"][];
@@ -13063,8 +13166,21 @@ export interface components {
             data: components["schemas"]["ServiceTicketLinkData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        ServiceTicketLinkRemovedBody: {
+            data: components["schemas"]["ServiceTicketLinkRemovedData"];
+        };
+        ServiceTicketLinkRemovedData: {
+            shortfall_charge: components["schemas"]["ShortfallChargeData"] | null;
+        };
         ServiceTicketLinksBody: {
+            /**
+             * @description The client's pending waiver shortfall charges the new measured weight canceled; `[]` when
+             *     none
+             */
+            canceled_shortfall_charge_ids: string[];
             data: components["schemas"]["ServiceTicketLinkData"][];
+            /** @description The ones it reduced instead (at most one); `[]` when none */
+            reduced_shortfall_charges: components["schemas"]["ReducedShortfallChargeData"][];
         };
         ServiceTicketSuggestionsBody: {
             data: components["schemas"]["TicketSummaryData"][];
@@ -13144,6 +13260,11 @@ export interface components {
              */
             producer_payment_business_days: number | null;
             shareholders: components["schemas"]["ShareholderData"][];
+            /**
+             * Format: int32
+             * @example 5
+             */
+            shortfall_charge_term_business_days: number | null;
             /**
              * Format: int64
              * @example 1000
@@ -13376,6 +13497,146 @@ export interface components {
             starts_at: string;
             /** Format: int64 */
             version: number;
+        };
+        ShortfallChargeBody: {
+            data: components["schemas"]["ShortfallChargeData"];
+        };
+        /** @description A waiver shortfall charge (ADR 0034 D15.3): quantities in grams, money in cents */
+        ShortfallChargeData: components["schemas"]["TitleSummaryData"] & {
+            /**
+             * @description What canceled it automatically; `null` unless `canceled`
+             * @example ticket_linked
+             */
+            cancel_cause: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by: string | null;
+            /**
+             * @description Who unlinked; `null` for the system (a correction at the scale)
+             * @example Ana Souza
+             */
+            created_by_name: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: uuid */
+            decided_by: string | null;
+            /** @example Ana Souza */
+            decided_by_name: string | null;
+            /** Format: date */
+            due_on: string | null;
+            /**
+             * Format: int64
+             * @description The fee per saca: the Settings fee copied at creation, or the one set on approval
+             * @example 350
+             */
+            fee_per_sack: number | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `ticket_unlinked` or `ticket_corrected`
+             * @example ticket_unlinked
+             */
+            origin: string;
+            /**
+             * Format: int64
+             * @description The quantity when created, never changed
+             * @example 1200000
+             */
+            original_quantity: number;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example João da Silva */
+            partner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: date
+             * @description While pending: the approval date in Brasília plus the Settings
+             *     `shortfall_charge_term_business_days`, for the approve dialog
+             */
+            proposed_due_on: string | null;
+            /**
+             * Format: int64
+             * @description The current quantity, lowered by each reduction
+             * @example 600000
+             */
+            quantity: number;
+            /**
+             * @description The dismissal's reason, or the system's text of an automatic cancel
+             * @example Cliente parceiro
+             */
+            reason: string | null;
+            /** @description Whether it was reduced at least once */
+            reduced: boolean;
+            /** @description `get`, approve and dismiss answers only: its reductions, oldest first */
+            reductions?: components["schemas"]["ShortfallReductionData"][] | null;
+            /** Format: uuid */
+            service_contract_id: string;
+            /**
+             * @description The contract's number; `null` without `service_contract:read`
+             * @example 005/2026
+             */
+            service_contract_number: string | null;
+            /**
+             * @description `pending`, `approved`, `dismissed` or `canceled`
+             * @example pending
+             */
+            status: string;
+            /** Format: uuid */
+            ticket_id: string;
+            /** @example 48213 */
+            ticket_scale_code: string | null;
+            /**
+             * Format: int64
+             * @description `quantity × fee_per_sack / 60 000`, half up; `null` while no fee is known
+             * @example 3500
+             */
+            value: number | null;
+            /** Format: int64 */
+            version: number;
+        };
+        ShortfallChargeListBody: {
+            data: components["schemas"]["ShortfallChargeData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** @description One reduction of a pending charge's quantity (ADR 0034 D15.3, Q-W15), oldest first */
+        ShortfallReductionData: {
+            /**
+             * @description `ticket_linked`, `ticket_corrected_up`, `withdrawal_canceled` or `withdrawal_reversed`
+             * @example ticket_linked
+             */
+            cause: string;
+            /**
+             * @description The cause's text, as a cancel's `reason` shows it
+             * @example Novo ticket vinculado ao contrato
+             */
+            cause_text: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description Who linked or canceled; `null` for the system or a member no longer found
+             * @example Ana Souza
+             */
+            created_by_name: string | null;
+            /**
+             * Format: int64
+             * @example 600000
+             */
+            quantity_after: number;
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            quantity_before: number;
+            /** Format: uuid */
+            ticket_id: string | null;
+            /** @example 48213 */
+            ticket_scale_code: string | null;
+            /** Format: uuid */
+            withdrawal_id: string | null;
         };
         SiloBody: {
             data: components["schemas"]["SiloData"];
@@ -14840,9 +15101,6 @@ export interface components {
             quantity?: Record<string, never> | null;
             /** Format: int64 */
             version: number;
-            waives_withdrawal_fee?: boolean | null;
-            /** Format: date */
-            waives_withdrawal_fee_until?: string | null;
         };
         UpdateSettingsBody: {
             /**
@@ -14861,6 +15119,11 @@ export interface components {
              */
             producer_payment_business_days?: number | null;
             shareholder_ids?: string[] | null;
+            /**
+             * Format: int32
+             * @example 5
+             */
+            shortfall_charge_term_business_days?: number | null;
             /**
              * Format: int64
              * @example 1000
@@ -15137,6 +15400,33 @@ export interface components {
             /** @example read */
             action: string;
         };
+        /**
+         * @description Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
+         *     waiver, and the difference (signed: below 0 when more was waived than is measured now)
+         */
+        WaiverBalanceData: {
+            /**
+             * Format: int64
+             * @example 90000000
+             */
+            measured_quantity: number;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            remaining_quantity: number;
+            /**
+             * Format: date
+             * @description The last withdrawal date the waiver covers: `delivery_until` + 30 days, included
+             * @example 2027-01-30
+             */
+            until: string;
+            /**
+             * Format: int64
+             * @example 60000000
+             */
+            waived_quantity: number;
+        };
         WarningData: {
             /** @example totals_differ */
             code: string;
@@ -15162,6 +15452,11 @@ export interface components {
         };
         WithdrawalData: components["schemas"]["TitleSummaryData"] & {
             charge: components["schemas"]["WithdrawalChargeData"] | null;
+            /**
+             * Format: int64
+             * @description Grams that pay the withdrawal fee: `quantity − waived_quantity`
+             */
+            charged_quantity: number;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -15198,6 +15493,16 @@ export interface components {
             /** @example 000123 */
             ticket_scale_code: string | null;
             waived_by_service_contract: components["schemas"]["WithdrawalWaiverData"] | null;
+            /**
+             * Format: int64
+             * @description Grams waived by the client's service contracts (ADR 0034 D15.1); 0 when not waived
+             */
+            waived_quantity: number;
+            /**
+             * @description The service contracts that waived it, by `position` (FIFO with spill-over); `[]` when not
+             *     waived, and `null` for a caller without `service_contract:read`
+             */
+            waiver_allocations: components["schemas"]["WithdrawalWaiverAllocationData"][] | null;
             /** Format: date */
             withdrawn_on: string;
         };
@@ -15212,6 +15517,25 @@ export interface components {
             label: string;
             /** @example 004/2026 */
             number: string;
+        };
+        /** @description One service contract's share of the withdrawal's waiver (ADR 0034 D15.4), by `position` */
+        WithdrawalWaiverAllocationData: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The contract's number; `null` when the contract is no longer found
+             * @example 005/2026
+             */
+            number: string | null;
+            /** Format: int32 */
+            position: number;
+            /**
+             * Format: int64
+             * @description Grams waived by this contract
+             */
+            quantity: number;
+            /** Format: uuid */
+            service_contract_id: string;
         };
         WithdrawalWaiverData: {
             /** Format: uuid */
@@ -28482,7 +28806,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, and no payment terms); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id */
+            /** @description The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, and no shortfall charge term); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28540,7 +28864,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term */
+        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, "Prazo da cobrança de isenção", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateSettingsBody"];
@@ -28601,7 +28925,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A negative value, or a payment term below 0 or above 365 (`invalid`, with `field`) */
+            /** @description A negative value, or a payment term or the shortfall charge term below 0 or above 365 (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -49589,7 +49913,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description The client (a partner of the company), a `Grain` product, a harvest of its crop, the period, the payment (`term` with days or a date, or `on_delivery`), the billing basis (default `net_before_discounts`), the waiver with its end date `waives_withdrawal_fee_until` (required while on, not before `delivery_from`), notes, and 1 or 2 lines (one per `service_type`; `per_sack_per_moisture_point` only for `drying`, with `base_moisture`). Without `number`, the next of the service contracts' own sequence is taken when saved. A trading field (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, `on_fixation`), even `null`, is 422 on it; any other unknown field is 400. The company's first service contract ever also creates the categories "Receita de limpeza" and "Receita de secagem" if missing */
+        /** @description The client (a partner of the company), a `Grain` product, a harvest of its crop, the period, the payment (`term` with days or a date, or `on_delivery`), the billing basis (default `net_before_discounts`), notes, and 1 or 2 lines (one per `service_type`; `per_sack_per_moisture_point` only for `drying`, with `base_moisture`). Without `number`, the next of the service contracts' own sequence is taken when saved. A trading field (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, `on_fixation`), even `null`, is 422 on it; any other unknown field is 400. The company's first service contract ever also creates the categories "Receita de limpeza" and "Receita de secagem" if missing */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterServiceContractBody"];
@@ -49915,7 +50239,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `version` is the contract's current one; then only the fields that change (`null` clears the optional ones; `number` never `null`). `lines`, when sent, is the whole new set. The waiver's rules hold on the contract as it would be saved: `waives_withdrawal_fee_until` set only while the waiver is on (turning it off clears it) and not before `delivery_from`. The same trading-field and unknown-field rules as the register */
+        /** @description `version` is the contract's current one; then only the fields that change (`null` clears the optional ones; `number` never `null`). `lines`, when sent, is the whole new set. The same trading-field and unknown-field rules as the register */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateServiceContractBody"];
@@ -49976,7 +50300,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data or a trading field (`invalid`, with `field`); on a closed contract, a changed field other than the number and the waiver (`service_contract_closed`, with `field`); with a confirmed statement, a changed field other than the number, notes, `delivery_until`, `estimated_quantity` and the waiver (`service_contract_billed`, with `field`); the client or the product with linked tickets (`service_contract_in_use`, with `field`); `product_not_grain`; `harvest_crop_mismatch` */
+            /** @description Invalid data or a trading field (`invalid`, with `field`); on a closed contract, a changed field other than the number (`service_contract_closed`, with `field`); with a confirmed statement, a changed field other than the number, notes, `delivery_until`, `estimated_quantity` (`service_contract_billed`, with `field`); the client or the product with linked tickets (`service_contract_in_use`, with `field`); `product_not_grain`; `harvest_crop_mismatch` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -50814,12 +51138,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The link is deleted; the ticket can be linked again */
-            204: {
+            /** @description The link is deleted; the ticket can be linked again. When the measured weight falls below what the client's withdrawals took with the waiver, the answer carries the pending waiver shortfall charge it created */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ServiceTicketLinkRemovedBody"];
+                };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
             400: {
@@ -56539,6 +56865,358 @@ export interface operations {
             };
             /** @description Too many requests from this IP (`too_many_requests`) */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_waiver_shortfall_charge_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /**
+                 * @description `pending`, `approved`, `dismissed` or `canceled`
+                 * @example pending
+                 */
+                status?: string;
+                service_contract_id?: string;
+                partner_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's waiver shortfall charges, newest first (`created_at DESC, id DESC`), without their reductions (`reduced` tells whether there are any) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortfallChargeListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withdrawal:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unknown `status` or a page out of range (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_waiver_shortfall_charge_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The charge's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The charge with its reductions, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortfallChargeBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withdrawal:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such charge in the company, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_waiver_shortfall_charge_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The charge's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `version` is the charge's current one. The receivable values the current quantity at `fee_per_sack` (required when the charge has none), due on `due_on` (default the proposed date); a value of 0 creates no receivable */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveShortfallChargeBody"];
+            };
+        };
+        responses: {
+            /** @description The charge, approved, with its receivable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortfallChargeBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither the owner nor `withdrawal:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such charge in the company, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A stale `version`: the charge was reduced, canceled or decided meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not pending (`shortfall_charge_decided`); no fee, a fee not above 0 or above the cap, or a due date before today (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_waiver_shortfall_charge_dismiss: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The charge's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `version` is the charge's current one; nothing is charged and the dismissed sacas are never charged again */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissShortfallChargeBody"];
+            };
+        };
+        responses: {
+            /** @description The charge, dismissed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortfallChargeBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither the owner nor `withdrawal:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such charge in the company, or a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A stale `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not pending (`shortfall_charge_decided`); a blank, too long or control-character reason (`invalid` on `reason`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

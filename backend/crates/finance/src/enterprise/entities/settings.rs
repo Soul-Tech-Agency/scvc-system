@@ -11,6 +11,7 @@ pub struct Settings {
     shareholder_ids: Vec<Uuid>,
     buyer_payment_business_days: Option<i32>,
     producer_payment_business_days: Option<i32>,
+    shortfall_charge_term_business_days: Option<i32>,
 }
 
 fn check(field: &'static str, value: i64) -> Result<(), DomainError> {
@@ -42,6 +43,7 @@ impl Settings {
             shareholder_ids: Vec::new(),
             buyer_payment_business_days: None,
             producer_payment_business_days: None,
+            shortfall_charge_term_business_days: None,
         }
     }
 
@@ -82,6 +84,10 @@ impl Settings {
         self.producer_payment_business_days
     }
 
+    pub fn shortfall_charge_term_business_days(&self) -> Option<i32> {
+        self.shortfall_charge_term_business_days
+    }
+
     pub fn is_house(&self, owner_id: Option<Uuid>) -> bool {
         owner_id.is_none_or(|id| self.shareholder_ids.contains(&id))
     }
@@ -102,6 +108,12 @@ impl Settings {
         Ok(())
     }
 
+    pub fn set_shortfall_charge_term(&mut self, days: Option<i32>) -> Result<(), DomainError> {
+        self.shortfall_charge_term_business_days =
+            check_days("shortfall_charge_term_business_days", days)?;
+        Ok(())
+    }
+
     pub fn set_withdrawal_markup(&mut self, value: i64) -> Result<(), DomainError> {
         check("withdrawal_markup_per_sack", value)?;
         self.withdrawal_markup_per_sack = value;
@@ -118,6 +130,25 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shortfall_charge_term_takes_0_to_365_business_days_or_none() {
+        let mut settings = Settings::defaults(Uuid::now_v7());
+
+        for days in [-1, 366] {
+            assert!(matches!(
+                settings.set_shortfall_charge_term(Some(days)),
+                Err(DomainError::Invalid {
+                    field: "shortfall_charge_term_business_days",
+                    ..
+                })
+            ));
+        }
+        settings.set_shortfall_charge_term(Some(5)).unwrap();
+        assert_eq!(settings.shortfall_charge_term_business_days(), Some(5));
+        settings.set_shortfall_charge_term(None).unwrap();
+        assert_eq!(settings.shortfall_charge_term_business_days(), None);
+    }
 
     #[test]
     fn the_defaults_are_ten_reais_of_markup_and_no_fee() {

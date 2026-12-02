@@ -37,7 +37,7 @@ describe("TicketSuggestionsPage", () => {
     serveSuggestions([{ data: [FIRST, SECOND], next_cursor: null }]);
     const success = vi.spyOn(notify, "success").mockImplementation(() => undefined as never);
     const bodies = serveLink(() =>
-      Response.json({ data: [] }, { status: 201 }),
+      Response.json({ data: [], canceled_shortfall_charge_ids: [], reduced_shortfall_charges: [] }, { status: 201 }),
     );
     renderPage(<TicketSuggestionsPage id={CONTRACT_ID} />);
 
@@ -54,7 +54,36 @@ describe("TicketSuggestionsPage", () => {
     expect(screen.getAllByText(/1 selecionados · 30\.120\s?kg · 502,00\s?sc/).length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Vincular 1 ticket" }));
     await waitFor(() => expect(bodies).toEqual([{ ticket_ids: [FIRST.id] }]));
-    expect(success).toHaveBeenCalledWith("1 ticket vinculado.");
+    expect(success).toHaveBeenCalledWith("1 ticket vinculado.", {});
+  });
+
+  it("says which pending charges the link canceled or reduced", async () => {
+    const user = userEvent.setup();
+    serveServiceContract(aServiceContract());
+    serveSuggestions([{ data: [FIRST, SECOND], next_cursor: null }]);
+    const success = vi.spyOn(notify, "success").mockImplementation(() => undefined as never);
+    serveLink(() =>
+      Response.json(
+        {
+          data: [],
+          canceled_shortfall_charge_ids: ["01960000-0000-7000-8000-000000000901"],
+          reduced_shortfall_charges: [
+            { id: "01960000-0000-7000-8000-000000000902", quantity_before: 1_800_000, quantity_after: 600_000, cause: "ticket_linked" },
+          ],
+        },
+        { status: 201 },
+      ),
+    );
+    renderPage(<TicketSuggestionsPage id={CONTRACT_ID} />);
+    const [box] = await screen.findAllByRole("checkbox", { name: "Selecionar o ticket 48213" });
+    await user.click(box as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Vincular 1 ticket" }));
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith(
+        "1 ticket vinculado. Taxas de retirada a cobrar: 1 cancelada, 1 reduzida. O saldo voltou.",
+        { duration: 10_000 },
+      ),
+    );
   });
 
   it("loads the next leva by itself while a page comes back empty", async () => {

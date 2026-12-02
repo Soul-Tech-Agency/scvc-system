@@ -11,7 +11,12 @@ use crate::application::repositories::traits::service_contract_repository::{
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::Repositories;
 use crate::application::usecases::service_contract::named;
+use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts};
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+use crate::enterprise::entities::waiver_shortfall_charge::{
+    WaiverChange, WaiverContract, WaiverShortfallCharge,
+};
+use crate::enterprise::value_objects::waiver_shortfall::ShortfallOrigin;
 
 pub struct RemoveServiceTicketLinkRequest {
     pub service_contract_id: Uuid,
@@ -20,6 +25,7 @@ pub struct RemoveServiceTicketLinkRequest {
 
 pub struct RemoveServiceTicketLinkResponse {
     pub data: ServiceTicketLink,
+    pub shortfall_charge: Option<WaiverShortfallCharge>,
 }
 
 pub struct RemoveServiceTicketLinkUseCase {
@@ -80,8 +86,31 @@ impl RemoveServiceTicketLinkUseCase {
             open_only: false,
         });
         changes.service.unlinked.push(link.clone());
+        let leveled = level_contracts(
+            &self.repositories,
+            actor,
+            &[WaiverDelta {
+                contract: WaiverContract {
+                    company_id,
+                    service_contract_id: contract.id(),
+                    partner_id: contract.partner_id(),
+                    product_id: contract.product_id(),
+                },
+                measured: -link.measured_grams(),
+                waived: 0,
+            }],
+            WaiverChange::Fell {
+                origin: ShortfallOrigin::TicketUnlinked,
+                ticket_id: link.ticket_id(),
+            },
+            &mut changes,
+        )
+        .await?;
         match self.repositories.unit_of_work.commit(changes).await {
-            Ok(_) => Ok(RemoveServiceTicketLinkResponse { data: link }),
+            Ok(_) => Ok(RemoveServiceTicketLinkResponse {
+                data: link,
+                shortfall_charge: leveled.created.into_iter().next(),
+            }),
             Err(error) if named(&error, LINKS_CHANGED) => {
                 let now = self
                     .repositories
@@ -207,5 +236,86 @@ mod tests {
             ),
             "forbidden:service_contract:update"
         );
+    }
+
+    #[tokio::test]
+    async fn an_unlink_below_the_waived_charges_the_difference_and_a_second_only_the_new_part() {
+        use crate::application::usecases::fixtures::sacks;
+        use crate::application::usecases::shortfall_charge::tests::waived;
+        use crate::enterprise::value_objects::waiver_shortfall::{
+            ShortfallChargeStatus, ShortfallOrigin,
+        };
+
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let (first, second) = (ticket(&kit), ticket(&kit));
+        linked(&kit, &contract, &first);
+        linked(&kit, &contract, &second);
+        waived(&kit, contract.id(), sacks(510));
+        let member = kit.member(&["service_contract:update"]);
+
+        let charge = usecase(&kit)
+            .handle(
+                &member,
+                RemoveServiceTicketLinkRequest {
+                    service_contract_id: contract.id(),
+                    ticket_id: first.id,
+                },
+            )
+            .await
+            .unwrap()
+            .shortfall_charge
+            .unwrap();
+        let again = usecase(&kit)
+            .handle(
+                &member,
+                RemoveServiceTicketLinkRequest {
+                    service_contract_id: contract.id(),
+                    ticket_id: second.id,
+                },
+            )
+            .await
+            .unwrap()
+            .shortfall_charge
+            .unwrap();
+
+        assert_eq!(charge.quantity(), sacks(20));
+        assert_eq!(charge.origin(), ShortfallOrigin::TicketUnlinked);
+        assert_eq!(charge.ticket_id(), first.id);
+        assert_eq!(charge.status(), ShortfallChargeStatus::Pending);
+        assert_eq!(charge.created_by(), member.user_id());
+        assert_eq!(charge.fee_per_sack(), None);
+        assert_eq!(again.quantity(), sacks(490));
+        assert_eq!(kit.store.state().shortfall_charges.len(), 2);
+        assert!(kit.store.actions().iter().any(|action| action.action
+            == "finance.waiver_shortfall_charge.register"
+            && action.subject_ids == [kit.producer]));
+    }
+
+    #[tokio::test]
+    async fn an_unlink_inside_the_remaining_charges_nothing() {
+        use crate::application::usecases::fixtures::sacks;
+        use crate::application::usecases::shortfall_charge::tests::waived;
+
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let (first, second) = (ticket(&kit), ticket(&kit));
+        linked(&kit, &contract, &first);
+        linked(&kit, &contract, &second);
+        waived(&kit, contract.id(), sacks(490));
+
+        let response = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RemoveServiceTicketLinkRequest {
+                    service_contract_id: contract.id(),
+                    ticket_id: first.id,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(response.shortfall_charge.is_none());
+        assert!(kit.store.state().shortfall_charges.is_empty());
     }
 }

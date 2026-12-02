@@ -94,6 +94,7 @@ impl RemoveServiceContractUseCase {
                 signed: false,
                 attachments: None,
                 flagged: None,
+                waiver: None,
             },
         })
     }

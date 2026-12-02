@@ -2043,12 +2043,13 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
+                && !path.ends_with("/approve")
+                && !path.ends_with("/dismiss")
             {
                 "201"
             } else if method == "delete"
                 && (path.ends_with("/attachments/{attachment_id}")
                     || path == "/partner-contracts/{id}"
-                    || path == "/service-contracts/{id}/tickets/{ticket_id}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2129,7 +2130,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 154);
+    assert_eq!(total, 158);
 }
 
 impl Api {

@@ -11,7 +11,7 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, dataOf } from "@/lib/api/client";
 
 import { categoryKeys, titleKeys, withdrawalKeys } from "../../api/keys";
-import { serviceContractKeys, serviceStatementKeys } from "./keys";
+import { serviceContractKeys, serviceStatementKeys, shortfallChargeKeys } from "./keys";
 import type {
   PreviewStatementBody,
   RegisterServiceContractBody,
@@ -22,9 +22,11 @@ import type {
   ServiceStatement,
   ServiceStatementList,
   ServiceTicketLinkList,
+  ShortfallCharge,
   StatementListParams,
   StatementPreview,
   TicketLinkListParams,
+  TicketLinksResult,
   TicketSummary,
   UpdateServiceContractBody,
 } from "./types";
@@ -135,6 +137,7 @@ export function refreshContract(queryClient: QueryClient, id: string) {
     queryClient.invalidateQueries({ queryKey: serviceContractKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: serviceContractKeys.links(id) }),
     queryClient.invalidateQueries({ queryKey: serviceContractKeys.suggestions(id) }),
+    queryClient.invalidateQueries({ queryKey: shortfallChargeKeys.all }),
   ]);
 }
 
@@ -216,10 +219,10 @@ export function useRemoveServiceContract() {
 export function useLinkTickets(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (ticketIds: string[]) =>
+    mutationFn: async (ticketIds: string[]): Promise<TicketLinksResult> =>
       dataOf(
         await api.POST("/service-contracts/{id}/tickets", { params: { path: { id } }, body: { ticket_ids: ticketIds } }),
-      ).data,
+      ),
     onSuccess: () => refreshContract(queryClient, id),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
@@ -228,11 +231,12 @@ export function useLinkTickets(id: string) {
 export function useUnlinkTicket(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (ticketId: string) => {
-      await api.DELETE("/service-contracts/{id}/tickets/{ticket_id}", {
-        params: { path: { id, ticket_id: ticketId } },
-      });
-    },
+    mutationFn: async (ticketId: string): Promise<ShortfallCharge | null> =>
+      dataOf(
+        await api.DELETE("/service-contracts/{id}/tickets/{ticket_id}", {
+          params: { path: { id, ticket_id: ticketId } },
+        }),
+      ).data.shortfall_charge,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshContract(queryClient, id),
   });

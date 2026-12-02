@@ -33,7 +33,7 @@ The API's `message` is already in pt-BR and is shown as it comes (section 9). Th
 |---|---|---|
 | `service_contract_billed` | "Este contrato de serviço já tem medição confirmada. Só dá para mudar o número, as observações, o fim do período, a quantidade estimada e a isenção da taxa de retirada." | `Alert` destructive at the top of the form, with "Atualizar" |
 | `service_contract_in_use` | "Este contrato de serviço tem tickets vinculados ou medições (as estornadas também contam). Desvincule os tickets para trocar o cliente ou o produto. Para parar de usar o contrato, encerre-o." | the form's `Alert` (client or product); `Alert` inside the removal dialog |
-| `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo." | `Alert` destructive in "Sugerir tickets" and "Gerar medição", with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato". On a closed contract's `PATCH` that changes another field than the number or the waiver, the API names the field; the screens never send it |
+| `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo." | `Alert` destructive in "Sugerir tickets" and "Gerar medição", with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato". On a closed contract's `PATCH` that changes another field than the number, the API names the field; the screens never send it |
 | `service_contract_open` | "Este contrato de serviço já está aberto." | reopen: the dialog closes, the page reads the contract again, and the toast shows this text |
 | `statement_reversed` | "Esta medição já foi estornada." | `Alert` inside the estorno dialog, with "Atualizar" |
 | `title_has_settlements` | the existing text of the code: "A conta já tem baixas. Estorne as baixas antes." | `Alert` inside the estorno dialog, with "Ver a conta a receber" |
@@ -50,7 +50,7 @@ The form already refuses most of these before it sends (the Zod schema repeats t
 | `partner_id`, `product_id`, `harvest_id` | "Escolha o cliente." · "Escolha o produto." · "Escolha a safra do contrato." |
 | `delivery_from`, `delivery_until` | "Informe o início do período." · "Informe o fim do período." · "A data final não pode ser antes da inicial." |
 | `estimated_quantity` | "A quantidade deve ser maior que zero." |
-| `waives_withdrawal_fee_until` | "Informe até quando a taxa é isenta." · "A data não pode ser antes do início do período." · "Só informe a data quando a taxa de retirada for isenta." (the form never sends it) |
+| `waives_withdrawal_fee_until` (obsolete since W1: the API answers 400 `bad_request`, section 5) | "Informe até quando a taxa é isenta." · "A data não pode ser antes do início do período." · "Só informe a data quando a taxa de retirada for isenta." (the form never sends it) |
 | `payment_modality` | "Escolha como será o pagamento." · for the value `on_fixation`: "Contrato de serviço não tem pagamento por fixação." |
 | `payment_term_days`, `payment_due_on` | "Informe os dias ou a data de vencimento, só um dos dois." · "Use um número inteiro, de 0 em diante." |
 | `billing_basis` | "Escolha o peso usado na cobrança." |
@@ -117,13 +117,13 @@ The ADR fragment is enough to build the forms and the actions. These are small *
 | 3 | the links list takes `billed=true\|false` | "Gerar medição" (tickets escolhidos) lists only the unbilled; the current list mixes them and pages by 100 | needed |
 | 4 | `Statement` carries the conta's `title_status`, `title_overdue`, `title_next_due_on`, and the received amount (as `withdrawal` does) | the statements table and the page show the situation of the conta without a call to `GET /titles/{id}` that needs `title:read` | needed |
 | 5 | the contract list item carries `partner_name`, `product_name`, `harvest_name` and `lines[]` (the ADR fragment's `ServiceContract` has ids and lines; the names are the flat names every finance list has) | the list's columns | needed |
-| 6 | `POST /service-contracts/{id}/reopen` with `{ version }` (ADR 0034 D13.7; in the finance doc and the ADR, still **not in the OpenAPI file**) | "Reabrir contrato" (AC-5a) | needed |
-| 7 | `waives_withdrawal_fee_until` on the contract's read and write shapes (finance doc, ADR D13.8; still not in the OpenAPI file) | "Isenta até" (AC-20) | needed |
-| 10 | `GET /service-contracts/next-number` response `{ data: { number } }` (finance doc; not in the OpenAPI file) | the number's suggestion (AC-7a) | needed |
-| 11 | the contract list item carries `version` | "Reabrir contrato" from the list sends it; without it the list would read the contract first | needed, or the list reads `GET /service-contracts/{id}` before the dialog |
-| 12 | the withdrawal's `waived_by_service_contract: { id, number }`, only with `service_contract:read` (AC-20) replaces addition 8's flat names | section 5 | needed |
-| 8 | the withdrawal's `get` and list carry `waived_by_service_contract_id` and the contract's number and client name | `withdrawal.md` must say "Isenta pelo contrato de serviço 001/2026" instead of "Taxa definida R$ 0,00"; see section 5 | needed |
-| 9 | `PATCH` on a closed contract: answered (ADR D13.9, finance doc): it accepts the number, the waiver and its end date; a changed value of another field is 422 `service_contract_closed` with that field | the contract's page changes the waiver in a dialog | settled |
+| 6 | `POST /service-contracts/{id}/reopen` with `{ version }` (ADR 0034 D13.7; in the finance doc and the ADR, in the OpenAPI file) | "Reabrir contrato" (AC-5a) | settled |
+| 7 | `waives_withdrawal_fee_until` on the contract's read and write shapes | "Isenta até" (AC-20) | dropped by W1: the field is gone (400 on write); the contract has `waiver_balance` and `pending_shortfall_charges` |
+| 10 | `GET /service-contracts/next-number` response `{ data: { number, label } }` (in the OpenAPI file) | the number's suggestion (AC-7a) | settled |
+| 11 | the contract list item carries `version` | "Reabrir contrato" from the list sends it; without it the list would read the contract first | settled: the list item carries `version` |
+| 12 | the withdrawal's `waived_by_service_contract: { id, number }` (AC-20) replaces addition 8's flat names | section 5 | settled, then extended by W1: `waived_quantity`, `charged_quantity`, `waiver_allocations[]` (`id`, `service_contract_id`, `number`, `quantity`, `position`) |
+| 8 | the withdrawal's `get` and list carry `waived_by_service_contract_id` and the contract's number and client name | `withdrawal.md` must say "Isenta pelo contrato de serviço 001/2026" instead of "Taxa definida R$ 0,00"; see section 5 | replaced by 12 |
+| 9 | `PATCH` on a closed contract: answered (ADR D13.9, finance doc): it accepts the number; a changed value of another field is 422 `service_contract_closed` with that field (the waiver fields are gone since W1, 400) | the contract's page changes only the number | settled |
 
 ## 5. The withdrawal that was waived (AC-20)
 
@@ -134,7 +134,7 @@ The ADR fragment is enough to build the forms and the actions. These are small *
 | # | Question | Options | Recommendation |
 |---|---|---|---|
 | D-1 | Settled by AC-12: a ticket flagged for moisture is not billed on the drying line nor on the contract's other lines (a ticket goes in one statement), so it is left out of the whole medição until fixed at the scale | none | none |
-| D-2 | Settled by the user's decisions and ADR D13.9, then by W1 (2026-12-01: no waiver field): a closed contract still changes the number; everything else is refused. The edit page stays read-only; the waiver changes in the dialog "Mudar a isenção" of the contract's page | none | none |
+| D-2 | Settled by the user's decisions and ADR D13.9, then by W1 (2026-12-01: no waiver field): a closed contract still changes the number; everything else is refused. The edit page stays read-only; there is no waiver to change (the dialog "Mudar a isenção" was removed: the waiver is automatic, `service-contract-waiver.md`) | none | none |
 | D-3 | Unlinking tickets in bulk | (a) one at a time (the API has one `DELETE` per ticket; as designed); (b) a bulk `DELETE` with 1 to 500 ids, all or none, one audit record | (a) for v1; (b) if the first month shows wrong links by the dozen |
 | D-4 | The category of a statement with both services | (a) the user picks, no default (as designed); (b) always "Receita de limpeza"; (c) split into two contas | (a); (c) would break "one conta per statement" (S13) |
 | D-5 | A list of all statements across contracts | (a) none in v1; the contract's page lists its own, and the contas a receber list shows the contas (as designed); (b) a "Medições" tab | (a); the receivables list already answers "quanto cada cliente deve" (AC-21) |

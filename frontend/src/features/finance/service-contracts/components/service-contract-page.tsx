@@ -74,7 +74,6 @@ import {
   statementPath,
   suggestionsPath,
   ticketPath,
-  waiverConsequence,
 } from "../lib/names";
 import {
   BilledBadge,
@@ -83,7 +82,6 @@ import {
   ServiceStatusBadge,
   StatementStatusBadge,
   UnbilledBadge,
-  WaiverBadge,
 } from "./service-badges";
 import {
   CloseServiceContractDialog,
@@ -91,10 +89,11 @@ import {
   ReopenServiceContractDialog,
   SERVICE_DIALOG_TEXTS,
 } from "./service-contract-dialogs";
-import { ServiceNumberDialog, ServiceWaiverDialog } from "./service-contract-edit-dialogs";
+import { ServiceNumberDialog } from "./service-contract-edit-dialogs";
 import { STATEMENT_TEXTS, hasSettlements } from "./statement-page";
 import { ReverseStatementDialog, ticketCount } from "./statement-reverse-dialog";
 import { KilosOverSacks, MoistureCell, NotBillableMark, TicketCode, TitleSituation } from "./ticket-parts";
+import { CHARGES_SECTION_ID, ShortfallChargesSection, WaiverBalanceSection } from "./waiver-sections";
 
 export const SERVICE_PAGE_TEXTS = {
   listCrumb: "Contratos de serviço",
@@ -115,9 +114,7 @@ export const SERVICE_PAGE_TEXTS = {
   statements: "Medições",
   noStatementPermission: "Você não tem permissão para ver as medições.",
   changeNumber: "Mudar o número",
-  changeWaiver: "Mudar a isenção",
   periodPassed: "O período do contrato passou.",
-  notWaived: "Não isenta",
   truncated: "Só os primeiros 1.000 tickets cobrados foram conferidos.",
   flaggedText: "Estorne a medição e cobre de novo. A medição já feita não muda sozinha.",
   seeStatement: "Ver medição",
@@ -149,6 +146,41 @@ export function flaggedTitle(count: number): string {
 
 function noTicketsText(product: string | null): string {
   return `Os tickets do cliente entram no contrato quando você os vincula. O sistema sugere os de ${product ?? "produto"} do período, e você confirma.`;
+}
+
+export function unlinkedWithCharge(grams: number): string {
+  return `Ticket desvinculado. Cobrança pendente de ${sacks(grams)} criada.`;
+}
+
+export function unlinkWaiverText(remaining: number, ticket: number): { warning: boolean; text: string } {
+  const after = remaining - ticket;
+  if (after >= 0) return { warning: false, text: `O saldo de isenção fica em ${sacks(after)}.` };
+  const head = `O saldo de isenção ficará negativo em ${sacks(-after)}.`;
+  if (remaining < 0) {
+    const fresh = Math.min(ticket, -after);
+    return {
+      warning: true,
+      text: `${head} Será criada uma cobrança pendente da taxa de retirada sobre a parte nova, ${sacks(fresh)}, para o financeiro aprovar ou dispensar.`,
+    };
+  }
+  return {
+    warning: true,
+    text: `${head} Será criada uma cobrança pendente da taxa de retirada sobre essa diferença, para o financeiro aprovar ou dispensar.`,
+  };
+}
+
+function UnlinkWaiverNote({ contract, link }: { contract: ServiceContract; link: ServiceTicketLink }) {
+  const balance = contract.waiver_balance;
+  const ticket = link.ticket?.final_weight_grams ?? 0;
+  if (!balance) return null;
+  const note = unlinkWaiverText(balance.remaining_quantity, ticket);
+  if (!note.warning) return <span>{note.text}</span>;
+  return (
+    <span className="flex items-start gap-2 rounded-lg border border-warning bg-warning-soft px-3 py-2 text-warning">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>{note.text}</span>
+    </span>
+  );
 }
 
 function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
@@ -232,13 +264,12 @@ function Notices({ contract }: { contract: ServiceContract }) {
   );
 }
 
-function AboutSection({ contract, onNumber, onWaiver }: { contract: ServiceContract; onNumber: () => void; onWaiver: () => void }) {
+function AboutSection({ contract, onNumber }: { contract: ServiceContract; onNumber: () => void }) {
   const canUpdate = useCan("service_contract:update");
   const canPartners = useCan("partner:read");
   const canProducts = useCan("product:read");
   const canHarvests = useCan("harvest:read");
   const [today] = useState(() => todayInBrasilia());
-  const until = contract.waives_withdrawal_fee_until;
   return (
     <section aria-labelledby="o-contrato" className="flex flex-col gap-3">
       <SectionHeading id="o-contrato">{SERVICE_PAGE_TEXTS.about}</SectionHeading>
@@ -315,32 +346,8 @@ function AboutSection({ contract, onNumber, onWaiver }: { contract: ServiceContr
             )
           }
         />
-        <LabeledValue
-          label="Taxa de retirada"
-          value={
-            <span className="flex flex-col items-start gap-1">
-              {contract.waives_withdrawal_fee && until ? (
-                <>
-                  <span>{`Isenta: retiradas de ${contract.product_name ?? "produto"} de ${formatCalendarDate(contract.delivery_from)} a ${formatCalendarDate(until)}`}</span>
-                  <span className="tabular-nums">{`Isenta até ${formatCalendarDate(until)}`}</span>
-                  {until < today ? (
-                    <span className="text-sm text-muted-foreground">{`A isenção terminou em ${formatCalendarDate(until)}.`}</span>
-                  ) : null}
-                </>
-              ) : (
-                <span>{SERVICE_PAGE_TEXTS.notWaived}</span>
-              )}
-              {canUpdate ? (
-                <Button type="button" variant="outline" size="sm" onClick={onWaiver}>
-                  {SERVICE_PAGE_TEXTS.changeWaiver}
-                </Button>
-              ) : null}
-            </span>
-          }
-        />
         <LabeledValue label="Observações" value={contract.notes} />
       </LabeledValueList>
-      <p className="sr-only">{waiverConsequence(contract.product_name, contract.delivery_from, until)}</p>
     </section>
   );
 }
@@ -408,6 +415,7 @@ function TicketsSection({ contract, onCount }: { contract: ServiceContract; onCo
   const links = useTicketLinks(contract.id, { page, per_page: LINKS_PAGE_SIZE });
   const unlink = useUnlinkTicket(contract.id);
   const [unlinking, setUnlinking] = useState<ServiceTicketLink | null>(null);
+  const chargeCreated = useRef(false);
   const total = links.data?.meta.total;
   const open = contract.status === "open";
   const drying = hasDrying(contract);
@@ -560,14 +568,24 @@ function TicketsSection({ contract, onCount }: { contract: ServiceContract; onCo
           if (!next) setUnlinking(null);
         }}
         title={unlinking ? `Desvincular o ticket ${codeOf(unlinking)}?` : ""}
-        description={SERVICE_PAGE_TEXTS.unlinkText}
+        description={
+          unlinking ? (
+            <span className="flex flex-col gap-2">
+              <span>{SERVICE_PAGE_TEXTS.unlinkText}</span>
+              <UnlinkWaiverNote contract={contract} link={unlinking} />
+            </span>
+          ) : (
+            SERVICE_PAGE_TEXTS.unlinkText
+          )
+        }
         confirmLabel={SERVICE_PAGE_TEXTS.unlink}
         pendingLabel={SERVICE_PAGE_TEXTS.unlinkPending}
         codes={["ticket_billed"]}
         onConfirm={async () => {
           if (!unlinking) return;
+          let charge;
           try {
-            await unlink.mutateAsync(unlinking.ticket_id);
+            charge = await unlink.mutateAsync(unlinking.ticket_id);
           } catch (error) {
             if (isNotFound(error)) {
               await refreshContract(queryClient, contract.id);
@@ -575,11 +593,17 @@ function TicketsSection({ contract, onCount }: { contract: ServiceContract; onCo
             }
             throw error;
           }
-          notify.success(SERVICE_PAGE_TEXTS.unlinked);
+          chargeCreated.current = charge !== null;
+          notify.success(charge ? unlinkedWithCharge(charge.quantity) : SERVICE_PAGE_TEXTS.unlinked);
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          document.getElementById("tickets")?.focus();
+          const created = chargeCreated.current;
+          chargeCreated.current = false;
+          window.setTimeout(() => {
+            const target = created ? document.getElementById(CHARGES_SECTION_ID) : null;
+            (target ?? document.getElementById("tickets"))?.focus();
+          }, 0);
         }}
       />
     </section>
@@ -754,7 +778,7 @@ function StatementsSection({
   );
 }
 
-type Dialog = "close" | "reopen" | "remove" | "number" | "waiver" | null;
+type Dialog = "close" | "reopen" | "remove" | "number" | null;
 
 function ContractView({ contract }: { contract: ServiceContract }) {
   const router = useRouter();
@@ -826,9 +850,6 @@ function ContractView({ contract }: { contract: ServiceContract }) {
             <ServiceBadge />
             <ServiceStatusBadge status={contract.status} />
             <SignedBadgeLink signed={contract.signed} onGo={() => copiesHeading.current?.focus()} />
-            {contract.waives_withdrawal_fee && contract.waives_withdrawal_fee_until ? (
-              <WaiverBadge until={contract.waives_withdrawal_fee_until} />
-            ) : null}
           </>
         }
         description={`${productLine(contract)} · ${periodText(contract.delivery_from, contract.delivery_until)}`}
@@ -877,9 +898,11 @@ function ContractView({ contract }: { contract: ServiceContract }) {
       />
       <div className="flex max-w-3xl flex-col gap-8">
         <Notices contract={contract} />
-        <AboutSection contract={contract} onNumber={() => setDialog("number")} onWaiver={() => setDialog("waiver")} />
+        <AboutSection contract={contract} onNumber={() => setDialog("number")} />
         <ProgressSection contract={contract} />
+        <WaiverBalanceSection contract={contract} />
       </div>
+      <ShortfallChargesSection contract={contract} />
       <TicketsSection contract={contract} onCount={setLinksTotal} />
       <StatementsSection contract={contract} hasLinks={hasLinks} billInHeader={open && hasLinks && canBill} onCount={setStatementsTotal} />
       <div className="max-w-3xl">
@@ -925,13 +948,6 @@ function ContractView({ contract }: { contract: ServiceContract }) {
         contract={contract}
         open={dialog === "number"}
         onOpenChange={(next) => setDialog(next ? "number" : null)}
-        onGone={refresh}
-        onRefresh={refresh}
-      />
-      <ServiceWaiverDialog
-        contract={contract}
-        open={dialog === "waiver"}
-        onOpenChange={(next) => setDialog(next ? "waiver" : null)}
         onGone={refresh}
         onRefresh={refresh}
       />

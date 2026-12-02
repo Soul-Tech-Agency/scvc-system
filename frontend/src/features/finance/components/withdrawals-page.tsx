@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { PackageOpen } from "lucide-react";
+import { FileSignature, PackageOpen } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { formatCount } from "@/lib/formatters";
@@ -18,7 +19,8 @@ import { formatCount } from "@/lib/formatters";
 import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
 import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
 import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
-import { producerName, productAndHarvest } from "../lib/commercial";
+import { producerName, productAndHarvest, sacksText } from "../lib/commercial";
+import { WITHDRAWAL_WAIVER_TEXTS, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
 import { withdrawalCountText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, historyPath, movementPath, ticketPath, titleHref, withdrawalPath } from "../lib/paths";
@@ -35,6 +37,22 @@ import {
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
+
+function WithdrawalWaiverBadge({ withdrawal }: { withdrawal: Withdrawal }) {
+  if (!isWaived(withdrawal)) return null;
+  return (
+    <StatusBadge
+      variant="outline"
+      icon={FileSignature}
+      label={isFullyWaived(withdrawal) ? WITHDRAWAL_WAIVER_TEXTS.fullBadge : WITHDRAWAL_WAIVER_TEXTS.partialBadge}
+    />
+  );
+}
+
+function WaivedLine({ withdrawal }: { withdrawal: Withdrawal }) {
+  if (!isWaived(withdrawal) || isFullyWaived(withdrawal)) return null;
+  return <span className="block text-sm text-muted-foreground">{`${sacksText(withdrawal.waived_quantity)} isentas`}</span>;
+}
 
 export const WITHDRAWALS_TEXTS = {
   title: "Retiradas",
@@ -73,7 +91,7 @@ function useWithdrawalActions() {
     withdrawal: Withdrawal,
     handlers: { fee: () => void; notCharge: () => void; link: Parameters<typeof linkItems>[1] },
   ): RowAction[] => {
-    const open = withdrawal.status === "pending" || withdrawal.status === "priced";
+    const open = (withdrawal.status === "pending" || withdrawal.status === "priced") && !isFullyWaived(withdrawal);
     const hint = withdrawal.title_has_settlements ? WITHDRAWALS_TEXTS.settledHint : null;
     return [
       { kind: "link", label: "Ver retirada", href: withdrawalPath(withdrawal.id) },
@@ -193,6 +211,7 @@ function WithdrawalsList() {
       cell: (info) => (
         <span className="flex flex-col items-end">
           <Quantity value={info.row.original.quantity} unit="sc" also="kg" abbr={info.row.original.id === firstId} />
+          <WaivedLine withdrawal={info.row.original} />
           <span className="lg:hidden">
             <Money value={info.row.original.charge?.value ?? null} />
           </span>
@@ -214,7 +233,12 @@ function WithdrawalsList() {
     helper.display({
       id: "status",
       header: "Situação",
-      cell: (info) => <CommercialStatusBadge status={info.row.original.status} record="withdrawal" />,
+      cell: (info) => (
+        <span className="flex flex-wrap gap-1">
+          <CommercialStatusBadge status={info.row.original.status} record="withdrawal" />
+          <WithdrawalWaiverBadge withdrawal={info.row.original} />
+        </span>
+      ),
     }),
     helper.display({
       id: "actions",
@@ -280,8 +304,9 @@ function WithdrawalsList() {
                 {producerName(withdrawal)}
               </TextLink>
               <div className="flex shrink-0 items-start gap-1">
-                <span className="pt-2">
+                <span className="flex flex-wrap justify-end gap-1 pt-2">
                   <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
+                  <WithdrawalWaiverBadge withdrawal={withdrawal} />
                 </span>
                 <RowActions label={menuLabel(withdrawal)} actions={actions(withdrawal)} />
               </div>
@@ -293,6 +318,7 @@ function WithdrawalsList() {
             <span className="text-sm wrap-anywhere">{productAndHarvest(withdrawal)}</span>
             <span className="text-sm">
               <Quantity value={withdrawal.quantity} unit="sc" also="kg" layout="inline" abbr={withdrawal.id === firstId} />
+              <WaivedLine withdrawal={withdrawal} />
             </span>
             <span className="flex flex-wrap gap-x-1 text-sm tabular-nums">
               <Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />

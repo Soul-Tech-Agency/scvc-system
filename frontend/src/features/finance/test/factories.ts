@@ -212,6 +212,7 @@ export function someSettings(overrides: Partial<SettingsData> = {}): SettingsDat
     shareholders: [],
     buyer_payment_business_days: null,
     producer_payment_business_days: null,
+    shortfall_charge_term_business_days: null,
     ...overrides,
   };
 }
@@ -729,6 +730,9 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     partner_contract: null,
     partner_contract_linkable: null,
     waived_by_service_contract: null,
+    waived_quantity: 0,
+    charged_quantity: overrides.quantity ?? sacks(300),
+    waiver_allocations: [],
     title_has_settlements: false,
     ...overrides,
   };
