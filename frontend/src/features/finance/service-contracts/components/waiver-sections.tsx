@@ -521,7 +521,7 @@ const DISMISS_ERRORS: ApiErrorOptions<DismissChargeInput> = {
   fields: { reason: "reason" },
 };
 
-function useDecisionDialog(charge: ShortfallCharge | null, contract: ServiceContract, onOpenChange: (open: boolean) => void) {
+function useDecisionDialog(contract: ServiceContract, onOpenChange: (open: boolean) => void) {
   const queryClient = useQueryClient();
   const [blocking, setBlocking] = useState<Blocking>(null);
   const refresh = () => {
@@ -538,9 +538,6 @@ function useDecisionDialog(charge: ShortfallCharge | null, contract: ServiceCont
     setBlocking(blockingOf(error));
     throw error;
   };
-  useEffect(() => {
-    if (charge === null) setBlocking(null);
-  }, [charge]);
   return { blocking, refresh, handle };
 }
 
@@ -561,7 +558,7 @@ function ApproveForm({
   const settings = useFinanceSettings();
   const term = settings.data?.shortfall_charge_term_business_days;
   const approve = useApproveShortfallCharge(charge);
-  const { blocking, refresh, handle } = useDecisionDialog(charge, contract, (open) => {
+  const { blocking, refresh, handle } = useDecisionDialog(contract, (open) => {
     if (!open) onClose();
   });
   const form = useForm<ApproveChargeInput, unknown, ApproveChargeValues>({
@@ -664,7 +661,7 @@ function DismissForm({
   onClose: () => void;
 }) {
   const dismiss = useDismissShortfallCharge(charge);
-  const { blocking, refresh, handle } = useDecisionDialog(charge, contract, (open) => {
+  const { blocking, refresh, handle } = useDecisionDialog(contract, (open) => {
     if (!open) onClose();
   });
   const form = useForm<DismissChargeInput, unknown, DismissChargeValues>({
