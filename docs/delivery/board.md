@@ -18,7 +18,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 
 | Module rules 2026-11-27 | Product Owner | written (agent/po-rules 0b9f8743): auth SEC-04/R-01, platform admin, name review, inventory ids, notification, fiscal; specs #98 fee table, #99 FIFO by safra; backlog #89-#105; pre-first-client proposal | agent/po-rules 0b9f8743 | 13 new questions (fee table, FIFO, alerts, texts) and the pre-first-client list wait on the user | user answers |
 | #89 SEC-04 constant-time login | — | QA verified at a630b6c3; parked for Phase 2 (user DEV-1, with #88) | agent/b89 a630b6c3 | two questions to the user (below) | Phase 2 |
-| Phase 1 e2e follow-up (1.F-13) | — | found 2026-11-30: e2e failing on main too (shared-accounts-delta contrast, finance-commerce-*, finance-brokerage, contract-buyers-qa:99 Escape race, popover-closing race in brokerage world :291 and qa-h4; lists.spec:607 tablet 44 px check fails at 43.99997 by sub-pixel) | — | WIP slot | test-only fix branch after fdue |
+| Phase 1 e2e follow-up (1.F-13) | frontend-dev (session scvc-system-20, agent/e2e13), user OK 2026-12-02 09:45 | found 2026-11-30: e2e failing on main too (shared-accounts-delta contrast, finance-commerce-*, finance-brokerage, contract-buyers-qa:99 Escape race, popover-closing race in brokerage world :291 and qa-h4; lists.spec:607 tablet 44 px check fails at 43.99997 by sub-pixel) | — | WIP slot | test-only fix branch after fdue |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
 ## Tracks and step times (policy [docs/ops/delivery-and-resources.md](../ops/delivery-and-resources.md), 2026-11-30)
@@ -36,7 +36,7 @@ Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · impleme
 | #84 S1-C receiving capacity | Full | likely migration (in doubt: Full) | — | ADR 0034 D14 | — | — | — | — | — | — |
 | Chunked upload (0029), custom dashboard (0030) | Full | migrations, external input | — | ADRs approved, texts pending | — | — | — | — | — | — |
 | #87 printable forms | Full | migration (DBA slice 1) | — | spec v5, ADR 0035 | — | — | — | — | — | — |
-| 1.F-13 e2e races | Fast | tests only | 11-30 | — | — | — | — | — | — | — |
+| 1.F-13 e2e races | Fast | tests only | 11-30 | — | 12-02 09:45 → | — | — | — | — | — |
 | #89 SEC-04 (parked) | Full | authentication | — | — | done | QA verified | — | — | — | — |
 | Module rules (PO, waiting answers) | Fast | docs only | 11-27 | — | — | — | — | — | — | — |
 
