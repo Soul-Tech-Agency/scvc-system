@@ -112,13 +112,17 @@ pub fn check_link(
     let Some(ticket) = ticket else {
         return Err(Refusal::NotLinkable);
     };
-    if !of_the_client(contract, ticket) {
+    if !of_the_client(contract, ticket) || measured_grams(ticket).is_none() {
         return Err(Refusal::NotLinkable);
     }
     if linked {
         return Err(Refusal::AlreadyLinked);
     }
     Ok(())
+}
+
+pub fn measured_grams(ticket: &ServiceTicketInfo) -> Option<i64> {
+    ticket.final_weight_grams.filter(|grams| *grams > 0)
 }
 
 /// Preview's and confirm's check of one ticket, in the order of ADR 0034 D3, then its items.

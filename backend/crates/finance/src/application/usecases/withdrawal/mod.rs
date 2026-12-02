@@ -28,6 +28,14 @@ pub fn withdrawal_json(withdrawal: &Withdrawal) -> serde_json::Value {
         "status": withdrawal.status().as_str(),
         "created_at": withdrawal.created_at(),
         "waived_by_service_contract_id": withdrawal.waived_by_service_contract_id(),
+        "waived_quantity": withdrawal.waived_quantity(),
+        "charged_quantity": withdrawal.charged_quantity(),
+        "waiver_allocations": withdrawal.waiver().active().iter().map(|share| json!({
+            "id": share.id(),
+            "service_contract_id": share.target_id(),
+            "quantity": share.quantity(),
+            "position": share.position(),
+        })).collect::<Vec<_>>(),
     })
 }
 

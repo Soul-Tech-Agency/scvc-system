@@ -226,21 +226,22 @@ impl ApplyMovementUseCase {
                     occurred_at: movement.occurred_at,
                     harvest_id: change.harvest_id,
                 })?;
-                let waiving = self
+                let balances = self
                     .repositories
                     .service_contracts
-                    .waiving(
+                    .waiver_balances(
                         actor.company_id(),
                         producer_id,
                         movement.product_id,
                         withdrawal.withdrawn_on(),
                     )
                     .await?;
+                withdrawal.waive(&balances)?;
                 let settings = self.repositories.settings.get(actor.company_id()).await?;
                 let mut title = None;
-                if let Some(contract) = waiving {
-                    withdrawal.waive(contract.id())?;
-                } else if let Some(fee) = settings.drying_cleaning_fee_per_sack() {
+                if withdrawal.charged_quantity() > 0
+                    && let Some(fee) = settings.drying_cleaning_fee_per_sack()
+                {
                     withdrawal.charge_fee(fee)?;
                     let category = system_category(
                         &self.repositories,
@@ -722,33 +723,59 @@ mod tests {
         assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
     }
 
-    async fn service_contract(kit: &Kit, waiver_until: Option<&str>) -> Uuid {
+    async fn service_contract(kit: &Kit, measured_sacks: i64) -> Uuid {
         let mut request = crate::application::usecases::service_contract::fixtures::request(kit);
-        request.waives_withdrawal_fee = waiver_until.is_some();
-        request.waives_withdrawal_fee_until = waiver_until.map(date);
         request.delivery_from = date("2026-03-01");
         request.delivery_until = date("2026-03-05");
-        crate::application::usecases::service_contract::fixtures::registered_with(kit, request)
-            .await
-            .id()
+        let contract =
+            crate::application::usecases::service_contract::fixtures::registered_with(kit, request)
+                .await
+                .id();
+        measure(kit, contract, measured_sacks);
+        contract
+    }
+
+    fn measure(kit: &Kit, contract: Uuid, measured_sacks: i64) {
+        use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+        kit.store.seed(|state| {
+            state.service_links.push(ServiceTicketLink::new(
+                kit.company_id,
+                contract,
+                Uuid::now_v7(),
+                sacks(measured_sacks),
+            ))
+        });
     }
 
     fn exit_on(kit: &Kit, at: &str) -> MovementRegistered {
+        exit_of(kit, at, 300)
+    }
+
+    fn exit_of(kit: &Kit, at: &str, sacks_count: i64) -> MovementRegistered {
         MovementRegistered {
             occurred_at: moment(at),
             ..movement(
                 kit,
                 MovementKind::Exit,
                 None,
-                vec![change(kit, Some(kit.producer), -sacks(300))],
+                vec![change(kit, Some(kit.producer), -sacks(sacks_count))],
             )
         }
     }
 
+    fn shares(kit: &Kit, index: usize) -> Vec<(Uuid, i64, i16)> {
+        kit.store.state().withdrawals[index]
+            .waiver()
+            .active()
+            .iter()
+            .map(|share| (share.target_id(), share.quantity(), share.position()))
+            .collect()
+    }
+
     #[tokio::test]
-    async fn a_withdrawal_up_to_the_waiver_end_is_waived_even_after_the_period_and_without_a_fee() {
+    async fn a_withdrawal_inside_the_remaining_and_the_window_is_waived_without_a_fee() {
         let kit = Kit::new();
-        let contract = service_contract(&kit, Some("2026-03-20")).await;
+        let contract = service_contract(&kit, 400).await;
 
         apply(&kit, exit_on(&kit, "2026-03-20T15:00:00Z"))
             .await
@@ -756,51 +783,198 @@ mod tests {
 
         let withdrawal = kit.store.state().withdrawals[0].clone();
         assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 0);
         assert_eq!(withdrawal.charge().unwrap().value(), 0);
         assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
+        assert_eq!(withdrawal.waived_quantity(), sacks(300));
+        assert_eq!(withdrawal.charged_quantity(), 0);
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(300), 1)]);
         assert!(kit.store.titles().is_empty());
-        let action = kit.store.actions().pop().unwrap();
+        let after = kit.store.actions().pop().unwrap().after.unwrap();
         assert_eq!(
-            action.after.unwrap()["withdrawal"]["waived_by_service_contract_id"],
+            after["withdrawal"]["waived_by_service_contract_id"],
+            serde_json::json!(contract)
+        );
+        assert_eq!(
+            after["withdrawal"]["waived_quantity"],
+            serde_json::json!(sacks(300))
+        );
+        assert_eq!(
+            after["withdrawal"]["charged_quantity"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            after["withdrawal"]["waiver_allocations"][0]["service_contract_id"],
             serde_json::json!(contract)
         );
     }
 
     #[tokio::test]
-    async fn a_withdrawal_the_day_after_the_waiver_end_pays_the_fee() {
+    async fn the_excess_over_the_remaining_pays_the_settings_fee() {
         let kit = Kit::new();
-        kit.settings(Some(350));
-        service_contract(&kit, Some("2026-03-20")).await;
+        kit.settings(Some(200));
+        let contract = service_contract(&kit, 100).await;
 
-        apply(&kit, exit_on(&kit, "2026-03-21T15:00:00Z"))
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 150))
             .await
             .unwrap();
 
         let withdrawal = kit.store.state().withdrawals[0].clone();
-        assert_eq!(withdrawal.waived_by_service_contract_id(), None);
-        assert_eq!(withdrawal.charge().unwrap().value(), 105_000);
+        assert_eq!(withdrawal.waived_quantity(), sacks(100));
+        assert_eq!(withdrawal.charged_quantity(), sacks(50));
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 200);
+        assert_eq!(withdrawal.charge().unwrap().value(), 10_000);
+        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(contract));
+        assert_eq!(kit.store.live_titles()[0].amount(), 10_000);
     }
 
     #[tokio::test]
-    async fn a_closed_contract_still_waives_a_removed_one_never_and_the_oldest_is_named() {
+    async fn a_partly_waived_withdrawal_without_a_settings_fee_waits() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 150))
+            .await
+            .unwrap();
+
+        let withdrawal = kit.store.state().withdrawals[0].clone();
+        assert_eq!(withdrawal.status(), CommercialStatus::Pending);
+        assert_eq!(withdrawal.charge(), None);
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(100), 1)]);
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_waiver_spills_over_to_the_next_contract_oldest_first() {
+        let kit = Kit::new();
+        let older = service_contract(&kit, 40).await;
+        let newer = service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 70))
+            .await
+            .unwrap();
+
+        let withdrawal = kit.store.state().withdrawals[0].clone();
+        assert_eq!(
+            shares(&kit, 0),
+            vec![(older, sacks(40), 1), (newer, sacks(30), 2)]
+        );
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(withdrawal.waived_by_service_contract_id(), Some(older));
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_above_every_remaining_is_charged_only_the_rest() {
+        let kit = Kit::new();
+        kit.settings(Some(200));
+        service_contract(&kit, 40).await;
+        service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 160))
+            .await
+            .unwrap();
+
+        let withdrawal = kit.store.state().withdrawals[0].clone();
+        assert_eq!(withdrawal.waived_quantity(), sacks(140));
+        assert_eq!(withdrawal.charged_quantity(), sacks(20));
+        assert_eq!(withdrawal.charge().unwrap().value(), 4_000);
+    }
+
+    #[tokio::test]
+    async fn a_second_withdrawal_takes_only_what_the_first_left() {
+        let kit = Kit::new();
+        kit.settings(Some(200));
+        let contract = service_contract(&kit, 100).await;
+
+        apply(&kit, exit_of(&kit, "2026-03-02T15:00:00Z", 70))
+            .await
+            .unwrap();
+        apply(&kit, exit_of(&kit, "2026-03-03T15:00:00Z", 70))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 1), vec![(contract, sacks(30), 1)]);
+        assert_eq!(
+            kit.store.state().withdrawals[1].charge().unwrap().value(),
+            8_000
+        );
+    }
+
+    #[tokio::test]
+    async fn the_window_includes_thirty_days_after_the_period_and_not_one_more() {
         let kit = Kit::new();
         kit.settings(Some(350));
-        let oldest = service_contract(&kit, Some("2026-03-20")).await;
-        service_contract(&kit, Some("2026-03-20")).await;
-        kit.store.seed(|state| {
-            for contract in &mut state.service_contracts {
-                contract.close();
-            }
-        });
+        let contract = service_contract(&kit, 1_000).await;
+
+        apply(&kit, exit_on(&kit, "2026-04-04T15:00:00Z"))
+            .await
+            .unwrap();
+        apply(&kit, exit_on(&kit, "2026-04-05T15:00:00Z"))
+            .await
+            .unwrap();
+        apply(&kit, exit_on(&kit, "2026-02-28T15:00:00Z"))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(
+            state.withdrawals[0].waived_by_service_contract_id(),
+            Some(contract)
+        );
+        assert_eq!(state.withdrawals[1].waived_by_service_contract_id(), None);
+        assert_eq!(state.withdrawals[1].charge().unwrap().value(), 105_000);
+        assert_eq!(state.withdrawals[2].waived_by_service_contract_id(), None);
+    }
+
+    #[tokio::test]
+    async fn the_window_is_read_on_the_brasilia_date() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 1_000).await;
+
+        apply(&kit, exit_on(&kit, "2026-04-05T02:30:00Z"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            kit.store.state().withdrawals[0].waived_by_service_contract_id(),
+            Some(contract)
+        );
+    }
+
+    #[tokio::test]
+    async fn another_harvest_is_waived_and_another_product_pays() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 1_000).await;
+        let mut other_harvest = exit_on(&kit, "2026-03-02T15:00:00Z");
+        other_harvest.changes[0].harvest_id = Some(Uuid::now_v7());
+        let other_product = MovementRegistered {
+            product_id: Uuid::now_v7(),
+            ..exit_on(&kit, "2026-03-02T15:00:00Z")
+        };
+
+        apply(&kit, other_harvest).await.unwrap();
+        apply(&kit, other_product).await.unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(
+            state.withdrawals[0].waived_by_service_contract_id(),
+            Some(contract)
+        );
+        assert_eq!(state.withdrawals[1].waived_by_service_contract_id(), None);
+        assert_eq!(state.withdrawals[1].status(), CommercialStatus::Pending);
+    }
+
+    #[tokio::test]
+    async fn a_closed_contract_still_waives_and_a_removed_one_never() {
+        let kit = Kit::new();
+        kit.settings(Some(350));
+        let contract = service_contract(&kit, 1_000).await;
+        kit.store.seed(|state| state.service_contracts[0].close());
 
         apply(&kit, exit_on(&kit, "2026-03-10T15:00:00Z"))
             .await
             .unwrap();
-        kit.store.seed(|state| {
-            for contract in &mut state.service_contracts {
-                contract.remove();
-            }
-        });
+        kit.store.seed(|state| state.service_contracts[0].remove());
         apply(&kit, exit_on(&kit, "2026-03-11T15:00:00Z"))
             .await
             .unwrap();
@@ -808,16 +982,16 @@ mod tests {
         let state = kit.store.state();
         assert_eq!(
             state.withdrawals[0].waived_by_service_contract_id(),
-            Some(oldest)
+            Some(contract)
         );
         assert_eq!(state.withdrawals[1].waived_by_service_contract_id(), None);
         assert_eq!(state.withdrawals[1].charge().unwrap().value(), 105_000);
     }
 
     #[tokio::test]
-    async fn without_the_waiver_or_for_another_product_the_withdrawal_is_as_today() {
+    async fn nothing_measured_waives_nothing() {
         let kit = Kit::new();
-        service_contract(&kit, None).await;
+        service_contract(&kit, 0).await;
 
         apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z"))
             .await
@@ -826,36 +1000,51 @@ mod tests {
         let withdrawal = kit.store.state().withdrawals[0].clone();
         assert_eq!(withdrawal.status(), CommercialStatus::Pending);
         assert_eq!(withdrawal.waived_by_service_contract_id(), None);
+        assert!(withdrawal.waiver().active().is_empty());
     }
 
     #[tokio::test]
-    async fn turning_the_waiver_off_leaves_existing_withdrawals_as_they_are() {
+    async fn a_reverted_waived_withdrawal_keeps_its_allocations_and_returns_its_sacks() {
         let kit = Kit::new();
-        let contract = service_contract(&kit, Some("2026-03-20")).await;
+        let contract = service_contract(&kit, 300).await;
+        let first = exit_on(&kit, "2026-03-02T15:00:00Z");
+        apply(&kit, first.clone()).await.unwrap();
+
+        apply(&kit, reversal_of(&first)).await.unwrap();
+        apply(&kit, exit_on(&kit, "2026-03-03T15:00:00Z"))
+            .await
+            .unwrap();
+
+        assert_eq!(shares(&kit, 0), vec![(contract, sacks(300), 1)]);
+        assert_eq!(shares(&kit, 1), vec![(contract, sacks(300), 1)]);
+        let state = kit.store.state();
+        assert!(state.withdrawals[0].is_undone());
+        assert_eq!(state.withdrawals[1].charged_quantity(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_remaining_of_another_company_is_never_used() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 1_000).await;
+        kit.store.seed(|state| {
+            let link = state.service_links.pop().unwrap();
+            state.service_links.push(
+                crate::enterprise::entities::service_ticket_link::ServiceTicketLink::new(
+                    Uuid::now_v7(),
+                    contract,
+                    link.ticket_id(),
+                    link.measured_grams(),
+                ),
+            );
+        });
+
         apply(&kit, exit_on(&kit, "2026-03-02T15:00:00Z"))
             .await
             .unwrap();
-        let stored =
-            crate::application::usecases::service_contract::fixtures::stored(&kit, contract);
-        crate::application::usecases::service_contract::update::UpdateServiceContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-        )
-        .handle(
-            &kit.owner(),
-            crate::application::usecases::service_contract::update::UpdateServiceContractRequest {
-                id: contract,
-                version: stored.version(),
-                waives_withdrawal_fee: Some(false),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
 
         assert_eq!(
             kit.store.state().withdrawals[0].waived_by_service_contract_id(),
-            Some(contract)
+            None
         );
     }
 

@@ -5,7 +5,7 @@ use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::allocations::{self, SALE_ALLOCATIONS};
+use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
 use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::harvest_closing_repository::{insert_closing, update_closing};
@@ -16,7 +16,7 @@ use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
-use super::service_contract_repository::write_service;
+use super::service_contract_repository::{WAIVER_REMAINING, write_service};
 use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
@@ -46,6 +46,7 @@ use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::service_contract::WAIVER_WINDOW_DAYS;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::Transaction;
@@ -1692,6 +1693,86 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
     }
 }
 
+async fn lock_waiver_targets(
+    conn: &mut PgConnection,
+    withdrawals: &[Stored<Withdrawal>],
+) -> Result<(), RepositoryError> {
+    let mut clients: Vec<(Uuid, Uuid, Uuid)> = withdrawals
+        .iter()
+        .map(Stored::entity)
+        .filter(|withdrawal| !withdrawal.waiver().active().is_empty())
+        .map(|withdrawal| {
+            (
+                withdrawal.company_id(),
+                withdrawal.producer_id(),
+                withdrawal.product_id(),
+            )
+        })
+        .collect();
+    clients.sort();
+    clients.dedup();
+    for (company_id, partner_id, product_id) in clients {
+        sqlx::query(
+            "SELECT id FROM finance.service_contracts
+             WHERE company_id = $1 AND partner_id = $2 AND product_id = $3
+               AND deleted_at IS NULL
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .bind(product_id)
+        .execute(&mut *conn)
+        .await?;
+        for change in withdrawals {
+            let Stored::New(withdrawal) = change else {
+                continue;
+            };
+            if withdrawal.company_id() == company_id
+                && withdrawal.producer_id() == partner_id
+                && withdrawal.product_id() == product_id
+            {
+                check_waiver_remaining(conn, withdrawal).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn check_waiver_remaining(
+    conn: &mut PgConnection,
+    withdrawal: &Withdrawal,
+) -> Result<(), RepositoryError> {
+    let shares = withdrawal.waiver().active();
+    let targets: Vec<Uuid> = shares.iter().map(|share| share.target_id()).collect();
+    let remaining: Vec<(Uuid, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT c.id, {WAIVER_REMAINING}
+         FROM finance.service_contracts c
+         WHERE c.company_id = $1 AND c.id = ANY($2) AND c.partner_id = $3
+           AND c.product_id = $4 AND c.deleted_at IS NULL
+           AND c.delivery_from <= $5 AND $5 <= c.delivery_until + $6::integer"
+    )))
+    .bind(withdrawal.company_id())
+    .bind(&targets)
+    .bind(withdrawal.producer_id())
+    .bind(withdrawal.product_id())
+    .bind(withdrawal.withdrawn_on())
+    .bind(WAIVER_WINDOW_DAYS as i32)
+    .fetch_all(&mut *conn)
+    .await?;
+    let covered = shares.iter().all(|share| {
+        remaining
+            .iter()
+            .any(|(id, left)| *id == share.target_id() && *left >= share.quantity())
+    });
+    if !covered {
+        return Err(RepositoryError::Conflict(
+            WAIVER_REMAINING_CHANGED.to_string(),
+        ));
+    }
+    Ok(())
+}
+
 async fn write_withdrawal(
     conn: &mut PgConnection,
     change: &Stored<Withdrawal>,
@@ -1702,8 +1783,8 @@ async fn write_withdrawal(
                 "INSERT INTO finance.withdrawals
                    (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
                     withdrawn_on, harvest_id, status, version, created_at,
-                    waived_by_service_contract_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    waived_by_service_contract_id, waived_quantity)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
@@ -1718,7 +1799,16 @@ async fn write_withdrawal(
             .bind(withdrawal.version())
             .bind(withdrawal.created_at())
             .bind(withdrawal.waived_by_service_contract_id())
+            .bind(withdrawal.waived_quantity())
             .execute(&mut *conn)
+            .await?;
+            allocations::write(
+                conn,
+                &WITHDRAWAL_WAIVER_ALLOCATIONS,
+                withdrawal.company_id(),
+                withdrawal.id(),
+                withdrawal.waiver(),
+            )
             .await?;
             withdrawal
         }
@@ -2096,6 +2186,8 @@ impl UnitOfWork for PgUnitOfWork {
     }
 }
 
+pub const WAIVER_REMAINING_CHANGED: &str = "finance.withdrawal_waiver_allocations";
+
 const DEADLOCK_DETECTED: &str = "40P01";
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 const SERIALIZATION_FAILURE: &str = "40001";
@@ -2138,6 +2230,7 @@ impl PgUnitOfWork {
         {
             return Ok(false);
         }
+        lock_waiver_targets(&mut tx, &changes.withdrawals).await?;
         if !changes.purchases.is_empty() || !changes.monthly_withholdings.is_empty() {
             sqlx::query("SET LOCAL lock_timeout = '10s'")
                 .execute(&mut *tx)

@@ -3,7 +3,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::tickets::{check_count, check_link, unique_ids};
+use super::tickets::{check_count, check_link, measured_grams, unique_ids};
 use super::{LinkView, UPDATE, closed, explain, find_contract, service_tickets};
 use crate::application::repositories::traits::service_contract_repository::ServiceContractTouch;
 use crate::application::repositories::traits::unit_of_work::Changes;
@@ -62,7 +62,15 @@ impl RegisterServiceTicketLinksUseCase {
         }
         let links: Vec<ServiceTicketLink> = ids
             .iter()
-            .map(|id| ServiceTicketLink::new(company_id, contract.id(), *id))
+            .filter_map(|id| {
+                let grams = tickets.get(id).and_then(measured_grams)?;
+                Some(ServiceTicketLink::new(
+                    company_id,
+                    contract.id(),
+                    *id,
+                    grams,
+                ))
+            })
             .collect();
         let mut changes = Changes::audited(
             ActionPerformed::new(
@@ -71,7 +79,17 @@ impl RegisterServiceTicketLinksUseCase {
                 "service_contract",
                 contract.id(),
             )
-            .after(json!({ "service_contract_id": contract.id(), "ticket_ids": ids }))
+            .after(json!({
+                "service_contract_id": contract.id(),
+                "ticket_ids": ids,
+                "links": links
+                    .iter()
+                    .map(|link| json!({
+                        "ticket_id": link.ticket_id(),
+                        "measured_grams": link.measured_grams(),
+                    }))
+                    .collect::<Vec<_>>(),
+            }))
             .subject_ids([contract.partner_id()]),
         );
         changes.service.touched.push(ServiceContractTouch {

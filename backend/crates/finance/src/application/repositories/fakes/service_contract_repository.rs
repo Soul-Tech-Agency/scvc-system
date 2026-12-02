@@ -18,7 +18,26 @@ use crate::enterprise::entities::contract_attachment::{ContractAttachment, LIMIT
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_statement::ServiceStatement;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+
+pub fn waiver_remaining(state: &State, company_id: Uuid, contract_id: Uuid) -> i64 {
+    let measured: i64 = state
+        .service_links
+        .iter()
+        .filter(|link| link.company_id() == company_id && link.service_contract_id() == contract_id)
+        .map(ServiceTicketLink::measured_grams)
+        .sum();
+    let waived: i64 = state
+        .withdrawals
+        .iter()
+        .filter(|withdrawal| withdrawal.company_id() == company_id && !withdrawal.is_undone())
+        .flat_map(|withdrawal| withdrawal.waiver().active())
+        .filter(|share| share.target_id() == contract_id)
+        .map(|share| share.quantity())
+        .sum();
+    measured - waived
+}
 
 pub fn highest_service_sequence(
     contracts: &[ServiceContract],
@@ -162,13 +181,13 @@ impl ServiceContractRepository for FakeFinance {
         ))
     }
 
-    async fn waiving(
+    async fn waiver_balances(
         &self,
         company_id: Uuid,
         partner_id: Uuid,
         product_id: Uuid,
         on: NaiveDate,
-    ) -> Result<Option<ServiceContract>, RepositoryError> {
+    ) -> Result<Vec<WaiverBalance>, RepositoryError> {
         let state = self.state();
         let mut matching: Vec<&ServiceContract> = state
             .service_contracts
@@ -181,7 +200,13 @@ impl ServiceContractRepository for FakeFinance {
             })
             .collect();
         matching.sort_by_key(|contract| (contract.created_at(), contract.id()));
-        Ok(matching.first().map(|contract| (*contract).clone()))
+        Ok(matching
+            .into_iter()
+            .map(|contract| WaiverBalance {
+                service_contract_id: contract.id(),
+                remaining: waiver_remaining(&state, company_id, contract.id()),
+            })
+            .collect())
     }
 
     async fn usage(

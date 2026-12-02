@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 61] = [
+const PURGE_ORDER: [&str; 62] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -76,6 +76,7 @@ const PURGE_ORDER: [&str; 61] = [
     "DELETE FROM finance.contract_buyers WHERE company_id = $1",
     "DELETE FROM finance.contracts WHERE company_id = $1",
     "DELETE FROM finance.partner_contract_attachments WHERE company_id = $1",
+    "DELETE FROM finance.withdrawal_waiver_allocations WHERE company_id = $1",
     "DELETE FROM finance.withdrawals WHERE company_id = $1",
     "DELETE FROM finance.service_statement_items WHERE company_id = $1",
     "DELETE FROM finance.service_ticket_links WHERE company_id = $1",
@@ -175,14 +176,15 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let service: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        let service: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.service_contracts WHERE company_id = $1),
                (SELECT count(*) FROM finance.service_lines WHERE company_id = $1),
                (SELECT count(*) FROM finance.service_ticket_links WHERE company_id = $1),
                (SELECT count(*) FROM finance.service_statements WHERE company_id = $1),
                (SELECT count(*) FROM finance.service_statement_items WHERE company_id = $1),
-               (SELECT count(*) FROM finance.service_contract_attachments WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.service_contract_attachments WHERE company_id = $1),
+               (SELECT count(*) FROM finance.withdrawal_waiver_allocations WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -222,6 +224,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             service_statements: service.3,
             service_statement_items: service.4,
             service_contract_attachments: service.5,
+            withdrawal_waiver_allocations: service.6,
             sharing_links: shared.0,
             account_offers: shared.1,
             intercompany_payments: shared.2,

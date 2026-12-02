@@ -12,6 +12,7 @@ use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_statement::ServiceStatement;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+use crate::enterprise::entities::withdrawal::WaiverBalance;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::service_statement_status::ServiceStatementStatus;
 
@@ -127,15 +128,16 @@ pub trait ServiceContractRepository: Send + Sync {
         year: i32,
     ) -> Result<Option<i64>, RepositoryError>;
 
-    /// The oldest contract (`created_at, id`) not removed, open or closed, whose waiver covers a
-    /// withdrawal of that client and product on that date (ADR 0034 D6).
-    async fn waiving(
+    /// The contracts not removed, open or closed, of that client and product whose waiver
+    /// window covers that date, in FIFO order (`created_at, id`), each with its remaining
+    /// (ADR 0034 D15.1, D15.6).
+    async fn waiver_balances(
         &self,
         company_id: Uuid,
         partner_id: Uuid,
         product_id: Uuid,
         on: NaiveDate,
-    ) -> Result<Option<ServiceContract>, RepositoryError>;
+    ) -> Result<Vec<WaiverBalance>, RepositoryError>;
 
     async fn usage(
         &self,

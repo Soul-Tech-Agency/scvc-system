@@ -20,6 +20,12 @@ pub const SALE_ALLOCATIONS: AllocationTable = AllocationTable {
     target_column: "contract_id",
 };
 
+pub const WITHDRAWAL_WAIVER_ALLOCATIONS: AllocationTable = AllocationTable {
+    table: "withdrawal_waiver_allocations",
+    source_column: "withdrawal_id",
+    target_column: "service_contract_id",
+};
+
 #[derive(sqlx::FromRow)]
 struct AllocationRow {
     id: Uuid,

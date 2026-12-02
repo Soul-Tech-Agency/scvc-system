@@ -87,6 +87,12 @@ impl CompanyDataRepository for FakeFinance {
                 .map(|statement| statement.items().len() as i64)
                 .sum(),
             service_contract_attachments: count!(state.service_contract_attachments, company_id),
+            withdrawal_waiver_allocations: state
+                .withdrawals
+                .iter()
+                .filter(|withdrawal| withdrawal.company_id() == company_id)
+                .map(|withdrawal| withdrawal.waiver().active().len() as i64)
+                .sum(),
             ..CompanyFinanceCounts::default()
         })
     }
