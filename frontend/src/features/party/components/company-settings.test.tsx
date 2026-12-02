@@ -16,10 +16,10 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 const owner = aCompany();
 const restricted = aCompany({
-  membership: { member_id: "m2", role: "restricted", permissions: [] },
+  membership: { member_id: "m2", role: "restricted", permissions: [], effective_permissions: [] },
 });
 const editor = aCompany({
-  membership: { member_id: "m3", role: "restricted", permissions: ["company:update"] },
+  membership: { member_id: "m3", role: "restricted", permissions: ["company:update"], effective_permissions: ["company:update"] },
 });
 
 function renderSettings(company = owner) {
@@ -158,7 +158,7 @@ describe("CompanySettings", () => {
             id: params.id,
             user_id: "u1",
             role: "owner",
-            permissions: [],
+            permissions: [], effective_permissions: [],
             created_at: "2026-10-10T11:00:00Z",
             deleted_at: "2026-10-15T11:00:00Z",
           },

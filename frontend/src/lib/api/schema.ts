@@ -9108,6 +9108,13 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             deleted_at: string | null;
+            /**
+             * @example [
+             *       "camera:read",
+             *       "camera:watch"
+             *     ]
+             */
+            effective_permissions: string[];
             /** Format: uuid */
             id: string;
             permissions: string[];
@@ -9121,6 +9128,13 @@ export interface components {
         MemberDetailsData: {
             /** Format: date-time */
             created_at: string;
+            /**
+             * @example [
+             *       "camera:read",
+             *       "camera:watch"
+             *     ]
+             */
+            effective_permissions: string[];
             /** @example ana@example.com */
             email: string | null;
             /** Format: uuid */
@@ -9151,6 +9165,12 @@ export interface components {
         /** @enum {string} */
         MemberRole: "owner" | "restricted";
         MembershipData: {
+            /**
+             * @example [
+             *       "partner:read"
+             *     ]
+             */
+            effective_permissions: string[];
             /** Format: uuid */
             member_id: string;
             /**
@@ -10037,6 +10057,23 @@ export interface components {
              *     ]
              */
             data: string[];
+            /**
+             * @example {
+             *       "camera:watch": [
+             *         "camera:read"
+             *       ]
+             *     }
+             */
+            implied: {
+                [key: string]: string[];
+            };
+            /**
+             * @example [
+             *       "camera:create",
+             *       "camera:read"
+             *     ]
+             */
+            not_configured: string[];
         };
         PersonData: {
             member: boolean;
@@ -43350,7 +43387,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The permission catalog: every permission of every module, which members and integration keys can be given */
+            /** @description The permission catalog: every permission of every module, which members and integration keys can be given; `implied` maps each code to the codes it implies, and `not_configured` lists the codes whose external service is not configured yet */
             200: {
                 headers: {
                     [name: string]: unknown;

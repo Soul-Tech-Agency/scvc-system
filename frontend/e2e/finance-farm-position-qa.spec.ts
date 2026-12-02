@@ -18,7 +18,7 @@ function farmWith(...permissions: string[]) {
     name: "Fazenda Santa Luzia",
     kind: "farm",
     document: "52998224725",
-    membership: { member_id: "m-fp", role: "restricted", permissions },
+    membership: { member_id: "m-fp", role: "restricted", permissions, effective_permissions: permissions },
   });
 }
 

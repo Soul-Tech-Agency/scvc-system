@@ -129,3 +129,16 @@ describe("assistant connection actions", () => {
     expect(actionLabel("auth.assistant_connection.revoke")).toBe("Revogação do assistente");
   });
 });
+
+describe("camera records (CAM-AUD-01..06)", () => {
+  it("names the camera kinds of record and actions", () => {
+    expect(entityLabel("camera")).toBe("Câmera");
+    expect(entityLabel("camera_stream_event")).toBe("Evento da transmissão da câmera");
+    expect(actionLabel("monitoring.camera.register")).toBe("Cadastro de câmera");
+    expect(actionLabel("monitoring.camera.rotate_key")).toBe("Nova chave de câmera");
+    expect(actionLabel("monitoring.camera_stream_event.register")).toBe("Evento da transmissão da câmera");
+    expect(actionLabel("monitoring.camera_stream_event.prune")).toBe("Limpeza dos eventos da transmissão das câmeras");
+    expect(actionLabel("monitoring.company_removed")).toBe("Remoção das câmeras da companhia");
+    expect(actionLabel("monitoring.company_purged")).toBe("Apagamento dos dados das câmeras");
+  });
+});

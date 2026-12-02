@@ -31,6 +31,7 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 | withdrawal_markup_per_sack | `i64` | cents, greater than or equal to 0; what a producer pays above the lousa for grain he buys to withdraw; default `1000` (R$ 10,00) |
 | drying_cleaning_fee_per_sack | `Option<i64>` | cents, greater than or equal to 0; the default drying and cleaning fee of a withdrawal; while it isn't set, withdrawals wait as `Pending` |
 | shareholder_ids | `Vec<Uuid>` | the sócios: partners of the company (`PartnerDirectory.exists`) whose grain is the house's, like the company's own: it never counts as third parties' (see `docs/receiving-capacity.md` and `docs/harvest-position.md`); a repeated id is kept once; at most 50 (more answers 422 `invalid` on `shareholder_ids`, "Informe no máximo 50 sócios."); default empty |
+| shareholder_withdrawals_fee_free | `bool` | "Retiradas de sócios sem taxa" (#123, decided 2026-12-02): when on, the withdrawals of the sócios created afterwards pay no drying and cleaning fee (see Sócios fee-free in `docs/purchases-sales-withdrawals.md`); default `false`, for new companies and, by the migration, for every existing one; the owner turns it on by hand; decided 2026-12-02: only in the grain-merchant company SCVC, after the deploy that carries #123 |
 | buyer_payment_business_days | `Option<i32>` | the business days buyers take to pay the company; 0 to 365; default unset; only for the receiving capacity's terms |
 | producer_payment_business_days | `Option<i32>` | the business days the company takes to pay producers; the same rules |
 | shortfall_charge_term_business_days | `Option<i32>` | "Prazo da cobrança de isenção" (#84 Q-W12, decided 2026-12-01 17:40): the business days after a waiver shortfall charge's approval for its proposed due date (see WaiverShortfallCharge in `docs/service-contracts.md`); 0 to 365; default unset (due on the approval date); editable at each approval |
@@ -50,7 +51,7 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 
 ### Routes
 
-- `GET` and `PATCH /finance/settings` answer `withdrawal_markup_per_sack`, `drying_cleaning_fee_per_sack`, `shareholders` (each `partner_id` and `partner_name`, from `PartnerDirectory.names`, `null` when `party` no longer finds him; ordered by name), `buyer_payment_business_days`, `producer_payment_business_days`, and `shortfall_charge_term_business_days`. `PATCH` takes the sócios as `shareholder_ids`.
+- `GET` and `PATCH /finance/settings` answer `withdrawal_markup_per_sack`, `drying_cleaning_fee_per_sack`, `shareholders` (each `partner_id` and `partner_name`, from `PartnerDirectory.names`, `null` when `party` no longer finds him; ordered by name), `buyer_payment_business_days`, `producer_payment_business_days`, `shortfall_charge_term_business_days`, and `shareholder_withdrawals_fee_free`. `PATCH` takes the sócios as `shareholder_ids`.
 - **Who sees the sócios' names** (decided by the user, 2026-10-26, security L-2): `partner_name` is filled only for an owner and for a caller (member or integration key) with `partner:read` or `receiving_capacity:read`. Any other caller gets each sócio with `partner_name: null` and only the `partner_id`, ordered by id; `PartnerDirectory.names` isn't called for them. This holds for `GET` and for the answer of `PATCH` (which only an owner sends).
 - The sócios start empty for every company, and so do the terms: the owner registers the sócios before giving anyone `receiving_capacity:read` (see `docs/receiving-capacity.md`).
 
@@ -68,5 +69,5 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 | Table | Description |
 |---|---|
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
-| `finance.settings` | one row per company; `buyer_payment_business_days`, `producer_payment_business_days`, and `shortfall_charge_term_business_days` nullable (a new nullable column, no backfill) |
+| `finance.settings` | one row per company; `buyer_payment_business_days`, `producer_payment_business_days`, and `shortfall_charge_term_business_days` nullable (a new nullable column, no backfill); `shareholder_withdrawals_fee_free` `NOT NULL DEFAULT false` |
 | `finance.settings_shareholders` | the sócios; primary key `(company_id, partner_id)` |

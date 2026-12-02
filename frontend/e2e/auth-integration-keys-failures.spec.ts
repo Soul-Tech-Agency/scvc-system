@@ -186,7 +186,7 @@ test.describe("Criar chave when something goes wrong", () => {
       aCompany({
         id: "c8",
         name: "Cerealista Automação",
-        membership: { member_id: "m8", role: "restricted", permissions: held },
+        membership: { member_id: "m8", role: "restricted", permissions: held, effective_permissions: held },
       });
     const sent: unknown[] = [];
     await open(

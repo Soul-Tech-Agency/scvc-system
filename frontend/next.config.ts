@@ -15,6 +15,19 @@ function originOf(url: string | undefined): string | null {
 }
 
 const apiOrigin = originOf(process.env.NEXT_PUBLIC_API_URL);
+function mediaOriginOf(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes("*")) return null;
+    if (parsed.protocol === "https:" || (parsed.protocol === "http:" && isDev)) return parsed.origin;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const mediaOrigin = mediaOriginOf(process.env.NEXT_PUBLIC_MEDIA_URL);
 
 const isProductionBuild =
   process.env.NODE_ENV === "production" && process.argv.includes("build");
@@ -25,15 +38,21 @@ if (isProductionBuild && !apiOrigin) {
   );
 }
 
+if (isProductionBuild && process.env.NEXT_PUBLIC_MEDIA_URL && !mediaOrigin) {
+  throw new Error(
+    "NEXT_PUBLIC_MEDIA_URL is not an https URL with a plain host name. Set it to the video server's address (for example https://media.exemplo.com.br), or leave it empty while the cameras are not configured. See .env.example.",
+  );
+}
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
-  "media-src 'self' blob:",
+  `media-src 'self' blob:${mediaOrigin ? ` ${mediaOrigin}` : ""}`,
   "worker-src 'self' blob:",
   "font-src 'self'",
-  `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ""}`,
+  `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ""}${mediaOrigin ? ` ${mediaOrigin}` : ""}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

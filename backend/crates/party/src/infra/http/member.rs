@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::value_objects::Permission;
+use shared_kernel::value_objects::{Permission, effective_permissions};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -44,6 +44,8 @@ pub struct MemberData {
     user_id: Uuid,
     role: MemberRole,
     permissions: Vec<String>,
+    #[schema(example = json!(["camera:read", "camera:watch"]))]
+    effective_permissions: Vec<String>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -65,6 +67,8 @@ pub struct MemberDetailsData {
     phone: String,
     role: MemberRole,
     permissions: Vec<String>,
+    #[schema(example = json!(["camera:read", "camera:watch"]))]
+    effective_permissions: Vec<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -121,6 +125,14 @@ fn permissions_of(member: &Member) -> Vec<String> {
         .collect()
 }
 
+pub(super) fn effective_permissions_of(member: &Member) -> Vec<String> {
+    let granted: Vec<Permission> = member.permissions().iter().cloned().collect();
+    effective_permissions(&granted)
+        .iter()
+        .map(|permission| permission.as_str().to_string())
+        .collect()
+}
+
 impl From<&Member> for MemberBody {
     fn from(member: &Member) -> Self {
         Self {
@@ -129,6 +141,7 @@ impl From<&Member> for MemberBody {
                 user_id: member.user_id(),
                 role: member.role().into(),
                 permissions: permissions_of(member),
+                effective_permissions: effective_permissions_of(member),
                 created_at: member.created_at(),
                 deleted_at: member.deleted_at(),
             },
@@ -149,6 +162,7 @@ impl From<&MemberDetails> for MemberDetailsData {
             phone: details.phone.as_str().to_string(),
             role: details.member.role().into(),
             permissions: permissions_of(&details.member),
+            effective_permissions: effective_permissions_of(&details.member),
             created_at: details.member.created_at(),
         }
     }

@@ -39,12 +39,12 @@ export const user = aUser();
 export const clerk = aCompany({
   id: "c3",
   name: "Cerealista Restrita",
-  membership: { member_id: "m3", role: "restricted", permissions: ["ticket:read", "scale:read"] },
+  membership: { member_id: "m3", role: "restricted", permissions: ["ticket:read", "scale:read"], effective_permissions: ["ticket:read", "scale:read"] },
 });
 export const noTickets = aCompany({
   id: "c4",
   name: "Cerealista Sem Acesso",
-  membership: { member_id: "m4", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m4", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 export const matriz = aScale({ id: "s1", responsible_user_id: user.id, responsible_name: user.name });

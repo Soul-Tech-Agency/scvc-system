@@ -59,6 +59,7 @@ describe("the groups of the sidebar (4)", () => {
       "Fiscal",
       "Tarefas",
       "Equipe",
+      "Monitoramento",
       "Cadastros",
       "Companhia",
       "Auditoria",

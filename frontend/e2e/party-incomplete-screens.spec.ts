@@ -24,7 +24,7 @@ import {
 const reader = aCompany({
   id: "c-reader",
   name: "Cerealista Leitura",
-  membership: { member_id: "m-r", role: "restricted", permissions: ["partner:read"] },
+  membership: { member_id: "m-r", role: "restricted", permissions: ["partner:read"], effective_permissions: ["partner:read"] },
 });
 
 async function openWorld(page: Page, path: string, world = partnersWorld(), company = owner) {
@@ -249,7 +249,7 @@ test.describe("Home card (AC-26)", () => {
   });
 
   test("hidden without partner:read, and no request for the count", async ({ page }) => {
-    const member = aCompany({ id: "c-contracts", name: "Cerealista Contratos", membership: { member_id: "m-c", role: "restricted", permissions: ["contract:read"] } });
+    const member = aCompany({ id: "c-contracts", name: "Cerealista Contratos", membership: { member_id: "m-c", role: "restricted", permissions: ["contract:read"], effective_permissions: ["contract:read"] } });
     const calls = await home(page, 5, member);
     await expect(page.getByRole("region", { name: "Cadastros incompletos" })).toHaveCount(0);
     expect(calls.filter((call) => call === "GET /partners")).toHaveLength(0);

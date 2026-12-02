@@ -9,6 +9,9 @@ export const handlers = [
   rawHttp.get(`${API_URL}/documents/duplicates`, () =>
     HttpResponse.json({ duplicates: [], restricted_count: 0 }),
   ),
+  http.get("/permissions", ({ response }) =>
+    response(200).json({ data: [], implied: {}, not_configured: [] }),
+  ),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),
   ),

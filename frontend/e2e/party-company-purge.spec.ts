@@ -175,7 +175,7 @@ test.describe("Apagar a companhia", () => {
   test("shows no permission to a member who is not an owner", async ({ page }) => {
     const member = aCompany({
       id: "c1",
-      membership: { member_id: "m2", role: "restricted", permissions: ["company:update"] },
+      membership: { member_id: "m2", role: "restricted", permissions: ["company:update"], effective_permissions: ["company:update"] },
     });
     await storeActiveCompany(page, "c1");
     await mockApi(page, signedIn({ companies: [member] }));

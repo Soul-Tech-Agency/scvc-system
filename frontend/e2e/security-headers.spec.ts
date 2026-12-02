@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const ROUTES = ["/rota-que-nao-existe", "/outra/rota/mais/funda"];
+const MEDIA_ORIGINS = process.env.NEXT_PUBLIC_MEDIA_URL ? [new URL(process.env.NEXT_PUBLIC_MEDIA_URL).origin] : [];
 
 function directives(policy: string): Map<string, string[]> {
   return new Map(
@@ -42,10 +43,11 @@ for (const route of ROUTES) {
 
       const connect = csp.get("connect-src") ?? [];
       expect(connect[0]).toBe("'self'");
-      expect(connect).toHaveLength(2);
+      expect(connect).toHaveLength(2 + MEDIA_ORIGINS.length);
       expect(connect[1]).toMatch(/^https?:\/\/[^*/]+$/);
+      expect(connect.slice(2)).toEqual(MEDIA_ORIGINS);
       expect(csp.get("img-src")).toEqual(["'self'", "blob:", "data:"]);
-      expect(csp.get("media-src")).toEqual(["'self'", "blob:"]);
+      expect(csp.get("media-src")).toEqual(["'self'", "blob:", ...MEDIA_ORIGINS]);
       expect(csp.get("font-src")).toEqual(["'self'"]);
     });
 

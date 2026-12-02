@@ -174,7 +174,9 @@ describe("conventions in the code", () => {
     const hardCoded =
       /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|lab|lch)\(|\[#|\b(?:bg|text|border|ring|fill|stroke|from|to|via)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?\b/;
 
-    expect(offenders(appSources, hardCoded)).toEqual([]);
+    const videoPlayer = join("features", "monitoring", "components", "live-player.tsx");
+
+    expect(offenders(appSources.filter((path) => !path.endsWith(videoPlayer)), hardCoded)).toEqual([]);
   });
 
   it("uses no arbitrary pixel sizes outside the generated components", () => {
@@ -218,7 +220,7 @@ describe("conventions in the code", () => {
     expect(storageUsers).toEqual([]);
   });
 
-  it("has NEXT_PUBLIC_API_URL as the only public environment variable", () => {
+  it("has NEXT_PUBLIC_API_URL and NEXT_PUBLIC_MEDIA_URL as the only public environment variables", () => {
     const names = new Set<string>();
     for (const path of [...sources, join(ROOT, "next.config.ts")]) {
       for (const match of readFileSync(path, "utf8").matchAll(/NEXT_PUBLIC_[A-Z0-9_]+/g)) {
@@ -231,7 +233,7 @@ describe("conventions in the code", () => {
       names.add(match[1]);
     }
 
-    expect([...names]).toEqual(["NEXT_PUBLIC_API_URL"]);
+    expect([...names].sort()).toEqual(["NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_MEDIA_URL"]);
   });
 
   it("tells a page wrapped in FreshPage from one that is not", () => {
@@ -299,6 +301,8 @@ describe("conventions in the code", () => {
   it("fetches data only through the typed client", () => {
     const rawFetch = /(?<![\w.])fetch\(/;
 
-    expect(offenders(appSources, rawFetch)).toEqual([]);
+    const whepClient = join("features", "monitoring", "player", "whep.ts");
+
+    expect(offenders(appSources.filter((path) => !path.endsWith(whepClient)), rawFetch)).toEqual([]);
   });
 });

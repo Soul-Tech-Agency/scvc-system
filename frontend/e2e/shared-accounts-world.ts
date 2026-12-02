@@ -15,14 +15,14 @@ export const farmOwned = aCompany({
   name: OTHER,
   kind: "farm",
   document: "52998224725",
-  membership: { member_id: "m2", role: "owner", permissions: [] },
+  membership: { member_id: "m2", role: "owner", permissions: [], effective_permissions: [] },
 });
 
 export function memberOf(permissions: string[]) {
   return aCompany({
     id: "c1",
     name: "Cerealista Pioneiro",
-    membership: { member_id: "m9", role: "restricted", permissions },
+    membership: { member_id: "m9", role: "restricted", permissions, effective_permissions: permissions },
   });
 }
 

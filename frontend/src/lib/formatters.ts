@@ -143,3 +143,18 @@ export function formatDuration(minutes: number | null | undefined): string {
   const rest = String(absolute % 60).padStart(2, "0");
   return `${minutes < 0 ? MINUS_SIGN : ""}${countFormat.format(hours)}h${rest}`;
 }
+
+const ELAPSED_MINUTE = 60_000;
+const ELAPSED_HOUR = 60 * ELAPSED_MINUTE;
+const ELAPSED_DAY = 24 * ELAPSED_HOUR;
+
+export function formatElapsed(since: string, now: number): string {
+  const elapsed = Math.max(0, now - parseISO(since).getTime());
+  const days = Math.floor(elapsed / ELAPSED_DAY);
+  const hours = Math.floor(elapsed / ELAPSED_HOUR);
+  const minutes = Math.floor((elapsed % ELAPSED_HOUR) / ELAPSED_MINUTE);
+  if (elapsed < ELAPSED_MINUTE) return "menos de 1 min";
+  if (elapsed < ELAPSED_HOUR) return `${minutes} min`;
+  if (elapsed < ELAPSED_DAY) return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
+  return days === 1 ? "1 dia" : `${days} dias`;
+}

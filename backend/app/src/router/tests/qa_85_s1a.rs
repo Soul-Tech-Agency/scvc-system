@@ -104,7 +104,9 @@ async fn a_member_with_only_camera_read_lists_and_reads_but_cannot_write_or_watc
 }
 
 #[sqlx::test]
-async fn a_member_with_only_camera_watch_gets_a_viewer_token_but_cannot_list(pool: PgPool) {
+async fn a_member_with_only_camera_watch_gets_a_viewer_token_and_lists_through_the_implied_read(
+    pool: PgPool,
+) {
     let world = world(pool).await;
     let ana = member(&world, "ana@example.com", &["camera:watch"]).await;
 
@@ -117,8 +119,17 @@ async fn a_member_with_only_camera_watch_gets_a_viewer_token_but_cannot_list(poo
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body["data"]["token"].as_str().unwrap().starts_with("v1."));
-    let (status, _) = status_of(&world, &ana, "GET", "/cameras").await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = status_of(&world, &ana, "GET", "/cameras").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = status_of(
+        &world,
+        &ana,
+        "DELETE",
+        &format!("/cameras/{}", world.camera),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "forbidden");
 }
 
 #[sqlx::test]

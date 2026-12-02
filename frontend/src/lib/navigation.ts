@@ -8,6 +8,7 @@ import {
   Boxes,
   Building2,
   Calculator,
+  Cctv,
   CalendarClock,
   ClipboardCheck,
   ClipboardList,
@@ -84,6 +85,7 @@ export const NAV_GROUPS = [
   { id: "fiscal", label: "Fiscal", kinds: EVERY_KIND },
   { id: "tasks", label: "Tarefas", kinds: EVERY_KIND },
   { id: "team", label: "Equipe", kinds: EVERY_KIND },
+  { id: "monitoring", label: "Monitoramento", kinds: EVERY_KIND },
   { id: "registry", label: "Cadastros", kinds: EVERY_KIND },
   { id: "company", label: "Companhia", kinds: EVERY_KIND },
   { id: "audit", label: "Auditoria", kinds: EVERY_KIND },
@@ -98,6 +100,7 @@ export type NavItem = {
   icon: LucideIcon;
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
+  catalog?: string;
   alsoActiveFor?: readonly string[];
 };
 
@@ -109,6 +112,7 @@ export type NavSection = {
 
 export type NavOptions = {
   isEmployee?: boolean;
+  catalog?: readonly string[] | null;
 };
 
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -532,6 +536,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     requires: "time_punch:read",
   },
   {
+    group: "monitoring",
+    label: "Câmeras",
+    href: "/cameras",
+    icon: Cctv,
+    kinds: EVERY_KIND,
+    requires: ["camera:read", "camera:watch"],
+    catalog: "camera:read",
+  },
+  {
     group: "registry",
     label: "Parceiros",
     href: "/parceiros",
@@ -600,9 +613,10 @@ export function isNavItemVisible(
   item: NavItem,
   kind: CompanyKind,
   membership: Membership,
-  { isEmployee = false }: NavOptions = {},
+  { isEmployee = false, catalog = null }: NavOptions = {},
 ): boolean {
   if (!navItemKinds(item).includes(kind)) return false;
+  if (item.catalog !== undefined && !catalog?.includes(item.catalog)) return false;
   if (!item.requires) return true;
   if (item.requires === OWNER_ONLY) return membership.role === "owner";
   if (item.requires === EMPLOYEE_ONLY) return isEmployee;
@@ -623,6 +637,18 @@ export function visibleNavigation(
       (item) => item.group === group.id && isNavItemVisible(item, kind, membership, options),
     ),
   })).filter((section) => section.items.length > 0);
+}
+
+export function catalogGatedItems(
+  kind: CompanyKind,
+  membership: Membership,
+  items: readonly NavItem[] = NAV_ITEMS,
+  options: NavOptions = {},
+): NavItem[] {
+  return items.filter(
+    (item) =>
+      item.catalog !== undefined && isNavItemVisible(item, kind, membership, { ...options, catalog: [item.catalog] }),
+  );
 }
 
 export function needsEmployeeLink(items: readonly NavItem[] = NAV_ITEMS): boolean {

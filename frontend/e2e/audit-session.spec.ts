@@ -57,7 +57,7 @@ const requestsReader = aCompany({
   name: "Fazenda Boa Vista",
   kind: "farm",
   document: "52998224725",
-  membership: { member_id: "m3", role: "restricted", permissions: ["request_record:read"] },
+  membership: { member_id: "m3", role: "restricted", permissions: ["request_record:read"], effective_permissions: ["request_record:read"] },
 });
 
 function handlers(extra: Handlers = {}): Handlers {
