@@ -303,6 +303,11 @@ impl Withdrawal {
                 message: "A taxa não pode ser negativa.".to_string(),
             });
         }
+        let fee_per_sack = if self.charged_quantity() == 0 {
+            0
+        } else {
+            fee_per_sack
+        };
         self.charge = Some(WithdrawalCharge {
             fee_per_sack,
             value: value_of(self.charged_quantity(), fee_per_sack)?,
@@ -525,7 +530,19 @@ mod tests {
         withdrawal.charge_fee(350).unwrap();
 
         assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 0);
         assert_eq!(withdrawal.waived_quantity(), 18_000_000);
+    }
+
+    #[test]
+    fn a_partly_waived_withdrawal_takes_the_fee_on_its_charged_part() {
+        let mut withdrawal = withdrawal();
+        withdrawal.waive(&[balance(100)]).unwrap();
+
+        withdrawal.charge_fee(350).unwrap();
+
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 350);
+        assert_eq!(withdrawal.charge().unwrap().value(), 200 * 350);
     }
 
     #[test]

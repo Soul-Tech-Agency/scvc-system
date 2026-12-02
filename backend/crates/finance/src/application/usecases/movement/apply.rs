@@ -15,17 +15,24 @@ use crate::application::usecases::commercial::{
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::sale::sale_json;
+use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
 use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, system_category, withholding,
 };
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
+use crate::enterprise::entities::service_contract::ServiceContract;
+use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
+use crate::enterprise::entities::waiver_shortfall_charge::{
+    LevelingSubject, WaiverChange, WaiverContract,
+};
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::waiver_shortfall::{LevelingCause, ShortfallOrigin};
 
 const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
@@ -48,6 +55,7 @@ pub enum MovementOutcome {
     SaleUndone(Uuid),
     WithdrawalUndone(Uuid),
     InputPurchaseUndone(Uuid),
+    LinkMeasured(Uuid),
 }
 
 impl MovementOutcome {
@@ -62,6 +70,7 @@ impl MovementOutcome {
             MovementOutcome::SaleUndone(_) => "sale_undone",
             MovementOutcome::WithdrawalUndone(_) => "withdrawal_undone",
             MovementOutcome::InputPurchaseUndone(_) => "input_purchase_undone",
+            MovementOutcome::LinkMeasured(_) => "link_measured",
         }
     }
 }
@@ -111,6 +120,10 @@ impl ApplyMovementUseCase {
                         .await?
                 }
                 (MovementKind::Exit, _) => self.exit(actor, movement, &own, &mut changes).await?,
+                (MovementKind::Entry, _) => {
+                    self.correct_link(actor, movement, &own, &mut changes)
+                        .await?
+                }
                 (MovementKind::Transfer, Some(TransferPurpose::Sale)) => {
                     self.sale_to_producer(actor, movement, &own, &mut changes)
                         .await?
@@ -467,6 +480,15 @@ impl ApplyMovementUseCase {
                 .await?;
                 let kept = undo_title(title, changes);
                 withdrawal.undo(kept);
+                return_waiver(
+                    &self.repositories,
+                    actor,
+                    &stored,
+                    LevelingCause::WithdrawalReversed,
+                    Some(movement.movement_id),
+                    changes,
+                )
+                .await?;
                 changes.actions.push(
                     ActionPerformed::new(actor, ACTION_WITHDRAWAL, "withdrawal", withdrawal.id())
                         .before(withdrawal_json(&stored))
@@ -504,10 +526,161 @@ impl ApplyMovementUseCase {
             changes.withdrawals.push(Stored::Changed(withdrawal));
             return Ok(MovementOutcome::WithdrawalUndone(id));
         }
+        if let Some(outcome) = self
+            .revert_link(actor, movement, reversed_id, changes)
+            .await?
+        {
+            return Ok(outcome);
+        }
         if reverses_an_exit_or_a_sale(own) {
             return Err(UseCaseError::NotFound("sale"));
         }
         Ok(MovementOutcome::Ignored)
+    }
+
+    async fn linked(
+        &self,
+        actor: &Actor,
+        ticket_id: Option<Uuid>,
+    ) -> Result<Option<(ServiceTicketLink, ServiceContract)>, UseCaseError> {
+        let Some(ticket_id) = ticket_id else {
+            return Ok(None);
+        };
+        let Some(link) = self
+            .repositories
+            .service_contracts
+            .links_of_tickets(actor.company_id(), &[ticket_id])
+            .await?
+            .pop()
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .repositories
+            .service_contracts
+            .find_any(actor.company_id(), &[link.service_contract_id()])
+            .await?
+            .pop()
+            .map(|contract| (link, contract)))
+    }
+
+    async fn correct_link(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        own: &[&BalanceChange],
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let Some((link, contract)) = self.linked(actor, movement.source_ticket_id).await? else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        let grams: i64 = own
+            .iter()
+            .filter(|change| {
+                change.delta > 0
+                    && change.owner_id == Some(contract.partner_id())
+                    && change.product_id == contract.product_id()
+            })
+            .map(|change| change.delta)
+            .sum();
+        self.measure(actor, movement, link, &contract, grams, changes)
+            .await
+    }
+
+    async fn revert_link(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        reversed_id: Uuid,
+        changes: &mut Changes,
+    ) -> Result<Option<MovementOutcome>, UseCaseError> {
+        let Some((link, contract)) = self.linked(actor, movement.source_ticket_id).await? else {
+            return Ok(None);
+        };
+        if link
+            .entry_movement_id()
+            .is_some_and(|entry| entry != reversed_id)
+        {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.measure(actor, movement, link, &contract, 0, changes)
+                .await?,
+        ))
+    }
+
+    async fn measure(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        link: ServiceTicketLink,
+        contract: &ServiceContract,
+        grams: i64,
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let entry = (movement.kind == MovementKind::Entry).then_some(movement.movement_id);
+        let mut measured = link.clone();
+        measured.measure(grams, entry);
+        if measured == link {
+            return Ok(MovementOutcome::Ignored);
+        }
+        let json_of = |link: &ServiceTicketLink| {
+            json!({
+                "service_contract_id": link.service_contract_id(),
+                "ticket_id": link.ticket_id(),
+                "measured_grams": link.measured_grams(),
+                "entry_movement_id": link.entry_movement_id(),
+            })
+        };
+        changes.actions.push(
+            ActionPerformed::new(
+                actor,
+                "finance.service_ticket_link.measure",
+                "service_contract",
+                contract.id(),
+            )
+            .before(json_of(&link))
+            .after(json!({
+                "link": json_of(&measured),
+                "movement_id": movement.movement_id,
+            }))
+            .subject_ids([contract.partner_id()]),
+        );
+        let delta = measured.measured_grams() - link.measured_grams();
+        changes.service.measured.push(measured);
+        let change = if delta < 0 {
+            WaiverChange::Fell {
+                origin: ShortfallOrigin::TicketCorrected,
+                ticket_id: link.ticket_id(),
+            }
+        } else {
+            WaiverChange::Rose(LevelingSubject {
+                cause: LevelingCause::TicketCorrectedUp,
+                ticket_id: Some(link.ticket_id()),
+                withdrawal_id: None,
+                movement_id: Some(movement.movement_id),
+            })
+        };
+        if delta != 0 {
+            level_contracts(
+                &self.repositories,
+                actor,
+                &[WaiverDelta {
+                    contract: WaiverContract {
+                        company_id: actor.company_id(),
+                        service_contract_id: contract.id(),
+                        partner_id: contract.partner_id(),
+                        product_id: contract.product_id(),
+                    },
+                    measured: delta,
+                    waived: 0,
+                }],
+                change,
+                changes,
+            )
+            .await?;
+        }
+        Ok(MovementOutcome::LinkMeasured(link.id()))
     }
 
     async fn undo_commission(
@@ -1001,6 +1174,182 @@ mod tests {
         assert_eq!(withdrawal.status(), CommercialStatus::Pending);
         assert_eq!(withdrawal.waived_by_service_contract_id(), None);
         assert!(withdrawal.waiver().active().is_empty());
+    }
+
+    fn entry_of(kit: &Kit, ticket_id: Uuid, grams: i64) -> MovementRegistered {
+        MovementRegistered {
+            source_ticket_id: Some(ticket_id),
+            ..movement(
+                kit,
+                MovementKind::Entry,
+                None,
+                vec![change(kit, Some(kit.producer), grams)],
+            )
+        }
+    }
+
+    fn charged(kit: &Kit) -> Vec<(i64, &'static str)> {
+        kit.store
+            .state()
+            .shortfall_charges
+            .iter()
+            .map(|charge| (charge.quantity(), charge.status().as_str()))
+            .collect()
+    }
+
+    async fn waived_and_measured(kit: &Kit) -> (Uuid, Uuid) {
+        let contract = service_contract(kit, 300).await;
+        apply(kit, exit_on(kit, "2026-03-02T15:00:00Z"))
+            .await
+            .unwrap();
+        let ticket_id = kit.store.state().service_links[0].ticket_id();
+        (contract, ticket_id)
+    }
+
+    #[tokio::test]
+    async fn a_correction_down_charges_the_shortfall_and_records_the_entry() {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = entry_of(&kit, ticket_id, sacks(250));
+
+        let outcome = apply(&kit, entry.clone()).await.unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(
+            outcome,
+            MovementOutcome::LinkMeasured(state.service_links[0].id())
+        );
+        assert_eq!(state.service_links[0].measured_grams(), sacks(250));
+        assert_eq!(
+            state.service_links[0].entry_movement_id(),
+            Some(entry.movement_id)
+        );
+        let charge = &state.shortfall_charges[0];
+        assert_eq!(charge.quantity(), sacks(50));
+        assert_eq!(charge.origin().as_str(), "ticket_corrected");
+        assert_eq!(charge.ticket_id(), ticket_id);
+        assert_eq!(charge.created_by(), None);
+        assert!(
+            state
+                .actions
+                .iter()
+                .any(|action| action.action == "finance.service_ticket_link.measure")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reverted_ticket_measures_zero_and_its_repost_at_the_same_weight_cancels_the_charges()
+    {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = entry_of(&kit, ticket_id, sacks(300));
+        apply(&kit, entry.clone()).await.unwrap();
+        assert!(kit.store.state().shortfall_charges.is_empty());
+
+        apply(&kit, reversal_of(&entry)).await.unwrap();
+        assert_eq!(charged(&kit), [(sacks(300), "pending")]);
+        assert_eq!(kit.store.state().service_links[0].measured_grams(), 0);
+        assert_eq!(
+            kit.store.state().service_links[0].entry_movement_id(),
+            Some(entry.movement_id)
+        );
+
+        apply(&kit, entry_of(&kit, ticket_id, sacks(300)))
+            .await
+            .unwrap();
+        assert_eq!(charged(&kit), [(sacks(300), "canceled")]);
+        let state = kit.store.state();
+        let subject = state.shortfall_charges[0].cancel_subject().unwrap();
+        assert_eq!(subject.cause.as_str(), "ticket_corrected_up");
+        assert_eq!(subject.ticket_id, Some(ticket_id));
+    }
+
+    #[tokio::test]
+    async fn a_repost_at_a_lower_weight_reduces_the_charge() {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = entry_of(&kit, ticket_id, sacks(300));
+        apply(&kit, entry.clone()).await.unwrap();
+        apply(&kit, reversal_of(&entry)).await.unwrap();
+
+        apply(&kit, entry_of(&kit, ticket_id, sacks(280)))
+            .await
+            .unwrap();
+
+        assert_eq!(charged(&kit), [(sacks(20), "pending")]);
+        let state = kit.store.state();
+        assert_eq!(state.shortfall_charges[0].original_quantity(), sacks(300));
+        assert_eq!(state.shortfall_reductions[0].quantity_after, sacks(20));
+        assert_eq!(
+            state.shortfall_reductions[0].cause.as_str(),
+            "ticket_corrected_up"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_an_older_entry_or_an_unlinked_ticket_changes_nothing() {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let old = entry_of(&kit, ticket_id, sacks(300));
+        apply(&kit, entry_of(&kit, ticket_id, sacks(300)))
+            .await
+            .unwrap();
+
+        let stale = apply(&kit, reversal_of(&old)).await.unwrap();
+        let unlinked = apply(&kit, entry_of(&kit, Uuid::now_v7(), sacks(10)))
+            .await
+            .unwrap();
+
+        assert_eq!(stale, MovementOutcome::Ignored);
+        assert_eq!(unlinked, MovementOutcome::Ignored);
+        assert_eq!(
+            kit.store.state().service_links[0].measured_grams(),
+            sacks(300)
+        );
+        assert!(kit.store.state().shortfall_charges.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_entry_of_another_owner_measures_zero() {
+        let kit = Kit::new();
+        let (_, ticket_id) = waived_and_measured(&kit).await;
+        let entry = MovementRegistered {
+            source_ticket_id: Some(ticket_id),
+            ..movement(
+                &kit,
+                MovementKind::Entry,
+                None,
+                vec![change(&kit, Some(kit.buyer), sacks(300))],
+            )
+        };
+
+        apply(&kit, entry).await.unwrap();
+
+        assert_eq!(charged(&kit), [(sacks(300), "pending")]);
+    }
+
+    #[tokio::test]
+    async fn a_reverted_waived_withdrawal_cancels_the_pending_charge_with_its_reversal() {
+        let kit = Kit::new();
+        let contract = service_contract(&kit, 300).await;
+        let exit = exit_on(&kit, "2026-03-02T15:00:00Z");
+        apply(&kit, exit.clone()).await.unwrap();
+        let ticket_id = kit.store.state().service_links[0].ticket_id();
+        apply(&kit, entry_of(&kit, ticket_id, sacks(200)))
+            .await
+            .unwrap();
+        assert_eq!(charged(&kit), [(sacks(100), "pending")]);
+        let reversal = reversal_of(&exit);
+
+        apply(&kit, reversal.clone()).await.unwrap();
+
+        assert_eq!(charged(&kit), [(sacks(100), "canceled")]);
+        let state = kit.store.state();
+        let subject = state.shortfall_charges[0].cancel_subject().unwrap();
+        assert_eq!(subject.cause.as_str(), "withdrawal_reversed");
+        assert_eq!(subject.withdrawal_id, Some(state.withdrawals[0].id()));
+        assert_eq!(subject.movement_id, Some(reversal.movement_id));
+        assert_eq!(state.shortfall_charges[0].service_contract_id(), contract);
     }
 
     #[tokio::test]

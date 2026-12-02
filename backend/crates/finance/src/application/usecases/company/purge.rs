@@ -103,6 +103,8 @@ impl PurgeCompanyFinanceUseCase {
             "service_statement_items": counts.service_statement_items,
             "service_contract_attachments": counts.service_contract_attachments,
             "withdrawal_waiver_allocations": counts.withdrawal_waiver_allocations,
+            "waiver_shortfall_charges": counts.waiver_shortfall_charges,
+            "waiver_shortfall_charge_reductions": counts.waiver_shortfall_charge_reductions,
         }));
         let purged = self
             .company_data

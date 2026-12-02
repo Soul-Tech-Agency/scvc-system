@@ -36,6 +36,7 @@ pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
 pub mod sharing_repository;
+pub mod shortfall_charges;
 pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
@@ -193,6 +194,8 @@ mod scheduled_salary_settled_tests;
 mod service_contract_tests;
 #[cfg(test)]
 mod sharing_tests;
+#[cfg(test)]
+mod shortfall_charge_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

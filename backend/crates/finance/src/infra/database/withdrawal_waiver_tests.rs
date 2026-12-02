@@ -578,8 +578,10 @@ async fn insert_old_link(pg: &Pg, contract_id: Uuid, ticket_id: Uuid) {
 async fn weighing_tickets(pool: &PgPool) {
     sqlx::raw_sql(
         "CREATE SCHEMA weighing;
-         CREATE TABLE weighing.tickets (id UUID PRIMARY KEY, final_weight_grams BIGINT);
-         CREATE TABLE weighing.ticket_stock (ticket_id UUID PRIMARY KEY, stock_movement_id UUID);",
+         CREATE TABLE weighing.tickets (id UUID PRIMARY KEY, company_id UUID NOT NULL,
+           final_weight_grams BIGINT, deleted_at TIMESTAMPTZ);
+         CREATE TABLE weighing.ticket_stock (ticket_id UUID PRIMARY KEY, stock_status TEXT NOT NULL,
+           stock_movement_id UUID);",
     )
     .execute(pool)
     .await
@@ -600,22 +602,8 @@ async fn the_backfill_gives_each_waived_withdrawal_one_whole_allocation_and_meas
     let (canceled, _) = insert_old_withdrawal(&pg, i64::MAX, "canceled", Some(contract.id())).await;
     let (paying, _) = insert_old_withdrawal(&pg, sacks(10), "pending", None).await;
     let (posted, reverted, movement) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-    sqlx::query(
-        "INSERT INTO weighing.tickets (id, final_weight_grams) VALUES ($1, 33442500), ($2, 0);
-         ",
-    )
-    .bind(posted)
-    .bind(reverted)
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query("INSERT INTO weighing.ticket_stock (ticket_id, stock_movement_id) VALUES ($1, $2), ($3, NULL)")
-        .bind(posted)
-        .bind(movement)
-        .bind(reverted)
-        .execute(&pool)
-        .await
-        .unwrap();
+    weighed(&pg, posted, 33_442_500, "posted", Some(movement), false).await;
+    weighed(&pg, reverted, 0, "reverted", None, false).await;
     insert_old_link(&pg, contract.id(), posted).await;
     insert_old_link(&pg, contract.id(), reverted).await;
 
@@ -663,22 +651,101 @@ async fn the_backfill_gives_each_waived_withdrawal_one_whole_allocation_and_meas
     );
 }
 
+async fn weighed(
+    pg: &Pg,
+    ticket_id: Uuid,
+    grams: i64,
+    status: &str,
+    movement: Option<Uuid>,
+    deleted: bool,
+) {
+    sqlx::query(
+        "INSERT INTO weighing.tickets (id, company_id, final_weight_grams, deleted_at)
+         VALUES ($1, $2, $3, CASE WHEN $4 THEN now() END)",
+    )
+    .bind(ticket_id)
+    .bind(pg.kit.company_id)
+    .bind(grams)
+    .bind(deleted)
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO weighing.ticket_stock (ticket_id, stock_status, stock_movement_id)
+         VALUES ($1, $2, $3)",
+    )
+    .bind(ticket_id)
+    .bind(status)
+    .bind(movement)
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+}
+
 #[sqlx::test(migrations = false)]
-async fn the_backfill_refuses_a_link_whose_ticket_has_no_weight(pool: PgPool) {
+async fn the_backfill_measures_only_live_tickets_with_a_stock_movement_of_the_same_company(
+    pool: PgPool,
+) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract(0).await;
     run(&pool, VALIDATE_DOWN).await.unwrap();
     run(&pool, DOWN).await.unwrap();
     weighing_tickets(&pool).await;
-    insert_old_link(&pg, contract.id(), Uuid::now_v7()).await;
+    let ids: Vec<Uuid> = (0..6).map(|_| Uuid::now_v7()).collect();
+    let (posted, requested, reverted, deleted, missing, foreign) =
+        (ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]);
+    let (first, second, third) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    weighed(&pg, posted, 30_000_000, "posted", Some(first), false).await;
+    weighed(
+        &pg,
+        requested,
+        20_000_000,
+        "reversal_requested",
+        Some(second),
+        false,
+    )
+    .await;
+    weighed(&pg, reverted, 10_000_000, "reverted", None, false).await;
+    weighed(&pg, deleted, 5_000_000, "posted", Some(third), true).await;
+    let other = Pg::joined(&pool);
+    weighed(
+        &other,
+        foreign,
+        7_000_000,
+        "posted",
+        Some(Uuid::now_v7()),
+        false,
+    )
+    .await;
+    for ticket in &ids {
+        insert_old_link(&pg, contract.id(), *ticket).await;
+    }
 
-    let refused = run(&pool, UP).await.unwrap_err();
+    run(&pool, UP).await.unwrap();
+    run(&pool, VALIDATE_UP).await.unwrap();
 
-    assert!(
-        refused
-            .to_string()
-            .contains("links without a measured weight"),
-        "{refused}"
+    let links: Vec<(Uuid, i64, Option<Uuid>)> = sqlx::query_as(
+        "SELECT ticket_id, measured_grams, entry_movement_id FROM finance.service_ticket_links
+         WHERE company_id = $1 ORDER BY ticket_id",
+    )
+    .bind(pg.kit.company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        links,
+        vec![
+            (posted, 30_000_000, Some(first)),
+            (requested, 20_000_000, Some(second)),
+            (reverted, 0, None),
+            (deleted, 0, Some(third)),
+            (missing, 0, None),
+            (foreign, 0, None),
+        ]
+    );
+    assert_eq!(
+        remaining_of(&pg.balances("2026-11-10").await, contract.id()),
+        Some(50_000_000)
     );
 }
 

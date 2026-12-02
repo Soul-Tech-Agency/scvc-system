@@ -3,6 +3,9 @@
 -- weight. The shortfall charges, their reductions and the Settings term come with S3-F2.
 SET LOCAL lock_timeout = '5s';
 
+LOCK TABLE finance.service_contracts, finance.withdrawals, finance.service_ticket_links
+  IN ACCESS EXCLUSIVE MODE;
+
 CREATE OR REPLACE FUNCTION finance.check_allocations_within_source()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -63,7 +66,7 @@ CREATE UNIQUE INDEX withdrawal_waiver_allocations_position_key
 CREATE INDEX withdrawal_waiver_allocations_target_idx
   ON finance.withdrawal_waiver_allocations (service_contract_id) WHERE ended_at IS NULL;
 CREATE INDEX withdrawal_waiver_allocations_company_idx
-  ON finance.withdrawal_waiver_allocations (company_id);
+  ON finance.withdrawal_waiver_allocations (company_id, withdrawal_id);
 
 CREATE CONSTRAINT TRIGGER withdrawal_waiver_allocations_within_source
   AFTER INSERT OR UPDATE OF quantity, ended_at ON finance.withdrawal_waiver_allocations
@@ -118,17 +121,28 @@ ALTER TABLE finance.service_ticket_links
   ADD COLUMN entry_movement_id UUID;
 
 DO $$
-DECLARE unmeasured bigint;
+DECLARE
+  linked numeric;
+  weighed numeric;
 BEGIN
   IF to_regclass('weighing.tickets') IS NOT NULL THEN
     EXECUTE 'UPDATE finance.service_ticket_links l
-                SET measured_grams = t.final_weight_grams, entry_movement_id = s.stock_movement_id
+                SET measured_grams = CASE WHEN s.stock_movement_id IS NOT NULL AND t.deleted_at IS NULL
+                                          THEN t.final_weight_grams ELSE 0 END,
+                    entry_movement_id = s.stock_movement_id
                FROM weighing.tickets t
                LEFT JOIN weighing.ticket_stock s ON s.ticket_id = t.id
-              WHERE t.id = l.ticket_id';
-    SELECT count(*) INTO unmeasured FROM finance.service_ticket_links WHERE measured_grams IS NULL;
-    IF unmeasured > 0 THEN
-      RAISE EXCEPTION 'service_ticket_links backfill: % links without a measured weight', unmeasured;
+              WHERE t.id = l.ticket_id AND t.company_id = l.company_id';
+    UPDATE finance.service_ticket_links SET measured_grams = 0 WHERE measured_grams IS NULL;
+    SELECT COALESCE(SUM(measured_grams), 0) INTO linked FROM finance.service_ticket_links;
+    EXECUTE 'SELECT COALESCE(SUM(t.final_weight_grams), 0)
+               FROM finance.service_ticket_links l
+               JOIN weighing.tickets t ON t.id = l.ticket_id AND t.company_id = l.company_id
+               JOIN weighing.ticket_stock s ON s.ticket_id = t.id
+              WHERE s.stock_movement_id IS NOT NULL AND t.deleted_at IS NULL'
+      INTO weighed;
+    IF linked <> weighed THEN
+      RAISE EXCEPTION 'service_ticket_links backfill: % g measured, % g in weighing', linked, weighed;
     END IF;
   END IF;
 END $$;
