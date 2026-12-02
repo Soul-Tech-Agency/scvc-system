@@ -113,6 +113,4 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 - Withholding competence, Q-7 (spec `withholding-competence-by-nf.md`; `docs/withholdings.md`, Resolving it): whether a document whose key is present but ignored (wrong check digit, out of range) may use its typed issue date. Built on the default until the user answers: no, only a document with no key at all uses its typed date.
 
-- Sócio (partner) withdrawals fee-free (backlog #123; company policy decided by the user 2026-12-01 18:20, `docs/purchases-sales-withdrawals.md`, Withdrawal): decided, **not built**; spec `docs/product/features/shareholder-withdrawals-fee-free.md` with Q-1 to Q-6 open (existing withdrawals, the service-contract waiver order, no Settings fee, the sócio's moment, a fee by hand, a per-company switch). Today every withdrawal of a sócio still gets the Settings fee, removed by hand. Don't build it until the user answers.
-
 1. Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.
