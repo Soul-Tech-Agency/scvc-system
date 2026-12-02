@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Ban, CircleCheck, Clock, Undo2 } from "lucide-react";
+import { Ban, CircleCheck, Clock, FileSignature, Undo2 } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -19,7 +19,17 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 
 import { useFinanceSettings } from "../api/settings";
 import { withdrawalQueryOptions, type Withdrawal } from "../api/withdrawals";
-import { operationTitle, producerName, REMOVED_PRODUCER_LABEL, ticketText } from "../lib/commercial";
+import { operationTitle, producerName, REMOVED_PRODUCER_LABEL, sacksText, ticketText } from "../lib/commercial";
+import {
+  WITHDRAWAL_WAIVER_TEXTS,
+  fullyWaivedSentence,
+  isFullyWaived,
+  isWaived,
+  missingFeeOnCharged,
+  partlyWaivedSentence,
+  sortedAllocations,
+} from "../lib/withdrawal-waiver";
+import { serviceContractPath } from "../service-contracts/lib/names";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
@@ -99,7 +109,36 @@ export const WITHDRAWAL_TEXTS = {
 
 export function withdrawalPricedSentence(withdrawal: Withdrawal): string {
   const charge = withdrawal.charge;
+  if (isWaived(withdrawal)) {
+    return `A retirada está registrada: ${formatMoney(charge?.value ?? 0)} a receber de ${producerName(withdrawal)}, com a taxa de ${formatMoney(charge?.fee_per_sack ?? 0)} por saca sobre ${sacksText(withdrawal.charged_quantity)}. ${partlyWaivedSentence(withdrawal)}`;
+  }
   return `A retirada está registrada: ${formatMoney(charge?.value ?? 0)} a receber de ${producerName(withdrawal)}, com a taxa de ${formatMoney(charge?.fee_per_sack ?? 0)} por saca.`;
+}
+
+function WaivedValue({ withdrawal }: { withdrawal: Withdrawal }) {
+  const allocations = sortedAllocations(withdrawal);
+  if (withdrawal.waiver_allocations === null) {
+    return (
+      <span>
+        <SackQuantity value={withdrawal.waived_quantity} abbr />
+        {` ${WITHDRAWAL_WAIVER_TEXTS.byContract}`}
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-col">
+      {allocations.map((allocation) => (
+        <span key={allocation.id}>
+          {`${sacksText(allocation.quantity)} · `}
+          {allocation.number ? (
+            <TextLink href={serviceContractPath(allocation.service_contract_id)}>{`contrato ${allocation.number}`}</TextLink>
+          ) : (
+            "contrato de serviço"
+          )}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function isOpen(withdrawal: Withdrawal): boolean {
@@ -125,6 +164,19 @@ function WithdrawalStatus({
       ? [{ href: titleHref(withdrawal.title_id, "receivable"), label: WITHDRAWAL_TEXTS.seeTitle }]
       : [];
 
+  if (isFullyWaived(withdrawal) && (withdrawal.status === "pending" || withdrawal.status === "priced")) {
+    const first = sortedAllocations(withdrawal)[0];
+    return (
+      <StatusBlock variant="success" icon={FileSignature} title={WITHDRAWAL_WAIVER_TEXTS.waivedTitle} headingRef={headingRef}>
+        <p>{fullyWaivedSentence(withdrawal)}</p>
+        {first ? (
+          <StatusLinks
+            links={[{ href: serviceContractPath(first.service_contract_id), label: WITHDRAWAL_WAIVER_TEXTS.seeContract }]}
+          />
+        ) : null}
+      </StatusBlock>
+    );
+  }
   if (withdrawal.status === "pending") {
     const noDefault = settings.data !== undefined && settings.data.drying_cleaning_fee_per_sack === null;
     return (
@@ -132,7 +184,7 @@ function WithdrawalStatus({
         <p>{WITHDRAWAL_TEXTS.pendingText}</p>
         <p>{WITHDRAWAL_TEXTS.missing}</p>
         <ul className="list-disc pl-5">
-          <li>{WITHDRAWAL_TEXTS.missingFee}</li>
+          <li>{isWaived(withdrawal) ? missingFeeOnCharged(withdrawal) : WITHDRAWAL_TEXTS.missingFee}</li>
         </ul>
         {noDefault ? (
           <p className="flex flex-wrap gap-x-2">
@@ -245,7 +297,7 @@ function FixSection({
       <TextLink href={titleHref(withdrawal.title_id, "receivable")}>{WITHDRAWAL_TEXTS.seeTitle}</TextLink>
     ) : null;
   const actions =
-    canUpdate && !settled ? (
+    canUpdate && !settled && !isFullyWaived(withdrawal) ? (
       <div className="flex flex-wrap gap-3">
         <Button type="button" variant="outline" onClick={onDefine} className="max-sm:h-11 max-sm:w-full">
           {WITHDRAWAL_TEXTS.define}
@@ -333,7 +385,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
   const linkItems = useLinkMenuItems();
   const title = operationTitle("Retirada", withdrawal.product_name);
   const description = `${withdrawal.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(withdrawal.withdrawn_on)}`;
-  const open = isOpen(withdrawal);
+  const open = isOpen(withdrawal) && !isFullyWaived(withdrawal);
   const settledHint = withdrawal.title_has_settlements ? WITHDRAWAL_TEXTS.settledHint : null;
 
   const menu: RowAction[] = [
@@ -404,6 +456,12 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
           <LabeledValue label="Produto" value={<ProductValue id={withdrawal.product_id} name={withdrawal.product_name} />} />
           <LabeledValue label="Safra" value={<HarvestValue id={withdrawal.harvest_id} name={withdrawal.harvest_name} />} />
           <LabeledValue label="Quantidade" value={<SackQuantity value={withdrawal.quantity} abbr />} />
+          {isWaived(withdrawal) ? (
+            <>
+              <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.waived} value={<WaivedValue withdrawal={withdrawal} />} />
+              <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.charged} value={<SackQuantity value={withdrawal.charged_quantity} abbr />} />
+            </>
+          ) : null}
           <LabeledValue label="Data" value={<DateTime value={withdrawal.withdrawn_on} format="date" />} />
           <LabeledValue label="Taxa" value={<Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />} />
           <LabeledValue label="Valor" value={<Money value={withdrawal.charge?.value ?? null} />} />

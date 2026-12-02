@@ -92,7 +92,7 @@ export const SERVICE_FORM_TEXTS = {
   services: "Serviços e preços",
   servicesHelp: "Escolha os serviços e digite o preço de cada um. O preço é só seu: o sistema não sugere nenhum.",
   periodPayment: "Período e pagamento",
-  extras: "Estimativa e retirada",
+  extras: "Estimativa e observações",
   number: "Número do contrato",
   numberSearching: "Buscando o próximo número…",
   numberSuggested:
@@ -172,7 +172,6 @@ function apiErrorsOf(values: Pick<ServiceContractFormInput, "cleaning" | "drying
     payment_term_days: "days",
     payment_due_on: "dueOn",
     estimated_quantity: "estimate",
-    waives_withdrawal_fee_until: "waivesUntil",
     notes: "notes",
   };
   for (const type of ["cleaning", "drying"] as const) {
@@ -795,7 +794,7 @@ function useServiceSteps({
       ),
     },
     {
-      id: "estimativa-e-retirada",
+      id: "estimativa-e-observacoes",
       title: SERVICE_FORM_TEXTS.extras,
       optional: true,
       fields: ["estimate", "notes"],

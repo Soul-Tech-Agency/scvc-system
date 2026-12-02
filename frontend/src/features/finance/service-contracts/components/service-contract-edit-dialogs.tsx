@@ -25,7 +25,7 @@ import { RefreshAlert } from "../../components/detail-parts";
 import { isNotFound } from "../../lib/page-errors";
 import { useUpdateServiceContract } from "../api/service-contracts";
 import type { ServiceContract } from "../api/types";
-import { fullName, waiverConsequence, waiverLimit } from "../lib/names";
+import { fullName } from "../lib/names";
 import { SERVICE_FORM_MESSAGES, SERVICE_NUMBER_MAX_LENGTH } from "../schemas/service-contract-schema";
 import { SERVICE_DIALOG_TEXTS } from "./service-contract-dialogs";
 

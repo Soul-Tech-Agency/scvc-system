@@ -76,6 +76,10 @@ export function feeLine(quantity: number, fee: number, date: string): string {
   return `Valor: ${formatMoney(valueOf(quantity, fee))}. A conta a receber vence em ${formatCalendarDate(date)}.`;
 }
 
+export function waivedFeeLine(charged: number, fee: number): string {
+  return `Valor: ${sacksText(charged)} × ${formatMoney(fee)} = ${formatMoney(valueOf(charged, fee))}.`;
+}
+
 const API_ERRORS: ApiErrorOptions<WithdrawalFeeInput> = {
   codes: {
     title_has_settlements: "none",
@@ -116,7 +120,13 @@ function FeeForm({
   });
   const fee = useWatch({ control: form.control, name: "fee" });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
-  const line = typeof fee === "number" && fee >= 0 ? feeLine(withdrawal.quantity, fee, withdrawal.withdrawn_on) : "";
+  const waived = withdrawal.waived_quantity > 0;
+  const line =
+    typeof fee === "number" && fee >= 0
+      ? waived
+        ? waivedFeeLine(withdrawal.charged_quantity, fee)
+        : feeLine(withdrawal.quantity, fee, withdrawal.withdrawn_on)
+      : "";
   const polite = usePoliteText(line);
 
   useEffect(() => {
@@ -208,6 +218,7 @@ function FeeForm({
         )}
       />
       {line ? <p className="text-sm tabular-nums">{line}</p> : null}
+      {waived ? <p className="text-sm tabular-nums">{`${sacksText(withdrawal.waived_quantity)} saíram com isenção e não entram no valor.`}</p> : null}
       <p role="status" className="sr-only">
         {polite}
       </p>
