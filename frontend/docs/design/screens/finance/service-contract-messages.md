@@ -134,7 +134,7 @@ The ADR fragment is enough to build the forms and the actions. These are small *
 | # | Question | Options | Recommendation |
 |---|---|---|---|
 | D-1 | Settled by AC-12: a ticket flagged for moisture is not billed on the drying line nor on the contract's other lines (a ticket goes in one statement), so it is left out of the whole medição until fixed at the scale | none | none |
-| D-2 | Settled by the user's decisions and ADR D13.9, then by W1 (2026-12-01: no waiver field): a closed contract still changes the number; everything else is refused. The edit page stays read-only; the waiver changes in the dialog "Mudar a isenção" of the contract's page | none | none |
+| D-2 | Settled by the user's decisions and ADR D13.9, then by W1 (2026-12-01: no waiver field): a closed contract still changes the number; everything else is refused. The edit page stays read-only; there is no waiver to change (the dialog "Mudar a isenção" was removed: the waiver is automatic, `service-contract-waiver.md`) | none | none |
 | D-3 | Unlinking tickets in bulk | (a) one at a time (the API has one `DELETE` per ticket; as designed); (b) a bulk `DELETE` with 1 to 500 ids, all or none, one audit record | (a) for v1; (b) if the first month shows wrong links by the dozen |
 | D-4 | The category of a statement with both services | (a) the user picks, no default (as designed); (b) always "Receita de limpeza"; (c) split into two contas | (a); (c) would break "one conta per statement" (S13) |
 | D-5 | A list of all statements across contracts | (a) none in v1; the contract's page lists its own, and the contas a receber list shows the contas (as designed); (b) a "Medições" tab | (a); the receivables list already answers "quanto cada cliente deve" (AC-21) |
