@@ -15,6 +15,15 @@ Show one ticket completely and say, in one block at the top, where it stands in 
 
 The page never leaves the person guessing: when the stock is answering, it says so and updates itself (6.13).
 
+## What the scale did to the ticket (extension, 2026-12-03)
+
+Four things are added to this page and specified in `ticket-scale-status.md`; where they touch what is written below, that file wins:
+
+- the **scale block** above the status block ("Excluído na balança", its states, the reason, the decisions), and the badges of the header (`patterns-badges.md`, "Scale status of a ticket"); while the ticket is excluded or in review, "Relançar no estoque" and "Desfazer lançamento" are not offered and "Corrigir" follows the rules there;
+- the **redo notice** ("Substitui o ticket…", "Substituído pelo ticket…");
+- the **"Transporte"** block, which takes over the plates from "O ticket" (the rows "Placa do cavalo" and "Placas da carreta" below move there);
+- the **"Histórico"** (`patterns-history.md`, 6.27), which replaces the section "Correções" below: the corrections now show before and after per field, with the scale's own changes and events in the same list. The link "Ver correções" of the header scrolls to it.
+
 ## How a ticket moves through the stock
 
 The situation changes by the scale's arrival, by the person's actions, and by the stock's answers. This is what the page has to cover (names in code, then the words on screen):

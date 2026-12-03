@@ -13,7 +13,7 @@ Aggregate: loaded and saved together with its product, participants, discounts, 
 | scale_code | `String` | required; the ticket code given to the producer |
 | direction | `Direction` | required |
 | tare_weight_kg | `i32` | required; greater than 0 |
-| gross_weight_kg | `i32` | required; greater than or equal to `tare_weight_kg` |
+| gross_weight_kg | `i32` | required; greater than or equal to `tare_weight_kg`. **To change (user, 2026-12-03, P-085; not built, backlog #117):** at most 100 t (100.000 kg), and from 80 t (80.000 kg) the peso bruto needs an explicit confirmation of the person who saves it; what an import above either limit does is in Pending (`CLAUDE.md`) |
 | first_weighing_at | `DateTime<Utc>` | required; when the first weighing happened |
 | second_weighing_at | `DateTime<Utc>` | required; when the second weighing happened; not before `first_weighing_at` |
 | tractor_plate | `Option<Plate>` | |

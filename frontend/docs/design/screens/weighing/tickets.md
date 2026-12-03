@@ -64,6 +64,10 @@ Phone (360 px): the search and the period inline; the other filters inside a "Fi
 
 The code is the link (44 px high target), the actions button is at the top right, the situation badges are at the bottom where the eye lands last and longest. "Final" comes first and is `font-medium` because it is the weight the stock receives; the "Líquido" line is shown only when it differs from the final weight (the ticket has discounts), so a ticket without discounts has one weight line. The scale's name appears as a last line in `text-muted-foreground` only when the company has more than one scale.
 
+## What the scale did to a ticket (deleted, changed, redone)
+
+The list shows, beside the situation, the marks "Excluído na balança" (with its state), "Alteração para revisar", "Mantido no sistema", "Motivo pendente", and "Substitui {código}" or "Substituído por {código}"; it has the filter "Na balança"; the driver's name sits under the plate; the row menu has "Informar motivo da exclusão". All specified in `ticket-scale-status.md`, section 6. A ticket "Excluído na balança" stays in the list. The queue of what waits for a decision is `scale-review.md`.
+
 ## Components
 
 `PageHeader` (no primary button: a ticket is never created here; its one action is the outline link "Ver capacidade de recebimento", below), `FilterBar` (`SearchInput` for the code, plate, or name, `PeriodFilter` with "Todo o período" enabled, `Select`, `ProductCombobox`, `PartnerCombobox`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (warning, the attention strip), `DataTable` with `mobileRow` and the pager, `Badge` (direction, situation, marks; 6.9), `Quantity` (`base="kg"`, 7.2), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the relaunch, the avulsa, the link, see Row actions), `Empty`, `Skeleton`, `Button`, `RequirePermission`.

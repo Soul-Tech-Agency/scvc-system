@@ -27,7 +27,7 @@ New scale, desktop:
 | Como a balança aparece nas listas e nos tickets.                 |
 |                                                                  |
 | Responsável                                                      |
-| [ Luan Dias (Você)                                    v ]        |
+| [ Usuário Exemplo (Você)                              v ]        |
 | Recebe o aviso por WhatsApp quando tickets ficam mais de 24      |
 | horas esperando vínculo com o estoque. Precisa poder ver os      |
 | tickets.                                                         |
@@ -53,7 +53,7 @@ Edit (the title is the scale's name; "Remover balança" is an `outline` destruct
 | Criar chave de integração                                        |
 ```
 
-`max-w-2xl`. The section "Para a automação da balança" appears only in edit mode. The identifier is shown in `font-mono` (it is copied into another system, see 2.2), selectable, with the button "Copiar" (`outline`, `sm`; it says "Copiado" for 3 seconds and a polite status announces "Identificador copiado."). The link "Criar chave de integração" (to `/chaves-de-integracao/nova`) is shown with `integration_key:create`; in the key's form the person gives the "Criar" permission in "Tickets".
+`max-w-2xl`. In edit mode, between the form and "Para a automação da balança", sits the section "Estorno automático" (the owner's switch and the daily cap), specified in `scale-auto-reversal.md`; it is outside the form and has its own call, so "Salvar" never carries it. The section "Para a automação da balança" appears only in edit mode. The identifier is shown in `font-mono` (it is copied into another system, see 2.2), selectable, with the button "Copiar" (`outline`, `sm`; it says "Copiado" for 3 seconds and a polite status announces "Identificador copiado."). The link "Criar chave de integração" (to `/chaves-de-integracao/nova`) is shown with `integration_key:create`; in the key's form the person gives the "Criar" permission in "Tickets".
 
 Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom bar; the identifier wraps on two lines and "Copiar" is full width below it.
 
