@@ -1,6 +1,6 @@
 # Correct a scale ticket
 
-**Status:** ready · **Modules:** `weighing` (and `inventory`, `finance` through the existing `revert` and `repost`) · **Company kinds:** `GrainMerchant`
+**Status:** built (AC-1 to AC-15); "Changed at the scale" (AC-16 to AC-20) specified, SA-24 open · **Modules:** `weighing` (and `inventory`, `finance` through the existing `revert` and `repost`) · **Company kinds:** `GrainMerchant`
 
 Rules: [weighing, Correcting a ticket](../../../backend/crates/weighing/docs/corrections.md#correcting-a-ticket), [TicketCorrection](../../../backend/crates/weighing/docs/corrections.md#ticketcorrection), [Import](../../../backend/crates/weighing/docs/scales-and-import.md#import), [Stock](../../../backend/crates/weighing/docs/stock.md#stock).
 
@@ -34,12 +34,25 @@ Each points to [weighing, Correcting a ticket](../../../backend/crates/weighing/
 - **AC-14** Every correction records `weighing.ticket.update` with the whole ticket before and after; participants' names and plates are personal data.
 - **AC-15** A ticket with a sale or a withdrawal in `finance`: after `revert`, `update`, and `repost`, `finance` cancels the old one and creates the new one from the new movement ([finance, Stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md#applying-a-movement)).
 
+## Changed at the scale (user decisions 2026-12-03)
+
+**Status:** specified (SA-24 open) · The user asked (2026-12-03) that a ticket changed at the scale (weight or producer) is detected as a deleted one is, through the same path when it is the same ([scale app, slice 3](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03)). Whether a change to a ticket already in the stock is applied by itself or reviewed was **not** decided: SA-24 in the scale app's open questions. Rule today: [Import](../../../backend/crates/weighing/docs/scales-and-import.md#import) ("A resend with other data updates the ticket").
+
+- As an owner, I want a weight or producer fixed at the scale to reach the system even when the integration only reads new tickets, so that the stock matches the scale.
+- As an owner, I want a change to a ticket that already has a sale, a note, or a withdrawal to wait for my decision, so that nothing financial is redone behind my back.
+
+- **AC-16** Given the reconciliation ([scale app AC-58](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03)) finds a ticket whose data at the scale differ from the scale's last version received (`last_sent_fingerprint`), then it is sent as a resend with a new `event_id` and the existing import handles it ([Import](../../../backend/crates/weighing/docs/scales-and-import.md#import)).
+- **AC-17** Given that change and a ticket not in the stock (`Skipped`, `AwaitingLinks`, `Rejected`, `Reverted`), or a change only to a field that doesn't move the stock, then it is applied as today: a correction "Corrigido pela balança", the "Corrigido" mark (unchanged rule).
+- **AC-18** *(Pending SA-24.)* Given that change to a field that moves the stock (which fields: SA-24 i/ii) of a ticket `Requested`, `Posted`, or `ReversalRequested`, then today it is refused (409 `ticket_in_stock`) and the system shows nothing. Options for the user: (a) nothing linked (the list of [scale app AC-65](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03), SA-21): the system reverses, applies, and reposts by itself, history "Corrigido pela balança: estoque estornado e relançado automaticamente em {data e hora}."; linked: the review queue; (b) always the queue; (c) as today, plus a mark "Alterado na balança" on the ticket.
+- **AC-19** *(Pending SA-24; texts proposed, pt-BR.)* Given a changed ticket in the queue, then the row shows the kind "Alterado na balança", each changed field with "antes" and "depois", and the linked items; the ticket screen says "Este ticket foi alterado na balança em {data e hora}: {campo} de {antes} para {depois}. Ele já está no estoque e tem lançamentos ligados; nada foi alterado no sistema." Actions (proposal): "Aplicar alteração" (`revert`, `update`, `repost`, with AC-15's consequences shown before) and "Manter como está no sistema".
+- **AC-20** Given a change of producer to a code not linked to a partner, then after the update the ticket waits in `AwaitingLinks` as any ticket ([Stock](../../../backend/crates/weighing/docs/stock.md#stock)) (existing rule).
+
 ## Out of scope
 
 - (Out of scope no more: the scale's resend updates the ticket, see stock-final-weight, slice 2.) The scale still has no correction route: it only resends.
 - Creating aliases by hand: only the scale creates them.
 - Changing a freight or a note already linked to the ticket: they keep their data.
-- A one-click "correct and repost" for posted tickets: the frontend can chain `revert`, `update`, and `repost`, but the reversal must finish first.
+- A one-click "correct and repost" for posted tickets: the frontend can chain `revert`, `update`, and `repost`, but the reversal must finish first. (For a change made at the scale, an automatic chain is option (a) of SA-24, not decided.)
 
 ## Decisions
 

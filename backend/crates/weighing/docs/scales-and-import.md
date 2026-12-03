@@ -36,6 +36,22 @@ Tickets are sent by a local automation running next to each scale, through this 
 
 - **`X-Scale-Catch-Up` header** (ADR 0009): the scale app marks the sends of a catch-up on old tickets with `X-Scale-Catch-Up: <episode id>` (1 to 64 characters of `[A-Za-z0-9-]`; the app sends a lowercase hyphenated UUID). It is read only when the caller is an integration key (from a user's session it is ignored), any other value answers 400 `bad_request` and saves nothing, and it is never stored, never in the audit, and never in the answer. It is only a grouping hint for the alert of a ticket this request puts in `AwaitingLinks` (see `docs/stock.md`, Alerts): it never decides authorization, never changes or skips ticket data, and never lifts the ceiling of 20 messages per hour.
 
+## Tickets deleted at the scale (decided 2026-12-03, not built)
+
+User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system only showed an alert and changed nothing; `docs/adr/0008-ticket-removed-at-scale.md` at the repository root, approved and not built, encodes the old decision and is being revised). Spec: `docs/product/features/scale-app.md`, slice 3, AC-58 to AC-74; changed tickets: `docs/product/features/ticket-correction.md`, AC-16 to AC-20.
+
+| Topic | Rule |
+|---|---|
+| Detection | a ticket deleted in the scale program is detected; when the integration only reads new tickets, a periodic reconciliation compares the scale's tickets with the system's (any age) |
+| The ticket | never erased: it gets the scale status "Excluído na balança", with when it was detected, the scale's delete time when known, and the origin |
+| Stock | its movement is reversed (`revert`, see `docs/stock.md`) with date, time, and origin, **automatically only when nothing is linked to the ticket** |
+| Linked | with an issued NF-e, a contract, a fixation, a financial title, an assessed Funrural, or a withdrawal that consumed that grain, nothing is reversed: the ticket enters the queue "Exclusões para revisar" and a person decides |
+| Warning | a warning on screen while the queue is not empty |
+| Changed at the scale | a change of weight or producer is detected too; how a change to a ticket in the stock is handled is Pending |
+| Past tickets | a read-only comparison lists them first; nothing is reversed in production without the user's OK |
+
+What counts as linked, the queue's actions, who is told, a ticket that reappears, tickets not yet in the stock, a mass-deletion guard, past tickets, and removal of these tickets are Pending (`CLAUDE.md`).
+
 ## Usecases
 
 ### Scale
