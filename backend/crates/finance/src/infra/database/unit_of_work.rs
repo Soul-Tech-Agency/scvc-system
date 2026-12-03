@@ -552,8 +552,9 @@ pub(super) async fn write_title(
             .await
             .map_err(write_error)?;
             expect_one(updated.rows_affected(), "titles")?;
-            sqlx::query("DELETE FROM finance.installments WHERE title_id = $1")
+            sqlx::query("DELETE FROM finance.installments WHERE title_id = $1 AND company_id = $2")
                 .bind(title.id())
+                .bind(title.company_id())
                 .execute(&mut *conn)
                 .await?;
             insert_installments(conn, title).await
@@ -2223,7 +2224,9 @@ mod tests {
 
     use super::*;
     use crate::enterprise::entities::category::Category;
-    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::entities::title::{
+        Installment, InstallmentDraft, TitleDraft, TitleRecord,
+    };
     use crate::enterprise::value_objects::category_kind::CategoryKind;
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -2318,6 +2321,70 @@ mod tests {
                 .await
                 .unwrap();
         assert!(removed_at.is_none());
+    }
+
+    fn forged_for_another_company(title: &Title) -> Title {
+        Title::restore(TitleRecord {
+            id: title.id(),
+            company_id: Uuid::now_v7(),
+            kind: title.kind(),
+            partner_id: title.partner_id(),
+            description: "Energia de outra empresa".to_string(),
+            category_id: title.category_id(),
+            origin: title.origin(),
+            planting_id: title.planting_id(),
+            fiscal_invoice_id: title.fiscal_invoice_id(),
+            installments: vec![Installment::restore(1, Utc::now().date_naive(), 5, 0).unwrap()],
+            version: title.version(),
+            created_at: title.created_at(),
+            deleted_at: title.deleted_at(),
+        })
+        .unwrap()
+    }
+
+    async fn installments_of(pool: &PgPool, title: &Title) -> Vec<(Uuid, i16, i64)> {
+        sqlx::query_as(
+            "SELECT company_id, number, amount FROM finance.installments
+             WHERE title_id = $1 ORDER BY company_id, number",
+        )
+        .bind(title.id())
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn changing_a_title_for_another_company_leaves_the_owner_installments_intact(
+        pool: PgPool,
+    ) {
+        let (unit_of_work, title) = title(&pool).await;
+        let before = installments_of(&pool, &title).await;
+        let forged = forged_for_another_company(&title);
+
+        let mut changes = Changes::audited(action(title.id()));
+        changes.titles.push(Stored::Changed(forged));
+        let result = unit_of_work.commit(changes).await;
+
+        assert!(result.is_err());
+        assert_eq!(before, vec![(title.company_id(), 1, 1_000)]);
+        assert_eq!(installments_of(&pool, &title).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_title_for_another_company_leaves_the_owner_installments_intact(
+        pool: PgPool,
+    ) {
+        let (unit_of_work, title) = title(&pool).await;
+        let before = installments_of(&pool, &title).await;
+        let forged = forged_for_another_company(&title);
+
+        let mut changes = Changes::audited(action(title.id()));
+        changes.purged_titles.push(forged);
+        let result = unit_of_work.commit(changes).await;
+
+        assert!(result.is_err());
+        assert_eq!(before, vec![(title.company_id(), 1, 1_000)]);
+        assert_eq!(installments_of(&pool, &title).await, before);
     }
 
     #[sqlx::test(migrations = false)]
