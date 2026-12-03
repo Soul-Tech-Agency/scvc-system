@@ -1771,6 +1771,43 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn reversing_a_shareholders_withdrawal_with_a_settled_hand_typed_fee_ends_it_reverted()
+         {
+            let kit = Kit::new();
+            settings(&kit, Some(150), vec![kit.producer], true);
+            let original = exit(&kit, kit.producer, 100);
+            apply(&kit, original.clone()).await.unwrap();
+            let id = last(&kit).id();
+            UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["withdrawal:update"]),
+                    UpdateWithdrawalRequest {
+                        id,
+                        fee_per_sack: Some(200),
+                    },
+                )
+                .await
+                .unwrap();
+            let mut settled = kit.store.live_titles()[0].clone();
+            settled.settle(1, 1_000).unwrap();
+            kit.store_title(&settled);
+
+            let outcome = apply(&kit, reversal_of(&original)).await.unwrap();
+
+            let live = kit.store.live_titles();
+            let state = kit.store.state();
+            assert!(matches!(outcome, MovementOutcome::WithdrawalUndone(_)));
+            assert_eq!(state.withdrawals[0].status(), CommercialStatus::Reverted);
+            assert_eq!(
+                state.withdrawals[0].fee_exemption(),
+                Some(FeeExemption::Shareholder)
+            );
+            assert_eq!(live.len(), 1);
+            assert_eq!(live[0].settled(), 1_000);
+            assert!(state.shortfall_charges.is_empty());
+        }
+
+        #[tokio::test]
         async fn reversing_or_canceling_a_shareholders_withdrawal_ends_it_canceled_with_nothing_to_remove()
          {
             let kit = Kit::new();
