@@ -1,6 +1,6 @@
 # Correct a scale ticket
 
-**Status:** built (AC-1 to AC-15); "Changed at the scale" (AC-16 to AC-20) specified, SA-24 open · **Modules:** `weighing` (and `inventory`, `finance` through the existing `revert` and `repost`) · **Company kinds:** `GrainMerchant`
+**Status:** built (AC-1 to AC-15); "Changed at the scale" (AC-16 to AC-24) specified: SA-24 decided 2026-12-03, driver and plates decided 2026-12-03; SA-22, SA-32, SA-37 open · **Modules:** `weighing` (and `inventory`, `finance` through the existing `revert` and `repost`) · **Company kinds:** `GrainMerchant`
 
 Rules: [weighing, Correcting a ticket](../../../backend/crates/weighing/docs/corrections.md#correcting-a-ticket), [TicketCorrection](../../../backend/crates/weighing/docs/corrections.md#ticketcorrection), [Import](../../../backend/crates/weighing/docs/scales-and-import.md#import), [Stock](../../../backend/crates/weighing/docs/stock.md#stock).
 
@@ -36,23 +36,39 @@ Each points to [weighing, Correcting a ticket](../../../backend/crates/weighing/
 
 ## Changed at the scale (user decisions 2026-12-03)
 
-**Status:** specified (SA-24 open) · The user asked (2026-12-03) that a ticket changed at the scale (weight or producer) is detected as a deleted one is, through the same path when it is the same ([scale app, slice 3](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03)). Whether a change to a ticket already in the stock is applied by itself or reviewed was **not** decided: SA-24 in the scale app's open questions. Rule today: [Import](../../../backend/crates/weighing/docs/scales-and-import.md#import) ("A resend with other data updates the ticket").
+**Status:** specified (SA-24 decided 2026-12-03 ~10:50; SA-22, SA-32 open) · The user asked (2026-12-03) that a ticket changed at the scale (weight or producer) is detected as a deleted one is, through the same path ([scale app, slice 3](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03)); the design [ADR 0008 Delta 1 §4](../../adr/0008-ticket-removed-at-scale.md#4-changed-tickets-the-same-path) was approved ~10:50 with adjustment 2: a weight change with nothing linked is redone automatically, a producer change always goes to review. Rule today: [Import](../../../backend/crates/weighing/docs/scales-and-import.md#import) ("A resend with other data updates the ticket").
 
 - As an owner, I want a weight or producer fixed at the scale to reach the system even when the integration only reads new tickets, so that the stock matches the scale.
 - As an owner, I want a change to a ticket that already has a sale, a note, or a withdrawal to wait for my decision, so that nothing financial is redone behind my back.
 
 - **AC-16** Given the reconciliation ([scale app AC-58](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03)) finds a ticket whose data at the scale differ from the scale's last version received (`last_sent_fingerprint`), then it is sent as a resend with a new `event_id` and the existing import handles it ([Import](../../../backend/crates/weighing/docs/scales-and-import.md#import)).
 - **AC-17** Given that change and a ticket not in the stock (`Skipped`, `AwaitingLinks`, `Rejected`, `Reverted`), or a change only to a field that doesn't move the stock, then it is applied as today: a correction "Corrigido pela balança", the "Corrigido" mark (unchanged rule).
-- **AC-18** *(Pending SA-24.)* Given that change to a field that moves the stock (which fields: SA-24 i/ii) of a ticket `Requested`, `Posted`, or `ReversalRequested`, then today it is refused (409 `ticket_in_stock`) and the system shows nothing. Options for the user: (a) nothing linked (the list of [scale app AC-65](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03), SA-21): the system reverses, applies, and reposts by itself, history "Corrigido pela balança: estoque estornado e relançado automaticamente em {data e hora}."; linked: the review queue; (b) always the queue; (c) as today, plus a mark "Alterado na balança" on the ticket.
-- **AC-19** *(Pending SA-24; texts proposed, pt-BR.)* Given a changed ticket in the queue, then the row shows the kind "Alterado na balança", each changed field with "antes" and "depois", and the linked items; the ticket screen says "Este ticket foi alterado na balança em {data e hora}: {campo} de {antes} para {depois}. Ele já está no estoque e tem lançamentos ligados; nada foi alterado no sistema." Actions (proposal): "Aplicar alteração" (`revert`, `update`, `repost`, with AC-15's consequences shown before) and "Manter como está no sistema".
+- **AC-18** *(SA-24 decided 2026-12-03 ~10:50, adjustment 2.)* Given that change on a ticket `Requested`, `Posted`, or `ReversalRequested` (the import still answers 409 `ticket_in_stock` to the app; the system now records the change), then:
+  - a **weight** change with nothing linked ([scale app AC-65](scale-app.md#ticket-deleted-at-the-scale-slice-3-revised-user-decisions-2026-12-03)) and the gates of scale app AC-75 to AC-77 passing (the scale's automatic switch on since before it, not the first load, under the daily cap) is **redone automatically**: the stock is reversed, the scale's version applied as "Corrigido pela balança", and the ticket reposted, history "Corrigido pela balança: estoque estornado e relançado automaticamente em {data e hora}.";
+  - a weight change with a link, or with a gate failing, goes to review;
+  - a **producer** change **always** goes to review, linked or not;
+  - *(PROPOSAL PO until SA-32.)* product, safra, discounts, direction, and times go to review;
+  - driver and plates never: AC-21.
+- **AC-19** *(One review screen, decided ~10:50; texts and actions proposed, SA-22.)* Given a changed ticket in review (tab "Alterações" of "Balança: para revisar"), then the row shows each changed field with "antes" and "depois", the reason ("Tem lançamentos ligados", "Troca de produtor", "Estorno automático desligado nesta balança", "Limite diário de estornos automáticos atingido"), and the linked items; the ticket screen says "Este ticket foi alterado na balança em {data e hora}: {campo} de {antes} para {depois}. Ele já está no estoque; nada foi alterado no sistema. Revise em Balança: para revisar." Actions (design proposal): "Aplicar alteração" (`revert`; the scale's version is then applied, and a person reposts; AC-15's consequences shown before) and "Manter versão do sistema" (that version of the scale is no longer retried; a later different change opens a new item).
 - **AC-20** Given a change of producer to a code not linked to a partner, then after the update the ticket waits in `AwaitingLinks` as any ticket ([Stock](../../../backend/crates/weighing/docs/stock.md#stock)) (existing rule).
+
+### Driver and plates (user decisions 2026-12-03, second request)
+
+The user decided: a change of driver or plate does not touch the stock; it only updates the ticket, with no reversal, repost, or review, even with an NF-e or a contract linked. The review rule for changes at the scale applies only to weight, producer, product, and safra (discounts: SA-32). Rules: [Correcting a ticket](../../../backend/crates/weighing/docs/corrections.md#correcting-a-ticket) (driver and plates were already fields that don't move the stock). Where the driver comes from: [scale app, slice 4](scale-app.md#transport-data-slice-4-user-decisions-2026-12-03).
+
+- As an office clerk, I want a driver or a plate fixed at the scale to show on the ticket at once, whatever is linked to it, so that I don't review what doesn't change the stock.
+
+- **AC-21** *(Decided.)* Given a ticket in any stock status, with or without linked items (NF-e, contract, fixation, title, withdrawal, freight), when the scale's resend changes only the driver or a plate (`tractor_plate`, `trailer_plates`), then the ticket is updated as "Corrigido pela balança", and nothing else happens: no reversal, no repost, no review item, no warning, not counted in the daily cap. The history line: "Motorista alterado pela balança: {antes} → {depois}." / "Placa alterada pela balança: {antes} → {depois}."
+- **AC-22** *(Decided.)* Given a person corrects the driver or a plate, then the same holds (AC-1: a reason is required, the stock doesn't change), whatever is linked.
+- **AC-23** *(PROPOSAL PO, SA-37.)* Given one resend that changes the driver or a plate **and** a field of AC-18 (e.g. the weight), then the driver and plates are applied at once, and the other field follows AC-18 (automatic or review); a review decision never undoes the transport fields already applied.
+- **AC-24** Given an NF-e already issued for the ticket's sale, then a later plate change does not change the note (today the plates are not on the note, [fiscal pending](../../../backend/crates/fiscal/docs/pending.md), item 4); a freight keeps its data (Out of scope below).
 
 ## Out of scope
 
 - (Out of scope no more: the scale's resend updates the ticket, see stock-final-weight, slice 2.) The scale still has no correction route: it only resends.
 - Creating aliases by hand: only the scale creates them.
 - Changing a freight or a note already linked to the ticket: they keep their data.
-- A one-click "correct and repost" for posted tickets: the frontend can chain `revert`, `update`, and `repost`, but the reversal must finish first. (For a change made at the scale, an automatic chain is option (a) of SA-24, not decided.)
+- A one-click "correct and repost" for posted tickets: the frontend can chain `revert`, `update`, and `repost`, but the reversal must finish first. (For a weight change made at the scale with nothing linked, the system now chains them by itself: AC-18.)
 
 ## Decisions
 

@@ -38,19 +38,24 @@ Tickets are sent by a local automation running next to each scale, through this 
 
 ## Tickets deleted at the scale (decided 2026-12-03, not built)
 
-User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system only showed an alert and changed nothing; `docs/adr/0008-ticket-removed-at-scale.md` at the repository root, approved and not built, encodes the old decision and is being revised). Spec: `docs/product/features/scale-app.md`, slice 3, AC-58 to AC-74; changed tickets: `docs/product/features/ticket-correction.md`, AC-16 to AC-20.
+User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system only showed an alert and changed nothing). Mechanism: `docs/adr/0008-ticket-removed-at-scale.md` at the repository root, **Delta 1**, approved by the user 2026-12-03 ~10:50 with four adjustments (below). Spec: `docs/product/features/scale-app.md`, slice 3, AC-58 to AC-79, and slice 4 (transport data), AC-80 to AC-84; changed tickets: `docs/product/features/ticket-correction.md`, AC-16 to AC-24.
 
 | Topic | Rule |
 |---|---|
-| Detection | a ticket deleted in the scale program is detected; when the integration only reads new tickets, a periodic reconciliation compares the scale's tickets with the system's (any age) |
-| The ticket | never erased: it gets the scale status "Excluído na balança", with when it was detected, the scale's delete time when known, and the origin |
-| Stock | its movement is reversed (`revert`, see `docs/stock.md`) with date, time, and origin, **automatically only when nothing is linked to the ticket** |
-| Linked | with an issued NF-e, a contract, a fixation, a financial title, an assessed Funrural, or a withdrawal that consumed that grain, nothing is reversed: the ticket enters the queue "Exclusões para revisar" and a person decides |
-| Warning | a warning on screen while the queue is not empty |
-| Changed at the scale | a change of weight or producer is detected too; how a change to a ticket in the stock is handled is Pending |
-| Past tickets | a read-only comparison lists them first; nothing is reversed in production without the user's OK |
+| Detection | the scale app reads the scale's change log every 10 s, rechecks the last 30 days every 5 minutes, and once a day reconciles the system's list of the scale's tickets (any age) with the scale's and rescans every ticket for changes; a reconciliation that would report more than max(10, 5 %) absent reports none |
+| The ticket | never erased and not removed: it gets the scale status "Excluído na balança", with when it was detected, the scale's delete time when known, and the origin |
+| Stock | its movement is reversed (`revert`, see `docs/stock.md`) with date, time, and origin, **automatically only when nothing is linked** and the scale's automatic reversal is on |
+| Automatic switch | off by default; the owner turns it on per scale; it applies only to what is detected after it was turned on |
+| First load | the notices the scale app held since 2026-10-31, and the past tickets, all go to review |
+| Daily cap | a cap of automatic reversals per scale per day; its number is Pending |
+| Linked | NF-e issued (processing or authorized) for the ticket's sale; the ticket's sale with a contract, a fixation, or a title; its withdrawal with a fee title; a freight; a service contract link or statement item; a harvest closing that took it; an entrada whose reversal `inventory` refuses below zero. Linked: nothing is reversed, the ticket goes to review |
+| Review | one review screen (deletions and changes); an on-screen warning while it is not empty |
+| Changed at the scale | a **weight** change with nothing linked is redone automatically (reversed, applied, reposted), under the same gates; a **producer** change always goes to review. The review rule covers weight, producer, product, and safra; discounts, and whether product and safra are automatic or always reviewed, are Pending |
+| Driver and plates (second request, 2026-12-03) | a change of driver or plate, from the scale or by a person, only updates the ticket, in any stock status and with any link (NF-e, contract): no reversal, no repost, no review. The scale app sends the driver; after the fix it resends the tickets already imported to fill in the driver and plates, under this same rule |
+| Deleted and redone | when the operator deletes a ticket and makes a new one as its correction, the new ticket is linked to the old one (mechanism by the Architect) |
+| Past tickets | a read-only comparison lists them first; nothing is reversed in production without the user's OK, and then all go to review |
 
-What counts as linked, the queue's actions, who is told, a ticket that reappears, tickets not yet in the stock, a mass-deletion guard, past tickets, and removal of these tickets are Pending (`CLAUDE.md`).
+Pending (`CLAUDE.md`): the details of linked, the review actions, the messages, a ticket that reappears, tickets not yet in the stock, removal of these tickets, a reason per decision, the daily cap, product, safra, and discounts on change, the redo pairing, and the driver's form and the transport backfill.
 
 ## Usecases
 
