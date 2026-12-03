@@ -180,7 +180,7 @@ The backend (R1, R2) is deployed before the app version that sends reports (DevO
 
 ## Delta 1 (2026-12-03): automatic reversal, review queue, reconciliation, changed tickets
 
-**Status:** approved as a design by the user (2026-12-03 ~10:50) with the adjustments of [Revision 1](#revision-1-2026-12-03-the-users-approval-and-four-adjustments), which win where they differ; proposed by the Software Architect (2026-12-03). It **reverses** the user decision of 2026-10-29 ("alert only, change nothing by itself") at the user's request of 2026-12-03. Needs the answers to Q-S1 to Q-S8 below; then Database Architect (storage), QA [Security] (the new route, an automatic stock change by an integration key's fact), Code Reviewer. The spec is updated in parallel by the PO (`agent/po-scale`); this delta fixes only the mechanism. Past-data query: [`backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql`](../../backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql).
+**Status:** approved as a design by the user (2026-12-03 ~10:50) with the adjustments of [Revision 1](#revision-1-2026-12-03-the-users-approval-and-four-adjustments) and the decisions of [Revision 3](#revision-3-2026-12-03-deletion-reason-every-change-updates-the-ticket-discounts-and-the-fee-table), which win where they differ; proposed by the Software Architect (2026-12-03). It **reverses** the user decision of 2026-10-29 ("alert only, change nothing by itself") at the user's request of 2026-12-03. Needs the answers to Q-S1 to Q-S8 below; then Database Architect (storage), QA [Security] (the new route, an automatic stock change by an integration key's fact), Code Reviewer. The spec is updated in parallel by the PO (`agent/po-scale`); this delta fixes only the mechanism. Past-data query: [`backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql`](../../backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql).
 
 ### 0. What exists today (verified in the code, 2026-12-03)
 
@@ -424,3 +424,153 @@ Delta 1 did not pair them; this revision adds it.
 **§R3 recomputed.** There are 1,204 tickets over about 479 days (2025-08-11 to 2026-12-03): about 2.5 a calendar day, about 3.4 a working day (22 a month). The delete rate is 78 / 1,204 = 6.5 %, about 0.16 deletes a day. The formula gives `max(3, ceil(0.10 × 3.4))` = **3 per day**, unchanged. Against the real history, a cap of 3 would have reversed automatically every delete of every day except 2026-07-27 (6) and 2026-07-29 (25); on those two days the rest would have gone to review. That is the intended behaviour: a day with 25 deletes is a cleanup, and a cleanup must be looked at. S-2 on production still confirms the season's peak (Q-S12).
 
 **Export I** stays optional (see above). No other export from the scale is needed for this ADR.
+
+### Revision 3 (2026-12-03): deletion reason, every change updates the ticket, discounts and the fee table
+
+**Status:** proposed (Software Architect, 2026-12-03), from the user's decisions of 2026-12-03 (`docs/delivery/decisions.md` on `main`, "scale deletions and changes, complement"). Where they differ, they win over §2, §4 and Revision 1 §R2.
+
+#### R5. Questions answered from the code and the facts
+
+- **Does `dbo.TicketsLog` hold the scale user who deleted? Not known; most likely not.**
+  - The 2026-10-29 survey established only `Id`, `Operacao` and `DataAlteracao`, plus "a full snapshot of the ticket". The snapshot's other columns in the fixture are assumed (`desktop/scale-app/tests/fixtures/bj/schema.sql:46-54`, "ASSUMED snapshot columns").
+  - The foreign keys of `dbo.Tickets` (user, 2026-12-03) give only `UsuarioCadastroId` and `UsuarioEncerramentoId` → `Users`. A snapshot of `Tickets` would carry those: the user who **created** and the one who **closed** the ticket, not who deleted it.
+  - The table `dbo.Logs` exists and may record actions with a user.
+  - Query 1 below settles it.
+- **Does the app read the discount and product tables, and does its fingerprint cover them? Partly.**
+  - **Read:**
+    - `DescontoGraoTickets (TicketId, DescontoGraoId, Porcentagem)` (`source-bj/src/schema.rs:46-48`, `read_columns` `schema.rs:99-102`, grant `sql/readonly-grants.sql`);
+    - `ProdutoTicket (TicketsId, ProdutosId)` (`schema.rs:22-24`, `96-97`).
+  - **Not read:**
+    - `DescontoTickets` (no constant, no grant);
+    - `DescontoGraoTickets.Indice`, possibly the measured moisture or impurity (SA-15, open);
+    - `DescontoGraoProdutos`, `Descontos`, `DescontosGrao` (configuration tables).
+  - **Fingerprint:** it is the SHA-256 of the whole import body (`crates/core/src/body.rs:206-207`), which includes the product (`body.rs:109-119`) and the discounts (`body.rs:142-162`). So a change of product or of a grain discount's percentage **is** detected. A change only to `Indice` or to `DescontoTickets` is **not**.
+  - Discounts are mapped only on inbound tickets; outbound has none (`mapping.rs`, `Direction::Outbound => Vec::new()`), as the business rule says.
+- **Does `TicketsLog` record changes in those tables? Not known.**
+  - It is a snapshot of `Tickets`, and child tables are separate rows. Whether a save that touches only `DescontoGraoTickets` or `ProdutoTicket` writes an `ATUALIZAÇÃO` row was never tested (ADR 0006, fact 11).
+  - 8,640 update rows over 1,204 tickets (about 7 per ticket) suggest the program writes one per save of the ticket screen. That is not proof.
+  - **Detection does not depend on it.** The fingerprint rescans catch a child-table change by content: every 5 minutes over the last 30 days, and daily over all tickets (Delta 1 §1.3). The log only makes it faster. The latency without a log row is at most 5 minutes within 30 days, and at most a day for older tickets.
+
+#### R6. Deletion reason (decided: required)
+
+- **Values** (code → pt-BR text; the PO owns the texts):
+  - `duplicate` → "Pesagem duplicada"
+  - `wrong_producer` → "Produtor errado"
+  - `wrong_product` → "Produto errado"
+  - `wrong_weight_redone` → "Peso errado (refeito em outro ticket)"
+  - `truck_cancelled` → "Caminhão desistiu ou cancelou"
+  - `test` → "Teste"
+  - `other` → "Outro", with a required text of 1 to 500 characters
+- **Independent of the state.** The reason is a property of the episode, separate from `status`. It can be set, and changed, in `open`, `reverting`, `in_review`, `excluded` and `kept`.
+  - It never decides or changes a reversal or a review. `wrong_producer` does not send a ticket to review by itself; the rules of §2 and R2 do.
+  - A ticket "Excluído na balança" is any ticket with an episode not `returned`. Without a reason it shows "Motivo pendente".
+  - A `returned` episode needs no reason; a reason it had stays as history.
+- **Who.** Owner or `ticket:update`, users only. An integration key gets 403. The assistant (MCP) can set it like any write of the member, with the preview.
+  - Route: `PUT /tickets/{id}/scale-removal/reason`, body `{ reason, note?, redo_ticket_id? }`.
+  - A change later is allowed (Q-R1): the same route, audited before and after.
+- **"Refeito em outro ticket": a manual link.** With `wrong_weight_redone`, `redo_ticket_id` is optional: a ticket of the same company and scale, not removed, and not the same ticket. It writes `weighing.ticket_scale_redos` (§R4) with `status = 'confirmed'` and `matched_on = {'manual'}`, by the user. With the automatic pairing of §R4:
+  - the person's choice always wins: an automatic or suggested pair of that old ticket to **another** ticket becomes `rejected`, audited;
+  - a pair with the **same** ticket just becomes `confirmed` by the user;
+  - a new ticket already paired with another old ticket answers 409 `scale_redo_in_use` ("Este ticket já está ligado a outro ticket excluído na balança.");
+  - changing the reason away from `wrong_weight_redone` keeps the pair. Undoing the pair is its own action (`scale_redo_rejected`, §R4).
+  - A pair suggested by §R4 is shown with the reason form, so confirming it and choosing "Peso errado (refeito em outro ticket)" is one step.
+- **The on-screen warning** (§8): `GET /scale-reviews/summary` gains `reasons_pending`: tickets with a non-returned episode and no reason. The shell's warning counts it: "Há {n} exclusões da balança sem motivo." The queue gains the filter `scale_review=reason_pending`.
+- **The past deletions.** Every past delete of a ticket **the system holds** opens its episode with "Motivo pendente": the held notices of app v0.1.0, the S-1 list, and the first reconciliation of app 0.2.0. A delete of a ticket the system never received (deleted before the app's setup date, or never sent) has no ticket in the system, so it cannot carry a reason. Of the 78, S-1 shows how many are in the system (Q-R2).
+- **The scale user who deleted** (only if query 1 shows a column that holds it):
+  - the app reads that one column for `EXCLUSÃO` rows, and the user's name from `Users` (two named columns, a grant line each);
+  - the presence report gains the optional field `removed_by_scale_user` (text, 1 to 100 characters);
+  - the episode stores it, and the history line shows "Excluído na balança por {usuário da balança} em {data}".
+  - LGPD: it is an employee's name. It goes in the audit `personal_fields`, it is never logged, and it is kept only with the episode (purged with the ticket). No user id or login of the scale is sent. QA [Security] reviews the grant.
+  - If no column holds it, nothing is read, and the line has no name.
+- **Storage (additive).** `ticket_scale_removals` (new in R1', so part of its migration) gains:
+  - `reason TEXT NULL`, with a `CHECK` on the codes;
+  - `reason_note TEXT NULL`, set exactly when the reason is `other`, 1 to 500 characters;
+  - `reason_set_at TIMESTAMPTZ NULL` and `reason_set_by_user_id UUID NULL` (no FK);
+  - `removed_by_scale_user TEXT NULL`;
+  - a partial index on `(ticket_id)` where `returned_at IS NULL AND reason IS NULL`, for the count.
+- **Audit.** `weighing.ticket.scale_removal_reason_set`: the user, the episode before and after. `personal_fields` lists `/reason_note` (free text) and `/removed_by_scale_user`. A manual pair also writes `scale_redo_confirmed` (§R4).
+
+#### R7. Every change at the scale updates the ticket (decided)
+
+The rule per field, replacing §4's and §R2's tables:
+
+| Field changed at the scale | Nothing linked | Something linked |
+|---|---|---|
+| driver, carrier, plates | update only | update only (no reversal, repost or review, even with an NF-e or contract) |
+| gross and tare weight; discounts (moisture, impurity, ardido, quebrado, avariado: weight, percentage or code) | revert, apply, repost automatically (the safra kept, §R2) | review |
+| producer, product | review | review |
+| safra (not a scale field; only through the system's `revert` and `repost`) | review | review |
+| buyer on outbound, entrada/saída, "avulsa" | still open: Q-S9 and Q-T5 | — |
+| names, measured value, scale code | update only, as today | update only |
+
+- **The ticket's history, every change, before and after per field.** Today a correction stores only the names of the changed fields (`weighing.ticket_corrections.fields`); before and after are only in the audit, which the ticket screen does not show.
+  - Additive: `ticket_corrections` gains `changes JSONB NULL`, with `[{ "field", "before", "after" }]` and the `corrected_at` it already has (date and time). It is written by every correction: the scale's resend, the user's `PATCH`, and the automatic redo.
+  - Weights, discounts (code, percentage, kg), plates, times and the scale code are stored as values. Participants and the product are stored as alias references (`alias_id`, `external_id`), with names shown from the aliases, so no extra copy of a name is kept.
+  - Plates are personal data, so the column is in the ticket's personal data for anonymization and export. QA [Security] confirms it follows `ticket_participants.name`.
+  - Rows written before have `changes` null and show only the field names.
+  - The ticket screen's history shows each change with its date and time, who made it (user or "balança"), and before → after.
+- **A version that mixes rules** (for example plate and weight): the update-only fields are applied at once (ADR 0006, Decision 17, item 4); the rest follows its row, and the strictest row present wins (review over automatic).
+
+#### R8. Discounts not read today (to add once the user's answers arrive)
+
+- **`DescontoTickets`:** what it holds is unknown (a money discount, or a weight discount outside the grain table). The app's `PesoFinalTotal` check (AC-18a) passed on the tickets sent, so it most likely does not change the final weight. Queries 2 and 3 settle it.
+  - If it changes the weight that goes to the stock, the app reads it with named columns and a grant line, maps it as a discount (a new discount code, linked once like the others), and the fingerprint covers it at once (it is in the body).
+  - If it does not, it stays out.
+- **`DescontoGraoTickets.Indice`** (SA-15: possibly the measured moisture or impurity). The fee table (#98) locks the rate from the **measured** values. So this column is needed for #98 at this scale: `measured_value` in the import, already accepted by the API, and in the fingerprint once mapped. The app adds it after SA-15 is confirmed with a sample ticket.
+- **Rescan window:** no change. The 30-day rescan every 5 minutes and the daily full rescan cover any table the body includes.
+
+#### R9. A discount change and the drying/cleaning fee (#98)
+
+The fee table is specified (`docs/product/features/drying-cleaning-fee-table.md` on `agent/po-rules`; Q-F8 and Q-F9 open with the user) and not built. It locks a rate on each **receipt** (an inbound ticket in the stock) from the measured moisture and impurity, and charges it at the withdrawal, consuming receipts oldest first. A moisture or impurity change at the scale therefore changes that receipt's rate. The contract #98's build must follow:
+- **The receipt follows the ticket's stock movement.** The automatic redo (revert, apply, repost) cancels the old receipt and creates the new one. The new rate is taken from the **table version in force at the ticket's second weighing**, never the one in force at the repost (the spec's "never retroactive"; Q-R3). With the new measured values it may fall in another range. With a value missing it is "sem taxa definida" (Q-F8 decides whether as a whole).
+- **New links for §3** (owned by `finance`, added to `ticket_commercial_links` when #98 is built):
+  - `fee_charged`: a priced withdrawal already consumed part of this receipt and its fee title exists, settled or not;
+  - `fee_overridden`: a person set the receipt's rate with `drying_fee_override:update`.
+
+  Either one sends the change to **review**: the system never reprices a fee already charged, and never overrides a person's rate.
+- A receipt consumed only by a `Pending` withdrawal (its fee not priced yet, as Q-F9 (a) proposes) is not a link: the withdrawal is priced later with the new rate.
+- A ticket linked to a service contract is already a link (§3); its fee is billed by the statement.
+- **Until #98 is built** there is no per-receipt rate. A discount change only moves the stock's weight; the withdrawal fee is still per saca of the withdrawal, so it is unaffected.
+- **Moisture and impurity also need the measured value at this scale** (R8, `Indice`), or every receipt is "sem taxa definida" under Q-F2 (b).
+
+#### Queries for the user (SSMS on the scale's database; structure and counts only)
+
+```sql
+-- 1. Does the log (or Logs) keep who deleted? Columns of TicketsLog, Logs and Users
+SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME IN ('TicketsLog', 'Logs', 'Users')
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+
+-- 2. The discount and product tables: columns
+SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'dbo'
+  AND TABLE_NAME IN ('DescontoTickets', 'Descontos', 'DescontoGraoTickets', 'DescontosGrao', 'DescontoGraoProdutos', 'ProdutoTicket')
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+
+-- 3. Their foreign keys and row counts
+SELECT OBJECT_NAME(fk.parent_object_id) AS tabela, c1.name AS coluna,
+       OBJECT_NAME(fk.referenced_object_id) AS referencia, c2.name AS coluna_referencia
+FROM sys.foreign_keys fk
+JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+JOIN sys.columns c1 ON c1.object_id = fkc.parent_object_id AND c1.column_id = fkc.parent_column_id
+JOIN sys.columns c2 ON c2.object_id = fkc.referenced_object_id AND c2.column_id = fkc.referenced_column_id
+WHERE OBJECT_NAME(fk.parent_object_id) IN ('DescontoTickets', 'DescontoGraoTickets', 'DescontoGraoProdutos', 'ProdutoTicket', 'TicketsLog', 'Logs')
+ORDER BY tabela, coluna;
+
+SELECT t.name AS tabela, SUM(p.rows) AS linhas
+FROM sys.tables t
+JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
+WHERE t.name IN ('DescontoTickets', 'Descontos', 'DescontoGraoTickets', 'DescontosGrao', 'DescontoGraoProdutos', 'ProdutoTicket', 'Logs')
+GROUP BY t.name ORDER BY t.name;
+```
+
+If query 1 shows a user column in `TicketsLog` (or in `Logs`, with the ticket's id), the Architect gives one count query to see whether it is filled on the `EXCLUSÃO` rows, then the read of R6.
+
+#### New questions for the user
+
+- **Q-R1. Changing a deletion reason after it is set.** (a) Allowed at any time by whoever can correct tickets, with the before and after in the history (**recommended**: a reason typed in a hurry can be fixed). (b) Locked once set.
+- **Q-R2. Past deletions of tickets the system never received** (deleted before the app started sending, so not in the system). (a) Only the tickets in the system carry a reason; the others never touched the stock and stay only in the scale's log (**recommended**). (b) The system keeps a list of every scale deletion, with or without a ticket, so all 78 get a reason (a new list and screen).
+- **Q-R3. The drying/cleaning rate after a ticket is redone automatically** (when #98 exists). (a) The table version in force at the ticket's weighing, with the new moisture and impurity (**recommended**: never retroactive). (b) The version in force at the redo.
+- **Q-R4. A moisture or impurity change on a receipt whose fee was already charged in a withdrawal.** (a) Review: a person decides whether to adjust the withdrawal's fee (**recommended**). (b) Reprice automatically and adjust the withdrawal's receivable when it has no settlement.
