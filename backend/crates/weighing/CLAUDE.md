@@ -102,6 +102,4 @@ Each topic file lists the tables of its subject.
 
 ## Pending (do not implement until defined)
 
-- **Tickets deleted or changed at the scale (2026-12-03).** Decided: `docs/scales-and-import.md`, Tickets deleted at the scale. Mechanism: ADR 0008 Delta 1, approved 2026-12-03; the 17 consolidated answers of 2026-12-03 are written there. Open (specs `docs/product/features/scale-app.md` and `ticket-correction.md`): who sets and changes a deletion reason, and later edits (SA-39); the minimum text of "Outro" (SA-40); a discount's measured value or percentage changed alone (SA-42); whether a drying and cleaning fee already charged counts as linked when moisture or impurity changes (SA-43); what a "closed month" is for a date change (SA-44).
-
 - **Subjects of a `register` record linked later.** A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Should there be a rule for it? Until decided, `subject_ids` are taken from the links at the time of the record, and linking an alias later never changes past audit records.
