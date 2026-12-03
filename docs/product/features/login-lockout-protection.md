@@ -1,0 +1,65 @@
+# Login: constant-time confirmation and lock-out protection
+
+**Status:** slice 1 built and QA verified on `agent/b89` (a630b6c3), parked for Phase 2; slice 2 ready (all questions answered by the user on 2026-11-27); #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
+
+Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md). User decisions of 2026-11-27 (SEC-04, R-01, and the answers A1–A3) and of 2026-12-03 (#89 (a) and (b)) in `docs/delivery/decisions.md`.
+
+## Problem
+
+| Who | Problem |
+|---|---|
+| Any user | An outsider who knows his e-mail or phone can lock him out of login for 24 hours, every day, with about 25 requests (the per-user caps). |
+| Any user | The confirmation answers the same body for an unknown contact, a capped user, and a wrong code, but not in the same time, so timing can tell who has an account. |
+
+## User stories
+
+- As a user, I want my login to keep working even when someone else types wrong codes for my contact, so that a stranger can't lock me out.
+- As a user, I want a warning when there are repeated failed tries on my account, so that I know someone is trying.
+- As a user, I want nobody to find out, by timing the login, whether my e-mail or phone has an account.
+
+## Slices
+
+| Slice | Delivers |
+|---|---|
+| 1 | constant-time `POST /auth/sessions` (SEC-04) |
+| 2 | delays per account and per IP, the lock per IP or device with the device cookie, the cap of codes per IP or device, the owner's notice; the per-user caps removed |
+
+## Acceptance criteria
+
+### Slice 1 (SEC-04)
+
+- **AC-1** Given a contact without an account, an unproven contact, a capped user, and a user with a wrong code, when each sends `POST /auth/sessions`, then all four get 422 `invalid_code` "Código incorreto ou vencido. Confira os números ou peça um novo código." with the same body, and their response times are indistinguishable in a test of at least 200 tries each (no case differs in median beyond the test's noise). Rule: [Constant time](../../../backend/crates/auth/docs/codes-and-security.md#security-rules).
+- **AC-2** The unknown and capped cases record no try on any code and change no counter that a wrong code of an existing account wouldn't.
+- **AC-2a** Given a logged-in user, when he confirms a contact change or a company purge, then "the contact doesn't match, or there is no code to check" and "wrong code (a try counted)" may keep different answers: accepted by the user 2026-12-03 (#89 (a)), since they concern only the caller's own pending code. The contact-change **request**'s uniqueness check is analysed apart (#125).
+
+### Slice 2 (R-01). Rule: [Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md#lock-out-protection-r-01)
+
+- **AC-3** Given an outsider sends 40 wrong codes for Ana's contact from one IP within an hour, when Ana, from another IP and browser, asks a code and confirms it, then she logs in.
+- **AC-4** Given 5 wrong tries for one account in the last hour, when a 6th, 7th, 8th, 9th, and 10th confirmation arrive, then each is answered only after 2, 4, 8, 16, and 30 seconds, and every later one after 30 seconds; after an hour without a wrong try, or after a login of that account, the next try has no delay.
+- **AC-5** Given 10 wrong tries from one IP across several accounts in the last hour, then from the 11th the same curve applies to that IP; when the account's and the IP's delays both apply, the longer is used.
+- **AC-6** Given 30 wrong tries in one hour from one IP or device, then for 1 hour its confirmations are refused without comparing the code (`invalid_code` on `POST /auth/sessions`, `too_many_attempts` on contact-change and company-purge confirmations), and other IPs and devices are unaffected.
+- **AC-7** Given Ana's browser already signed in to her account (its device cookie), when its IP is locked, then that browser still confirms Ana's codes.
+- **AC-8** Given an IP or device asked 20 codes in the last 24 hours, then further code requests from it get the uniform `202` and send nothing; the same user, from another IP and device, still gets codes (within the limits per destination).
+- **AC-9** Given Ana's account reaches its 6th wrong try in one hour, then she gets once within 24 hours, by e-mail to her proven e-mail, the subject "Tentativas de entrada na sua conta" and the body "Alguém tentou entrar na sua conta do {app_name} com códigos errados. Ninguém entrou: sem o código, não é possível acessar a conta. Se foi você, não precisa fazer nada. Nunca passe seus códigos para ninguém."; given she has no proven e-mail, the same body goes by WhatsApp to her proven phone. It never carries a code, an IP, or a place.
+- **AC-10** Given a contact without an account, then the delays, answers, and times are the same as for an account (AC-1 still holds).
+
+## Out of scope
+
+- Longer codes, CAPTCHA, a second factor for every user.
+- Changing the limits per destination (1 per minute, 5 per hour) or the 5 tries per code.
+
+## Decisions (user, 2026-11-27 and 2026-12-03)
+
+| Question | Decision |
+|---|---|
+| Q-R1 thresholds | per account 5 wrong tries/hour free, then 2/4/8/16 s, max 30 s; per IP the same from 10/hour; IP or device locked 1 h after 30/hour |
+| Q-R2 device | IP + device cookie; a browser that already signed in keeps working |
+| Q-R3 notice | e-mail at most once per 24 h, the proposed text |
+| Q-R4 no proven e-mail | WhatsApp to the proven phone |
+| Q-R5 cap of codes | 20 codes/24 h per IP or device, not per user |
+| #89 (a), 2026-12-03 | the logged-in confirmations keep their different answers (AC-2a) |
+| #89 (b), 2026-12-03 | a Phase 2 item analyses the contact-change request's uniqueness check (#125) |
+
+## Note for the Architect
+
+ADR 0014 Decision 3 and platform-admin AC-3 count wrong TOTP codes toward the per-user cap of 20 wrong tries, which slice 2 removes: revise them with slice 2.

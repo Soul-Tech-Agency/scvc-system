@@ -1,8 +1,10 @@
 # Platform admin (área administrativa da plataforma)
 
-**Status:** ready for design and architecture (slice 1); the model and the six questions decided by the user on 2026-11-04 · **Backlog:** #23 · **Modules:** `party`, `auth`, `audit`, `notification`, `shared_kernel`, `app`; new: a support module (requests and replies) and a platform module (backup status), names left to the architect; `deploy/` (backup services) · **Company kinds:** above companies (no active company)
+**Status:** approved by the user on 2026-11-27 (D13: a minimal role held only by the platform owner, every action audited, its access to people's records limited to account recovery, CNPJ/CPF disputes, and records without a company, no general data access); slices 1 and 2 stay in scope (D14, 2026-11-27); slice 1 ready for design and architecture (decisions 2026-11-04/05) · **Backlog:** #23 · **Modules:** `party`, `auth`, `audit`, `notification`, `shared_kernel`, `app`; new: a support module (requests and replies) and a platform module (backup status), names left to the architect; `deploy/` (backup services) · **Company kinds:** above companies (no active company)
 
-Pending items this resolves: [party, Pending 1 (document dispute)](../../../backend/crates/party/CLAUDE.md#pending-do-not-implement-until-defined), [auth, Pending 1 (account recovery)](../../../backend/crates/auth/CLAUDE.md#pending-do-not-implement-until-defined), [audit, Pending 1 (records without a company)](../../../backend/crates/audit/CLAUDE.md#pending-do-not-implement-until-defined).
+Pending items it resolved on 2026-11-27 (now rules): [party, Document dispute](../../../backend/crates/party/CLAUDE.md#document-dispute), [auth, Account recovery](../../../backend/crates/auth/CLAUDE.md#account-recovery), [audit, Records without a company](../../../backend/crates/audit/CLAUDE.md#records-without-a-company).
+
+Note: AC-3 and ADR 0014 Decision 3 count wrong TOTP codes toward the login cap of 20 wrong tries per user, which R-01 removes (see [auth, Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md#lock-out-protection-r-01)); the Software Architect revises that part with R-01's slice 2 (values decided 2026-11-27).
 
 ## History
 
@@ -12,6 +14,7 @@ Pending items this resolves: [party, Pending 1 (document dispute)](../../../back
 | 2026-11-04 | Picked up by the user: "eu quero que haja uma parte 'administrativa' da aplicação, onde eu consiga fazer atendimento com os donos das companhias, que eu consiga configurar serviços de backup do banco de dados, imagens, etc". Same day, decided: the general backup goes to Cloudflare R2, encrypted, by a `backup` service in the production compose (branch `build/deploy-backup-r2`, in progress, configured by `BACKUP_*` env vars in EasyPanel); **no per-company backup** ("não precisa ter essa opção de backup individual na companhia"). |
 | 2026-11-04 | The user answered the six questions with the recommendations (see Decisions). |
 | 2026-11-05 | The user answered the open questions Q1–Q5 and the token question of ADR 0014 ("todas como recomendado"; see Decisions D7–D12). Q1–Q5 are decided, none pending. |
+| 2026-11-27 | The user approved the platform admin as a minimal role (D13). The Pending items it resolves were closed in `auth`, `party`, and `audit`. |
 
 ## Problem
 
@@ -46,6 +49,8 @@ Nothing sits above a company: every user acts inside a company, as its owner or 
 | D11 | Support contact when locked out (Q5, 2026-11-05) | The support contact also shows on the sign-in (`/entrar`) and code-confirmation (`/confirmar`) screens |
 | D12 | R2 token of the panel (ADR 0014 Q-2, 2026-11-05) | "Object Read only", scoped to the backup bucket |
 | D6 | Order | Slice 1 = admin sign-in + directory + backup panel + support link; slice 2 = support requests; then account recovery and the document dispute |
+| D13 | Approval and scope (2026-11-27) | Approved as a minimal role **held only by the user** (the platform owner): no other admin is granted, so `grant-admin` is run only for him. Every admin action is audited (AC-8, the Audit section below). Its scope over people's records: account recovery, CNPJ/CPF disputes, and records without a company (slices 3 and 4). No general data access (D3 and "What admins never do" stand). |
+| D14 | Slices 1 and 2 after D13 (Q-PA1, 2026-11-27) | (a): D13's limit restricts only access to personal and business data; the directory of companies and owners, the backup panel, and the support requests stay. Rejected: dropping them |
 
 The options below are kept as the record of what was weighed; the chosen one is marked **Decided**.
 
@@ -270,6 +275,10 @@ Kept as written before, renumbered; the rules (`restore-access`, `UserAccessRest
 - Restoring a backup from the screen; changing backup credentials, passphrase, schedule, or retention from the screen (option A).
 - Storing the identity documents sent to support.
 - The "etc" list in topic 4, until the user asks.
+
+## Resolved question (2026-11-27)
+
+- **Q-PA1 Slices 1 and 2 after D13:** answered (a) (D14). D13's limit restricts only the admin's access to personal and business data; the directory of companies and owners, the backup panel, and the support requests of slices 1 and 2 stay as decided on 2026-11-04/05. Rejected: (b), dropping them.
 
 ## Later questions (asked when their slice is picked up)
 

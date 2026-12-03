@@ -37,6 +37,8 @@ A producer's own setting for a tax, set by hand, overriding the tax's `withheld_
 
 Without a setting, the tax's `withheld_by_default` holds. Nothing else decides it: not the producer's document (CPF or CNPJ), and not a contract.
 
+**Open with the accountant (A1, 2026-11-27; finance Pending 1):** when the Funrural is not withheld. The accountant confirms whether a producer who opted for payroll ("na folha", nothing of the 1.63% withheld) still has the SENAR withheld by the buyer; whether a legal-entity producer (CNPJ) never has withholding; and other cases (court order, export). PO recommendation if the SENAR stays due: register "SENAR" as a second tax in the existing registry, with no new work. Nothing changes until the answer: the setting above stays by hand.
+
 ### PurchaseWithholding
 
 A tax withheld on one purchase. Exists only inside a `Purchase` (see Purchase in `docs/purchases-sales-withdrawals.md`).

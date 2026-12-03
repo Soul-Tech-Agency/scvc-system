@@ -134,7 +134,7 @@ change_record:read
 | get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id`; a record whose `read_permission` the reader lacks has its personal values as `"[restricted]"` (see Protected values) |
 | update / remove / purge | — | not exposed; only anonymization changes a record |
 
-Records without a company are for the platform's admins only, never for a company's members; there is no platform admin yet, so they aren't exposed by the API (see Pending). Reading the audit is audited too, like any other request.
+Records without a company are for the platform's admins only, never for a company's members; the platform admin is approved but not built, so they aren't exposed by the API yet (see Records without a company). Reading the audit is audited too, like any other request.
 
 Two more usecases, both `System` only:
 - `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
@@ -199,8 +199,12 @@ All tables live in the `audit` schema (see Migrations in `backend/docs/database.
 
 ## Retention
 
-Records are kept forever, for now: nothing archives or deletes them (a purged company's change records keep only who did what and when; see Anonymization). The monthly partitions keep archiving possible later (detaching an old month and moving it out), without changing the tables or the records.
+Records are kept indefinitely. A retention period was not approved (user, 2026-11-27): no job deletes or archives them until a lawyer or the accountant confirms the periods in writing, and then the user decides. Nothing archives or deletes them (a purged company's change records keep only who did what and when; see Anonymization). The monthly partitions keep archiving possible later (detaching an old month and moving it out), without changing the tables or the records.
+
+## Records without a company
+
+Only the platform admin (approved 2026-11-27) sees them; their reads are slice 3 of `docs/product/features/platform-admin.md` (at the repository root), not exposed until built.
 
 ## Pending (do not implement until defined)
 
-1. **Records without a company:** decided: only the platform's admins see them (sign-up, login, a user's own profile). There is no platform admin yet: its proposal is in `docs/product/features/platform-admin.md` (at the repository root), not approved yet. Until then, these records aren't exposed.
+Nothing for now.
