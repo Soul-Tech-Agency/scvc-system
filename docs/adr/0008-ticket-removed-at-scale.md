@@ -360,7 +360,7 @@ The user's rule: a **weight** change with nothing linked is redone automatically
 | `second_weighing_at` (and the first) | automatic, safra pinned (below) | proposed, Q-S11 |
 | `Customer` participant (outbound buyer) | review, always (the sale's counterparty in `finance`) | proposed, Q-S9 |
 | `direction`, `third_party` | review, always (entry becomes exit, or the ticket leaves the stock) | proposed, Q-S9 |
-| any other field (names, plates, measured value) | applied as today, no stock event | unchanged |
+| any other field: names, plates, driver, carrier, measured value | applied as today, no stock event, no review, even with an NF-e or contract linked; on a version that also changes a stock field, they are applied at once and only the stock fields wait (ADR 0006, Decision 17, item 4) | user, 2026-12-03 (driver and plate) |
 
 **Safra is pinned.** Safra is not a scale field: it is the ticket's `harvest_id` or the harvest `inventory` picked. An automatic repost must not move the grain to another safra silently, so it reposts with the harvest of the reversed movement. `TicketStockPosted` gains `harvest_id: Option<Uuid>` (serde default, additive), kept in `weighing.ticket_stock.posted_harvest_id` (nullable, additive). A ticket posted before this change has no recorded harvest: its change goes to review with the reason `harvest_unknown`. A person who changes the safra does it with `revert` and `repost` as today.
 
