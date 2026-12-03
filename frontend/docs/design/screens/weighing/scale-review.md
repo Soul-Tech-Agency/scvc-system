@@ -11,7 +11,7 @@ One queue for everything the scale did that the system did not settle by itself,
 - **Exclusões:** a ticket the operator deleted at the scale and that the system could not reverse alone (something is linked, the grain was consumed, the scale's automatic reversal is off or at its daily cap, or the notice is an old one). The person decides: reverse it from the stock, keep it in the system, or correct it.
 - **Alterações:** a ticket already in the stock that the scale changed in a way the system will not redo alone (producer, product, customer, direction, a weight or discount with something linked). The person applies the scale's version or keeps the system's.
 
-A third view, inside Exclusões, lists **every deleted-at-the-scale ticket without a reason** (including those the system already reversed alone and the 78 old ones), so the team fills the reasons in.
+A third view, inside Exclusões, lists **every deleted-at-the-scale ticket without a reason** (including those the system already reversed alone and the old ones: the deleted tickets the system holds, Q-R2 (a); in production today that is one ticket), so the team fills the reasons in.
 
 The screen never decides by itself and never shows a button that cannot work: a decision is one click, one reason when it is a deletion, one confirmation.
 
@@ -43,9 +43,9 @@ Desktop (the item is a bordered block, not a table row: each one carries a reaso
 |                                                                                          |
 | +--------------------------------------------------------------------------------------+ |
 | | 48213 [Entrada]  Balança da matriz                 [(!) Excluído na balança · para revisar] |
-| | Soja · João da Silva · Safra Soja 2025/26                                            | |
+| | Soja · Fulano Exemplo · Safra Soja 2025/26                                           | |
 | | Pesagem 14/10/2026 09:12          Peso final 17.460 kg (291,00 sc)                   | |
-| | Excluído na balança em 03/12/2026 10:47 por Maria · detectado em 03/12/2026 10:50    | |
+| | Excluído na balança em 03/12/2026 10:47 por Operador Teste · detectado em 03/12/2026 10:50    | |
 | |                                                                                      | |
 | | Por que está aqui                                                                    | |
 | | Tem lançamentos ligados:  [NF-e 1234]  [Venda com contrato]  [Frete]                  | |
@@ -64,11 +64,11 @@ The "Alterações" tab, same frame, item:
 ```
 | +--------------------------------------------------------------------------------------+ |
 | | 48210 [Saída]  Balança da matriz                       [(!) Alteração para revisar]  | |
-| | Milho · Marco · Safra Milho 2025/26 · No estoque                                     | |
+| | Milho · Beltrano Exemplo · Safra Milho 2025/26 · No estoque                                     | |
 | | Alterado na balança em 03/12/2026 14:20 · detectado em 03/12/2026 14:25              | |
 | |                                                                                      | |
 | | O que mudou                                                                          | |
-| |   Produtor            Marco Dias  ->  Marco Dias Filho                               | |
+| |   Produtor            Beltrano Exemplo  ->  Ciclano Exemplo                               | |
 | |   Peso bruto          34.300 kg   ->  34.180 kg                                      | |
 | | Por que está aqui                                                                    | |
 | | Troca de produtor.  Tem lançamentos ligados:  [Venda com título]                      | |
@@ -116,6 +116,7 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | `harvest_change` | "Troca de safra." | none |
 | `date_other_harvest` | "A nova data cai em outra safra." | none |
 | `harvest_unknown` | "A safra do lançamento não está registrada." | none |
+| `fee_charged` (applies once the fee table #98 exists; ticket-correction AC-30) | "Taxa de secagem e limpeza já cobrada." | chip "Título da taxa" when it has a record |
 | any other code | "Motivo: {código}" in `text-muted-foreground` | none |
 
 The codes above are the design's proposal where the ADR does not name them (`backlog`, `daily_cap`, `linked_after_reversal`, `harvest_unknown` are the ADR's); the Architect confirms the list (open points). An unknown code is shown as it came, so a code added later never breaks the screen.
@@ -144,7 +145,7 @@ One line: "Motivo da exclusão: {motivo}" with "por {nome}, {data}" in `text-mut
 | Pair | Shown as | Actions |
 |---|---|---|
 | none | nothing | none |
-| confirmed (strong match by the system, or by a person) | "Refeito no ticket {código}: {diferença}." with the code as a link; below, in `text-muted-foreground`, "Os vínculos do ticket {antigo} não passam sozinhos para o novo ticket. Refaça-os no registro de cada um." when the old ticket has linked items | none |
+| confirmed (strong match by the system, or by a person) | "Substituído pelo ticket {código} em {data hora}. Diferença no peso final: {diferença}." with the code as a link ("Refeito no ticket {código}" is only the label of the reason, `scale-removal-reason.md`); below, in `text-muted-foreground`, "Os vínculos do ticket {antigo} não passam sozinhos para o novo ticket. Refaça-os no registro de cada um." when the old ticket has linked items | none |
 | suggested (weak match) | "Possível substituto: ticket {código} ({diferença})." | "Confirmar" (`outline`, `sm`; opens the reason dialog with the pair chosen: choosing the reason and confirming is one step, ADR §R6) and "Não é este" (`ghost`, `sm`; rejects the pair, no dialog, toast "Pronto. O ticket {código} não será ligado a este.") |
 | several candidates | "Possíveis substitutos: {código}, {código}." with each code a link | "Escolher" (`outline`, `sm`; opens the reason dialog with the field "Novo ticket" open) |
 
@@ -158,9 +159,9 @@ A list of lines, one per changed field: field name, before, after, as in 6.27 (t
 
 | Where | Button | Visible when |
 |---|---|---|
-| Exclusões | "Estornar do estoque" (`outline`); when the ticket is not in the stock (anything but `posted`, `requested`, `reversal_requested`) or the stock was already reversed, the label is "Confirmar exclusão" | `ticket:update`; the item is `open` or `in_review` |
-| Exclusões | "Manter no sistema" (`outline`) | the same |
-| Exclusões, menu "Mais ações" | "Corrigir ticket" (goes to `/balanca/tickets/{id}/corrigir`), "Informar motivo" or "Alterar motivo", "Ver ticket" | "Corrigir ticket" with `ticket:update`; the others always (the reason with `ticket:update`) |
+| Exclusões | "Estornar do estoque" (`outline`); when the ticket is not in the stock (anything but `posted`, `requested`, `reversal_requested`) or the stock was already reversed, the label is "Confirmar exclusão" | `ticket:update`; the item is `in_review` (no decision while `open` or `reverting`: the system is still working) |
+| Exclusões | "Manter no sistema" (`outline`) | `ticket:update`; the item is `in_review` or `excluded` (so also in the "Sem motivo" view) |
+| Exclusões, menu "Mais ações" | "Corrigir ticket" (**pending the user's decision F1**, see Open points), "Informar motivo" or "Alterar motivo", "Ver ticket" | "Corrigir ticket" with `ticket:update`; the others always (the reason with `ticket:update`) |
 | Alterações | "Aplicar alteração" (`outline`) | `ticket:update` |
 | Alterações | "Manter versão do sistema" (`outline`) | the same |
 | Alterações, menu | "Ver ticket" | always |
@@ -194,13 +195,13 @@ All dialogs stay open on an error (6.5), pending shows `Spinner` and the verb in
 ```
 
 - The title is "Estornar o ticket {código} do estoque?" ("Confirmar a exclusão do ticket {código}?" when the label is "Confirmar exclusão").
-- Body: the first sentence by direction ("a entrada" or "a saída", the weight the stock holds, as `ticket.md` writes it); then the financial paragraph, taken from the confirmation of "Desfazer lançamento" in `ticket.md`: for an exit "O financeiro cancela a venda ou a retirada que este ticket gerou. Títulos que já têm pagamento ficam para acerto manual." (AC-66); for an entry "A entrada não gera cobrança, então o financeiro não muda." For a ticket not in the stock the body is "Este ticket não está no estoque, então nada será estornado. Ele fica marcado como excluído na balança."
+- Body: the first sentence by direction ("a entrada" or "a saída", the weight the stock holds, as `ticket.md` writes it); then the financial paragraph, taken from the confirmation of "Desfazer lançamento" in `ticket.md`: for an exit "O financeiro cancela a venda ou a retirada que este ticket gerou. Títulos que já têm pagamento ficam para acerto manual." (AC-66); for an entry, which finance does not charge, the sentence says only what the reversal does ("O estoque estorna a entrada; o financeiro não cria nem cancela cobrança por ela.") and, **when linked items exist**, names what stays: "{O frete e o contrato de serviço} continuam; ajuste-os no registro de cada um." (the names come from the chips: freight, service contract, harvest closing, closed safra, fee title). Estornar from the review runs without the link check, so an entry may keep these; the dialog never implies that nothing is linked. For a ticket not in the stock the body is "Este ticket não está no estoque, então nada será estornado. Ele fica marcado como excluído na balança."
 - **NF-e warning** (when a link of kind `nfe` exists): an `Alert` `warning` inside the dialog, "A NF-e {número} continua emitida. Cancele ou emita a nota de devolução no módulo fiscal." and the link "Abrir a NF-e" (to `/fiscal/notas/{id}`, with `invoice:read`). The reversal never touches the note; the alert says what to do next, in the business's words.
 - **The reason:** `ScaleRemovalReasonFields` (`scale-removal-reason.md`). With a reason already set, the dialog shows "Motivo da exclusão: {motivo}" and the `ghost` button "Alterar", which opens the fields. Without one the fields are open and have focus.
 - **Confirm** ("Estornar do estoque", `destructive`: it undoes a posting; pending "Estornando…"). Without a valid reason the dialog does not send: the field shows "Informe o motivo da exclusão para continuar." and takes focus.
 - **Call:** `POST /tickets/{id}/scale-removal/revert` with `{ reason, note?, redo_ticket_id? }` (the route is the design's proposal: ADR §R10 says the review action takes the reason with it; the Architect names it). → 200 with the ticket, now `reverting` or `excluded`.
 - **Success:** the dialog closes; toast "Estorno pedido. O estoque está estornando o ticket {código}." (when the ticket was not in the stock: "Ticket {código} marcado como excluído na balança."). The item leaves the queue. If the stock refuses later (the grain was consumed), the item returns to the queue with the reason "Grão já consumido: vendido, comprado ou retirado." and the warning count rises.
-- **Errors:** 422 `scale_removal_reason_required` (the API's message "Informe o motivo da exclusão antes de confirmar.") under "Motivo da exclusão"; 422 `scale_removal_not_open` and 409 `conflict` (someone decided at the same time): `Alert` `destructive` inside the dialog with the API's message and the button "Atualizar", which closes the dialog and reads the queue again; 409 `scale_redo_in_use`: under "Novo ticket" (`scale-removal-reason.md`). Any other error is a toast over the open dialog.
+- **Errors:** 422 `scale_removal_reason_required` (the screen shows the one text "Informe o motivo da exclusão para continuar.", whatever the API's message) under "Motivo da exclusão"; 422 `scale_removal_not_open` and 409 `conflict` (someone decided at the same time): `Alert` `destructive` inside the dialog with the API's message and the button "Atualizar", which closes the dialog and reads the queue again; 409 `scale_redo_in_use`: under "Novo ticket" (`scale-removal-reason.md`). Any other error is a toast over the open dialog.
 
 ### Manter no sistema (`Dialog`)
 
@@ -210,9 +211,9 @@ Title "Manter o ticket 48213 no sistema?". Body: "O ticket continua como está e
 
 Title "Aplicar a alteração da balança no ticket 48210?". Body, in this order:
 
-1. "O estoque do ticket será estornado e a versão da balança será aplicada: {Produtor: Marco Dias → Marco Dias Filho; Peso bruto: 34.300 kg → 34.180 kg}." (the same lines as the item, in a compact list).
+1. "O estoque do ticket será estornado e a versão da balança será aplicada: {Produtor: Beltrano Exemplo → Ciclano Exemplo; Peso bruto: 34.300 kg → 34.180 kg}." (the same lines as the item, in a compact list).
 2. "A balança reenvia a versão nova em alguns minutos. Depois, relance o ticket no estoque." (the person reposts; ADR §4.)
-3. The financial paragraph of the undo confirmation (`ticket.md`) for an exit; for an entry "A entrada não gera cobrança, então o financeiro não muda."
+3. The financial paragraph of the undo confirmation (`ticket.md`) for an exit; for an entry, as in "Estornar do estoque" above (what stays linked is named, never "nada muda").
 4. The NF-e warning `Alert` when a `nfe` link exists, as above.
 
 Confirm "Aplicar alteração" (`destructive`; pending "Aplicando…"). No reason (a reason belongs to deletions). Call: `POST /tickets/{id}/scale-change/apply` (proposed; the usecase is "revert, then the import applies the version", ADR Delta 1 §4). Success: toast "Estorno pedido. Quando a balança reenviar o ticket {código}, relance-o no estoque." The item leaves the queue. Errors: `scale_change_not_open` (the design's name for "someone decided already"), 409 `conflict`: `Alert` with "Atualizar".
@@ -305,6 +306,6 @@ From `docs/product/features/ticket-correction.md`:
 
 - **The response of the queue** is the design's proposal and the backend is not built: `scale_removal`, `scale_change` (with `changes[]` of `{ field, before, after }`: ADR 0008 §4 stores only the field names in the change episode, and §R7 puts the values only on corrections; a pending change needs them too), `scale_redo` (`role`, `status`, the other ticket's id and code, `difference_kg`, the candidates), and `links[]` with `kind`, `reference`, the record's id, and for a sale the detail (contract, fixation, or title). The Architect confirms the names; the frontend builds on the shape above with MSW.
 - **The routes of the decisions** (`revert`, `apply`, `decline`, `scale-redo/reject`) are proposals; `keep` and the reason route are the ADR's.
-- **Correcting a ticket in review.** "Corrigir ticket" is one of the three actions, and the ADR refuses a correction on a ticket `excluded` (422 `ticket_removed_at_scale`). The design assumes the correction is allowed while the item is `open` or `in_review` and refused after (the ticket page says "Use «Manter no sistema» antes de alterá-lo."). To confirm.
+- **F1, PENDING A USER DECISION: "Corrigir ticket" on an item in review or excluded.** The ADR refuses a correction on a ticket excluded (422 `ticket_removed_at_scale`: "Use «Manter no sistema» antes de alterá-lo."). Options: (a) the correction is allowed while the ticket is in review; (b) "Corrigir ticket" first runs "Manter no sistema" (with its reason dialog), then opens the correction (**recommended**: the API's rule stays, and the reason is never skipped). Until decided, the button is shown in the menu as designed in (b) and the spec does not resolve it.
 - **"Confirmar exclusão" for a ticket that is not in the stock** is the designer's wording; the user named only "Estornar do estoque".
 - The backlog text, the NF-e link, and the three new reason sentences (`third_party_change`, `date_other_harvest`, `harvest_unknown`) are proposals for the user's approval.

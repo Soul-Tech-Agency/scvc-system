@@ -22,7 +22,7 @@ The shell asks for it when the App layout loads (grain merchant companies only, 
 
 ## The two banners
 
-Both are `Alert` (`role="status"`) in the slot of 3.4, full width, in the catalog order after the certificate banner (4 and 5). Neither can be dismissed. Each has one action, an `outline` `sm` `Button` at the right of the text on desktop and under it, full width at 44 px, on phones.
+Both are `Alert` **without** `role="status"` (an exception to 3.4, because their counts change while the page is open and a live region would announce each change; they are plain regions read in page order) in the slot of 3.4, full width, in the catalog order after the certificate banner (4 and 5). Neither can be dismissed. Each has one action, an `outline` `sm` `Button` at the right of the text on desktop and under it, full width at 44 px, on phones.
 
 **Banner 4, "Balança: para revisar"** (`warning`, icon `TriangleAlert`). Shown when `removals` or `changes` is above 0. One sentence per nonzero count, stacked, `text-sm` (`text-base` below 640 px):
 
@@ -99,7 +99,7 @@ As in the wireframes. The two banners are never taller than the text needs; the 
 
 ## Accessibility
 
-- Each banner is a `role="status"` region, but its refetch does not announce: the live-region text changes only when a banner appears or disappears on its own page load, never every 60 seconds. The person reads it in the page's order (it sits right after the header). A change in the count is never announced; the review page announces what the person did.
+- Neither banner is a live region (no `role="status"`, no `aria-live`), so a change of the count after a refetch is never announced. The person reads it in the page's order (it sits right after the header, with the `aria-label` "Avisos da balança" on the group). The review page announces what the person did.
 - The icon is decoration; the first word of the text is "Há". The action's name is its words ("Revisar", "Informar motivo"), and tabbing reaches it right after the header.
 - The banner's colors: `warning` and `info` have the contrast of the tokens (`tokens-color.md`) with the icon and the words as signals; nothing is only color.
 - The counter badge has the hidden text; the dot of the collapsed rail has it too.

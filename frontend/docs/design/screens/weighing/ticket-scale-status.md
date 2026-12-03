@@ -26,7 +26,7 @@ Desktop, a ticket deleted at the scale and waiting for review (only what is new 
 |                                                                              |
 | +--------------------------------------------------------------------------+ |
 | | (!) Excluído na balança                                                  | |
-| |     Este ticket foi excluído na balança em 03/12/2026 10:47, por Maria,  | |
+| |     Este ticket foi excluído na balança em 03/12/2026 10:47, por Operador Teste,  | |
 | |     mas já tem lançamentos ligados a ele. Nada foi estornado.            | |
 | |     Por que está aqui: [NF-e 1234] [Venda com contrato]                  | |
 | |     Motivo da exclusão: [Motivo pendente]  Informar motivo               | |
@@ -41,14 +41,14 @@ Desktop, a ticket deleted at the scale and waiting for review (only what is new 
 |                                                                              |
 | O ticket        ... (without the plates)                                     |
 | Transporte                                                                   |
-|   Motorista           Pedro da Silva   código na balança 41   [Sem vínculo]  |
+|   Motorista           Motorista Exemplo código na balança 41   [Sem vínculo]  |
 |   Placa do cavalo     ABC1D23                                                |
 |   Placas da carreta   DEF2G34, HIJ3K45                                       |
 |   Transportadora      Transportes Alfa                                       |
 | Pesos / Descontos / Produto e participantes   (as ticket.md)                 |
 |                                                                              |
 | Histórico (4)                                                                |
-|  (PencilLine) Alterado na balança em 03/12/2026 14:20 ...                    |
+|  (Scale) Alterado na balança em 03/12/2026 14:20 ...                    |
 +------------------------------------------------------------------------------+
 ```
 
@@ -97,11 +97,11 @@ An `Alert` above the stock block (6.7 `variant` by state). Its title (`h2`) is "
 | `returned` after an automatic reversal | `success` | "Este ticket voltou na balança em {data hora}. O sistema o relançou no estoque." (the history line: "Voltou na balança em {data e hora}; relançado no estoque automaticamente.") | none |
 | `returned` after a reversal by a person (stock `reverted`) | `info` | "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | none here: the stock block has "Relançar no estoque" |
 
-The decisions (in review): "Estornar do estoque" (label "Confirmar exclusão" when the ticket is not in the stock), "Manter no sistema", "Corrigir ticket" (goes to `/balanca/tickets/{id}/corrigir`). They open the same dialogs as `scale-review.md`, with the reason fields inside. They need `ticket:update`; without it the block only reads, and the line "Peça a quem corrige tickets para decidir." replaces them.
+The decisions (in review): "Estornar do estoque" (label "Confirmar exclusão" when the ticket is not in the stock), "Manter no sistema" (from `in_review`; "Manter no sistema" also from `excluded`), and "Corrigir ticket" (**pending the user's decision F1**: (a) allowed while in review, or (b) it first runs "Manter no sistema" with its reason, then opens `/balanca/tickets/{id}/corrigir`, recommended). No decision button appears while the state is `open` or `reverting`. They open the same dialogs as `scale-review.md`, with the reason fields inside. They need `ticket:update`; without it the block only reads, and the line "Peça a quem corrige tickets para decidir." replaces them.
 
 **The reason line** (inside the block, all states except `returned`): "Motivo da exclusão: {motivo}" with "por {nome}, {data hora}" and the `ghost` `sm` button "Alterar", or the badge "Motivo pendente" with the `outline` `sm` button "Informar motivo"; texts in `scale-removal-reason.md`.
 
-**What the page does while the ticket is "Excluído na balança"** (ADR §2, AC-63): the stock block keeps its sentence but its buttons "Relançar no estoque" and "Desfazer lançamento" are not offered (the ticket's decision goes through the scale block, with its reason; the API refuses the relaunch with 422 `ticket_removed_at_scale`). In their place, a line in `text-muted-foreground`: "Decida a exclusão acima antes de mexer no estoque." In the header the menu item "Marcar como avulsa" and, **when the state is `excluded`**, the button "Corrigir" are disabled with the second line "Use «Manter no sistema» antes de alterar o ticket." (the API's message). While the state is `open` or `in_review` "Corrigir" stays available, because "Corrigir ticket" is one of the review actions (an open point). "Remover" keeps its own rule: disabled while the ticket is in the stock ("Desfaça o lançamento antes."); removing is the soft remove that keeps the history, and the dialog of `ticket.md` adds one sentence for this ticket: "O histórico e a auditoria ficam guardados."
+**What the page does while the ticket is "Excluído na balança"** (ADR §2, AC-63): the stock block keeps its sentence but its buttons "Relançar no estoque" and "Desfazer lançamento" are not offered (the ticket's decision goes through the scale block, with its reason; the API refuses the relaunch with 422 `ticket_removed_at_scale`). In their place, a line in `text-muted-foreground`: "Decida a exclusão acima antes de mexer no estoque." In the header the menu item "Marcar como avulsa" and the button "Corrigir" are disabled with the second line "Use «Manter no sistema» antes de alterar o ticket." (the API's message) while the state is `excluded`; for `open` and `in_review` the header button follows F1 (pending: under (b) it is disabled the same way and the way to correct is "Corrigir ticket" in the scale block). "Remover" keeps its own rule: disabled while the ticket is in the stock ("Desfaça o lançamento antes."); removing is the soft remove that keeps the history, and the dialog of `ticket.md` adds one sentence for this ticket: "O histórico e a auditoria ficam guardados."
 
 ## 3. The redo link
 
@@ -128,12 +128,14 @@ Replaces the table "Correções" of `ticket.md`: the header line of the page ("C
 | a person corrects | "Corrigido por {nome} em {data hora}" | "Motivo: {motivo digitado}" | one line per field, before → after | none |
 | the scale changed it and the system applied it alone (nothing linked) | "Alterado na balança em {data hora}" | "Motivo: Corrigido pela balança" | before → after | "Estoque estornado e relançado automaticamente." |
 | the scale changed it and a person decided in the review | "Alterado na balança em {data hora}" | "Motivo: Corrigido pela balança" (only for an applied one) | before → after | "Enviado para revisão: {motivo}." then, when decided, "Aplicado na revisão por {nome}." or "Mantida a versão do sistema por {nome}." |
-| driver, carrier, or plate only | "Alterado na balança em {data hora}" | none | "Motorista: João da Silva → José Souza", "Placa do cavalo: ABC1D23 → ABC1D24" | none (no stock effect) |
-| the fill-in of the past tickets (AC-82) | "Transporte completado pela balança em {data hora}" | none | the fields filled: "Motorista: vazio → Pedro da Silva" | none; it is **not** a correction and carries no "Corrigido" mark |
+| driver, carrier, or plate only | "Alterado na balança em {data hora}" | none | "Motorista: Motorista Exemplo → Outro Motorista Exemplo", "Placa do cavalo: ABC1D23 → ABC1D24" | none (no stock effect) |
+| the fill-in of the past tickets (AC-82) | "Transporte completado pela balança em {data hora}" | none | the fields filled: "Motorista: vazio → Motorista Exemplo" | none; it is **not** a correction and carries no "Corrigido" mark |
 | a version with transport and a field that waits for review | one entry for the transport fields (applied at once), one for the rest with its own outcome | | | |
 | a correction saved before the values were kept (`changes` is `null`) | as 6.27 says: the field names and the line pointing to the audit | | | |
 
 Field names are the registry of `ticket.md` ("Peso bruto", "Tara", "Produto", "Produtor", "Cliente", "Motorista", "Transportadora", "Placa do cavalo", "Placas da carreta", "Descontos", ...). A discount line is "{nome do desconto}: {medido}% ({peso} kg) → {medido}% ({peso} kg)". When the fee table (#98) is built, a line "Taxa de secagem e limpeza: R$ {antes}/sc → R$ {depois}/sc." is added for a moisture or impurity change (ticket-correction AC-29); until then it does not exist.
+
+The icon of every entry that comes from the scale ("Alterado na balança", "Transporte completado pela balança") is `Scale`; a person's correction is `PencilLine` (6.27).
 
 **Event entries** (`scale_removals[]`; origin in the sentence):
 
@@ -165,7 +167,7 @@ Between "O ticket" and "Pesos". A `dl` of `LabeledValue`s, `max-w-3xl`:
 
 A missing value is the text "Não informado pela balança" (not "—"): the person must know the scale did not send it, not that the screen failed. Under the block, when the last fill-in exists: "Completado pela balança em {data hora}." in `text-sm text-muted-foreground` (from the history entry "Transporte completado pela balança").
 
-The two plates leave the table "O ticket" of `ticket.md` (they are here now), so nothing is said twice. The driver and the carrier stay in "Produto e participantes" because that is where they are linked (the buttons "Vincular" and "Trocar vínculo"); a driver with no linked partner shows "Sem vínculo" there as a neutral `outline` badge, and never as a missing-link warning: it holds nothing back (AC-80).
+The two plates leave the table "O ticket" of `ticket.md` (they are here now), so nothing is said twice. The driver and the carrier are **not repeated** in "Produto e participantes": their two rows leave that table, and "Transporte" is where they are read. The link action moves with them: next to a driver or carrier with no linked partner, "Transporte" shows the neutral `outline` badge "Sem vínculo" and the `outline` `sm` button "Vincular: Motorista" (or "Vincular: Transportadora"; "Trocar vínculo: ..." when linked), which opens `link-alias-dialog.md` as the table did; never a missing-link warning, because it holds nothing back (AC-80).
 
 Personal data (AC-84): the driver's name and the plates are shown on this page and in the audit, never in a toast, a live message, or the page's address; the page makes no request that carries them in its URL. The API sends the plates already normalized (`ticket.md`).
 
@@ -237,6 +239,6 @@ From `docs/product/features/ticket-correction.md`:
 ## Open points
 
 - **API fields.** The response of the ticket gains: `scale_removal`, `scale_removals[]`, `scale_change`, `scale_redo`, `links[]`, `corrections[].changes`. The names are the design's; the backend is not built. The Architect confirms, in particular `removed_by_scale_user` and `reason_set_by_name`, which are personal data.
-- **"Corrigir" in `in_review`** (see `scale-review.md`): kept available there; to confirm with the Architect (the ADR refuses the correction only for `excluded`).
+- **F1, pending the user's decision: "Corrigir" in review or excluded** (see `scale-review.md`): (a) allowed while in review; (b) first "Manter no sistema" with its reason, then the correction (recommended).
 - **Hidden stock buttons.** Hiding "Relançar no estoque" and "Desfazer lançamento" while the ticket is excluded or in review is the design's way to keep the reason in the path; if the user wants "Desfazer lançamento" kept as a shortcut, it would reverse without asking for the reason, which AC-66 forbids for the review.
 - **"Substitui {código}" in the list** instead of a plain mark, and the driver under the plate instead of a hidden column, are proposals.

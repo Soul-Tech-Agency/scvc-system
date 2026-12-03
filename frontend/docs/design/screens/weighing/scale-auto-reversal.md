@@ -21,25 +21,27 @@ Edit mode of the scale, below the form (Name, Responsible) and above "Para a aut
 |         Vale para o que for detectado a partir de agora. O que   |
 |         já foi detectado vai para revisão.                       |
 |                                                                  |
-| Ligado desde 03/12/2026 10:55, por Luan Dias.                    |
+| Ligado desde 03/12/2026 10:55, por Carlos Pereira.               |
 |                                                                  |
 | Limite por dia          3 estornos automáticos                   |
 | Usados nas últimas 24 h 1 de 3                                   |
-| O limite é 10% da média de tickets por dia desta balança nos     |
-| últimos 30 dias, com no mínimo 3 e no máximo 20. Passou do       |
-| limite, o ticket vai para revisão e os donos recebem um aviso.   |
+| O limite é 10% da média de tickets por dia com pesagem desta     |
+| balança nos últimos 30 dias, com no mínimo 3 e no máximo 20.     |
+| Passou do limite, o ticket vai para revisão e os donos recebem   |
+| um aviso.                                                        |
 |                                                                  |
 | Como funciona                                                    |
-|  - Só estorna sozinho quando nada está ligado ao ticket: sem     |
-|    NF-e, venda com contrato, frete ou fechamento de safra, e     |
-|    com o grão ainda no estoque.                                  |
+|  - Só estorna sozinho quando nada está ligado ao ticket, por     |
+|    exemplo NF-e, venda com contrato, fixação ou título, título   |
+|    da taxa, frete, contrato de serviço, fechamento de safra,     |
+|    safra fechada ou grão já consumido (saldo negativo).          |
 |  - Peso ou desconto alterado: o sistema estorna, aplica o valor  |
 |    da balança e relança no estoque.                              |
 |  - Produtor, produto, cliente e entrada ou saída trocados vão    |
 |    sempre para revisão.                                          |
 |  - Nenhum ticket é apagado. Tudo fica no histórico do ticket.    |
-|  - Todo dia, às 7h, o responsável recebe um resumo do que foi    |
-|    estornado.                                                    |
+|  - O responsável da balança, quando há um, recebe todo dia um    |
+|    resumo do que foi estornado sozinho.                          |
 +------------------------------------------------------------------+
 ```
 
@@ -58,7 +60,7 @@ Edit mode of the scale, below the form (Name, Responsible) and above "Para a aut
 | Limite por dia | read-only: "{n} estornos automáticos" ("1 estorno automático" when 1) | the scale's cap now | `auto_reversal.daily_cap` |
 | Usados nas últimas 24 h | read-only: "{n} de {cap}", only when on | 0 | `auto_reversal.used_last_24h` |
 
-The cap is **shown, not edited**: the formula decides (`min(20, max(3, ceil(10 % × the 30-day average per day with tickets)))`, today 3 at the pilot scale, AC-77), and a per-scale value is only an option the user may approve later (ADR §R3). The "Usados" figure counts removals and changes together over a rolling 24 hours. When it reaches the cap, an `Alert` `warning` (`TriangleAlert`) appears under the figures: "O limite de hoje foi atingido. Os próximos tickets excluídos ou alterados vão para revisão." (and it disappears when the 24-hour count falls).
+The cap is **shown, not edited**: the formula decides (`min(20, max(3, ceil(10 % × the 30-day average per day with a weighing)))`, 3 at the moment at the pilot scale, AC-77), and a per-scale value is only an option the user may approve later (ADR §R3). The "Usados" figure counts removals and changes together over a rolling 24 hours. When it reaches the cap, an `Alert` `warning` (`TriangleAlert`) appears under the figures: "O limite das últimas 24 horas foi atingido. Os próximos tickets excluídos ou alterados vão para revisão." (and it disappears when the 24-hour count falls).
 
 The explanation under the switch has the user's texts (AC-75, proposals approved by the brief): the label, "Vale para o que for detectado a partir de agora. O que já foi detectado vai para revisão." The "Como funciona" list is the designer's plain-language summary of AC-62, AC-65, AC-76, ADR §R2 and §R10; every line says what the system does or never does. A person who reads only the switch and its help knows the one thing that matters: it works forward only.
 

@@ -40,6 +40,7 @@ shadcn components are used as generated (`components/ui/`), changed only for the
 | Collapsible optional block | `Collapsible` | the address in the partner form |
 | The steps of a form that registers a new record with 6 questions or more | `StepForm` (shared), with `Progress`, `Button`, `LabeledValue` | see 6.20 |
 | Navigation structure | `Sidebar`, `Breadcrumb`, `Separator`, `Avatar` | |
+| A choice of 2 or 3 views of the same list that also shows a count (the review's "Para revisar (3)" and "Sem motivo (2)") | `ToggleGroup` (type single, items with `aria-pressed`, 44 px on phones) | a filter written in the page's own address; never for navigation between routes, and never when the options need no count (then a `Select` or `RadioGroup`) |
 | Two views of one page (a list that shows "Faltam" or "Todos") | `Tabs` | the panels share one page and one URL parameter; never routes (use `SectionNav`) |
 
 Not used: `Tabs` for navigating between routes (its semantics are for panels in one page: it is used for views of one page only, the row above; routes use `SectionNav` below), `Tabs` or `Accordion` as the steps of a form (6.20: a sequence is not free access, and an accordion hides the answers already given), `Drawer` (vaul; `Sheet` does the job), hover cards, carousels.

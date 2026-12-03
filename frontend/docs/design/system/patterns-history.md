@@ -12,12 +12,12 @@ Created for the ticket (`screens/weighing/ticket-scale-status.md`); any record w
 | **Event entry** | icon + one sentence | something that happened with no field changed: detected, reversed, kept, returned, a reason set |
 
 ```
- (PencilLine) Alterado na balança em 03/12/2026 14:20
+ (Scale)      Alterado na balança em 03/12/2026 14:20
               Motivo: Corrigido pela balança
               Peso bruto           34.300 kg  ->  34.180 kg
               Umidade              18% (1.020,5 kg)  ->  16,5% (935,2 kg)
               Estoque estornado e relançado automaticamente.
- (Trash2)     Excluído na balança em 03/12/2026 10:47 por Maria.
+ (Trash2)     Excluído na balança em 03/12/2026 10:47 por Operador Teste.
 ```
 
 - **Header line** (`text-sm font-medium`): the origin sentence, with `DateTime` inside the sentence. Fixed sentences: "Alterado na balança em {data hora}", "Corrigido por {nome} em {data hora}" ("Corrigido por um ex-membro em {data hora}" when the name is `null` and the user id is set), "Transporte completado pela balança em {data hora}". The origin is a word, never only the icon.
@@ -30,6 +30,6 @@ Created for the ticket (`screens/weighing/ticket-scale-status.md`); any record w
 - **Long histories**: the first 10 entries show; "Mostrar mais antigas" (`outline`, `sm`) shows 10 more. The count is in the section heading ("Histórico (14)").
 - **Empty**: the section is not drawn (a record with no history has nothing to say). The screen says so only when its spec says.
 
-**Components**: an `ol`, `Separator` between entries (no card per entry), `lucide-react` icons (`PencilLine` change, `Scale` the scale's own change, `Trash2` deleted, `Undo2` reversed, `Pin` kept, `RotateCcw` returned, `Replace` redone, `MessageSquareText` reason), `DateTime`, `Quantity`, `Button`. One heading (`h2`) per use; each entry is an `li` whose first element is its header line.
+**Components**: an `ol`, `Separator` between entries (no card per entry), `lucide-react` icons (`PencilLine` only for a correction by a person; `Scale` for every change or fill-in that comes from the scale, the same icon everywhere; `Trash2` deleted, `Undo2` reversed, `Pin` kept, `RotateCcw` returned, `Replace` redone, `MessageSquareText` reason), `DateTime`, `Quantity`, `Button`. One heading (`h2`) per use; each entry is an `li` whose first element is its header line.
 
 **Accessibility.** The list is a real list with the hidden text "Histórico do ticket, da mais recente para a mais antiga". The icon is decoration (`aria-hidden`); the header line says the origin in words. Phone targets: the only controls are the "Mostrar mais antigas" button (44 px) and links, which sit in lines of their own.
