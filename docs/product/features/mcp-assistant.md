@@ -1,6 +1,6 @@
 # AI assistant through MCP (assistente de IA)
 
-**Status:** specified; full-access scope decided 2026-10-28; slices 1 to 6 ready; all questions answered 2026-10-28 (ADR 0004); multi-company connection (slice 7) decided and answered 2026-10-28 (MC-1 to MC-5 by the user, MC-6 to MC-8 provisional), ready · **Backlog:** #57 · **Modules:** `auth` (the assistant's connection, consent, and revocation), `app` (the API changes the MCP server needs, the request records), `audit` (the "via assistente" mark), the separate MCP server, and the modules whose usecases it exposes (see Slices) · **Company kinds:** each module's own `COMPANY_KINDS` · **Technical proposal:** [ADR 0001, MCP server](../../adr/0001-mcp-server.md) · **Decisions:** [decisions, 2026-10-26 (afternoon, user): MCP assistant (#57)](../../delivery/decisions.md); [decisions, 2026-10-28 (user): full access](../../delivery/decisions.md); [decisions, 2026-10-28 (user): one connection, several companies](../../delivery/decisions.md)
+**Status:** specified; full-access scope decided 2026-10-28; slices 1 to 6 ready; all questions answered 2026-10-28 (ADR 0004); multi-company connection (slice 7) decided and answered 2026-10-28 (MC-1 to MC-5 by the user, MC-6 to MC-8 provisional), ready · **Backlog:** #57 · **Modules:** `auth` (the assistant's connection, consent, and revocation), `app` (the API changes the MCP server needs, the request records), `audit` (the "via assistente" mark), the separate MCP server, and the modules whose usecases it exposes (see Slices) · **Company kinds:** each module's own `COMPANY_KINDS` · **Technical proposal:** [ADR 0001, MCP server](../../adr/0001-mcp-server.md) · **Decisions:** [decisions, 2026-10-26 (afternoon, user): MCP assistant (#57)](../../delivery/decisions.md); [decisions, 2026-10-28 (user): full access](../../delivery/decisions.md); [decisions, 2026-10-28 (user): one connection, several companies](../../delivery/decisions.md); [decisions, 2026-12-03 (user): older open questions](../../delivery/decisions.md) (employees and the time clock never sent, for now; slice 4 on hold)
 
 Rules: [authorization](../../../backend/docs/authorization.md) (permissions, owners, integration keys, company kinds), [auth, integration keys](../../../backend/crates/auth/docs/integration-keys.md), [audit](../../../backend/crates/audit/CLAUDE.md) (RequestRecord, ChangeRecord, `ActorKind`, protected values), [gateways and audit](../../../backend/docs/gateways-and-audit.md), [app, middleware](../../../backend/app/docs/middleware.md) (Caller and Actor, rate limits), [staff, employees](../../../backend/crates/staff/docs/employees.md), [staff, time clock](../../../backend/crates/staff/docs/time-clock.md) (TimePunch, TimePunchAdjustment, closing, Errors), [production data](../../../backend/docs/production-data.md).
 
@@ -15,6 +15,19 @@ A member of the company (the owner, a manager) wants to delegate to an AI assist
 
 Today all of this is done screen by screen.
 
+## Decision (user, 2026-12-03): employees and the time clock never sent, for now
+
+P-016 (the Maestro's provisional rule of 2026-10-26, "employees' personal data stays out of the assistant everywhere") is **confirmed by the user**, for now: the user takes the legal basis to the lawyer. Until the user decides otherwise:
+
+| Topic | Rule |
+|---|---|
+| What stays out | employees' data and the time clock: `staff` (employees, punches, sheets, the day view), partners of type `Funcionário`, and the employees' pay (`EmployeePayment` and titles of an employee partner), as the A5 employee filter defines them ([ADR 0001](../../adr/0001-mcp-server.md) A5 scope note; `backend/mcp/CLAUDE.md`, "Employees' data outside `full`") |
+| Which scopes | **every** scope: "Somente consultar" **and** "Acesso completo". Supersedes the 2026-10-28 row "HR and time clock: enter now" and the part of AC-8b that lets a `full` connection read them |
+| Reads and writes | never read, never written, never sent to the member's AI provider (AC-8c) |
+| Slice 4 (HR and the time clock, US-3, US-4, AC-16 to AC-23) | **on hold**: not built until the user, after the lawyer, decides again |
+| R-1 | no longer needed while the rule holds (no employees' data leaves); it comes back only with a new decision |
+| Consent texts (P-023, backlog #111) | the user reads the three current texts before approving them; the full-access text says today that employees' data **is** sent, which contradicts this rule (AC-31); the new wording waits for the user's approval |
+
 ## Decisions (user, 2026-10-28): full access
 
 The user decided: **the assistant can do everything the connecting member can do, after consent at connection, except a hard delete** (any purge: the company purge and the purge of any record). These rows **supersede** the matching rows of the 2026-10-26 table below (marked "superseded").
@@ -22,7 +35,7 @@ The user decided: **the assistant can do everything the connecting member can do
 | Topic | Decision |
 |---|---|
 | Scope | everything the member can do, after the consent at connection; the only exclusion is a hard delete (purges) |
-| HR and time clock | **enter now**: `staff`, employees' personal data, punches. The user **accepts the LGPD risk** of the international transfer of employees' data (art. 33) without the lawyer's confirmation. The legal item of A5 **stays open as an accepted risk, owner: the user** (see Accepted risks) |
+| HR and time clock | **superseded 2026-12-03 (user): never sent, for now; see the decision above.** Was: **enter now**: `staff`, employees' personal data, punches. The user **accepts the LGPD risk** of the international transfer of employees' data (art. 33) without the lawyer's confirmation. The legal item of A5 **stays open as an accepted risk, owner: the user** (see Accepted risks) |
 | NF-e | issuing allowed, **always through the preview** |
 | Administration and security (answers 2026-10-28: Q-14 to Q-16) | members, permissions, integration keys, sessions, the assistant's own settings, payment accounts enter too. The user **accepts the prompt-injection risk** (see Accepted risks) |
 | Confirmation | the preview and the confirmation token stay on **every** write, removals (soft delete) and settlements included |
@@ -58,7 +71,7 @@ Problem seen by the user: in Claude a member cannot connect the same MCP to more
 - **P-2. Never more than the person.** The assistant never has a permission the member who connected it lacks (including when it changes permissions: it can't grant what the member couldn't grant), and losing that member's access ends the assistant's access.
 - **P-3. Nothing is ever permanently deleted by the assistant.** The company purge and the purge of any record are never offered and never run through it. Every other operation the member can do is allowed after the consent at connection. (Replaces "Owner-only operations stay human", 2026-10-28.)
 - **P-4. Traceable.** Every request and every change made through the assistant is recorded in `audit`, with the member and the mark "via assistente", administration and security operations included.
-- **P-5. Data leaves the system.** What the assistant reads, employees' personal data included, is sent to the member's AI provider, a processing of personal data under the LGPD; hence the owner's enabling and the consent at connection. The legal basis for employees' data is an accepted risk (R-1).
+- **P-5. Data leaves the system.** What the assistant reads is sent to the member's AI provider, a processing of personal data under the LGPD; hence the owner's enabling and the consent at connection. Employees' data and the time clock are never read, so never sent (user, 2026-12-03; AC-8c).
 - **P-6. A preview before every write.** No write, of any kind (creation, edit, removal, settlement, NF-e issuing, member or permission change), happens without a preview and a confirmation token (AC-13, AC-24 to AC-27). The consent at connection doesn't replace it.
 - **P-8. Isolation per company, even inside one connection.** Nothing of company A is read or written under company B, unless the request names B and the member consented to B for that connection. The member's permissions and owner flag are evaluated per company; the data of one company is never copied by the system into another (what the assistant carries between companies is the member's AI conversation, see R-3).
 - **P-7. Record content is data, never instruction.** Text inside documents, records, or files the assistant reads is not an order; only the member's request is. (A principle for the product's messages and previews; the technical measures are the architect's. Residual risk R-2 is accepted by the user.)
@@ -67,7 +80,7 @@ Problem seen by the user: in Claude a member cannot connect the same MCP to more
 
 | Id | Risk | Accepted by | Note |
 |---|---|---|---|
-| R-1 (was A5) | Employees' personal data (documents, CPF, punches, pay) goes to the member's AI provider, an international transfer under LGPD art. 33, without the lawyer's confirmation of the legal basis (likely ANPD's standard clauses, Resolução CD/ANPD nº 19/2024) | the user | the legal item stays open, owner: the user; not a product blocker |
+| R-1 (was A5) | Employees' personal data (documents, CPF, punches, pay) goes to the member's AI provider, an international transfer under LGPD art. 33, without the lawyer's confirmation of the legal basis (likely ANPD's standard clauses, Resolução CD/ANPD nº 19/2024) | the user | **suspended 2026-12-03:** employees' data is never sent for now (the user consults the lawyer); the legal item stays open, owner: the user |
 | R-3 | **Cross-company carry-over:** with several companies in one connection, the assistant holds data of company A and company B in the same conversation, so a text in a record of A could induce it to propose a write in B (e.g., copying A's prices or contacts into B, or granting access in B). The preview naming the company is the safeguard (AC-46) | the user (2026-10-28, MC-4), with the planned mitigations only: no extra confirmation before a write in a second company | see MC-4 |
 | R-2 | **Prompt injection:** an instruction hidden in a document or record the assistant reads could make it propose a harmful change (e.g., granting access to someone else, creating an integration key). The preview and confirmation are the safeguard; with "always allow" no human click stands between them (I-1, Q-12) | the user | explained to the user before accepting |
 | I-1 | The model holds the confirmation token from the preview (2026-10-27, Q-12) | the user | unchanged |
@@ -78,15 +91,15 @@ Problem seen by the user: in Claude a member cannot connect the same MCP to more
 |---|---|
 | Owner | to enable the assistant for the company, connect his own, ask for analyses, do any work he does on the screens (except purges), see and revoke every connection |
 | Manager (a `Restricted` member) | the same, within his own permissions, once the owner enabled it |
-| Employee in HR records | not a user, but his personal data and punches can be read and changed by the assistant of a member who may see them (R-1) |
+| Employee in HR records | not a user; his personal data and punches are never read nor changed by the assistant (user, 2026-12-03; AC-8c) |
 | Employee (only "Meu ponto") | not a user of this feature |
 
 ## User stories
 
 - **US-1.** As an owner, I want to enable the assistant for my company and connect mine, so that it can work on the company's data for me.
 - **US-2.** As a member, I want to ask the assistant for an analysis of how the company is doing, so that I get a report without opening each screen.
-- **US-3.** As a manager, I want to give the assistant photos of a new employee's documents and have it register him, so that I don't type his data. (Slice 4, part of the full access.)
-- **US-4.** As a manager, I want to give the assistant the paper time-clock notebook and have it add the past punches, so that the digital sheet matches the notebook. (Slice 4, part of the full access.)
+- **US-3.** As a manager, I want to give the assistant photos of a new employee's documents and have it register him, so that I don't type his data. (Slice 4, on hold since 2026-12-03.)
+- **US-4.** As a manager, I want to give the assistant the paper time-clock notebook and have it add the past punches, so that the digital sheet matches the notebook. (Slice 4, on hold since 2026-12-03.)
 - **US-5.** As a member, I want the assistant to register and edit records from my papers and spreadsheets, so that I fix or type many things at once.
 - **US-7.** As a member, I want to give the assistant any task I do on the screens (edit, remove, settle, issue an NF-e), so that I do it by talking, and still see exactly what will change before it happens.
 - **US-8.** As an owner or manager with the permission, I want the assistant to add a member or change permissions, and to manage integration keys, sessions, payment accounts, and the assistant's settings, so that administration is also done by talking, with a preview of the effect.
@@ -98,10 +111,10 @@ Problem seen by the user: in Claude a member cannot connect the same MCP to more
 
 | Slice | What | Depends on | Status |
 |---|---|---|---|
-| 1 | Enabling, connecting, and revoking (US-1, US-6), and **reads** across every module the member can see, HR and the time clock included (US-2). Replaces AC-8a by AC-8b | the ADR's checks "Before slice 1" | ready |
-| 2 | **First writes** (US-5): creations and edits of partners (employees included, once slice 4 lands) and `finance` manual payables and receivables, through preview and confirmation. Q-11 is closed: the user chose all modules; this is only the first slice to build | slice 1; the ADR's elicitation check | ready |
+| 1 | Enabling, connecting, and revoking (US-1, US-6), and **reads** across every module the member can see, except employees' data and the time clock (US-2; AC-8c, user 2026-12-03, replaces AC-8b) | the ADR's checks "Before slice 1" | ready |
+| 2 | **First writes** (US-5): creations and edits of partners (never employees: AC-8c) and `finance` manual payables and receivables, through preview and confirmation. Q-11 is closed: the user chose all modules; this is only the first slice to build | slice 1; the ADR's elicitation check | ready |
 | 3 | **Full-access consent and writes in every module** (US-7, US-9): the consent text and scope (AC-31 to AC-33), creations and edits everywhere, removals (soft delete) and settlements with their previews (AC-34, AC-35), the purge refusal (AC-38), limits and audit (AC-40 to AC-42) | slice 2 pattern; ADR update | ready |
-| 4 | **HR and the time clock** (US-3, US-4): `staff` reads and writes, employees from documents, past punches from the notebook (AC-16 to AC-23) | slice 3 consent text (AC-31); the duplicate-punch rule in `staff` | ready |
+| 4 | **HR and the time clock** (US-3, US-4): `staff` reads and writes, employees from documents, past punches from the notebook (AC-16 to AC-23) | a new user decision after the lawyer; slice 3 consent text (AC-31); the duplicate-punch rule in `staff` | **on hold** (user, 2026-12-03: employees' data and the time clock never sent, for now) |
 | 5 | **NF-e issuing** through the preview (AC-36) | slice 3 | ready |
 | 6 | **Administration and security** (US-8): members and permissions (AC-37), integration keys, sessions, the assistant's own settings, payment accounts (AC-38a) | slice 3; Q-14 to Q-16 answered | ready |
 | 7 | **One connection, several companies** (US-10): consent with company choice, company per request, comparison reads, per-company effects of disabling/removal/revocation, audit and limits (AC-43 to AC-55) | slice 1 (connection, consent); the ADR on the multi-company connection (Software Architect, in parallel); MC-1 to MC-5 answered | ready |
@@ -123,7 +136,8 @@ Problem seen by the user: in Claude a member cannot connect the same MCP to more
 
 - **AC-8.** Given a member who asks for an analysis, when the assistant reads the data, then it gets what the screens show the member: the same lists, filters, and protected values (a CPF or another protected value is `null` without the permission that shows it). Payment accounts, files, integration keys, sessions, and the audit are read as the member sees them on the screens (a secret shown only once, like an integration key's, is not readable afterwards, as on the screen). Rule: [audit, protected values](../../../backend/crates/audit/CLAUDE.md); [ADR 0001](../../adr/0001-mcp-server.md).
 - **AC-8a.** *Superseded 2026-10-28 by AC-8b* (it excluded HR and the time clock under A5).
-- **AC-8b.** Given a member with the permission, when the assistant reads `staff` (employees, punches, sheets, the day view), partners of type `Funcionário`, or the employees' pay in `finance` (`EmployeePayment`), then it gets what the screens show that member, protected values included (`null` without the permission). A member without the permission gets 403 `forbidden`. Rule: P-2, R-1; [ADR 0001, Decision 7](../../adr/0001-mcp-server.md) (to be updated).
+- **AC-8b.** *Superseded 2026-12-03 by AC-8c* (it let a member's assistant read HR and the time clock). Was: Given a member with the permission, when the assistant reads `staff` (employees, punches, sheets, the day view), partners of type `Funcionário`, or the employees' pay in `finance` (`EmployeePayment`), then it gets what the screens show that member, protected values included (`null` without the permission). A member without the permission gets 403 `forbidden`. Rule: P-2, R-1; [ADR 0001, Decision 7](../../adr/0001-mcp-server.md) (to be updated).
+- **AC-8c.** *(user, 2026-12-03, P-016 confirmed, for now)* Given a connection, in a company consented "Somente consultar" **or** "Acesso completo", when the assistant reads anything, then employees' data and the time clock are never in the answer: `staff` operations are not offered and a call to one fails as an operation outside the connection (AC-3); partners of type `Funcionário`, and any record, field or line that names or identifies an employee (the employee pay included), are dropped or refused as the A5 employee filter does today outside `full` ([ADR 0001](../../adr/0001-mcp-server.md) A5 scope note; `backend/mcp/CLAUDE.md`); a write whose target or partner is an employee is refused before any preview. Nothing of an employee reaches the member's AI provider. Rule: P-5.
 - **AC-9.** Given any read by the assistant, then it is recorded as a `RequestRecord`, with the member and the mark "via assistente". Rule: [audit, RequestRecord](../../../backend/crates/audit/CLAUDE.md).
 - **AC-10.** Given a read of a large list, then it is paginated as in the API (at most 100 per page), and one call never returns the whole company at once; an answer over 1 MB is refused with "Peça uma página menor." Rule: [http](../../../backend/docs/http.md).
 
@@ -148,9 +162,9 @@ Problem seen by the user: in Claude a member cannot connect the same MCP to more
 - **AC-29.** Given bills or a spreadsheet of payables or receivables, when the member asks to register them, then each becomes a manual title (origin `Manual`) through `finance`'s existing usecase, with its partner, category, amount, and due dates; a field the source doesn't show is asked of the member, never invented. A title for a partner the same batch creates needs two previews (the partners first, then the titles), since a preview can't refer to a record not yet made. Rule: [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md).
 - **AC-30.** Given slice 2, then edits are allowed through the same usecases as the screens. Removals, settlements (baixa and estorno), and cancels enter in slice 3, with the previews of AC-34 and AC-35. (Replaces "not offered".)
 
-### HR and the time clock (slice 4; part of the full access, risk R-1 accepted by the user)
+### HR and the time clock (slice 4; on hold since 2026-12-03)
 
-Decided in the first version; the legal item no longer blocks (accepted risk):
+**On hold (user, 2026-12-03):** employees' data and the time clock are never sent to the assistant, for now (AC-8c); the criteria below stay as written for when the user decides again, after the lawyer, and are not built until then.
 
 - **AC-16.** Given photos of a person's documents, when the member asks to register him as an employee, then the assistant fills the same fields the screen asks (the partner of type Funcionário with name, CPF, phone; the employment with kind, function, admission) and registers them through the existing usecases; a field the document doesn't show is asked of the member, never invented. Rule: [staff, Employee](../../../backend/crates/staff/docs/employees.md).
 - **AC-17.** Given a CPF already registered as a partner, then the assistant uses the existing partner instead of creating a duplicate, and an existing current employee gets `employee_exists`. Rule: [staff, Employee](../../../backend/crates/staff/docs/employees.md) (Uniqueness).
@@ -168,13 +182,14 @@ Decided in the first version; the legal item no longer blocks (accepted risk):
 - **AC-31.** Given a member connecting the assistant, when he chooses to let it work and not only read, then the consent screen shows, in pt-BR, at least this text (the Product Designer adjusts layout and wording in `assistant-consent.md`, keeping the facts):
   - Title: "Dar acesso completo ao assistente"
   - "O assistente poderá fazer tudo o que você faz no sistema, dentro das suas permissões: consultar, cadastrar, editar, remover e dar baixa, emitir NF-e e, se você puder, gerenciar membros, permissões, chaves de integração, sessões e contas de pagamento."
-  - "Isso inclui dados de funcionários e o ponto: os dados pessoais de funcionários, como documentos, CPF e batidas, serão enviados ao provedor de IA que você usa."
+  - ~~"Isso inclui dados de funcionários e o ponto: os dados pessoais de funcionários, como documentos, CPF e batidas, serão enviados ao provedor de IA que você usa."~~ **Removed 2026-12-03 (user, AC-8c):** the fact is now the opposite: employees' data and the time clock are never read nor sent, in full access too. The new sentence waits for the user's approval of the consent texts (P-023, backlog #111).
   - "Nada é apagado de forma definitiva: o assistente nunca exclui para sempre (nunca apaga a empresa nem purga um registro). Um registro removido fica registrado, mas não volta para as telas." (Q-19, provisional: no module restores a removed record today.)
   - When a removal is physical (the usecase deletes the row): "Alguns tipos de registro, quando removidos, não poderão ser recuperados. O assistente avisa na prévia."
   - "Antes de cada alteração, o assistente mostra uma prévia do que vai mudar, e só grava depois da sua confirmação."
   - "O assistente nunca pode mais do que você. Você pode revogar este acesso a qualquer momento."
   - A reminder that a text inside a document the assistant reads is not an order, and that the member should read each preview (R-2), in plain words.
   The member must actively confirm the screen to connect (not a pre-checked box). Rule: P-5, P-6.
+  **LGPD consent wording (user, 2026-11-27, Phase 0 review, row P-023 answered NO; backlog #111):** the consent texts shown today (the member's read-only notice, the member's full-access consent, and the owner's enable dialog) were never approved by the user; the user reads them (sent 2026-12-03) and approves them or gives new wording; until then the current texts stay on the screens, except that the full-access sentence above contradicts AC-8c and must change once the user approves the new wording.
 - **AC-32.** Given the connecting screen, then for **each ticked company** the member chooses "Somente consultar" or "Acesso completo"; "Somente consultar" is the default of every company (Q-13, provisional decision of the Maestro), and "Acesso completo" is never preselected, in any company, also when the client asks only for full access and when the connection replaces another (reconnect, AC-49): "Acesso completo" is always an explicit click **[confirmed, user 2026-10-30]**. No company is preselected when there are several (AC-43). The full-access text of AC-31 is shown for the companies given full access and **names them**, and the screen marks, beside each company, where the member is **owner** ("Você é proprietário"), since there full access also carries the owner's operations (AC-37, AC-38a). A connection holds only what its member consented to: a connection made before this decision (read-only, or partners and titles) does not gain new powers, and the member consents again to widen it. Given a read-only connection, when the assistant tries a write, then it fails as in AC-3.
 - **AC-33.** Given the full-access consent, then it covers only what the member can do at each call (P-2): a permission the member gains later is usable by the assistant, and one he loses stops working at once (AC-6).
 
