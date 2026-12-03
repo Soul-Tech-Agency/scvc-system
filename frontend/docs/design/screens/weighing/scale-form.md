@@ -27,7 +27,7 @@ New scale, desktop:
 | Como a balança aparece nas listas e nos tickets.                 |
 |                                                                  |
 | Responsável                                                      |
-| [ Luan Dias (Você)                                    v ]        |
+| [ Usuário Exemplo (Você)                              v ]        |
 | Recebe o aviso por WhatsApp quando tickets ficam mais de 24      |
 | horas esperando vínculo com o estoque. Precisa poder ver os      |
 | tickets.                                                         |

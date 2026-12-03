@@ -141,7 +141,7 @@ The only banner the shell owns is the connection one: when the browser goes offl
 | 1 | Connection | everyone, in both layouts | `warning` | this section |
 | 2 | Company to be erased | every member of the company (App layout); the owners also get the button | `warning` | `screens/party/purge-banner.md` |
 | 3 | Digital certificate expiring or expired | the owners of the company (App layout) | `info`, `warning`, or `destructive` | `screens/fiscal/certificate-expiry-notice.md` |
-| 4 | Balança: exclusões e alterações para revisar (one sentence per nonzero count, one action "Revisar"; hidden on `/balanca/revisao`) | owner or `ticket:read`, grain merchant companies (App layout) | `warning` | `screens/weighing/scale-review-banner.md` |
+| 4 | Balança: exclusões e alterações para revisar (one sentence per nonzero count, one action "Revisar"; hidden on `/balanca/revisao`) | owner or `ticket:update`, grain merchant companies (App layout); not a read-only user | `warning` | `screens/weighing/scale-review-banner.md` |
 | 5 | Tickets excluídos na balança sem motivo (action "Informar motivo"; hidden on `/balanca/revisao`) | the same | `info` | `screens/weighing/scale-review-banner.md` |
 
 A banner whose text is a count (4 and 5) is rendered **without** `role="status"`: it refreshes in place and a live region would announce every change. Banner 4 has one sentence per count, which is the one case of more than one sentence in a banner.

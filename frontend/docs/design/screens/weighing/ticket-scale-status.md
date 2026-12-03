@@ -71,7 +71,7 @@ New badges and marks (6.9, `patterns-badges.md`, "Scale status of a ticket"). Th
 | `in_review` | Excluído na balança · para revisar | `warning`, `TriangleAlert` |
 | `excluded`, `outcome` `reversed_by_system` | Excluído na balança · estoque estornado | `outline` neutral, `Trash2` |
 | `excluded`, `outcome` `not_in_stock` | Excluído na balança · sem estoque a estornar | `outline` neutral, `Trash2` |
-| `excluded`, `outcome` `already_reversed` | Excluído na balança · já estava desfeito no sistema (wording proposed) | `outline` neutral, `Trash2` |
+| `excluded`, `outcome` `already_reversed` | Excluído na balança · já estava desfeito no sistema | `outline` neutral, `Trash2` |
 | `excluded`, `outcome` `reversed_in_review` | Excluído na balança · estornado na revisão | `outline` neutral, `Trash2` |
 | `kept` | Mantido no sistema | `secondary`, `Pin` |
 | `returned` | (no badge: the ticket exists at the scale again; the history says it) | none |
@@ -93,17 +93,17 @@ An `Alert` above the stock block (6.7 `variant` by state). Its title (`h2`) is "
 | `in_review` after `linked_after_reversal` | `warning` | "Este ticket foi excluído na balança em {data hora}. O estoque já foi estornado, mas um lançamento ligado apareceu depois. Revise em Balança: para revisar." | "Confirmar exclusão", "Manter no sistema" |
 | `excluded`, `reversed_by_system` | neutral | "Este ticket foi excluído na balança em {data hora}. O sistema estornou o estoque em {data hora}." (`reversed_at`) | "Manter no sistema" |
 | `excluded`, `not_in_stock` | neutral | "Este ticket foi excluído na balança em {data hora}. Ele não estava no estoque; nada foi estornado." | "Manter no sistema" |
-| `excluded`, `already_reversed` | neutral | "Este ticket foi excluído na balança em {data hora}. Já estava desfeito no sistema; nada foi estornado." (proposal) | "Manter no sistema" |
+| `excluded`, `already_reversed` | neutral | "Este ticket foi excluído na balança em {data hora}. Já estava desfeito no sistema; nada foi estornado." | "Manter no sistema" |
 | `excluded`, `reversed_in_review` | neutral | "Este ticket foi excluído na balança em {data hora}. {nome} estornou o estoque na revisão, em {data hora}." (`resolved_by`, `resolved_at`) | "Manter no sistema" |
 | `kept` | neutral | "Este ticket foi excluído na balança em {data hora}, mas {nome} o manteve no sistema em {data hora}." | none |
 | `returned`, `outcome` `returned_reposted` | `success` | "Este ticket voltou na balança em {data hora}. O sistema o relançou no estoque." (the history line: "Voltou na balança em {data e hora}; relançado no estoque automaticamente.") | none |
 | `returned`, `outcome` `returned` (nothing reposted; stock `reverted`) | `info` | "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | none here: the stock block has "Relançar no estoque" |
 
-The decisions (in review): "Estornar do estoque" (label "Confirmar exclusão" when the ticket is not in the stock), "Manter no sistema" (from `in_review`; "Manter no sistema" also from `excluded`), and "Corrigir ticket" (**pending the user's decision F1**: (a) allowed while in review, or (b) it first runs "Manter no sistema" with its reason, then opens `/balanca/tickets/{id}/corrigir`, recommended). No decision button appears while the state is `open` or `reverting`. They open the same dialogs as `scale-review.md`, with the reason fields inside. They need `ticket:update`; without it the block only reads, and the line "Peça a quem corrige tickets para decidir." replaces them.
+The decisions (in review): "Estornar do estoque" (label "Confirmar exclusão" when the ticket is not in the stock), "Manter no sistema" (from `in_review`; "Manter no sistema" also from `excluded`), and "Corrigir ticket" (decided F1 (b), 2026-12-03: one flow, it first runs "Manter no sistema" with its required reason, or "Manter versão do sistema" for a change, then opens `/balanca/tickets/{id}/corrigir`; the dialog is in `scale-review.md`, "Corrigir ticket"; offered from `in_review` and `excluded`). No decision button appears while the state is `open` or `reverting`. They open the same dialogs as `scale-review.md`, with the reason fields inside. They need `ticket:update`; without it the block only reads, and the line "Peça a quem corrige tickets para decidir." replaces them.
 
 **The reason line** (inside the block, all states except `returned`): "Motivo da exclusão: {motivo}" with "por {nome}, {data hora}" and the `ghost` `sm` button "Alterar", or the badge "Motivo pendente" with the `outline` `sm` button "Informar motivo"; texts in `scale-removal-reason.md`.
 
-**What the page does while the ticket is "Excluído na balança"** (ADR §2, AC-63): the stock block keeps its sentence but its buttons "Relançar no estoque" and "Desfazer lançamento" are not offered (the ticket's decision goes through the scale block, with its reason; the API refuses the relaunch with 422 `ticket_removed_at_scale`). In their place, a line in `text-muted-foreground`: "Decida a exclusão acima antes de mexer no estoque." In the header the menu item "Marcar como avulsa" and the button "Corrigir" are disabled with the second line "Use «Manter no sistema» antes de alterar o ticket." (the API's message) while the state is `excluded`; for `open` and `in_review` the header button follows F1 (pending: under (b) it is disabled the same way and the way to correct is "Corrigir ticket" in the scale block). "Remover" keeps its own rule: disabled while the ticket is in the stock ("Desfaça o lançamento antes."); removing is the soft remove that keeps the history, and the dialog of `ticket.md` adds one sentence for this ticket: "O histórico e a auditoria ficam guardados."
+**What the page does while the ticket is "Excluído na balança"** (ADR §2, AC-63): the stock block keeps its sentence but its buttons "Relançar no estoque" and "Desfazer lançamento" are not offered (the ticket's decision goes through the scale block, with its reason; the API refuses the relaunch with 422 `ticket_removed_at_scale`). In their place, a line in `text-muted-foreground`: "Decida a exclusão acima antes de mexer no estoque." In the header the menu item "Marcar como avulsa" and the button "Corrigir" are disabled with the second line "Use «Manter no sistema» antes de alterar o ticket." (the API's message) while the state is `open`, `reverting`, `in_review` or `excluded` (F1 (b): the way to correct is "Corrigir ticket" in the scale block, which keeps the ticket first). "Remover" keeps its own rule: disabled while the ticket is in the stock ("Desfaça o lançamento antes."); removing is the soft remove that keeps the history, and the dialog of `ticket.md` adds one sentence for this ticket: "O histórico e a auditoria ficam guardados."
 
 ## 3. The redo link
 
@@ -226,7 +226,7 @@ From `docs/product/features/scale-app.md`:
 | AC-65 (the text with linked items) | the `in_review` row of section 2 |
 | AC-72 (the ticket came back) | the `returned` rows; the history events |
 | AC-78, AC-79 (the redo) | section 3 |
-| AC-83 (the block "Transporte"; "Não informado pela balança"; the driver column, proposal) | sections 5 and 6 |
+| AC-83 (the block "Transporte"; "Não informado pela balança"; the driver under the plate, approved) | sections 5 and 6 |
 | AC-84 (personal data) | section 5, accessibility |
 | AC-85 to AC-88 (the reason, who deleted) | the reason line; the detected event |
 
@@ -241,7 +241,6 @@ From `docs/product/features/ticket-correction.md`:
 ## Open points
 
 - **API fields:** aligned with ADR 0008 Revision 4 (§R11 to §R18). `removed_by_scale_user`, `reason_note` and the names in `reason_set_by`, `resolved_by` and `confirmed_by` are personal data: never in a toast or a live region.
-- **"Já estava desfeito no sistema"** (`outcome` `already_reversed`) is the designer's proposed wording.
-- **F1, pending the user's decision: "Corrigir" in review or excluded** (see `scale-review.md`): (a) allowed while in review; (b) first "Manter no sistema" with its reason, then the correction (recommended).
+- **F1 decided by the user (2026-12-03): (b).** "Corrigir ticket" first keeps the ticket (with its reason) and then opens the correction, in one flow (`scale-review.md`).
+- **Approved by the user (2026-12-03):** every text of this file marked as a proposal before, "Já estava desfeito no sistema", the driver under the plate, and the "Substitui {código}" marks.
 - **Hidden stock buttons.** Hiding "Relançar no estoque" and "Desfazer lançamento" while the ticket is excluded or in review is the design's way to keep the reason in the path; if the user wants "Desfazer lançamento" kept as a shortcut, it would reverse without asking for the reason, which AC-66 forbids for the review.
-- **"Substitui {código}" in the list** instead of a plain mark, and the driver under the plate instead of a hidden column, are proposals.

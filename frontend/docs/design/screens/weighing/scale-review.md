@@ -23,7 +23,7 @@ flowchart LR
     C -->|Manter no sistema| F[Dialog com motivo] --> G[Fica no sistema; sai da fila]
     C -->|Corrigir ticket| H[Página de correção]
     B -->|Alterações| I{Decisão}
-    I -->|Aplicar alteração| J[Confirmação] --> K[Estorna; a balança reenvia; relançar]
+    I -->|Aplicar alteração| J[Confirmação] --> K[Sistema estorna, aplica e relança]
     I -->|Manter versão do sistema| L[Confirmação] --> M[Versão da balança descartada]
     E -. o estoque recusa .-> A
 ```
@@ -112,7 +112,7 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | `product_change` | "Troca de produto." | none |
 | `customer_change` | "Troca de cliente." | none |
 | `direction_change` | "Troca de sentido (entrada ou saída)." | none |
-| `third_party_change` | "Troca para pesagem avulsa, ou de volta." | none |
+| `third_party_change` | "O tipo da pesagem mudou (avulsa ↔ com produtor)." | none |
 | `harvest_change` | "Troca de safra." | none |
 | `date_other_harvest` | "A nova data cai em outra safra." | none |
 | `harvest_unknown` | "A safra do lançamento não está registrada." | none |
@@ -167,10 +167,10 @@ A list of lines, one per changed field: field name, before, after, as in 6.27 (t
 |---|---|---|
 | Exclusões | "Estornar do estoque" (`outline`); when the ticket is not in the stock (anything but `posted`, `requested`, `reversal_requested`) or the stock was already reversed, the label is "Confirmar exclusão" | `ticket:update`; the item is `in_review` (no decision while `open` or `reverting`: the system is still working) |
 | Exclusões | "Manter no sistema" (`outline`) | `ticket:update`; the item is `in_review` or `excluded` (so also in the "Sem motivo" view) |
-| Exclusões, menu "Mais ações" | "Corrigir ticket" (**pending the user's decision F1**, see Open points), "Informar motivo" or "Alterar motivo", "Ver ticket" | "Corrigir ticket" with `ticket:update`; the others always (the reason with `ticket:update`) |
+| Exclusões, menu "Mais ações" | "Corrigir ticket" (decided F1 (b): one flow, "Manter no sistema" then the correction; see "Corrigir ticket" below), "Informar motivo" or "Alterar motivo", "Ver ticket" | "Corrigir ticket" with `ticket:update` and the item `in_review` or `excluded`; the others always (the reason with `ticket:update`) |
 | Alterações | "Aplicar alteração" (`outline`) | `ticket:update` |
 | Alterações | "Manter versão do sistema" (`outline`) | the same |
-| Alterações, menu | "Ver ticket" | always |
+| Alterações, menu | "Corrigir ticket" (decided F1 (b): "Manter versão do sistema", then the correction), "Ver ticket" | "Corrigir ticket" with `ticket:update`; "Ver ticket" always |
 
 No button is `default`: the page has no primary action, because the right decision is the person's, and a green button would suggest one. The pair "Estornar do estoque" and "Manter no sistema" is never visually ranked. Without `ticket:update` the buttons are absent, and a line under the title says "Você pode ver estes tickets, mas não pode decidir. Peça a quem corrige tickets." (`Alert` `info`).
 
@@ -211,7 +211,7 @@ All dialogs stay open on an error (6.5), pending shows `Spinner` and the verb in
 
 ### Manter no sistema (`Dialog`)
 
-Title "Manter o ticket 48213 no sistema?". Body: "O ticket continua como está e sai desta lista." and, when the stock was already reversed, "O estoque já foi estornado: o ticket fica como «Lançamento desfeito» e alguém precisa relançá-lo no estoque." (the person reposts; `ticket.md`'s "Relançar no estoque"). Then the reason (same rule as above). Confirm "Manter no sistema" (`default`; pending "Mantendo…"). Call: `POST /tickets/{id}/scale-removal/keep` with `{ reason, note?, redo_ticket_id? }` (the route exists, ADR 0008 "Manter no sistema"; the body is the addition of §R10). Success: toast "Ticket {código} mantido no sistema." Errors as above.
+Title "Manter o ticket 48213 no sistema?". Body: "O ticket continua como está e sai desta lista." and, when the stock was already reversed, "O estoque já foi estornado: o ticket fica como «Lançamento desfeito» e alguém precisa relançá-lo no estoque." (the person reposts; `ticket.md`'s "Relançar no estoque"). Then the reason (same rule as above). Confirm "Manter no sistema" (`default`; pending "Mantendo…"). Call: `POST /tickets/{id}/scale-removal/keep` with `{ reason, note?, redo_ticket_id? }` (ADR 0008 §R11: allowed from `in_review` and `excluded`, with the same optional reason body as `revert`; an `excluded` ticket goes back to `reverted` and the person reposts it). Success: toast "Ticket {código} mantido no sistema." Errors as above.
 
 ### Aplicar alteração (`ConfirmDialog`, `simple`)
 
@@ -227,6 +227,16 @@ Confirm "Aplicar alteração" (`destructive`; pending "Aplicando…"). No reason
 ### Manter versão do sistema (`ConfirmDialog`, `simple`)
 
 Title "Manter a versão do sistema no ticket 48210?". Body: "O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista." Confirm "Manter versão do sistema" (`default`; pending "Mantendo…"). Call: `POST /tickets/{id}/scale-change/decline`, no body (ADR 0008 §R11, `declined`). Success: toast "Versão do sistema mantida no ticket {código}." Errors as above.
+
+### Corrigir ticket (decided 2026-12-03, F1 (b): one flow)
+
+"Corrigir ticket" never skips the decision. It opens the keep dialog of the item with a different confirm, and on success goes on to the correction:
+
+- **Exclusões / a ticket excluded or in review:** the dialog "Manter no sistema" (above) with the title "Manter o ticket {código} no sistema e corrigi-lo?", the body "Para corrigir um ticket excluído na balança, ele primeiro fica no sistema. Informe o motivo da exclusão; depois você corrige o ticket." (plus the sentence about «Lançamento desfeito» when the stock was already reversed), the same reason fields (required), and the confirm "Manter e corrigir" (`default`; pending "Mantendo…").
+- **Alterações:** the dialog "Manter versão do sistema" (above) with the title "Manter a versão do sistema do ticket {código} e corrigi-lo?", the body "Para corrigir o ticket, a versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para a lista de revisão." (no reason), and the confirm "Manter e corrigir".
+- **Calls:** `POST /tickets/{id}/scale-removal/keep` (with the reason) or `POST /tickets/{id}/scale-change/decline`, then, on 200, the page goes to `/balanca/tickets/{id}/corrigir` without a second click and a toast says "Ticket {código} mantido no sistema. Corrija o que for preciso." If the keep succeeds and the correction page cannot open, the decision stays recorded (the ticket left the queue) and the person finds the ticket in the list.
+- **Errors** as the dialogs above; on an error the dialog stays open and nothing is kept.
+- The same flow is the button "Corrigir ticket" of the scale block on the ticket page (`ticket-scale-status.md`).
 
 ## Filters and list
 
@@ -268,7 +278,7 @@ After any success: the item leaves the list (or updates in place in "Sem motivo"
 | Error in the summary | the tabs have no counts; the list works |
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |
-| Read-only (no `ticket:update`) | the `Alert` `info` above, no decision buttons, links and the reading stay |
+| Read-only (no `ticket:update`) | the `Alert` `info` above, no decision buttons, links and the reading stay. The page is reachable by the sidebar entry and its counter (`ticket:read`), not by the shell banners, which only users who can correct tickets see |
 | The stock is answering (a decision was just made) | the item is gone from the list; no spinner on the page |
 | Success | the toasts of each dialog and the polite status |
 
@@ -311,7 +321,6 @@ From `docs/product/features/ticket-correction.md`:
 ## Open points
 
 - **API contract:** aligned with ADR 0008 Revision 4 (§R11 to §R18; branch `agent/arch-scale`, not yet on `main`): the routes, `scale_removal`, `scale_change.changes[]`, `links[]` with `detail`, `scale_redos[]`, `scale_redo_candidates[]`, the error codes, and the list filters. The frontend builds on it with MSW; the generated `schema.ts` is the final word.
-- **F1, PENDING A USER DECISION: "Corrigir ticket" on an item in review or excluded.** The ADR refuses a correction on a ticket excluded (422 `ticket_removed_at_scale`: "Use «Manter no sistema» antes de alterá-lo."). Options: (a) the correction is allowed while the ticket is in review; (b) "Corrigir ticket" first runs "Manter no sistema" (with its reason dialog), then opens the correction (**recommended**: the API's rule stays, and the reason is never skipped). Until decided, the button is shown in the menu as designed in (b) and the spec does not resolve it.
-- **"Confirmar exclusão" for a ticket that is not in the stock** is the designer's wording; the user named only "Estornar do estoque".
-- The backlog text, the NF-e link, and the three new reason sentences (`third_party_change`, `date_other_harvest`, `harvest_unknown`) are proposals for the user's approval.
-- **"Já estava desfeito no sistema"** (`outcome` `already_reversed`: the ticket was reverted, by a person or the assistant, before it was deleted at the scale) is the designer's proposed wording. Where the item or the confirmation of a deletion in review has `stock_status` `reverted`, the button is "Confirmar exclusão" and the dialog says "O estoque deste ticket já estava desfeito. Ele fica marcado como excluído na balança."
+- **F1 decided by the user (2026-12-03): option (b).** "Corrigir ticket" on a ticket in review first runs "Manter no sistema" (for a change, "Manter versão do sistema") with its required reason, then opens the correction, as one flow (section "Corrigir ticket").
+- **Texts approved by the user (2026-12-03):** "Confirmar exclusão", the backlog text, the reason sentences (with `third_party_change` now "O tipo da pesagem mudou (avulsa ↔ com produtor)."), the NF-e link, the toasts and dialog bodies.
+- **"Já estava desfeito no sistema"** (`outcome` `already_reversed`: the ticket was reverted, by a person or the assistant, before it was deleted at the scale; approved wording). Where the item or the confirmation of a deletion in review has `stock_status` `reverted`, the button is "Confirmar exclusão" and the dialog says "O estoque deste ticket já estava desfeito. Ele fica marcado como excluído na balança."

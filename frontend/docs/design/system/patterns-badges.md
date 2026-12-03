@@ -52,7 +52,7 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 | Excluído na balança · para revisar | `warning` | `TriangleAlert` | `in_review` | waits for a person (`screens/weighing/scale-review.md`) |
 | Excluído na balança · estoque estornado | `outline` neutral | `Trash2` | `excluded`, `outcome` `reversed_by_system` | the system reversed it |
 | Excluído na balança · sem estoque a estornar | `outline` neutral | `Trash2` | `excluded`, `outcome` `not_in_stock` | nothing to reverse |
-| Excluído na balança · já estava desfeito no sistema (wording proposed) | `outline` neutral | `Trash2` | `excluded`, `outcome` `already_reversed` | the ticket was reverted before the deletion |
+| Excluído na balança · já estava desfeito no sistema | `outline` neutral | `Trash2` | `excluded`, `outcome` `already_reversed` | the ticket was reverted before the deletion |
 | Excluído na balança · estornado na revisão | `outline` neutral | `Trash2` | `excluded`, `outcome` `reversed_in_review` | decided in the review |
 | Mantido no sistema | `secondary` | `Pin` | `kept` | a person kept it |
 | Alteração para revisar | `warning` | `FileDiff` | `scale_change.status` `in_review` | a change of the scale waits for a person |

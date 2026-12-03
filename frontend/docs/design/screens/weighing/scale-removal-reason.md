@@ -145,5 +145,5 @@ From `docs/product/features/scale-app.md`:
 ## Open points
 
 - **Decided:** SA-40 (b), "Outro" needs at least 10 characters; SA-39 (a), anyone with `ticket:update` sets and changes the reason at any time, every version in the history.
-- **"Salvar e próximo"** is the designer's proposal to make filling several reasons in a row fast; it can be dropped without changing anything else.
+- **"Salvar e próximo"** makes filling several reasons in a row fast (approved with the proposed texts, 2026-12-03); it can be dropped without changing anything else.
 - **Errors of the new ticket** (ADR 0008 §R18): 422 `scale_redo_ticket_excluded` ("Este ticket também foi excluído na balança e não pode ser o novo ticket.") shows under "Novo ticket", like `scale_redo_in_use`.
