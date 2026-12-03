@@ -54,6 +54,7 @@ Entries defined by the weighing specs (backlog #6 to #8); the group serves grain
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
 | Balança | Tickets | `/balanca/tickets` | `ReceiptText` | `ticket:read` |
+| Balança | Para revisar (an outline `Badge` with the count of exclusões and alterações while above 0, `screens/weighing/scale-review-banner.md`) | `/balanca/revisao` | `ListChecks` | `ticket:read` |
 | Balança | Códigos da balança | `/balanca/codigos` (opens the first of Participantes, Produtos, Descontos the member may read) | `Link2` | any of `participant_alias:read`, `product_alias:read`, `discount_alias:read` |
 | Balança | Balanças | `/balanca/balancas` | `Scale` | `scale:read` |
 
