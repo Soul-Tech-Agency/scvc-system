@@ -289,6 +289,139 @@ No other `TicketsLog` column is granted: not `Observacoes`, not the snapshot's n
 
 **Consequences.** Deletes are confirmed in one cycle (about 10 s) instead of two rescans (up to 10 min), with no false alert from a failed read. Edits arrive faster. The scale database sees one more indexed-or-small query every 10 s. The adapter now depends on the BJ program writing `TicketsLog`; if it stops, the app falls back to the slice 1–2 behavior, so nothing is lost. **Reversible:** remove the method's BJ implementation.
 
+**Delta (2026-12-03), proposed; the app side of [ADR 0008, Delta 1](0008-ticket-removed-at-scale.md#delta-1-2026-12-03-automatic-reversal-review-queue-reconciliation-changed-tickets).** Work item S4, app 0.2.0, additive to this decision:
+- **Daily reconciliation** with the system's list of the scale's `external_id`s (`GET /scales/{scale_id}/tickets/external-ids`) against `SELECT Id FROM dbo.Tickets`: an id the system has and the app does not know is adopted as accepted, so later `Deleted` marks on it are no longer dropped by `change_mark`'s `(_, None)` arm; an id missing at the scale is confirmed with `read_one` and reported as in item 3 (at once with an `EXCLUSÃO` row, else at the second check); an id the system shows as removed at the scale but present is reported `present: true`.
+- **Bulk guard:** more than max(10, 5 %) absences in one reconciliation report nothing and show "Conferência suspensa" on the status screen.
+- **Daily full rescan** from the setup date (fingerprint), in addition to the 30-day rescan every 5 minutes; the "discount-only edit" test of fact 11 is no longer needed.
+- **409 `ticket_in_stock` with `Retry-After`:** the blocked item is retried after `Retry-After` (300 s) instead of 1 hour; no other answer changes.
+
+## Decision 17: transport data (driver, carrier, plates) and the transport-only resend
+
+**Status:** proposed (Software Architect, 2026-12-03), after the user's defect report of 2026-12-03: scale tickets arrive in the system without the driver ("motorista"). The user's rules (2026-12-03, decided):
+- a change of driver or plate does **not** touch the stock. It only updates the ticket: no reversal, no repost, no review, even with an NF-e or a contract linked;
+- the deletion and change review rule ([ADR 0008, Delta 1, Revision 1](0008-ticket-removed-at-scale.md#revision-1-2026-12-03-the-users-approval-and-four-adjustments)) applies only to weight, producer, product and safra;
+- after the fix, the app resends the tickets already imported, to fill in the driver.
+
+**Where the driver is lost: in the app, which never reads it.** The system is ready to receive, store and show a driver. Evidence (the same in production `build/first-round` @ 58ac321b and on `main`):
+- **Not read:** `desktop/scale-app/crates/source-bj/src/schema.rs:1-15` names no driver or carrier column of `dbo.Tickets`. `read_columns()` (`schema.rs:73-92`), which every ticket query uses (`queries.rs:7-13`), lists only Id, Codigo, TicketType, the weights, the three plates, ProdutorId, ClienteFornecedorId and the two times. The read-only grant gives the same columns and nothing more (`sql/readonly-grants.sql:7`). The surveyed schema (`tests/fixtures/bj/schema.sql:17-33`) has no driver column, and the spec left the scale's other tables out of scope ("drivers, vehicles, contracts", `docs/product/features/scale-app.md:206`).
+- **Not sent:** `mapping.rs:385-395` builds only the `Producer` and `Customer` participants; `PartnerType::Driver` exists in the core (`crates/core/src/ticket.rs:33`) and is never used by the BJ adapter.
+- **The server accepts it:** the import refuses only the broker, employee and supplier participant types (`backend/crates/weighing/src/enterprise/value_objects/ticket_import.rs:187-195`). A driver is stored in `weighing.ticket_participants` (name and alias) and `weighing.participant_aliases`. The frontend labels it "Motorista" (`frontend/src/features/weighing/lib/ticket-fields.ts:14`).
+- **The server never moves the stock for it:** `moves_stock` is true only for `Producer` and `Customer` (`entities/ticket.rs:54-56`). The plates are changed with `stock = false` (`ticket.rs:947-958`). `ticket_in_stock` is answered only when a moving field changed (`ticket.rs:1008-1009`). `resend` goes through the same `amend` (`ticket.rs:875-885`).
+
+| Data | BJ column | App reads | App sends | System stores | System shows / exposes |
+|---|---|---|---|---|---|
+| Driver name | unknown: not surveyed (the user sends the column list) | **no** | **no** | yes, as a `driver` participant (name + scale code in an alias) | ticket screen "Motorista", `GET /tickets`, export `balanca/participantes_dos_tickets.csv`, assistant `weighing_ticket_get` / `weighing_ticket_list` |
+| Driver document (CPF) | unknown | no | no field in the API (a participant has a code and a name) | only if it were used as the participant's code | as the alias code |
+| Carrier (transportadora) | unknown | **no** | **no** | yes, as a `carrier` participant; `find_tickets` gives `finance` and `fiscal` its partner as `carrier_id` (freights) | "Transportadora" |
+| Tractor plate | `PlacaCavalo` | yes (`schema.rs:9`) | yes (`mapping.rs`, `tractor_plate`) | `weighing.tickets.tractor_plate` | yes |
+| Trailer plates | `PlacaCarreta`, `PlacaCarreta2` | yes (`schema.rs:10-11`) | yes | `weighing.tickets.trailer_plates` | yes |
+| Wagon plate | `PlacaVagao` (free text, SA-3) | no (provisional decision, Maestro) | no | — | — |
+| Vehicle, freight value or terms | not known at the scale | no | no field in the import | freights are typed in `finance` | — |
+
+**To confirm with the user's column list of `dbo.Tickets` and the count of tickets with a driver:**
+- the driver column's name and type: an id into `dbo.Pessoas` (like `ProdutorId`), or free text;
+- whether a CPF or document column exists next to it;
+- whether a carrier column exists, and its type;
+- whether `PlacaVagao` is used.
+
+The count shows whether the operator fills the driver at all. If it is zero or close to it, the gap is at the scale (the operator does not type it), and the app cannot fill it.
+
+**Decision (app 0.2.x; the server needs no change to apply it, one additive change below):**
+1. **Read.** `schema.rs` gains the driver column (and the carrier column, if it exists) as constants in `read_columns()`. The grant gains exactly those columns (`GRANT SELECT ON OBJECT::dbo.Tickets (..., <driver column>)`), and `tests/grants.rs` checks the line. A CPF column is **not** read (minimization; Q-T3).
+2. **Map.**
+   - If the column is an id into `Pessoas`: a `Driver` participant with `external_id` = the id and `name` = `Pessoas.Nome`, resolved by the existing `Pessoas` query (already granted). Carrier the same way.
+   - If it is free text: the import drops a participant that has a name but no code (`docs/scales-and-import.md`, Import). So the app sends `external_id` = `txt:` + the name trimmed and uppercased (at most 200 characters). The same spelling then reuses one alias. This needs no server change (Q-T2).
+3. **Resend of past tickets.** The participants are part of the content fingerprint (Decision 4).
+   - A ticket with a driver gets a new fingerprint. The 30-day rescan and the daily full rescan from the setup date (ADR 0008, Delta 1, §1.3) enqueue version n+1 with a new `event_id`, oldest first, one request at a time.
+   - A ticket without a driver keeps its fingerprint and is not resent.
+   - Retries reuse the `event_id`, so the server applies each version once.
+   - Tickets closed in the app (removed in the system, `ticket_conflict`) are not resent.
+   - The catch-up sends carry `X-Scale-Catch-Up` (ADR 0009), so an awaiting-links alert, which a transport-only change never raises, would be grouped anyway.
+   - On the server, `resend` applies the transport-only diff to a ticket in the stock, because no field moves the stock (`ticket.rs:874-1009`): no `ticket_in_stock`, no `TicketStockRequested`, no reversal, no repost. The stock status is unchanged, and no change episode or link check runs (ADR 0008, Revision 1, R2: "any other field").
+4. **Server, additive: transport fields are never held behind stock fields.** When a scale version changes both a transport field and a stock field on a ticket in the stock, the import applies the transport fields (driver, carrier, plates) in the same transaction as the 409 `ticket_in_stock` answer, or as the change episode of ADR 0008 Delta 1 §4. The stock fields wait for their episode. Applying them is idempotent: a retry of the same `event_id` finds them equal and writes nothing. When the full version is later applied, those fields are already equal.
+5. **History.**
+   - Today every applied resend records a `TicketCorrection` "Corrigido pela balança" and the "Corrigido" mark. The backfill would put that mark on every past ticket with a driver.
+   - Proposal (additive; Q-T1): a resend whose changes are only transport fields that were empty and are now filled records the reason "Completado pela balança". It does not set the "Corrigido" mark on the list.
+   - The audit stays `weighing.ticket.update`, by the integration key, with before and after.
+
+**Personal data (LGPD; for QA [Security]).** The driver's name is personal data. A CPF used as a code would be too. Once fixed, the name is stored in:
+- `weighing.ticket_participants.name`;
+- `weighing.participant_aliases.name`, `normalized_name`, and `external_id` (the scale's person id, or `txt:` + the name);
+- the audit before and after (already in `personal_fields`: participants' names and alias `external_id`, `backend/crates/weighing/docs/integration.md:54`);
+- the app's `outbox` bodies, until each is `done` (Decision 5).
+
+It is exposed to:
+- `ticket:read` users (screen and `GET /tickets`);
+- the company export (`participantes_dos_tickets.csv`);
+- the assistant through `weighing_ticket_get` and `weighing_ticket_list`;
+- `finance` and `fiscal`, which see only the carrier as a partner id.
+
+A driver alias is usually never linked to a partner. So a partner purge does not anonymize it: that is the module's open "Pending" item on subjects linked later, which this change makes more frequent. QA [Security] reviews the new grant column, the backfill volume of personal data through the queue, and the unlinked-alias retention.
+
+**Work items.** S5, desktop: schema constant, grant, mapping, fixture column, tests, after the user's column list. R5, backend: §4 (applying transport fields on a refused version) and §5 (the "Completado pela balança" reason), together with R1' of ADR 0008. Schema: none required. §5 may use the existing `ticket_corrections.reason`; nothing is dropped or narrowed.
+
+**Questions for the user.**
+- **Q-T1.** Past tickets filled with the driver by the resend: (a) history "Completado pela balança", without the "Corrigido" mark (**recommended**: nothing was corrected). (b) "Corrigido pela balança" like any resend.
+- **Q-T2.** If the scale keeps the driver as free text: (a) the app uses the text as the driver's code, so the same spelling is one entry in "Vincular" (**recommended**: no system change). (b) The system stores a driver name without a code (a system change).
+- **Q-T3.** If the scale has the driver's CPF: (a) do not read it; the name is enough to identify the ticket (**recommended**: less personal data). (b) Read it and send it as the driver's code.
+- **Q-T4. Discounts are not in your list** (weight, producer, product, safra), but they change the final weight that goes to the stock. (a) Treat them as weight: redone automatically when nothing is linked, otherwise review (**recommended**; same as ADR 0008 Q-S10). (b) Always review. (c) Like the driver, never touching the stock: not possible without making the stock differ from the ticket.
+- **Q-T5. Other fields that move the stock and are not in your list:** the buyer on an outbound ticket, entrada/saída, "avulsa". (a) Always review, like the producer (**recommended**; ADR 0008 Q-S9). (b) Like the weight.
+
+**Decision 17, Revision 1 (2026-12-03): the facts from the scale.**
+- **Driver and carrier columns** (user, 2026-12-03). The foreign keys of `dbo.Tickets` are:
+  - `ClienteFornecedorId`, `TransportadoraId`, `MotoristaId` and `ProdutorId` → `dbo.Pessoas`;
+  - `UsuarioCadastroId` and `UsuarioEncerramentoId` → `dbo.Users`;
+  - `CardId` → `dbo.Cards`.
+
+  `MotoristaId` is filled on 1,117 of 1,126 tickets and `TransportadoraId` on 270. So:
+  - the **driver** is `Tickets.MotoristaId`, resolved through `Pessoas (Id, Nome)` exactly like the producer: a `Driver` participant with `external_id` = the id and `name` = `Pessoas.Nome`;
+  - the **carrier** is `Tickets.TransportadoraId` through `Pessoas` the same way, a `Carrier` participant;
+  - the grant line gains only `MotoristaId, TransportadoraId` on `dbo.Tickets`. No other table is granted: `Pessoas (Id, Nome)` is already granted;
+  - the fixture `tests/fixtures/bj/schema.sql` gains both columns (`bigint NULL`, FK to `Pessoas`).
+
+  The surveyed schema of 2026-10-29 lacked them because only the columns the n8n read were listed.
+- **Free-text item 2 is moot:** both columns are ids, so no `txt:` code is needed and **Q-T2 does not apply**. **Q-T3** (CPF) is very likely moot too: `Pessoas` holds the name, and a document would live in `PessoasFisicas` / `PessoasJuridicas`, which the app does not read and is not granted. Q-T3 stays only as a confirmation.
+- **The user's rule, now explicit:** a change of driver, **carrier** or plate only updates the ticket. No reversal, repost or review, even with an NF-e or contract linked. The server already behaves this way: `moves_stock` is false for `Carrier` and `Driver` (`entities/ticket.rs:54-56`). Review applies only to weight, producer, product and safra. A freight already registered in `finance` keeps the carrier it was registered with: changing the ticket's carrier does not change an existing freight or an issued NF-e.
+- **Backfill size:** about 1,117 resends (tickets with a driver), 270 of them with a carrier too. That is 1,117 driver names through the app's queue, kept only until each send is `done` (QA [Security]).
+- **The other tables** (`TicketPessoa`, `Veiculos`, `Placas`, `PlacaTicket`, `PessoasFisicas`, `PessoasJuridicas`). The app and the 2026-10-29 survey know only `Tickets`, `ProdutoTicket`, `Pessoas`, `Produtos`, `DescontoGraoTickets` and `TicketsLog`. With the driver and carrier as ids into `Pessoas`, and the plates as columns of `Tickets` (`PlacaCavalo`, `PlacaCarreta`, `PlacaCarreta2`, `PlacaVagao`), the path needs none of these tables:
+  - `PessoasFisicas` and `PessoasJuridicas` are most likely the person's documents (CPF, CNPJ). They are **excluded** by minimization, whatever they hold.
+  - `TicketPessoa`, `PlacaTicket`, `Placas` and `Veiculos` might hold more people or plates per ticket, or a vehicle register. They matter only if tickets keep there something `Tickets` lacks. The four read-only queries below settle it, with no row data. The app reads none of these tables until their columns are known and a gap is shown.
+
+**Queries for the user** (SSMS, on the scale's database; structure and counts only, no personal data):
+```sql
+-- 1. Columns of the tables in question
+SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'dbo'
+  AND TABLE_NAME IN ('TicketPessoa', 'Veiculos', 'Placas', 'PlacaTicket', 'PessoasFisicas', 'PessoasJuridicas', 'Pessoas')
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+
+-- 2. Their foreign keys (what points to what)
+SELECT OBJECT_NAME(fk.parent_object_id) AS tabela, c1.name AS coluna,
+       OBJECT_NAME(fk.referenced_object_id) AS referencia, c2.name AS coluna_referencia
+FROM sys.foreign_keys fk
+JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+JOIN sys.columns c1 ON c1.object_id = fkc.parent_object_id AND c1.column_id = fkc.parent_column_id
+JOIN sys.columns c2 ON c2.object_id = fkc.referenced_object_id AND c2.column_id = fkc.referenced_column_id
+WHERE OBJECT_NAME(fk.parent_object_id) IN ('TicketPessoa', 'Veiculos', 'Placas', 'PlacaTicket', 'PessoasFisicas', 'PessoasJuridicas')
+ORDER BY tabela, coluna;
+
+-- 3. How many rows each has
+SELECT t.name AS tabela, SUM(p.rows) AS linhas
+FROM sys.tables t
+JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
+WHERE t.name IN ('TicketPessoa', 'Veiculos', 'Placas', 'PlacaTicket', 'PessoasFisicas', 'PessoasJuridicas')
+GROUP BY t.name ORDER BY t.name;
+
+-- 4. Whether Tickets' own plate columns are filled
+SELECT COUNT(*) AS tickets,
+       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(PlacaCavalo)), '') IS NULL THEN 1 ELSE 0 END) AS sem_placa_cavalo,
+       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(PlacaCarreta)), '') IS NOT NULL THEN 1 ELSE 0 END) AS com_placa_carreta,
+       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(PlacaVagao)), '') IS NOT NULL THEN 1 ELSE 0 END) AS com_placa_vagao
+FROM dbo.Tickets;
+```
+If `PlacaTicket` or `TicketPessoa` has rows and query 4 shows tickets without `PlacaCavalo`, the Architect adds the minimal read (named columns only) in a further revision. Otherwise they stay out.
+
 ## Facts needed from the scale computer
 
 Collected by the user or a remote session (D0), before D2 is finished:
@@ -306,6 +439,8 @@ Collected by the user or a remote session (D0), before D2 is finished:
    - **Answered (user, 2026-10-29):** the operator sometimes edits a finished ticket, right away or a few days later. Covered: the content fingerprint over the 30-day window (Decision 4, Q-9) catches both; an older edit goes through "Reenviar". Which fields are edited is still to confirm with the schema.
 10. Ten anonymized rows of each table (names and plates replaced) for the fixtures.
 11. **`TicketsLog` (Decision 16), schema only:** its columns, keys and indexes (SSMS "Gerar scripts"). Optional: whether an edit made only to a discount writes a log row (edit one discount on a test ticket, then `SELECT TOP 3 Id, Operacao, DataAlteracao FROM dbo.TicketsLog ORDER BY DataAlteracao DESC;`).
+   - **Answered (user, 2026-12-03):** SQL Server 2022 Express 16.0.1000.6 RTM; `TicketsLog` has 8,640 `ATUALIZAÇÃO` rows (1,204 ids) and 78 `EXCLUSÃO` rows (78 ids, 2025-08-11 to 2026-12-03), and every ticket ever created has log rows: the log is not purged. `Id` identity jumps of 9,999 after restarts (ADR 0008, Delta 1, Revision 2).
+   - **2026-12-03:** the discount-only edit test is no longer needed (daily full rescan, Decision 16 Delta); the table script stays optional, for the query's cost only. The collection list for the past-data comparison is in ADR 0008, Delta 1, §11.
    - **Answered (user, 2026-10-29, guide item 8), collation and bytes:** `Operacao` is `nvarchar`, `Latin1_General_CI_AS`, two values with no trailing spaces (bytes in Decision 16, item 2). The script with keys and indexes and the discount-only edit test are still pending with the user.
 
 ## Slices, owners, and dependencies

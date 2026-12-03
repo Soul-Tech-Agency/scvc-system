@@ -36,6 +36,33 @@ Tickets are sent by a local automation running next to each scale, through this 
 
 - **`X-Scale-Catch-Up` header** (ADR 0009): the scale app marks the sends of a catch-up on old tickets with `X-Scale-Catch-Up: <episode id>` (1 to 64 characters of `[A-Za-z0-9-]`; the app sends a lowercase hyphenated UUID). It is read only when the caller is an integration key (from a user's session it is ignored), any other value answers 400 `bad_request` and saves nothing, and it is never stored, never in the audit, and never in the answer. It is only a grouping hint for the alert of a ticket this request puts in `AwaitingLinks` (see `docs/stock.md`, Alerts): it never decides authorization, never changes or skips ticket data, and never lifts the ceiling of 20 messages per hour.
 
+## Tickets deleted at the scale (decided 2026-12-03, not built)
+
+User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system only showed an alert and changed nothing). Mechanism: `docs/adr/0008-ticket-removed-at-scale.md` at the repository root, **Delta 1**, approved by the user 2026-12-03 ~10:50 with four adjustments (below). Later the same day the user added the deletion reason and every change at the scale, and answered the 17 consolidated questions (`docs/delivery/decisions.md`). Spec: `docs/product/features/scale-app.md`, slice 3, AC-58 to AC-79 and AC-85 to AC-90, and slice 4 (transport data), AC-80 to AC-84; changed tickets: `docs/product/features/ticket-correction.md`, AC-16 to AC-30.
+
+| Topic | Rule |
+|---|---|
+| Detection | the scale app reads the scale's change log every 10 s, rechecks the last 30 days every 5 minutes, and once a day reconciles the system's list of the scale's tickets (any age) with the scale's and rescans every ticket for changes; a reconciliation that would report more than max(10, 5 %) absent reports none |
+| The ticket | never erased and not removed: it gets the scale status "Excluído na balança", with when it was detected, the scale's delete time when known, and the origin |
+| Stock | its movement is reversed (`revert`, see `docs/stock.md`) with date, time, and origin, **automatically only when nothing is linked** and the scale's automatic reversal is on |
+| Automatic switch | off by default; the owner turns it on per scale; it applies only to what is detected after it was turned on |
+| First load | the notices the scale app held since 2026-10-31, and the past tickets, all go to review |
+| Daily cap | automatic reversals per scale in the last 24 hours ≤ min(20, max(3, ceil(10 % of the scale's daily average of tickets over the last 30 days))); beyond it, review and one message to the owners |
+| Linked | NF-e issued (processing or authorized) for the ticket's sale; the ticket's sale with a contract, a fixation, or a title; its withdrawal with a fee title; a freight; a service contract link or statement item; a harvest closing that took it; a ticket of a closed safra; an entrada whose reversal `inventory` refuses below zero. Not linked: a sale or withdrawal without price, contract, or title (the reversal cancels it); the producer's purchases, contracts, fixations, or Funrural that left enough balance; the quality analysis, a receipt fee, the drying log, transfers. Linked: nothing is reversed, the ticket goes to review |
+| Review | one review screen (deletions and changes); an on-screen warning while it is not empty or a deletion has no reason. Actions: "Estornar do estoque", "Manter no sistema", "Corrigir ticket"; the first two confirm only with a deletion reason. An issued NF-e is never touched by a reversal |
+| Deletion reason | required on every ticket "Excluído na balança"; without it "Motivo pendente". A fixed list: pesagem duplicada; produtor errado; produto errado; peso errado (refeito em outro ticket); caminhão desistiu ou cancelou; teste; outro (with a text). With "refeito em outro ticket" the new ticket may be given, and the two are linked. The scale user who deleted is shown when the scale's log has it. The 78 past deletions start with "Motivo pendente" |
+| Messages | one WhatsApp per ticket only when it goes to review (the scale's responsible, else the owners); automatic reversals in one daily summary to the scale's responsible; the owners only when the cap is exceeded |
+| Not yet in the stock | a ticket deleted before reaching the stock never enters it: the jobs skip it, `repost` and corrections are refused until "Manter no sistema" |
+| Reappears | reversed automatically → reposted automatically; reversed by a person → stays `Reverted` for a person |
+| Remove, purge | a person's `remove` is today's soft remove (hidden from the list, history and audit kept); a purge of such a ticket is refused |
+| Every change at the scale | updates the ticket: product, discounts (moisture, impurity, others), weights, dates, plates, driver, carrier. Driver, carrier, plate: update only, in any stock status and with any link (no reversal, repost, or review). Weights and discounts: nothing linked → reversed, applied, and reposted automatically under the gates; linked → review. A date or time: automatic in the same safra, review in another safra or a closed month. Producer, product, safra, buyer (`Customer`), entrada ↔ saída: always review. Each change goes into the history, field by field, with before, after, date, and time |
+| Drying and cleaning fee | a moisture or impurity change recomputes the receipt's fee from the same fee-table version (#98); whether a charged fee counts as linked is Pending |
+| Transport fill-in | the scale app sends the driver and carrier (`Pessoas` via `MotoristaId`, `TransportadoraId`) as the existing participants, never a CPF; after the fix it resends imported tickets to fill transport in: transport fields only, the history line "Transporte completado pela balança", no correction and no "Corrigido" mark |
+| Deleted and redone | the new ticket is linked to the old one: automatically on a strong match (filling the reason "Refeito no ticket {código}"), suggested otherwise; the old ticket's links are re-attached by a person |
+| Past tickets | a read-only comparison lists them first; nothing is reversed in production without the user's OK, and then all go to review |
+
+Pending (`CLAUDE.md`): who sets and changes a deletion reason, the "Outro" text length, a discount's measured value alone, the fee once charged, and what a "closed month" is.
+
 ## Usecases
 
 ### Scale
