@@ -1,6 +1,8 @@
 use axum::extract::State;
-use axum::http::StatusCode;
-use chrono::{DateTime, NaiveDate, Utc};
+use axum::http::header::CACHE_CONTROL;
+use axum::http::{HeaderName, StatusCode};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono_tz::America::Sao_Paulo;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
@@ -9,12 +11,14 @@ use uuid::Uuid;
 
 use super::State as FinanceState;
 use super::schemas;
+use crate::application::repositories::{DueBuckets, DueTotals};
 use crate::application::usecases::title::InstallmentFields;
 use crate::application::usecases::title::get::GetTitleRequest;
 use crate::application::usecases::title::list::ListTitlesRequest;
 use crate::application::usecases::title::purge::PurgeTitleRequest;
 use crate::application::usecases::title::register::RegisterTitleRequest;
 use crate::application::usecases::title::remove::RemoveTitleRequest;
+use crate::application::usecases::title::summary::{SummarizeTitlesRequest, TitleSummary};
 use crate::application::usecases::title::update::UpdateTitleRequest;
 use crate::enterprise::entities::Title;
 use crate::enterprise::value_objects::brasilia;
@@ -67,6 +71,8 @@ pub(crate) struct ListTitlesQuery {
     #[param(value_type = Option<schemas::TitleOrigin>)]
     origin: Option<String>,
     origin_id: Option<Uuid>,
+    #[param(value_type = Option<String>, example = "0193a1b2-0000-7000-8000-000000000001,0193a1b2-0000-7000-8000-000000000002")]
+    ids: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -183,7 +189,7 @@ pub(crate) async fn register(
     get, path = "/titles", tag = "finance",
     params(ListTitlesQuery),
     responses(
-        (status = 200, description = "Os títulos, pelo próximo vencimento em aberto", body = TitleListResponse),
+        (status = 200, description = "Os títulos não excluídos, pelo próximo vencimento em aberto; `ids` (até 100, separados por vírgula) restringe a esses títulos", body = TitleListResponse),
         (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
         (status = 401, description = "Não autenticado", body = ErrorBody),
         (status = 403, description = "Sem permissão", body = ErrorBody),
@@ -210,6 +216,7 @@ pub(crate) async fn list(
                 due_to: query.due_to,
                 origin: query.origin,
                 origin_id: query.origin_id,
+                ids: query.ids,
                 page: PageRequest::new(query.page, query.per_page)?,
             },
         )
@@ -361,4 +368,94 @@ mod tests {
         assert!(schema_of("status").contains("TitleStatusFilter"));
         assert!(schema_of("kind").contains("TitleKind"));
     }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DueTotalsData {
+    count: i64,
+    amount: i64,
+}
+
+impl From<DueTotals> for DueTotalsData {
+    fn from(totals: DueTotals) -> Self {
+        Self {
+            count: totals.count,
+            amount: totals.amount,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DueBucketsData {
+    overdue: DueTotalsData,
+    due_today: DueTotalsData,
+    next_7_days: DueTotalsData,
+}
+
+impl From<DueBuckets> for DueBucketsData {
+    fn from(buckets: DueBuckets) -> Self {
+        Self {
+            overdue: buckets.overdue.into(),
+            due_today: buckets.due_today.into(),
+            next_7_days: buckets.next_7_days.into(),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TitleSummaryData {
+    date: NaiveDate,
+    as_of: DateTime<FixedOffset>,
+    payable: DueBucketsData,
+    receivable: DueBucketsData,
+}
+
+impl From<TitleSummary> for TitleSummaryData {
+    fn from(summary: TitleSummary) -> Self {
+        Self {
+            date: summary.date,
+            as_of: summary.as_of.with_timezone(&Sao_Paulo).fixed_offset(),
+            payable: summary.totals.payable.into(),
+            receivable: summary.totals.receivable.into(),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TitleSummaryResponse {
+    data: TitleSummaryData,
+}
+
+#[utoipa::path(
+    get, path = "/titles/summary", tag = "finance",
+    responses(
+        (status = 200, description = "Totais das parcelas em aberto de títulos não excluídos, a pagar e a receber: vencidas, que vencem hoje e nos próximos 7 dias (quantidade e valor ainda devido, em centavos); `date` é hoje em Brasília e `as_of` a hora da leitura", body = TitleSummaryResponse,
+            headers(("Cache-Control" = String, description = "no-store"))),
+        (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
+        (status = 401, description = "Não autenticado", body = ErrorBody),
+        (status = 403, description = "Sem permissão", body = ErrorBody),
+        (status = 500, description = "Erro interno", body = ErrorBody),
+    ),
+    security(("session" = []), ("integration_key" = []))
+)]
+pub(crate) async fn summary(
+    State(usecases): FinanceState,
+    actor: Actor,
+) -> Result<
+    (
+        [(HeaderName, &'static str); 1],
+        ApiJson<TitleSummaryResponse>,
+    ),
+    UseCaseError,
+> {
+    let response = usecases
+        .summarize_titles
+        .handle(&actor, SummarizeTitlesRequest)
+        .await?;
+    Ok((
+        [(CACHE_CONTROL, "no-store")],
+        ApiJson(TitleSummaryResponse {
+            data: response.data.into(),
+        }),
+    ))
 }

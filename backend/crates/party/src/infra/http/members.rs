@@ -2,6 +2,7 @@ use axum::extract::State;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 use super::{PageQuery, State as PartyState};
 use crate::application::repositories::MemberDetails;
 use crate::application::usecases::member::get::GetMemberRequest;
+use crate::application::usecases::member::get_own::{GetOwnMembershipRequest, OwnMembership};
 use crate::application::usecases::member::list::ListMembersRequest;
 use crate::application::usecases::member::purge::PurgeMemberRequest;
 use crate::application::usecases::member::remove::RemoveMemberRequest;
@@ -255,4 +257,57 @@ pub(crate) async fn purge(
         .handle(&actor, PurgeMemberRequest { id })
         .await?;
     Ok(MemberResponse::of(response.data))
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OwnMembershipData {
+    company_id: Uuid,
+    company_name: String,
+    company_kind: CompanyKind,
+    role: MemberRole,
+    permissions: Vec<String>,
+}
+
+impl From<OwnMembership> for OwnMembershipData {
+    fn from(membership: OwnMembership) -> Self {
+        Self {
+            company_id: membership.company_id,
+            company_name: membership.company_name,
+            company_kind: membership.company_kind,
+            role: membership.role.into(),
+            permissions: membership.permissions,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OwnMembershipResponse {
+    data: OwnMembershipData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/me/membership",
+    tag = "party",
+    responses(
+        (status = 200, description = "A participação do usuário logado na empresa ativa: a empresa, o papel e as permissões efetivas (só as que valem para o tipo da empresa; o dono tem todas elas), em ordem", body = OwnMembershipResponse),
+        (status = 400, description = "Nenhuma empresa ativa", body = ErrorBody),
+        (status = 401, description = "Não autenticado", body = ErrorBody),
+        (status = 403, description = "Não é membro da empresa ativa, ou chave de integração", body = ErrorBody),
+        (status = 404, description = "Empresa ou membro não encontrado", body = ErrorBody),
+        (status = 500, description = "Erro interno", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub(crate) async fn own(
+    State(usecases): PartyState,
+    actor: Actor,
+) -> Result<ApiJson<OwnMembershipResponse>, UseCaseError> {
+    let response = usecases
+        .get_own_membership
+        .handle(&actor, GetOwnMembershipRequest)
+        .await?;
+    Ok(ApiJson(OwnMembershipResponse {
+        data: response.data.into(),
+    }))
 }

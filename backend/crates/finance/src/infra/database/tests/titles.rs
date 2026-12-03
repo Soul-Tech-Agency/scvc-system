@@ -1,16 +1,16 @@
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use shared_kernel::PageRequest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{account, action, conflict, date, done, title};
+use super::{account, action, category, conflict, date, done, title};
 use crate::application::repositories::{
-    CategoryRepository, SettlementFilter, SettlementRepository, TitleChange, TitleFilter,
-    TitleRepository, TransactionFilter, TransactionRepository,
+    CategoryRepository, DueBuckets, DueTotals, SettlementFilter, SettlementRepository, TitleChange,
+    TitleFilter, TitleRepository, TitleTotals, TransactionFilter, TransactionRepository,
 };
-use crate::enterprise::entities::{Settlement, Transaction, TransactionDraft};
+use crate::enterprise::entities::{Settlement, Title, TitleDraft, Transaction, TransactionDraft};
 use crate::enterprise::value_objects::{
-    CashDirection, TitleOrigin, TitleStatusFilter, TransactionOrigin,
+    CashDirection, SystemCategory, TitleKind, TitleOrigin, TitleStatusFilter, TransactionOrigin,
 };
 use crate::infra::database::{
     PgCategoryRepository, PgSettlementRepository, PgTitleRepository, PgTransactionRepository,
@@ -720,4 +720,188 @@ async fn a_receivable_baixa_is_in_and_follows_its_title_category(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(stored_column, None);
+}
+
+async fn dated_title(
+    pool: &PgPool,
+    company_id: Uuid,
+    kind: TitleKind,
+    installments: &[(NaiveDate, i64)],
+) -> Title {
+    let key = match kind {
+        TitleKind::Payable => SystemCategory::Freight,
+        TitleKind::Receivable => SystemCategory::GrainSale,
+    };
+    let category_id = category(pool, company_id, key).await;
+    let title = Title::new(
+        company_id,
+        TitleDraft {
+            kind,
+            partner_id: Uuid::now_v7(),
+            description: "Título".into(),
+            category_id,
+            origin: TitleOrigin::Manual,
+            installments: installments.to_vec(),
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    done(
+        PgTitleRepository::new(pool.clone())
+            .save(&TitleChange::Insert(title.clone()), &action(title.id()))
+            .await,
+    );
+    title
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn totals_sum_what_is_owed_by_kind_and_bucket_in_the_company(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let today = date("2026-03-10");
+    let mut partly_paid = dated_title(
+        &pool,
+        company_id,
+        TitleKind::Payable,
+        &[
+            (date("2026-03-01"), 1_000),
+            (date("2026-03-10"), 500),
+            (date("2026-03-17"), 300),
+            (date("2026-03-18"), 999),
+        ],
+    )
+    .await;
+    partly_paid.settle(1, 400).unwrap();
+    done(
+        titles
+            .save(
+                &TitleChange::Update(partly_paid.clone()),
+                &action(partly_paid.id()),
+            )
+            .await,
+    );
+    let mut paid = dated_title(
+        &pool,
+        company_id,
+        TitleKind::Payable,
+        &[(date("2026-03-05"), 700)],
+    )
+    .await;
+    paid.settle(1, 700).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(paid.clone()), &action(paid.id()))
+            .await,
+    );
+    dated_title(
+        &pool,
+        company_id,
+        TitleKind::Receivable,
+        &[(date("2026-03-09"), 200), (date("2026-03-11"), 900)],
+    )
+    .await;
+    let mut removed = dated_title(
+        &pool,
+        company_id,
+        TitleKind::Receivable,
+        &[(date("2026-03-10"), 50)],
+    )
+    .await;
+    removed.remove(Utc::now()).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(removed.clone()), &action(removed.id()))
+            .await,
+    );
+    dated_title(
+        &pool,
+        Uuid::now_v7(),
+        TitleKind::Payable,
+        &[(date("2026-03-10"), 80)],
+    )
+    .await;
+
+    let totals = titles.totals(company_id, today).await.unwrap();
+
+    let of = |count, amount| DueTotals { count, amount };
+    assert_eq!(
+        totals,
+        TitleTotals {
+            payable: DueBuckets {
+                overdue: of(1, 600),
+                due_today: of(1, 500),
+                next_7_days: of(1, 300),
+            },
+            receivable: DueBuckets {
+                overdue: of(1, 200),
+                due_today: of(0, 0),
+                next_7_days: of(1, 900),
+            },
+        }
+    );
+    assert_eq!(
+        titles.totals(Uuid::now_v7(), today).await.unwrap(),
+        TitleTotals::default()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+#[ignore = "needs the local Postgres (DATABASE_URL)"]
+async fn the_list_by_ids_returns_only_those_titles_not_removed(pool: PgPool) {
+    let titles = PgTitleRepository::new(pool.clone());
+    let company_id = Uuid::now_v7();
+    let wanted = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-02-01", 10)],
+    )
+    .await;
+    let mut removed = title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-01-01", 10)],
+    )
+    .await;
+    removed.remove(Utc::now()).unwrap();
+    done(
+        titles
+            .save(&TitleChange::Update(removed.clone()), &action(removed.id()))
+            .await,
+    );
+    title(
+        &pool,
+        company_id,
+        TitleOrigin::Manual,
+        &[("2026-03-01", 10)],
+    )
+    .await;
+    let foreign = title(
+        &pool,
+        Uuid::now_v7(),
+        TitleOrigin::Manual,
+        &[("2026-01-01", 10)],
+    )
+    .await;
+
+    let page = titles
+        .list(
+            company_id,
+            &TitleFilter {
+                ids: Some(vec![wanted.id(), removed.id(), foreign.id()]),
+                ..TitleFilter::default()
+            },
+            date("2026-03-01"),
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        page.items.iter().map(|t| t.id()).collect::<Vec<_>>(),
+        vec![wanted.id()]
+    );
+    assert_eq!(page.total, 1);
 }

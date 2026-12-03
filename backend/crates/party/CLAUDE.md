@@ -212,6 +212,7 @@ Actions on one's own user don't depend on company permissions.
 | update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules; cannot leave the company without an owner (`DomainError::Rule` with code `last_owner`, "A empresa precisa ter pelo menos um dono.") |
 | remove | owner or `member:delete` | cannot leave the company without an owner (`last_owner`, as in `update`); any member can remove their own membership (leave the company), as long as they aren't the last owner |
 | purge | owner only | same rules as `remove` |
+| get_own | any logged-in member of the active company; integration keys and `System` get 403 | `GetOwnMembershipUseCase`; no `member:read`; see The member's own membership |
 
 ### Partner
 
@@ -232,6 +233,7 @@ Users and companies don't follow the standard routes, because they act on the lo
 | user register (sign-up) | `POST /users` |
 | user get, update, remove, request_purge, cancel_purge (the user themselves) | `GET /me`, `PATCH /me`, `DELETE /me`, `POST /me/purge` (202; the purge waits for the code and 24 hours), `POST /me/purge/cancel` |
 | user request_contact_change (the user themselves) | `POST /me/contact-changes` (202) |
+| member get_own (the logged-in user's membership in the active company) | `GET /me/membership` (see The member's own membership) |
 | company register, list (the user's companies) | `POST /companies`, `GET /companies` |
 | company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
 | company request_purge, cancel_purge (the active company) | `POST /company/purge` (202), `POST /company/purge/cancel` |
@@ -256,7 +258,10 @@ Decided (2026-11-21 and 2026-11-22; spec in `docs/product/features/branches.md`,
 
 ## The member's own membership
 
-Decided (2026-11-22, home dashboard Q8): a logged-in user reads their own membership in the active company (role, permissions, and the company's kind) without `member:read`, so the frontend shows only the menus, buttons, and dashboard metrics they may use. It reveals nothing they don't already hold. A need for `party` and `auth` (the data is `find_membership`'s); the route and where it lives are the Architect's and the backend's choice. Integration keys don't use it.
+Decided (2026-11-22, home dashboard Q8): a logged-in user reads their own membership in the active company (role, permissions, and the company's kind) without `member:read`, so the frontend shows only the menus, buttons, and dashboard metrics they may use. It reveals nothing they don't already hold. Integration keys don't use it.
+
+- `GetOwnMembershipUseCase` (`usecases/member/get_own.rs`), `GET /me/membership` (contract: `docs/architecture/dashboard-contract.md` section 3, at the repository root). It refuses an integration key or `System` (`UseCaseError::Forbidden("user")`) and reads only the caller's own active membership in the active company (`actor.company_id()` and the caller's user id); a removed company or membership is `NotFound`.
+- Answers `company_id`, `company_name`, `company_kind`, `role`, and `permissions`: the **effective** permissions, sorted. A `Restricted` member gets the stored permissions that are in the catalog and whose module serves the company's kind; an `Owner` gets every catalog permission whose module serves the company's kind. So a permission is listed exactly when a request of this member that requires it passes both the permission check and `app`'s company-kind gate (a `Farm` never lists `ticket:read`, not even for its owner).
 
 ## Verified contacts
 

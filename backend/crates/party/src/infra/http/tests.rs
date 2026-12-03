@@ -7,7 +7,7 @@ use axum::response::Response;
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use shared_kernel::value_objects::{Channel, PermissionKinds};
-use shared_kernel::{Caller, CallerKind};
+use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
 use utoipa::OpenApi;
 use uuid::Uuid;
@@ -222,6 +222,68 @@ async fn me_has_no_purge_request_while_awaiting_the_code() {
     let response = send(&fake, request("GET", "/me", None, caller(user.id()))).await;
 
     assert_eq!(body(response).await["data"]["purge_request"], Value::Null);
+}
+
+fn as_actor(uri: &str, actor: Actor) -> Request<Body> {
+    let mut request = Request::builder()
+        .method("GET")
+        .uri(uri)
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(actor);
+    request
+}
+
+#[tokio::test]
+async fn own_membership_answers_the_company_and_the_role() {
+    let (fake, user) = with_user();
+    let company = company(user.id());
+    fake.add_company(company.clone());
+    let actor = Actor::user(
+        None,
+        user.id(),
+        company.id(),
+        true,
+        std::collections::BTreeSet::new(),
+    );
+
+    let response = send(&fake, as_actor("/me/membership", actor)).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body(response).await;
+    assert_eq!(body["data"]["company_id"], json!(company.id()));
+    assert_eq!(body["data"]["company_name"], json!(company.name()));
+    assert_eq!(body["data"]["company_kind"], json!("farm"));
+    assert_eq!(body["data"]["role"], json!("owner"));
+    assert!(body["data"]["permissions"].is_array());
+}
+
+#[tokio::test]
+async fn own_membership_refuses_an_integration_key() {
+    let (fake, user) = with_user();
+    let company = company(user.id());
+    fake.add_company(company.clone());
+    let key = Actor::integration(
+        None,
+        Uuid::now_v7(),
+        company.id(),
+        std::collections::BTreeSet::from(["member:read".to_string()]),
+    );
+
+    let response = send(&fake, as_actor("/me/membership", key)).await;
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[test]
+fn api_doc_lists_the_own_membership_for_sessions_only() {
+    let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
+    let get = &doc["paths"]["/me/membership"]["get"];
+
+    assert!(get["responses"]["200"].is_object());
+    assert!(get["responses"]["403"].is_object());
+    assert_eq!(get["security"], json!([{ "session": [] }]));
+    assert!(doc["components"]["schemas"]["OwnMembershipData"].is_object());
 }
 
 #[test]

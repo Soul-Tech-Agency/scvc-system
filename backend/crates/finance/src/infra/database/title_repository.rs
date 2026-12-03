@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -9,7 +9,9 @@ use uuid::Uuid;
 
 use super::writes::write_title;
 use super::{corrupt, stale};
-use crate::application::repositories::{Outcome, TitleChange, TitleFilter, TitleRepository};
+use crate::application::repositories::{
+    DueBuckets, DueTotals, Outcome, TitleChange, TitleFilter, TitleRepository, TitleTotals,
+};
 use crate::enterprise::entities::{Installment, Title};
 use crate::enterprise::value_objects::{TitleKind, TitleOrigin};
 
@@ -69,17 +71,44 @@ macro_rules! filter {
          AND ($7::DATE IS NULL OR i.due_on >= $7)
          AND ($8::DATE IS NULL OR i.due_on <= $8)))
   AND ($9::TEXT IS NULL OR t.origin = $9)
-  AND ($10::UUID IS NULL OR t.origin_id = $10)"
+  AND ($10::UUID IS NULL OR t.origin_id = $10)
+  AND ($11::UUID[] IS NULL OR t.id = ANY($11))"
     };
 }
 
 const LIST: &str = concat!(
     columns!(),
     filter!(),
-    " ORDER BY t.next_due_on ASC NULLS LAST, t.id LIMIT $11 OFFSET $12"
+    " ORDER BY t.next_due_on ASC NULLS LAST, t.id LIMIT $12 OFFSET $13"
 );
 
 const COUNT: &str = concat!("SELECT count(*) FROM finance.titles t", filter!());
+
+const TOTALS: &str = "
+SELECT t.kind,
+  count(*) FILTER (WHERE i.due_on < $2)::BIGINT AS overdue_count,
+  coalesce(sum(i.amount - i.settled) FILTER (WHERE i.due_on < $2), 0)::BIGINT AS overdue_amount,
+  count(*) FILTER (WHERE i.due_on = $2)::BIGINT AS due_today_count,
+  coalesce(sum(i.amount - i.settled) FILTER (WHERE i.due_on = $2), 0)::BIGINT AS due_today_amount,
+  count(*) FILTER (WHERE i.due_on > $2)::BIGINT AS next_7_days_count,
+  coalesce(sum(i.amount - i.settled) FILTER (WHERE i.due_on > $2), 0)::BIGINT AS next_7_days_amount
+FROM finance.titles t
+JOIN finance.installments i ON i.company_id = t.company_id AND i.title_id = t.id
+WHERE t.company_id = $1 AND t.deleted_at IS NULL
+  AND t.next_due_on IS NOT NULL AND t.next_due_on <= $3
+  AND i.settled < i.amount AND i.due_on <= $3
+GROUP BY t.kind";
+
+#[derive(FromRow)]
+struct TotalsRow {
+    kind: String,
+    overdue_count: i64,
+    overdue_amount: i64,
+    due_today_count: i64,
+    due_today_amount: i64,
+    next_7_days_count: i64,
+    next_7_days_amount: i64,
+}
 
 const INSTALLMENTS: &str = "
 SELECT title_id, number, due_on, amount, settled FROM finance.installments
@@ -226,6 +255,7 @@ impl TitleRepository for PgTitleRepository {
             .bind(filter.due_to)
             .bind(filter.origin)
             .bind(filter.origin_id)
+            .bind(filter.ids.as_deref())
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&mut *conn)
@@ -242,10 +272,48 @@ impl TitleRepository for PgTitleRepository {
             .bind(filter.due_to)
             .bind(filter.origin)
             .bind(filter.origin_id)
+            .bind(filter.ids.as_deref())
             .fetch_one(&mut *conn)
             .await?;
         let items = load_titles(&mut conn, rows).await?;
         Ok(Page { items, total })
+    }
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<TitleTotals, RepositoryError> {
+        let limit = today.checked_add_days(Days::new(7)).unwrap_or(today);
+        let rows = sqlx::query_as::<_, TotalsRow>(TOTALS)
+            .persistent(false)
+            .bind(company_id)
+            .bind(today)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+        let mut totals = TitleTotals::default();
+        for row in rows {
+            let buckets = DueBuckets {
+                overdue: DueTotals {
+                    count: row.overdue_count,
+                    amount: row.overdue_amount,
+                },
+                due_today: DueTotals {
+                    count: row.due_today_count,
+                    amount: row.due_today_amount,
+                },
+                next_7_days: DueTotals {
+                    count: row.next_7_days_count,
+                    amount: row.next_7_days_amount,
+                },
+            };
+            match TitleKind::parse(&row.kind).map_err(corrupt)? {
+                TitleKind::Payable => totals.payable = buckets,
+                TitleKind::Receivable => totals.receivable = buckets,
+            }
+        }
+        Ok(totals)
     }
 
     async fn save(

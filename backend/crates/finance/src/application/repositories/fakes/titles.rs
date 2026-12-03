@@ -1,16 +1,16 @@
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{Days, NaiveDate};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, paginate, refused};
 use crate::application::repositories::{
-    Outcome, Refusal, SettlementFilter, SettlementRepository, TitleChange, TitleFilter,
-    TitleRepository,
+    DueBuckets, Outcome, Refusal, SettlementFilter, SettlementRepository, TitleChange, TitleFilter,
+    TitleRepository, TitleTotals,
 };
 use crate::enterprise::entities::{Settlement, Title, Transaction};
-use crate::enterprise::value_objects::{TitleOrigin, TitleStatusFilter};
+use crate::enterprise::value_objects::{TitleKind, TitleOrigin, TitleStatusFilter};
 
 pub(crate) fn matches_title(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
     let next = title.next_due_on();
@@ -23,6 +23,10 @@ pub(crate) fn matches_title(title: &Title, filter: &TitleFilter, today: NaiveDat
         && filter
             .origin_id
             .is_none_or(|id| title.origin().origin_id() == Some(id))
+        && filter
+            .ids
+            .as_ref()
+            .is_none_or(|ids| ids.contains(&title.id()))
         && match filter.status {
             None => true,
             Some(TitleStatusFilter::Open) => next.is_some(),
@@ -79,6 +83,41 @@ impl TitleRepository for FakeFinance {
             .collect();
         items.sort_by_key(|t| (t.next_due_on().is_none(), t.next_due_on(), t.id()));
         Ok(paginate(items, page))
+    }
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<TitleTotals, RepositoryError> {
+        let limit = today.checked_add_days(Days::new(7)).unwrap_or(today);
+        let mut totals = TitleTotals::default();
+        let state = self.state();
+        let titles = state
+            .titles
+            .iter()
+            .filter(|t| t.company_id() == company_id && t.deleted_at().is_none());
+        for title in titles {
+            let buckets: &mut DueBuckets = match title.kind() {
+                TitleKind::Payable => &mut totals.payable,
+                TitleKind::Receivable => &mut totals.receivable,
+            };
+            for installment in title.installments() {
+                if installment.remaining() <= 0 || installment.due_on() > limit {
+                    continue;
+                }
+                let bucket = if installment.due_on() < today {
+                    &mut buckets.overdue
+                } else if installment.due_on() == today {
+                    &mut buckets.due_today
+                } else {
+                    &mut buckets.next_7_days
+                };
+                bucket.count += 1;
+                bucket.amount += installment.remaining();
+            }
+        }
+        Ok(totals)
     }
 
     async fn save(
