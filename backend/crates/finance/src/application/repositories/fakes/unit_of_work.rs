@@ -1156,6 +1156,13 @@ impl UnitOfWork for FakeFinance {
                     .set_shortfall_charge_term(change.after.shortfall_charge_term_business_days())
                     .unwrap();
             }
+            if change.before.shareholder_withdrawals_fee_free()
+                != change.after.shareholder_withdrawals_fee_free()
+            {
+                current.set_shareholder_withdrawals_fee_free(
+                    change.after.shareholder_withdrawals_fee_free(),
+                );
+            }
             state
                 .settings
                 .retain(|stored| stored.company_id() != company_id);

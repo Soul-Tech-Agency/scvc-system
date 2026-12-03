@@ -1082,6 +1082,12 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
         .bind(s.charged),
     )
     .await;
+    exec(
+        pool,
+        sqlx::query("UPDATE finance.withdrawals SET fee_exemption = 'shareholder' WHERE id = $1")
+            .bind(s.charged),
+    )
+    .await;
 }
 
 async fn partner_contracts(pool: &PgPool, s: &Ids) {
@@ -1656,8 +1662,9 @@ async fn seed(pool: &PgPool) -> Ids {
         sqlx::query(
             "INSERT INTO finance.settings
                (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
-                buyer_payment_business_days, producer_payment_business_days)
-             VALUES ($1, 1000, 250, 2, 3)",
+                buyer_payment_business_days, producer_payment_business_days,
+                shareholder_withdrawals_fee_free)
+             VALUES ($1, 1000, 250, 2, 3, true)",
         )
         .bind(s.company),
     )
@@ -1720,7 +1727,8 @@ const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor
                                   Id do contrato de sócio;Ligada ao contrato de sócio em;\
                                   Ligada ao contrato de sócio por;\
                                   Isenta pelo contrato de serviço;\
-                                  Quantidade isenta (kg);Quantidade cobrada (kg)";
+                                  Quantidade isenta (kg);Quantidade cobrada (kg);\
+                                  Isenção da taxa";
 const SERVICE_CONTRACTS_HEADER: &str = "Id;Número;Id do cliente;Id do produto;Id da safra;\
                                         Quantidade estimada (kg);Base de cobrança;Pagamento;\
                                         Dias de prazo;Vencimento;Período de;Período até;\
@@ -1766,7 +1774,8 @@ const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição d
 const SETTINGS_HEADER: &str = "Id da companhia;Acréscimo na compra para retirada (por saca);\
                                Taxa de secagem e limpeza (por saca);\
                                Prazo do comprador (dias úteis);Prazo do produtor (dias úteis);\
-                               Prazo da cobrança de isenção (dias úteis)";
+                               Prazo da cobrança de isenção (dias úteis);\
+                               Retiradas de sócios sem taxa";
 const SHAREHOLDERS_HEADER: &str = "Id do sócio";
 const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;Ativo;\
                                         Id do favorecido;Dia de vencimento;Ajuste do vencimento;\
@@ -2116,7 +2125,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000",
+                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000;Sócio",
                 s.charged,
                 s.withdrawal_movement,
                 s.withdrawal_ticket,
@@ -2127,7 +2136,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.partner_member
             ),
             format!(
-                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;600",
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;600;",
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],
@@ -2171,7 +2180,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.fixed, s.carrier
             ),
         ],
-        vec![format!("{};10,00;2,50;2;3;", s.company)],
+        vec![format!("{};10,00;2,50;2;3;;Sim", s.company)],
         vec![
             format!(
                 "{};Funrural;1,63;Sim;Sim;{};20;Antecipa para o dia útil anterior;\
@@ -2559,7 +2568,7 @@ async fn a_company_without_finance_data_gets_its_header_only_files_and_the_defau
             .map(|(path, header)| {
                 let mut lines = vec![header.to_string()];
                 if path == "financeiro/configuracoes.csv" {
-                    lines.push(format!("{company};10,00;;;;"));
+                    lines.push(format!("{company};10,00;;;;;Não"));
                 }
                 (path.to_string(), csv(&lines))
             })
@@ -2593,7 +2602,7 @@ async fn a_company_that_never_saved_its_settings_exports_what_get_answers(pool: 
         file(&files, "financeiro/configuracoes.csv"),
         with_header(
             SETTINGS_HEADER,
-            vec![format!("{};10,00;;;;", company.company)]
+            vec![format!("{};10,00;;;;;Não", company.company)]
         )
     );
 }

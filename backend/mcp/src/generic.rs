@@ -709,6 +709,20 @@ impl Assistant {
             }
             Err(_) => check = Some((0, unavailable())),
         }
+        if check.is_none()
+            && bodies.iter().any(|body| {
+                body["kind"] == "exit" && crate::stock::takes_from_partner(body).is_some()
+            })
+            && let Ok(settings) = self
+                .state
+                .api
+                .get_json(identity, crate::stock::SETTINGS_PATH)
+                .await
+        {
+            for index in crate::stock::shareholder_exits(&bodies, &settings["data"]) {
+                lines[index].push(crate::stock::SHAREHOLDER_FEE_FREE.to_owned());
+            }
+        }
         if let Some(index) = crate::stock::swap_index(&bodies) {
             lines[index].push(crate::stock::SWAP.to_owned());
         }

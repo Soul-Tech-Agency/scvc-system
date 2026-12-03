@@ -26,6 +26,31 @@ use crate::application::usecases::withdrawal::update::{
 use crate::enterprise::entities::partner_contract::LABEL;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::fee_exemption::FeeExemption;
+
+/// Why a withdrawal was created without the fee: `shareholder`, a sócio's while Settings
+/// `shareholder_withdrawals_fee_free` was on (ADR 0039)
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FeeExemptionData {
+    Shareholder,
+}
+
+impl From<FeeExemption> for FeeExemptionData {
+    fn from(exemption: FeeExemption) -> Self {
+        match exemption {
+            FeeExemption::Shareholder => Self::Shareholder,
+        }
+    }
+}
+
+impl From<FeeExemptionData> for FeeExemption {
+    fn from(exemption: FeeExemptionData) -> Self {
+        match exemption {
+            FeeExemptionData::Shareholder => Self::Shareholder,
+        }
+    }
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -144,6 +169,10 @@ pub struct WithdrawalData {
     /// waived, and `null` for a caller without `service_contract:read`
     #[schema(required = true)]
     waiver_allocations: Option<Vec<WithdrawalWaiverAllocationData>>,
+    /// `shareholder` when it was created fee-free as a sócio's (ADR 0039); `null` otherwise. It
+    /// never changes: with a `charge.fee_per_sack` above 0 the fee was set by hand afterwards
+    #[schema(required = true)]
+    fee_exemption: Option<FeeExemptionData>,
     created_at: DateTime<Utc>,
 }
 
@@ -246,6 +275,7 @@ impl WithdrawalData {
                 shares.sort_by_key(|share| share.position);
                 shares
             }),
+            fee_exemption: withdrawal.fee_exemption().map(FeeExemptionData::from),
             created_at: withdrawal.created_at(),
         }
     }
@@ -283,6 +313,12 @@ pub struct WithdrawalListQuery {
     /// Only the loads linked to this partner contract; for the owner or `partner_contract:read`
     /// (403 otherwise)
     partner_contract_id: Option<Uuid>,
+    /// Only the withdrawals created fee-free as a sócio's; any other value answers 400
+    fee_exemption: Option<FeeExemptionData>,
+    /// "Sócios com taxa": with `true`, only the withdrawals neither canceled nor reverted whose
+    /// producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no
+    /// filter; a value other than `true` or `false` answers 400
+    shareholder_with_fee: Option<bool>,
 }
 
 #[utoipa::path(
@@ -294,7 +330,7 @@ pub struct WithdrawalListQuery {
     params(WithdrawalListQuery),
     responses(
         (status = 200, description = "The company's withdrawals (a producer taking his own grain out), latest first (`withdrawn_on`, `created_at`, then `id`); `from` and `to` are dates on `withdrawn_on`", body = WithdrawalListBody),
-        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed query, including a `fee_exemption` other than `shareholder` or a `shareholder_with_fee` other than `true`/`false` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withdrawal:read`, or `partner_contract_id` without `partner_contract:read` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
@@ -321,6 +357,8 @@ pub async fn list(
                 ticket_id: query.ticket_id,
                 movement_id: query.movement_id,
                 partner_contract_id: query.partner_contract_id,
+                fee_exemption: query.fee_exemption.map(FeeExemption::from),
+                shareholder_with_fee: query.shareholder_with_fee.unwrap_or(false),
             },
         )
         .await?;

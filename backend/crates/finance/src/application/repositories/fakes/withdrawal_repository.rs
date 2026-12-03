@@ -45,8 +45,14 @@ impl WithdrawalRepository for FakeFinance {
         filter: &WithdrawalFilter,
         page: &PageRequest,
     ) -> Result<Page<Withdrawal>, RepositoryError> {
-        let mut withdrawals: Vec<Withdrawal> = self
-            .state()
+        let state = self.state();
+        let shareholders: Vec<Uuid> = state
+            .settings
+            .iter()
+            .find(|settings| settings.company_id() == company_id)
+            .map(|settings| settings.shareholder_ids().to_vec())
+            .unwrap_or_default();
+        let mut withdrawals: Vec<Withdrawal> = state
             .withdrawals
             .iter()
             .filter(|withdrawal| withdrawal.company_id() == company_id)
@@ -73,6 +79,13 @@ impl WithdrawalRepository for FakeFinance {
                     && filter
                         .partner_contract_id
                         .is_none_or(|id| withdrawal.partner_contract_id() == Some(id))
+                    && filter
+                        .fee_exemption
+                        .is_none_or(|exemption| withdrawal.fee_exemption() == Some(exemption))
+                    && (!filter.shareholder_with_fee
+                        || (!withdrawal.is_undone()
+                            && shareholders.contains(&withdrawal.producer_id())
+                            && withdrawal.charge().is_some_and(|charge| charge.value() > 0)))
             })
             .cloned()
             .collect();

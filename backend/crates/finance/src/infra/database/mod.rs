@@ -193,6 +193,8 @@ mod scheduled_salary_settled_tests;
 #[cfg(test)]
 mod service_contract_tests;
 #[cfg(test)]
+mod shareholder_fee_tests;
+#[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;
@@ -215,7 +217,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 4] = [
+    const LATEST: [(&str, &str, &str); 6] = [
         (
             "20261202100000",
             include_str!(
@@ -244,6 +246,24 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261202100400_validate_waiver_charge_constraints.down.sql"
+            ),
+        ),
+        (
+            "20261203100000",
+            include_str!(
+                "../../../migrations/20261203100000_add_shareholder_withdrawal_fee_exemption.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261203100000_add_shareholder_withdrawal_fee_exemption.down.sql"
+            ),
+        ),
+        (
+            "20261203100100",
+            include_str!(
+                "../../../migrations/20261203100100_validate_shareholder_fee_exemption.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261203100100_validate_shareholder_fee_exemption.down.sql"
             ),
         ),
     ];

@@ -7,6 +7,7 @@ use crate::application::repositories::traits::withdrawal_repository::WithdrawalF
 use crate::application::usecases::partner_contract::{READ, require_any};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 use crate::enterprise::value_objects::period::DatePeriod;
 
 pub struct ListWithdrawalsRequest {
@@ -21,6 +22,8 @@ pub struct ListWithdrawalsRequest {
     pub ticket_id: Option<Uuid>,
     pub movement_id: Option<Uuid>,
     pub partner_contract_id: Option<Uuid>,
+    pub fee_exemption: Option<FeeExemption>,
+    pub shareholder_with_fee: bool,
 }
 
 pub struct ListWithdrawalsResponse {
@@ -61,6 +64,8 @@ impl ListWithdrawalsUseCase {
             ticket_id: request.ticket_id,
             movement_id: request.movement_id,
             partner_contract_id: request.partner_contract_id,
+            fee_exemption: request.fee_exemption,
+            shareholder_with_fee: request.shareholder_with_fee,
         };
 
         let withdrawals = self
@@ -102,6 +107,8 @@ mod tests {
             ticket_id: None,
             movement_id: None,
             partner_contract_id: None,
+            fee_exemption: None,
+            shareholder_with_fee: false,
         }
     }
 
