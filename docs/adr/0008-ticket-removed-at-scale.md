@@ -773,3 +773,15 @@ Not decided. The options for the user:
 - **(b) "Corrigir" first confirms "Manter no sistema"** (`POST .../scale-removal/keep` with its reason, or `.../scale-change/decline` for a change), then opens the correction (**recommended**).
   - For: the review is closed with a recorded decision and reason before the data changes. Nothing stays pending on stale data.
   - Against: two steps in one flow.
+
+#### R19. Decided by the user (2026-12-03): F1 and the warning banner
+
+- **F1 (b).** On a ticket under review, "Corrigir ticket" first confirms the decision, then opens the correction.
+  - For a removal: `POST /tickets/{id}/scale-removal/keep`, with its reason.
+  - For a change: `POST /tickets/{id}/scale-change/decline`.
+  - `PATCH /tickets/{id}` stays refused with 422 `ticket_removed_at_scale` while the ticket is "Excluído na balança" (an episode `open`, `reverting`, `in_review` or `excluded`, §2).
+  - It is accepted again once the episode is `kept` or `returned`.
+  - Option (a) of F1 is rejected.
+- **The top banner** ("Há {n} exclusões da balança para revisar." / "… sem motivo.", §8 and §R6) is shown only to users who can decide: the owner or `ticket:update`.
+  - `GET /scale-reviews/summary` keeps `ticket:read`, so the counts stay readable where the lists already are.
+  - The frontend hides the banner without `ticket:update`.
