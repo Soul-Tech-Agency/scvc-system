@@ -1,5 +1,7 @@
 # CI (GitHub Actions)
 
+> **CI parked (user, 2026-12-03).** GitHub refuses hosted jobs for billing and no self-hosted runner is used for now (draft PR #1 holds the investigation). Since PR #2 every workflow runs only by `workflow_dispatch`; the triggers below are the ones to restore when the user turns CI back on (PR #2's body lists them verbatim). Meanwhile every merge into `main` goes through a PR with the full local verification of `docs/ops/delivery-and-resources.md` §10. Before a GitHub Deploy, Backend, Frontend and Tests nightly must be started by hand on `build/first-round`.
+
 Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runners (private repository: 2 vCPU, 7 GB RAM), pin every action by commit SHA, and cache Cargo (`Swatinem/rust-cache`), pnpm (`actions/setup-node`), Playwright browsers, the Next.js build cache, the Vitest transform cache and sqlx-cli.
 
 | Workflow | Triggers | Jobs |
