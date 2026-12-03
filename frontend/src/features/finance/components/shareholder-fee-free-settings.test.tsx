@@ -76,6 +76,35 @@ describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
     expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked();
   });
 
+  it("shows the pending state and ignores a second click while the PATCH is in flight", async () => {
+    serveSettings(someSettings({ shareholders: [MARCO] }));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("/finance/settings", async ({ request, response }) => {
+        bodies.push(await request.json());
+        await gate;
+        return response(200).json({
+          data: someSettings({ shareholders: [MARCO], shareholder_withdrawals_fee_free: true }),
+        });
+      }),
+    );
+    renderPage(<FinanceSettingsPage />);
+    const toggle = await screen.findByRole("switch", { name: SWITCH });
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-disabled", "true"));
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(bodies).toHaveLength(1);
+    expect(toggle).toBeChecked();
+    release();
+    await waitFor(() => expect(toggle).not.toHaveAttribute("aria-disabled"));
+    expect(bodies).toHaveLength(1);
+  });
+
   it("warns when it is on and no sócio is stored", async () => {
     serveSettings(someSettings({ shareholders: [], shareholder_withdrawals_fee_free: true }));
     renderPage(<FinanceSettingsPage />);
