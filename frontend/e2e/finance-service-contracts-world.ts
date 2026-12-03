@@ -154,11 +154,11 @@ export function serviceHandlers(state: ServiceState): Handlers {
       state.links = [...state.links, ...added];
       state.suggestions = state.suggestions.filter((ticket) => !ids.includes(ticket.id));
       state.contract = { ...state.contract, version: state.contract.version + 1 };
-      return { status: 201, body: { data: added } };
+      return { status: 201, body: { data: added, canceled_shortfall_charge_ids: [], reduced_shortfall_charges: [] } };
     },
     "DELETE /service-contracts/*/tickets/*": (_request, [, ticketId]) => {
       state.links = state.links.filter((link) => link.ticket_id !== ticketId);
-      return { status: 204 };
+      return { status: 200, body: { data: { shortfall_charge: null } } };
     },
     "GET /service-contracts/*/ticket-suggestions": () => ({
       status: 200,

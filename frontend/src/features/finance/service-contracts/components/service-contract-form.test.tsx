@@ -152,6 +152,19 @@ describe("ServiceContractNewPage", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Isenta taxa de retirada" })).not.toBeInTheDocument();
+    await next();
+    await heading("Conferir");
+    const term = screen.getByText("Taxa de retirada");
+    expect(term.tagName).toBe("DT");
+    expect(term.nextElementSibling?.tagName).toBe("DD");
+    expect(term.nextElementSibling).toHaveTextContent(
+      /^as retiradas de Soja deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período \(\d{2}\/\d{2}\/\d{4}\)\. O que passar paga a taxa\.$/,
+    );
+    for (const list of document.querySelectorAll("dl")) {
+      for (const child of Array.from(list.children)) {
+        expect(["DIV", "DT", "DD"]).toContain(child.tagName);
+      }
+    }
   });
 
   it("shows NotAvailableState on a farm", async () => {

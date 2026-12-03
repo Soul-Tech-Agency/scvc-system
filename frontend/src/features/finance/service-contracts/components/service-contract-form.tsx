@@ -70,7 +70,9 @@ import {
   productLine,
   sacks,
   serviceContractPath,
+  WAIVER_LABEL,
   waiverLine,
+  waiverSentence,
   type PaymentTerms,
 } from "../lib/names";
 import {
@@ -658,6 +660,7 @@ function useServiceSteps({
 
   const productText = productName ?? productQuery.data?.name ?? (current ? current.product_name : null);
   const waiverText = waiverLine(productText, deliveryUntil);
+  const waiverBody = waiverSentence(productText, deliveryUntil);
 
   const extrasStep = (
     <>
@@ -801,7 +804,7 @@ function useServiceSteps({
       review: (each) => (
         <>
           <LabeledValue label="Estimativa" value={typeof each.estimate === "number" ? `${sacks(each.estimate)} (${kilos(each.estimate)})` : "—"} />
-          <p className="text-sm">{waiverText}</p>
+          <LabeledValue label={WAIVER_LABEL} value={waiverBody} />
           <LabeledValue label={SERVICE_FORM_TEXTS.notes} value={each.notes.trim() || "—"} />
         </>
       ),
