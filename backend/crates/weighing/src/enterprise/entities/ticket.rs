@@ -894,8 +894,10 @@ impl Ticket {
             StockStatus::Posted => (ReviewReversal::Request, Some(self.revert()?)),
             StockStatus::ReversalRequested => (ReviewReversal::Request, None),
             StockStatus::Requested => {
-                self.revert()?;
-                (ReviewReversal::Request, None)
+                return Err(rule(
+                    "ticket_not_posted",
+                    "Só um ticket lançado no estoque pode ter o lançamento desfeito.",
+                ));
             }
             StockStatus::Skipped | StockStatus::AwaitingLinks | StockStatus::Rejected => {
                 (ReviewReversal::NotInStock, None)
@@ -999,10 +1001,15 @@ impl Ticket {
         }
     }
 
-    pub fn ensure_repostable(&self) -> Result<(), DomainError> {
+    pub fn ensure_not_held_by_scale_removal(&self) -> Result<(), DomainError> {
         if self.held_by_scale_removal() {
             return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
         }
+        Ok(())
+    }
+
+    pub fn ensure_repostable(&self) -> Result<(), DomainError> {
+        self.ensure_not_held_by_scale_removal()?;
         match self.stock.status {
             StockStatus::Rejected | StockStatus::Reverted => Ok(()),
             _ => Err(rule(

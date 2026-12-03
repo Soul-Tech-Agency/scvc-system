@@ -119,6 +119,20 @@ pub trait AlertBatch: Send {
     async fn settle(self: Box<Self>, settlement: AlertSettlement) -> Result<(), RepositoryError>;
 }
 
+pub struct Recorded {
+    pub action: ActionPerformed,
+    pub events: Vec<EventEnvelope>,
+}
+
+impl Recorded {
+    pub fn action(action: ActionPerformed) -> Self {
+        Self {
+            action,
+            events: Vec::new(),
+        }
+    }
+}
+
 pub struct PresenceVerdict {
     pub step: PresenceStep,
     pub action: Option<ActionPerformed>,
@@ -278,8 +292,7 @@ pub trait TicketRepository: Send + Sync {
         &self,
         ticket: &Ticket,
         removal: &ScaleRemoval,
-        actions: &[ActionPerformed],
-        events: &[EventEnvelope],
+        records: &[Recorded],
     ) -> Result<(), RepositoryError>;
 
     async fn scale_review_summary(

@@ -18,7 +18,6 @@ const CERTIFICATE_LIMIT: usize = 5;
 const CERTIFICATE_WINDOW: Duration = Duration::from_secs(10 * 60);
 const PRESENCE_LIMIT: usize = 60;
 const PRESENCE_WINDOW: Duration = Duration::from_secs(60);
-const RETRY_AFTER_SECONDS: u64 = 60;
 
 enum Path {
     Exact(&'static str),
@@ -45,6 +44,7 @@ struct RouteLimit {
     method: Method,
     path: Path,
     limiter: Arc<RateLimiter<Uuid>>,
+    retry_after: u64,
 }
 
 #[derive(Clone)]
@@ -60,16 +60,19 @@ impl UserRateLimit {
                     method: Method::POST,
                     path: Path::Exact("/members"),
                     limiter: RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW),
+                    retry_after: MEMBERS_WINDOW.as_secs(),
                 },
                 RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/fiscal-profile/certificate"),
                     limiter: RateLimiter::shared(CERTIFICATE_LIMIT, CERTIFICATE_WINDOW),
+                    retry_after: CERTIFICATE_WINDOW.as_secs(),
                 },
                 RouteLimit {
                     method: Method::PUT,
                     path: Path::ScalePresence,
                     limiter: RateLimiter::shared(PRESENCE_LIMIT, PRESENCE_WINDOW),
+                    retry_after: PRESENCE_WINDOW.as_secs(),
                 },
             ]),
         }
@@ -109,9 +112,11 @@ pub async fn limit(
             "too_many_requests",
             "Muitas tentativas. Tente novamente mais tarde.",
         );
-        response
-            .headers_mut()
-            .insert(RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECONDS));
+        if let Some(route) = route {
+            response
+                .headers_mut()
+                .insert(RETRY_AFTER, HeaderValue::from(route.retry_after));
+        }
         response
     }
 }
@@ -353,5 +358,26 @@ mod tests {
         for statuses in [reads, anonymous, without_caller, writes] {
             assert!(statuses.iter().all(|status| *status == StatusCode::OK));
         }
+    }
+
+    #[tokio::test]
+    async fn each_route_tells_its_own_wait_in_retry_after() {
+        let router = router();
+        let key = Some(CallerKind::Integration(Uuid::now_v7()));
+        let mut last = None;
+
+        for _ in 0..6 {
+            last = Some(
+                router
+                    .clone()
+                    .oneshot(call(Method::POST, "/fiscal-profile/certificate", key))
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        let refused = last.unwrap();
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
     }
 }

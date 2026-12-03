@@ -46,6 +46,14 @@ CREATE TABLE weighing.ticket_scale_removals (
   CONSTRAINT ticket_scale_removals_outcome_check
     CHECK (outcome IN ('pending', 'reversed_by_system', 'reversed_in_review', 'not_in_stock',
                        'already_reversed', 'kept', 'returned', 'returned_reposted')),
+  CONSTRAINT ticket_scale_removals_outcome_status_check
+    CHECK ((outcome = 'pending') = (status IN ('open', 'reverting', 'in_review'))
+           AND (outcome IN ('reversed_by_system', 'reversed_in_review', 'not_in_stock',
+                            'already_reversed')) = (status = 'excluded')
+           AND (outcome = 'kept') = (status = 'kept')
+           AND (outcome IN ('returned', 'returned_reposted')) = (status = 'returned')),
+  CONSTRAINT ticket_scale_removals_resolved_check
+    CHECK ((resolved_at IS NULL) = (resolved_by_user_id IS NULL)),
   CONSTRAINT ticket_scale_removals_removed_by_check
     CHECK (removed_by_scale_user IS NULL OR char_length(removed_by_scale_user) BETWEEN 1 AND 100),
   CONSTRAINT ticket_scale_removals_returned_status_check

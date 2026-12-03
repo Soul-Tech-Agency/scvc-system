@@ -63,7 +63,7 @@ pub(crate) mod testing {
 
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
-        Admission, Admit, AlertBatch, AwaitingScale, Decide, PresenceVerdict, ScaleEvent,
+        Admission, Admit, AlertBatch, AwaitingScale, Decide, PresenceVerdict, Recorded, ScaleEvent,
         ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
@@ -334,12 +334,11 @@ pub(crate) mod testing {
             &self,
             ticket: &Ticket,
             removal: &ScaleRemoval,
-            actions: &[ActionPerformed],
-            events: &[EventEnvelope],
+            records: &[Recorded],
         ) -> Result<(), RepositoryError> {
             self.rival_writes_first().await;
             self.inner
-                .save_scale_removal(ticket, removal, actions, events)
+                .save_scale_removal(ticket, removal, records)
                 .await
         }
 

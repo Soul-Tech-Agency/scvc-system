@@ -8,7 +8,7 @@ use super::{
     TicketAliasMap, TicketLabels, TicketSources, chosen_reason, scale_removal_action,
     set_chosen_reason,
 };
-use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::ScaleRemovalStatus;
 use crate::enterprise::value_objects::weights::moment;
@@ -60,7 +60,7 @@ impl KeepScaleRemovalUseCase {
         let now = moment(Utc::now());
         let reason_set = set_chosen_reason(actor, &mut ticket, reason, user_id, now, &aliases)?;
         let change = ticket.keep_scale_removal(user_id, now)?;
-        let actions: Vec<_> = reason_set
+        let records: Vec<Recorded> = reason_set
             .into_iter()
             .chain([scale_removal_action(
                 actor,
@@ -69,9 +69,10 @@ impl KeepScaleRemovalUseCase {
                 &change,
                 &aliases,
             )])
+            .map(Recorded::action)
             .collect();
         self.ticket_repository
-            .save_scale_removal(&ticket, &change.after, &actions, &[])
+            .save_scale_removal(&ticket, &change.after, &records)
             .await?;
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;

@@ -3013,6 +3013,11 @@ mod tests {
             listed(&api, "scale_review=removal").await,
             std::slice::from_ref(&id)
         );
+        let (_, rows) = api
+            .owner(Method::GET, "/tickets?scale_review=removal", None)
+            .await;
+        assert_eq!(rows["data"][0]["scale_removal"]["status"], "in_review");
+        assert!(rows["data"][0].get("scale_removals").is_none());
         assert_eq!(
             listed(&api, "scale_redo_target=true").await,
             std::slice::from_ref(&other)
@@ -3029,7 +3034,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{summary}");
         assert_eq!(
             summary["data"],
-            json!({ "removals": 1, "reasons_pending": 1, "can_decide": false })
+            json!({ "removals": 1, "changes": 0, "reasons_pending": 1, "can_decide": false })
         );
 
         let (status, refused) = api
@@ -3054,6 +3059,11 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(patched["error"]["code"], "ticket_removed_at_scale");
+        let (status, plain) = api
+            .owner(Method::POST, &format!("/tickets/{id}/revert"), None)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(plain["error"]["code"], "ticket_removed_at_scale");
 
         let (status, denied) = api
             .call(
@@ -3108,7 +3118,7 @@ mod tests {
         let (_, summary) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
         assert_eq!(
             summary["data"],
-            json!({ "removals": 0, "reasons_pending": 0, "can_decide": true })
+            json!({ "removals": 0, "changes": 0, "reasons_pending": 0, "can_decide": true })
         );
         let (status, again) = api
             .owner(

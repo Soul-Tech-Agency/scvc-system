@@ -45328,7 +45328,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them",
+            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them",
             "content": {
               "application/json": {
                 "schema": {
@@ -54473,7 +54473,7 @@
             }
           },
           "422": {
-            "description": "The ticket is not `posted` (`ticket_not_posted`)",
+            "description": "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`",
             "content": {
               "application/json": {
                 "schema": {
@@ -81901,12 +81901,18 @@
         "type": "object",
         "required": [
           "removals",
+          "changes",
           "reasons_pending",
           "can_decide"
         ],
         "properties": {
           "can_decide": {
             "type": "boolean"
+          },
+          "changes": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
           },
           "reasons_pending": {
             "type": "integer",
@@ -85066,7 +85072,6 @@
           "stock_negative_balance",
           "alerted_at",
           "scale_removal",
-          "scale_removals",
           "created_at",
           "deleted_at"
         ],

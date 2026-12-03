@@ -222,6 +222,9 @@ impl ScaleRemoval {
         {
             return Err(corrupt("kept_at", "Mantido antes de ser detectado."));
         }
+        if record.resolved_at.is_some() != record.resolved_by_user_id.is_some() {
+            return Err(corrupt("resolved_by_user_id", "Decidido sem usuário."));
+        }
         if record.reason.is_some() != record.reason_set_at.is_some() {
             return Err(corrupt("reason_set_at", "Motivo sem data."));
         }
@@ -350,8 +353,22 @@ impl ScaleRemoval {
         self.status.holds_the_ticket()
     }
 
+    fn next_event(
+        &self,
+        kind: RemovalEventKind,
+        actor: EventActor,
+        at: DateTime<Utc>,
+    ) -> ScaleRemovalEvent {
+        let at = self
+            .events
+            .last()
+            .map_or(at, |last| last.at.max(moment(at)));
+        ScaleRemovalEvent::new(kind, actor, at)
+    }
+
     fn record(&mut self, kind: RemovalEventKind, actor: EventActor, at: DateTime<Utc>) {
-        self.events.push(ScaleRemovalEvent::new(kind, actor, at));
+        let event = self.next_event(kind, actor, at);
+        self.events.push(event);
     }
 
     fn require_reason(&self) -> Result<(), DomainError> {
@@ -439,6 +456,8 @@ impl ScaleRemoval {
             return false;
         }
         self.status = ScaleRemovalStatus::InReview;
+        self.resolved_at = None;
+        self.resolved_by_user_id = None;
         let reason = ReviewReason::of_refused_reversal(code);
         if !self.reasons.contains(&reason) {
             self.reasons.push(reason);
@@ -467,7 +486,7 @@ impl ScaleRemoval {
         } else {
             RemovalEventKind::ReasonChanged
         };
-        let mut event = ScaleRemovalEvent::new(kind, actor, at);
+        let mut event = self.next_event(kind, actor, at);
         event.reason = Some(reason);
         event.before_reason = before;
         self.events.push(event);
@@ -659,6 +678,8 @@ mod tests {
             .unwrap();
         assert!(refused.refuse_reversal("insufficient_stock", Utc::now()));
         assert_eq!(refused.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(refused.resolved_at(), None);
+        assert_eq!(refused.resolved_by_user_id(), None);
         assert_eq!(
             refused.reasons(),
             [ReviewReason::AutoOff, ReviewReason::InsufficientStock]
@@ -699,6 +720,16 @@ mod tests {
             code(removal.set_reason(test, user, Utc::now()).map(|_| ())),
             "scale_removal_not_open"
         );
+    }
+
+    #[test]
+    fn the_history_never_goes_back_in_time() {
+        let mut removal = with_reason();
+        removal.give_back(at("2026-10-29T17:00:10Z")).unwrap();
+
+        let times: Vec<_> = removal.events().iter().map(ScaleRemovalEvent::at).collect();
+        assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
+        assert_eq!(removal.returned_at(), Some(at("2026-10-29T17:00:10Z")));
     }
 
     #[test]

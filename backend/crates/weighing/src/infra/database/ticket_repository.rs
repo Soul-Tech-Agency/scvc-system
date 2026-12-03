@@ -15,7 +15,7 @@ use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AlertBatch, AwaitingScale, Decide, PresenceVerdict, ScaleEvent,
+    Admission, Admit, AlertBatch, AwaitingScale, Decide, PresenceVerdict, Recorded, ScaleEvent,
     ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_removal::{
@@ -35,6 +35,7 @@ use crate::enterprise::value_objects::scale_review::{
     ScaleRemovalStatus,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::enterprise::value_objects::weights::moment;
 
 macro_rules! not_held_at_scale {
     () => {
@@ -453,7 +454,7 @@ async fn hydrate(
         let rows: Vec<RemovalEventRow> = sqlx::query_as(
             "SELECT id, episode_id, at, kind, actor_kind, user_id, data
              FROM weighing.ticket_scale_removal_events WHERE episode_id = ANY($1)
-             ORDER BY episode_id, id",
+             ORDER BY episode_id, at, id",
         )
         .bind(&episode_ids)
         .fetch_all(&mut *conn)
@@ -490,26 +491,31 @@ async fn mark_presence(
     conn: &mut PgConnection,
     ticket: &Ticket,
     mark: DateTime<Utc>,
+    opens: bool,
 ) -> Result<(), RepositoryError> {
     let updated = sqlx::query(
-        "UPDATE weighing.tickets SET last_presence_observed_at = $3
+        "UPDATE weighing.tickets
+         SET last_presence_observed_at = $3,
+             version = version + CASE WHEN $4 THEN 1 ELSE 0 END
          WHERE id = $1 AND company_id = $2
            AND (last_presence_observed_at IS NULL OR last_presence_observed_at < $3)",
     )
     .bind(ticket.id())
     .bind(ticket.company_id())
     .bind(mark)
+    .bind(opens)
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
         return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
     }
     sqlx::query(
-        "UPDATE weighing.scales SET presence_first_accepted_at = now()
+        "UPDATE weighing.scales SET presence_first_accepted_at = $3
          WHERE id = $1 AND company_id = $2 AND presence_first_accepted_at IS NULL",
     )
     .bind(ticket.scale_id())
     .bind(ticket.company_id())
+    .bind(moment(Utc::now()))
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -1140,13 +1146,15 @@ impl PgTicketRepository {
         let verdict = decide(&ticket)?;
         match &verdict.step {
             PresenceStep::Ignored | PresenceStep::Limited => return Ok(Some(verdict)),
-            PresenceStep::Moved { mark, .. } => mark_presence(&mut tx, &ticket, *mark).await?,
+            PresenceStep::Moved { mark, .. } => {
+                mark_presence(&mut tx, &ticket, *mark, false).await?
+            }
             PresenceStep::Opened { mark, removal } => {
-                mark_presence(&mut tx, &ticket, *mark).await?;
+                mark_presence(&mut tx, &ticket, *mark, true).await?;
                 insert_removal(&mut tx, ticket.id(), removal).await?;
             }
             PresenceStep::Returned { mark, after, .. } => {
-                mark_presence(&mut tx, &ticket, *mark).await?;
+                mark_presence(&mut tx, &ticket, *mark, false).await?;
                 write_removal(&mut tx, ticket.id(), after).await?;
             }
         }
@@ -1422,15 +1430,13 @@ impl TicketRepository for PgTicketRepository {
         &self,
         ticket: &Ticket,
         removal: &ScaleRemoval,
-        actions: &[ActionPerformed],
-        events: &[EventEnvelope],
+        records: &[Recorded],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         update_ticket(&mut tx, ticket).await?;
         write_removal(&mut tx, ticket.id(), removal).await?;
-        for (index, action) in actions.iter().enumerate() {
-            let events = if index == 0 { events } else { &[] };
-            outbox::enqueue(&mut tx, action, events).await?;
+        for recorded in records {
+            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -2304,7 +2310,9 @@ mod race_tests {
 
     use super::*;
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
-    use crate::application::usecases::fixtures::{integration, member, system, system_caller};
+    use crate::application::usecases::fixtures::{
+        World, integration, member, system, system_caller,
+    };
     use crate::application::usecases::ticket::apply_stock_result::{
         ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
     };
@@ -2357,7 +2365,7 @@ mod race_tests {
         movement_id: Uuid,
         entry: InboxEntry,
     ) -> Result<Option<Ticket>, UseCaseError> {
-        ApplyStockResultUseCase::new(tickets)
+        ApplyStockResultUseCase::new(tickets, World::new().aliases())
             .handle(
                 &system(company_id),
                 ApplyStockResultRequest {

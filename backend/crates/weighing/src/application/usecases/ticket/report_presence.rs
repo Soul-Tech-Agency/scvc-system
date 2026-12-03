@@ -98,7 +98,9 @@ fn verdict(
     };
     let action = match &step {
         PresenceStep::Opened { removal, .. } => Some(
-            record("weighing.ticket.scale_removal_detected").after(scale_removal_json(removal)),
+            record("weighing.ticket.scale_removal_detected")
+                .after(scale_removal_json(removal))
+                .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS),
         ),
         PresenceStep::Returned { before, after, .. } => Some(
             record("weighing.ticket.scale_return_detected")
@@ -335,7 +337,7 @@ mod tests {
             [ReviewReason::AutoOff, ReviewReason::Backlog]
         );
         assert!(removal.reason().is_none());
-        assert_eq!(ticket.version(), 0);
+        assert_eq!(ticket.version(), 1);
         assert!(ticket.last_presence_observed_at().is_some());
         assert!(world.store.events().is_empty());
         let actions = world.store.actions();
@@ -343,7 +345,7 @@ mod tests {
         assert_eq!(actions[0].action, "weighing.ticket.scale_removal_detected");
         assert_eq!(actions[0].after.as_ref().unwrap()["status"], "in_review");
         assert!(matches!(actions[0].actor, CallerKind::Integration(_)));
-        assert!(actions[0].personal_fields.is_empty());
+        assert_eq!(actions[0].personal_fields, ["/reason_note"]);
     }
 
     #[tokio::test]
@@ -545,7 +547,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_report_never_touches_the_ticket_itself() {
+    async fn a_report_never_touches_the_ticket_data_and_bumps_the_version_only_when_it_opens() {
         let (world, id) = imported().await;
         let before = world.store.ticket(id).unwrap();
 
@@ -553,7 +555,7 @@ mod tests {
         send(&world, true, 20).await.unwrap();
 
         let after = world.store.ticket(id).unwrap();
-        assert_eq!(after.version(), before.version());
+        assert_eq!(after.version(), before.version() + 1);
         assert_eq!(after.stock(), before.stock());
         assert_eq!(after.corrections(), before.corrections());
         assert_eq!(

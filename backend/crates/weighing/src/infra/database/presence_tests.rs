@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::ticket_repository::{
-    PresenceVerdict, ScaleReviewSummary, TicketFilter, TicketRepository,
+    PresenceVerdict, Recorded, ScaleReviewSummary, TicketFilter, TicketRepository,
 };
 use crate::application::usecases::fixtures::{integration, member, owner};
 use crate::application::usecases::ticket::keep_scale_removal::{
@@ -108,7 +108,7 @@ async fn a_report_opens_and_closes_an_episode_in_one_transaction_with_its_audit(
     );
 
     let opened = pg.stored(ticket.id()).await;
-    assert_eq!(opened.version(), ticket.version());
+    assert_eq!(opened.version(), ticket.version() + 1);
     let removal = opened.pending_scale_removal().unwrap();
     assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
     assert_eq!(removal.origin(), RemovalOrigin::AppReport);
@@ -159,7 +159,7 @@ async fn a_report_opens_and_closes_an_episode_in_one_transaction_with_its_audit(
         1
     );
     assert_eq!(closed.stock(), ticket.stock());
-    assert_eq!(closed.version(), ticket.version());
+    assert_eq!(closed.version(), ticket.version() + 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -235,7 +235,7 @@ async fn reports_at_once_open_one_episode_never_fail_and_keep_the_latest_mark(po
         1
     );
     assert!(after.last_presence_observed_at().unwrap() > Utc::now() - Duration::seconds(90));
-    assert_eq!(after.version(), ticket.version());
+    assert_eq!(after.version(), ticket.version() + 1);
 }
 
 fn opened_at(detected_at: chrono::DateTime<Utc>) -> PresenceStep {
@@ -424,7 +424,7 @@ async fn a_review_decision_is_saved_with_the_ticket_and_the_stock_event(pool: Pg
     let stored = pg.stored(ticket.id()).await;
     let removal = stored.pending_scale_removal().unwrap();
     assert_eq!(removal.status(), ScaleRemovalStatus::Excluded);
-    assert_eq!(stored.version(), ticket.version() + 1);
+    assert_eq!(stored.version(), ticket.version() + 2);
     assert_eq!(
         stored.pending_scale_removal(),
         reverted.pending_scale_removal()
@@ -473,7 +473,7 @@ async fn a_decision_racing_a_return_at_the_scale_is_a_conflict_and_changes_nothi
 
     let result = pg
         .tickets()
-        .save_scale_removal(&loaded, &change.after, &[action], &[])
+        .save_scale_removal(&loaded, &change.after, &[Recorded::action(action)])
         .await;
 
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
@@ -722,4 +722,27 @@ async fn the_export_carries_the_episodes_and_their_history(pool: PgPool) {
     ] {
         assert!(lines.iter().any(|line| line.contains(event)), "{event}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn opening_an_episode_makes_every_copy_read_before_it_stale(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    let read_before = pg.stored(ticket.id()).await;
+
+    send(&pg, false, 30).await.unwrap();
+
+    let stale = pg
+        .tickets()
+        .save(
+            &read_before,
+            &crate::infra::database::testing::action(ticket.id()),
+            &[],
+        )
+        .await;
+    assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+    let read_after = pg.stored(ticket.id()).await;
+    send(&pg, false, 20).await.unwrap();
+    send(&pg, true, 10).await.unwrap();
+    assert_eq!(pg.stored(ticket.id()).await.version(), read_after.version());
 }

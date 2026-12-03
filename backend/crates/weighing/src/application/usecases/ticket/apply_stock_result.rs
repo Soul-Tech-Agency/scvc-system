@@ -5,7 +5,9 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{SCALE_REMOVAL_PERSONAL_FIELDS, scale_removal_json, stock_json};
+use super::{
+    AliasReaders, SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, scale_removal_json, stock_json,
+};
 use crate::application::repositories::traits::ticket_repository::{
     RemovalAnswer, StockAnswer, TicketRepository,
 };
@@ -40,11 +42,15 @@ pub struct ApplyStockResultResponse {
 
 pub struct ApplyStockResultUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
+    aliases: AliasReaders,
 }
 
 impl ApplyStockResultUseCase {
-    pub fn new(ticket_repository: Arc<dyn TicketRepository>) -> Self {
-        Self { ticket_repository }
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>, aliases: AliasReaders) -> Self {
+        Self {
+            ticket_repository,
+            aliases,
+        }
     }
 
     pub async fn handle(
@@ -92,17 +98,25 @@ impl ApplyStockResultUseCase {
             }
             StockResult::Posted { .. } | StockResult::Rejected { .. } => None,
         };
-        let removal_action = removal.as_ref().map(|change| {
-            let name = if request.result == StockResult::Reversed {
-                "weighing.ticket.scale_removal_excluded"
-            } else {
-                "weighing.ticket.scale_removal_to_review"
-            };
-            ActionPerformed::new(actor, name, "ticket", ticket.id())
-                .before(scale_removal_json(&change.before))
-                .after(scale_removal_json(&change.after))
-                .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS)
-        });
+        let removal_action = match &removal {
+            Some(change) => {
+                let name = if request.result == StockResult::Reversed {
+                    "weighing.ticket.scale_removal_excluded"
+                } else {
+                    "weighing.ticket.scale_removal_to_review"
+                };
+                let aliases =
+                    TicketAliasMap::load(&self.aliases, actor.company_id(), &[&ticket]).await?;
+                Some(
+                    ActionPerformed::new(actor, name, "ticket", ticket.id())
+                        .before(scale_removal_json(&change.before))
+                        .after(scale_removal_json(&change.after))
+                        .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS)
+                        .subject_ids(aliases.partner_ids(&ticket)),
+                )
+            }
+            None => None,
+        };
         let applied = self
             .ticket_repository
             .answer(
@@ -136,7 +150,7 @@ mod tests {
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> ApplyStockResultUseCase {
-        ApplyStockResultUseCase::new(world.store.clone())
+        ApplyStockResultUseCase::new(world.store.clone(), world.aliases())
     }
 
     async fn apply(world: &World, ticket: &Ticket, result: StockResult) -> Option<Ticket> {
@@ -510,14 +524,20 @@ mod tests {
         let removal = refused.pending_scale_removal().unwrap();
         assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
         assert!(removal.reasons().contains(&ReviewReason::InsufficientStock));
-        assert_eq!(
-            world.store.actions()[1].action,
-            "weighing.ticket.scale_removal_to_review"
+        let to_review = &world.store.actions()[1];
+        assert_eq!(to_review.action, "weighing.ticket.scale_removal_to_review");
+        assert_eq!(to_review.subject_ids, [world.marco]);
+        assert!(
+            refused
+                .pending_scale_removal()
+                .unwrap()
+                .resolved_by_user_id()
+                .is_none()
         );
     }
 
     #[tokio::test]
-    async fn a_plain_reversal_of_a_ticket_in_review_leaves_the_episode_as_it_is() {
+    async fn a_reversal_asked_before_the_deletion_leaves_the_episode_in_review() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::ReversalRequested).await;
         world.detect_removal(ticket.id());

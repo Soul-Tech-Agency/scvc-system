@@ -479,7 +479,7 @@ async fn scale_removal_events(
          JOIN weighing.ticket_scale_removals r ON r.ticket_id = t.id
          JOIN weighing.ticket_scale_removal_events e ON e.episode_id = r.id
          WHERE t.company_id = $1
-         ORDER BY t.second_weighing_at, t.id, r.detected_at, e.id",
+         ORDER BY t.second_weighing_at, t.id, r.detected_at, e.at, e.id",
     )
     .bind(company_id)
     .fetch_all(&mut *conn)

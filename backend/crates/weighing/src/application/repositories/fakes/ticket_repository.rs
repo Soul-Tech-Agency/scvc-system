@@ -12,8 +12,8 @@ use super::paginate;
 use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AwaitingScale, Decide, DueAlert,
-    DueScale, PresenceVerdict, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-    TicketFilter, TicketKey, TicketRepository,
+    DueScale, PresenceVerdict, Recorded, ScaleEvent, ScaleReviewSummary, StockAnswer,
+    TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -619,7 +619,13 @@ impl TicketRepository for FakeStore {
         if matches!(verdict.step, PresenceStep::Ignored | PresenceStep::Limited) {
             return Ok(Some(verdict));
         }
-        self.update_ticket(ticket.id(), |stored| stored.apply_presence(&verdict.step));
+        let opened = matches!(verdict.step, PresenceStep::Opened { .. });
+        self.update_ticket(ticket.id(), |stored| {
+            stored.apply_presence(&verdict.step);
+            if opened {
+                *stored = stored.with_next_version();
+            }
+        });
         self.update_scale(scale_id, |scale| {
             scale.accept_first_presence_for_test(Utc::now())
         });
@@ -633,8 +639,7 @@ impl TicketRepository for FakeStore {
         &self,
         ticket: &Ticket,
         removal: &ScaleRemoval,
-        actions: &[ActionPerformed],
-        events: &[EventEnvelope],
+        records: &[Recorded],
     ) -> Result<(), RepositoryError> {
         let pending = self
             .ticket(ticket.id())
@@ -645,8 +650,8 @@ impl TicketRepository for FakeStore {
             ));
         }
         self.store_ticket(ticket)?;
-        for (index, action) in actions.iter().enumerate() {
-            self.record(action, if index == 0 { events } else { &[] });
+        for recorded in records {
+            self.record(&recorded.action, &recorded.events);
         }
         Ok(())
     }

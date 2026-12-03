@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::events::{EventEnvelope, TicketStockReversalRequested};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, chosen_reason, scale_removal_action,
-    set_chosen_reason,
+    set_chosen_reason, stock_json,
 };
-use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::ScaleRemovalStatus;
 use crate::enterprise::value_objects::weights::moment;
@@ -57,33 +57,38 @@ impl RevertScaleRemovalUseCase {
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let now = moment(Utc::now());
         let reason_set = set_chosen_reason(actor, &mut ticket, reason, user_id, now, &aliases)?;
+        let stock_before = stock_json(&ticket);
         let reversal = ticket.revert_scale_removal(user_id, now)?;
-        let events: Vec<EventEnvelope> = reversal
-            .movement_id
-            .map(|movement_id| {
-                EventEnvelope::new(
+        let mut records: Vec<Recorded> = reason_set.into_iter().map(Recorded::action).collect();
+        records.push(Recorded::action(scale_removal_action(
+            actor,
+            "weighing.ticket.scale_removal_reverted_by_user",
+            &ticket,
+            &reversal.change,
+            &aliases,
+        )));
+        if let Some(movement_id) = reversal.movement_id {
+            records.push(Recorded {
+                action: ActionPerformed::new(
+                    actor,
+                    "weighing.ticket.revert",
+                    "ticket",
+                    ticket.id(),
+                )
+                .before(stock_before)
+                .after(stock_json(&ticket)),
+                events: vec![EventEnvelope::new(
                     actor,
                     &TicketStockReversalRequested {
                         ticket_id: ticket.id(),
                         company_id: ticket.company_id(),
                         movement_id,
                     },
-                )
-            })
-            .into_iter()
-            .collect();
-        let actions: Vec<_> = [scale_removal_action(
-            actor,
-            "weighing.ticket.scale_removal_reverted_by_user",
-            &ticket,
-            &reversal.change,
-            &aliases,
-        )]
-        .into_iter()
-        .chain(reason_set)
-        .collect();
+                )],
+            });
+        }
         self.ticket_repository
-            .save_scale_removal(&ticket, &reversal.change.after, &actions, &events)
+            .save_scale_removal(&ticket, &reversal.change.after, &records)
             .await?;
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
@@ -173,9 +178,16 @@ mod tests {
                 .map(|action| action.action.as_str())
                 .collect::<Vec<_>>(),
             [
+                "weighing.ticket.scale_removal_reason_set",
                 "weighing.ticket.scale_removal_reverted_by_user",
-                "weighing.ticket.scale_removal_reason_set"
+                "weighing.ticket.revert"
             ]
+        );
+        let revert = &world.store.actions()[2];
+        assert_eq!(revert.before.as_ref().unwrap()["stock_status"], "posted");
+        assert_eq!(
+            revert.after.as_ref().unwrap()["stock_status"],
+            "reversal_requested"
         );
     }
 

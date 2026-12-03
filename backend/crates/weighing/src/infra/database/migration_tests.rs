@@ -1275,6 +1275,17 @@ struct Episode<'a> {
     kept: Option<(&'a str, Option<Uuid>)>,
     returned_at: Option<&'a str>,
     reason: Option<(&'a str, Option<&'a str>)>,
+    outcome: Option<&'a str>,
+    resolved: Option<(&'a str, Option<Uuid>)>,
+}
+
+fn outcome_of(status: &str) -> &'static str {
+    match status {
+        "excluded" => "not_in_stock",
+        "kept" => "kept",
+        "returned" => "returned",
+        _ => "pending",
+    }
 }
 
 impl Default for Episode<'_> {
@@ -1285,6 +1296,8 @@ impl Default for Episode<'_> {
             kept: None,
             returned_at: None,
             reason: None,
+            outcome: None,
+            resolved: None,
         }
     }
 }
@@ -1306,9 +1319,10 @@ async fn episode(
     sqlx::query(
         "INSERT INTO weighing.ticket_scale_removals
            (id, ticket_id, status, detected_at, kept_at, kept_by_user_id, returned_at, reason,
-            reason_note, reason_set_at, created_at)
+            reason_note, reason_set_at, outcome, resolved_at, resolved_by_user_id, created_at)
          VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7::timestamptz, $8, $9,
-                 CASE WHEN $8::text IS NULL THEN NULL ELSE now() END, now())",
+                 CASE WHEN $8::text IS NULL THEN NULL ELSE now() END, $10, $11::timestamptz, $12,
+                 now())",
     )
     .bind(id)
     .bind(ticket)
@@ -1319,6 +1333,9 @@ async fn episode(
     .bind(episode.returned_at)
     .bind(episode.reason.map(|(code, _)| code))
     .bind(episode.reason.and_then(|(_, note)| note))
+    .bind(episode.outcome.unwrap_or(outcome_of(episode.status)))
+    .bind(episode.resolved.map(|(at, _)| at))
+    .bind(episode.resolved.and_then(|(_, user)| user))
     .execute(pool)
     .await
     .map(|_| id)
@@ -1394,7 +1411,8 @@ async fn a_ticket_has_at_most_one_episode_not_returned_and_one_per_moment(pool: 
         refused("23505", "ticket_scale_removals_open_key")
     );
     sqlx::query(
-        "UPDATE weighing.ticket_scale_removals SET status = 'returned', returned_at = detected_at",
+        "UPDATE weighing.ticket_scale_removals
+         SET status = 'returned', outcome = 'returned', returned_at = detected_at",
     )
     .execute(&pool)
     .await
@@ -1421,13 +1439,6 @@ async fn a_ticket_has_at_most_one_episode_not_returned_and_one_per_moment(pool: 
 async fn the_checks_refuse_an_episode_out_of_shape(pool: PgPool) {
     let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
     let cases = [
-        (
-            Episode {
-                status: "deleted",
-                ..Episode::default()
-            },
-            "ticket_scale_removals_status_check",
-        ),
         (
             Episode {
                 status: "returned",
@@ -1489,6 +1500,41 @@ async fn the_checks_refuse_an_episode_out_of_shape(pool: PgPool) {
         ),
     ];
 
+    let cases = cases.into_iter().chain([
+        (
+            Episode {
+                outcome: Some("kept"),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_outcome_status_check",
+        ),
+        (
+            Episode {
+                status: "excluded",
+                outcome: Some("pending"),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_outcome_status_check",
+        ),
+        (
+            Episode {
+                resolved: Some(("2026-10-29T17:05:00Z", None)),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_resolved_check",
+        ),
+    ]);
+    let unknown = episode(
+        &pool,
+        ticket,
+        Episode {
+            status: "deleted",
+            ..Episode::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(unknown.0, "23514");
     for (case, constraint) in cases {
         assert_eq!(
             refusal(episode(&pool, ticket, case).await),

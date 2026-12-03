@@ -629,14 +629,21 @@ pub struct TicketData {
     alerted_at: Option<DateTime<Utc>>,
     #[schema(required = true)]
     scale_removal: Option<ScaleRemovalData>,
-    scale_removals: Vec<ScaleRemovalData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    scale_removals: Option<Vec<ScaleRemovalData>>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
 }
 
 impl TicketData {
-    pub fn new(ticket: &Ticket, labels: &TicketLabels, quantity_visible: bool) -> Self {
+    pub fn new(
+        ticket: &Ticket,
+        labels: &TicketLabels,
+        quantity_visible: bool,
+        with_history: bool,
+    ) -> Self {
         let scale = labels.scale(ticket.scale_id());
         let aliases = labels.aliases();
         let stock = ticket.stock();
@@ -757,11 +764,13 @@ impl TicketData {
             scale_removal: ticket
                 .latest_scale_removal()
                 .map(|removal| ScaleRemovalData::new(removal, labels, false)),
-            scale_removals: ticket
-                .scale_removals()
-                .iter()
-                .map(|removal| ScaleRemovalData::new(removal, labels, true))
-                .collect(),
+            scale_removals: with_history.then(|| {
+                ticket
+                    .scale_removals()
+                    .iter()
+                    .map(|removal| ScaleRemovalData::new(removal, labels, true))
+                    .collect()
+            }),
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
         }
@@ -776,7 +785,7 @@ pub struct TicketBody {
 impl TicketBody {
     fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
         Self {
-            data: TicketData::new(ticket, labels, sees_balance_quantity(actor)),
+            data: TicketData::new(ticket, labels, sees_balance_quantity(actor), true),
         }
     }
 }
@@ -1004,7 +1013,7 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|ticket| TicketData::new(ticket, &response.labels, quantity_visible))
+            .map(|ticket| TicketData::new(ticket, &response.labels, quantity_visible, false))
             .collect(),
         meta: response.meta,
     }))
@@ -1237,7 +1246,7 @@ pub async fn repost(
         (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `posted` (`ticket_not_posted`)", body = ErrorBody),
+        (status = 422, description = "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1481,6 +1490,8 @@ pub async fn revert_scale_removal(
 pub struct ScaleReviewSummaryData {
     #[schema(example = 3)]
     removals: i64,
+    #[schema(example = 0)]
+    changes: i64,
     #[schema(example = 5)]
     reasons_pending: i64,
     can_decide: bool,
@@ -1496,6 +1507,7 @@ impl ScaleReviewSummaryBody {
         Self {
             data: ScaleReviewSummaryData {
                 removals: summary.removals,
+                changes: 0,
                 reasons_pending: summary.reasons_pending,
                 can_decide,
             },
@@ -1510,7 +1522,7 @@ impl ScaleReviewSummaryBody {
     tag = "weighing",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them", body = ScaleReviewSummaryBody),
+        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them", body = ScaleReviewSummaryBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),

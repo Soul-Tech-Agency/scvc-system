@@ -5,7 +5,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{TicketAliasMap, TicketLabels, TicketSources, chosen_reason, set_chosen_reason};
-use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::weights::moment;
 
@@ -62,7 +62,7 @@ impl SetScaleRemovalReasonUseCase {
         )?;
         if let (Some(action), Some(removal)) = (action, ticket.pending_scale_removal()) {
             self.ticket_repository
-                .save_scale_removal(&ticket, removal, &[action], &[])
+                .save_scale_removal(&ticket, removal, &[Recorded::action(action)])
                 .await?;
         }
 
