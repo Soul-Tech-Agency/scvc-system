@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::scale_review::ReviewGates;
 use crate::enterprise::value_objects::text::NAME;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +11,8 @@ pub struct Scale {
     company_id: Uuid,
     name: String,
     responsible_user_id: Uuid,
+    auto_resolve_since: Option<DateTime<Utc>>,
+    presence_first_accepted_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -19,6 +22,8 @@ pub struct ScaleRecord {
     pub company_id: Uuid,
     pub name: String,
     pub responsible_user_id: Uuid,
+    pub auto_resolve_since: Option<DateTime<Utc>>,
+    pub presence_first_accepted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
 }
@@ -34,6 +39,8 @@ impl Scale {
             company_id,
             name: NAME.required(name)?,
             responsible_user_id,
+            auto_resolve_since: None,
+            presence_first_accepted_at: None,
             created_at: Utc::now(),
             deleted_at: None,
         })
@@ -45,6 +52,8 @@ impl Scale {
             company_id: record.company_id,
             name: NAME.required(&record.name)?,
             responsible_user_id: record.responsible_user_id,
+            auto_resolve_since: record.auto_resolve_since,
+            presence_first_accepted_at: record.presence_first_accepted_at,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
         })
@@ -64,6 +73,28 @@ impl Scale {
 
     pub fn responsible_user_id(&self) -> Uuid {
         self.responsible_user_id
+    }
+
+    pub fn review_gates(&self) -> ReviewGates {
+        ReviewGates {
+            auto_resolve_since: self.auto_resolve_since,
+            first_accepted_at: self.presence_first_accepted_at,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn presence_first_accepted_at(&self) -> Option<DateTime<Utc>> {
+        self.presence_first_accepted_at
+    }
+
+    #[cfg(test)]
+    pub fn accept_first_presence_for_test(&mut self, at: DateTime<Utc>) {
+        self.presence_first_accepted_at.get_or_insert(at);
+    }
+
+    #[cfg(test)]
+    pub fn turn_auto_resolve_on_for_test(&mut self, since: DateTime<Utc>) {
+        self.auto_resolve_since = Some(since);
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {

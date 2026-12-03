@@ -418,4 +418,32 @@ mod tests {
             Err(UseCaseError::NotFound("ticket"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_ticket_deleted_at_the_scale_never_goes_back_to_the_stock_while_held() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        world.detect_removal(ticket.id());
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &clerk(&world),
+                    RepostTicketRequest {
+                        id: ticket.id(),
+                        harvest_id: None,
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "ticket_removed_at_scale",
+                ..
+            }))
+        ));
+        assert!(world.store.events().is_empty());
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::Rejected
+        );
+    }
 }

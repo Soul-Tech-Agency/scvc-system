@@ -1347,4 +1347,33 @@ mod tests {
         assert!(world.store.events().is_empty());
         assert_eq!(world.store.actions().len(), 1);
     }
+
+    #[tokio::test]
+    async fn a_ticket_deleted_at_the_scale_is_corrected_only_after_it_is_kept() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        world.detect_removal(ticket.id());
+        let ticket = world.store.ticket(ticket.id()).unwrap();
+        let plate = || UpdateTicketRequest {
+            tractor_plate: Some(Some("xyz-9a87".to_string())),
+            ..UpdateTicketRequest::new(ticket.id(), "Placa digitada errada")
+        };
+
+        assert!(matches!(
+            correct(&world, plate()).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "ticket_removed_at_scale",
+                ..
+            }))
+        ));
+        assert_unchanged(&world, &ticket);
+
+        world.give_removal_reason(ticket.id(), "test");
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .keep_scale_removal(Uuid::now_v7(), chrono::Utc::now())
+                .unwrap();
+        });
+        assert!(correct(&world, plate()).await.is_ok());
+    }
 }

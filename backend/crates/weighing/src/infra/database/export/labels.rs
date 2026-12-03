@@ -1,6 +1,10 @@
 use shared_kernel::value_objects::PartnerType;
 
+use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::scale_review::{
+    RemovalEventKind, RemovalOutcome, ScaleRemovalStatus,
+};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 pub fn direction(direction: Direction) -> &'static str {
@@ -19,6 +23,58 @@ pub fn stock_status(status: StockStatus) -> &'static str {
         StockStatus::Rejected => "Recusado pelo estoque",
         StockStatus::ReversalRequested => "Desfazendo no estoque",
         StockStatus::Reverted => "Lançamento desfeito",
+    }
+}
+
+pub fn scale_removal_status(status: ScaleRemovalStatus) -> &'static str {
+    match status {
+        ScaleRemovalStatus::Open => "Excluído na balança · aguardando",
+        ScaleRemovalStatus::Reverting => "Excluído na balança · estorno em andamento",
+        ScaleRemovalStatus::InReview => "Excluído na balança · para revisar",
+        ScaleRemovalStatus::Excluded => "Excluído na balança",
+        ScaleRemovalStatus::Kept => "Mantido no sistema",
+        ScaleRemovalStatus::Returned => "Voltou na balança",
+    }
+}
+
+pub fn removal_outcome(outcome: RemovalOutcome) -> &'static str {
+    match outcome {
+        RemovalOutcome::Pending => "Pendente",
+        RemovalOutcome::ReversedBySystem => "Estoque estornado automaticamente",
+        RemovalOutcome::ReversedInReview => "Estornado na revisão",
+        RemovalOutcome::NotInStock => "Sem estoque a estornar",
+        RemovalOutcome::AlreadyReversed => "Já estava estornado",
+        RemovalOutcome::Kept => "Mantido no sistema",
+        RemovalOutcome::Returned => "Voltou na balança",
+        RemovalOutcome::ReturnedReposted => "Voltou na balança e foi relançado",
+    }
+}
+
+pub fn deletion_reason(code: DeletionReasonCode) -> &'static str {
+    match code {
+        DeletionReasonCode::Duplicate => "Pesagem duplicada",
+        DeletionReasonCode::WrongProducer => "Produtor errado",
+        DeletionReasonCode::WrongProduct => "Produto errado",
+        DeletionReasonCode::WrongWeightRedone => "Peso errado (refeito em outro ticket)",
+        DeletionReasonCode::TruckCancelled => "Caminhão desistiu ou cancelou",
+        DeletionReasonCode::Test => "Teste",
+        DeletionReasonCode::Redone => "Refeito em outro ticket",
+        DeletionReasonCode::Other => "Outro",
+    }
+}
+
+pub fn removal_event(kind: RemovalEventKind) -> &'static str {
+    match kind {
+        RemovalEventKind::Detected => "Excluído na balança",
+        RemovalEventKind::ToReview => "Enviado para revisão",
+        RemovalEventKind::ReversalRequested => "Estorno pedido",
+        RemovalEventKind::Reversed => "Estoque estornado",
+        RemovalEventKind::Excluded => "Marcado como excluído na balança",
+        RemovalEventKind::Kept => "Mantido no sistema",
+        RemovalEventKind::Returned => "Voltou na balança",
+        RemovalEventKind::Reposted => "Relançado no estoque",
+        RemovalEventKind::ReasonSet => "Motivo informado",
+        RemovalEventKind::ReasonChanged => "Motivo alterado",
     }
 }
 

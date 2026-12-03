@@ -12,15 +12,23 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{WeighingState, present};
+use crate::application::repositories::traits::ticket_repository::ScaleReviewSummary;
 use crate::application::usecases::ticket::get::GetTicketRequest;
+use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalRequest;
 use crate::application::usecases::ticket::list::ListTicketsRequest;
 use crate::application::usecases::ticket::purge::PurgeTicketRequest;
 use crate::application::usecases::ticket::register::{
     ImportedCodeRequest, ImportedDiscountRequest, ImportedParticipantRequest, RegisterTicketRequest,
 };
 use crate::application::usecases::ticket::remove::RemoveTicketRequest;
+use crate::application::usecases::ticket::report_presence::{
+    PresenceAnswer, ReportScalePresenceRequest,
+};
 use crate::application::usecases::ticket::repost::RepostTicketRequest;
 use crate::application::usecases::ticket::revert::RevertTicketRequest;
+use crate::application::usecases::ticket::revert_scale_removal::RevertScaleRemovalRequest;
+use crate::application::usecases::ticket::scale_review_summary::ScaleReviewSummaryRequest;
+use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemovalReasonRequest;
 use crate::application::usecases::ticket::update::{
     DiscountChoice, ParticipantChoice, UpdateTicketRequest,
 };
@@ -28,10 +36,16 @@ use crate::application::usecases::ticket::{TicketLabels, sees_balance_quantity};
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::awaiting_alert::valid_catch_up_id;
+use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::scale_review::{
+    EventActor, EventActorKind, RemovalEventKind, RemovalOrigin, RemovalOutcome, ReviewReason,
+    ScaleRemovalStatus,
+};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -310,6 +324,257 @@ pub struct TicketNegativeBalanceData {
     quantity_kg: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleRemovalStatusData {
+    Open,
+    Reverting,
+    InReview,
+    Excluded,
+    Kept,
+    Returned,
+}
+
+impl From<ScaleRemovalStatus> for ScaleRemovalStatusData {
+    fn from(status: ScaleRemovalStatus) -> Self {
+        match status {
+            ScaleRemovalStatus::Open => ScaleRemovalStatusData::Open,
+            ScaleRemovalStatus::Reverting => ScaleRemovalStatusData::Reverting,
+            ScaleRemovalStatus::InReview => ScaleRemovalStatusData::InReview,
+            ScaleRemovalStatus::Excluded => ScaleRemovalStatusData::Excluded,
+            ScaleRemovalStatus::Kept => ScaleRemovalStatusData::Kept,
+            ScaleRemovalStatus::Returned => ScaleRemovalStatusData::Returned,
+        }
+    }
+}
+
+macro_rules! data_enum {
+    ($data:ident, $domain:ident, { $($variant:ident),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $data {
+            $($variant),+
+        }
+
+        impl From<$domain> for $data {
+            fn from(value: $domain) -> Self {
+                match value {
+                    $($domain::$variant => $data::$variant),+
+                }
+            }
+        }
+    };
+}
+
+data_enum!(ScaleReviewReasonData, ReviewReason, {
+    AutoOff,
+    Backlog,
+    InsufficientStock,
+    StockRejected,
+});
+
+data_enum!(RemovalOriginData, RemovalOrigin, { AppReport, Reconciliation });
+
+data_enum!(RemovalOutcomeData, RemovalOutcome, {
+    Pending,
+    ReversedBySystem,
+    ReversedInReview,
+    NotInStock,
+    AlreadyReversed,
+    Kept,
+    Returned,
+    ReturnedReposted,
+});
+
+data_enum!(RemovalEventKindData, RemovalEventKind, {
+    Detected,
+    ToReview,
+    ReversalRequested,
+    Reversed,
+    Excluded,
+    Kept,
+    Returned,
+    Reposted,
+    ReasonSet,
+    ReasonChanged,
+});
+
+data_enum!(EventActorKindData, EventActorKind, { User, System, Integration });
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovalActorData {
+    kind: EventActorKindData,
+    #[schema(required = true)]
+    user_id: Option<Uuid>,
+    #[schema(required = true, example = "Ana Souza")]
+    name: Option<String>,
+}
+
+impl RemovalActorData {
+    fn new(actor: EventActor, labels: &TicketLabels) -> Self {
+        Self {
+            kind: actor.kind.into(),
+            user_id: actor.user_id,
+            name: user_name(actor.user_id, labels),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovalPersonData {
+    user_id: Uuid,
+    #[schema(required = true, example = "Ana Souza")]
+    name: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleRemovalEventData {
+    at: DateTime<Utc>,
+    kind: RemovalEventKindData,
+    actor: RemovalActorData,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<DeletionReasonData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before_reason: Option<DeletionReasonData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before_note: Option<String>,
+}
+
+fn user_name(user_id: Option<Uuid>, labels: &TicketLabels) -> Option<String> {
+    user_id
+        .and_then(|id| labels.user_name(id))
+        .map(str::to_string)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DeletionReasonData {
+    Duplicate,
+    WrongProducer,
+    WrongProduct,
+    WrongWeightRedone,
+    TruckCancelled,
+    Test,
+    Redone,
+    Other,
+}
+
+impl From<DeletionReasonCode> for DeletionReasonData {
+    fn from(code: DeletionReasonCode) -> Self {
+        match code {
+            DeletionReasonCode::Duplicate => DeletionReasonData::Duplicate,
+            DeletionReasonCode::WrongProducer => DeletionReasonData::WrongProducer,
+            DeletionReasonCode::WrongProduct => DeletionReasonData::WrongProduct,
+            DeletionReasonCode::WrongWeightRedone => DeletionReasonData::WrongWeightRedone,
+            DeletionReasonCode::TruckCancelled => DeletionReasonData::TruckCancelled,
+            DeletionReasonCode::Test => DeletionReasonData::Test,
+            DeletionReasonCode::Redone => DeletionReasonData::Redone,
+            DeletionReasonCode::Other => DeletionReasonData::Other,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleRemovalData {
+    id: Uuid,
+    status: ScaleRemovalStatusData,
+    origin: RemovalOriginData,
+    outcome: RemovalOutcomeData,
+    detected_at: DateTime<Utc>,
+    #[schema(required = true)]
+    removed_at_scale_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    removed_by_scale_user: Option<String>,
+    reasons: Vec<ScaleReviewReasonData>,
+    #[schema(required = true)]
+    reason: Option<DeletionReasonData>,
+    #[schema(required = true, example = "Pesagem de calibração da balança")]
+    reason_note: Option<String>,
+    #[schema(required = true)]
+    reason_set_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    reason_set_by: Option<RemovalActorData>,
+    #[schema(required = true)]
+    reversed_at: Option<DateTime<Utc>>,
+    automatic: bool,
+    #[schema(required = true)]
+    resolved_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    resolved_by: Option<RemovalPersonData>,
+    #[schema(required = true)]
+    returned_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    reposted_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    events: Option<Vec<ScaleRemovalEventData>>,
+}
+
+impl ScaleRemovalData {
+    fn new(removal: &ScaleRemoval, labels: &TicketLabels, with_events: bool) -> Self {
+        let reason_set_by = removal
+            .reason()
+            .map(|_| match removal.reason_set_by_user_id() {
+                Some(user_id) => EventActor::user(user_id),
+                None => EventActor::system(),
+            });
+        Self {
+            id: removal.id(),
+            status: removal.status().into(),
+            origin: removal.origin().into(),
+            outcome: removal.outcome().into(),
+            detected_at: removal.detected_at(),
+            removed_at_scale_at: removal.removed_at_scale_at(),
+            removed_by_scale_user: removal.removed_by_scale_user().map(str::to_string),
+            reasons: removal
+                .reasons()
+                .iter()
+                .map(|&reason| reason.into())
+                .collect(),
+            reason: removal.reason().map(|reason| reason.code().into()),
+            reason_note: removal
+                .reason()
+                .and_then(DeletionReason::note)
+                .map(str::to_string),
+            reason_set_at: removal.reason_set_at(),
+            reason_set_by: reason_set_by.map(|actor| RemovalActorData::new(actor, labels)),
+            reversed_at: removal.reversed_at(),
+            automatic: removal.automatic(),
+            resolved_at: removal.resolved_at(),
+            resolved_by: removal
+                .resolved_by_user_id()
+                .map(|user_id| RemovalPersonData {
+                    user_id,
+                    name: user_name(Some(user_id), labels),
+                }),
+            returned_at: removal.returned_at(),
+            reposted_at: removal.reposted_at(),
+            events: with_events.then(|| {
+                removal
+                    .events()
+                    .iter()
+                    .map(|event| ScaleRemovalEventData {
+                        at: event.at(),
+                        kind: event.kind().into(),
+                        actor: RemovalActorData::new(event.actor(), labels),
+                        reason: event.reason().map(|reason| reason.code().into()),
+                        reason_note: event
+                            .reason()
+                            .and_then(DeletionReason::note)
+                            .map(str::to_string),
+                        before_reason: event.before_reason().map(|reason| reason.code().into()),
+                        before_note: event
+                            .before_reason()
+                            .and_then(DeletionReason::note)
+                            .map(str::to_string),
+                    })
+                    .collect()
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketData {
     id: Uuid,
@@ -362,13 +627,23 @@ pub struct TicketData {
     stock_negative_balance: Option<TicketNegativeBalanceData>,
     #[schema(required = true)]
     alerted_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    scale_removal: Option<ScaleRemovalData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    scale_removals: Option<Vec<ScaleRemovalData>>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
 }
 
 impl TicketData {
-    pub fn new(ticket: &Ticket, labels: &TicketLabels, quantity_visible: bool) -> Self {
+    pub fn new(
+        ticket: &Ticket,
+        labels: &TicketLabels,
+        quantity_visible: bool,
+        with_history: bool,
+    ) -> Self {
         let scale = labels.scale(ticket.scale_id());
         let aliases = labels.aliases();
         let stock = ticket.stock();
@@ -486,6 +761,16 @@ impl TicketData {
                 }
             }),
             alerted_at: stock.alerted_at(),
+            scale_removal: ticket
+                .latest_scale_removal()
+                .map(|removal| ScaleRemovalData::new(removal, labels, false)),
+            scale_removals: with_history.then(|| {
+                ticket
+                    .scale_removals()
+                    .iter()
+                    .map(|removal| ScaleRemovalData::new(removal, labels, true))
+                    .collect()
+            }),
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
         }
@@ -500,7 +785,7 @@ pub struct TicketBody {
 impl TicketBody {
     fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
         Self {
-            data: TicketData::new(ticket, labels, sees_balance_quantity(actor)),
+            data: TicketData::new(ticket, labels, sees_balance_quantity(actor), true),
         }
     }
 }
@@ -540,6 +825,11 @@ pub struct TicketListQuery {
     #[param(example = "ABC1D23")]
     search: Option<String>,
     negative_balance: Option<bool>,
+    removed_at_scale: Option<bool>,
+    #[param(example = "removal")]
+    scale_review: Option<String>,
+    scale_kept: Option<bool>,
+    scale_redo_target: Option<bool>,
 }
 
 const CATCH_UP_HEADER: &str = "x-scale-catch-up";
@@ -711,6 +1001,10 @@ pub async fn list(
                 partner_type: query.partner_type,
                 search: query.search,
                 negative_balance: query.negative_balance,
+                removed_at_scale: query.removed_at_scale,
+                scale_review: query.scale_review,
+                scale_kept: query.scale_kept,
+                scale_redo_target: query.scale_redo_target,
             },
         )
         .await?;
@@ -719,7 +1013,7 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|ticket| TicketData::new(ticket, &response.labels, quantity_visible))
+            .map(|ticket| TicketData::new(ticket, &response.labels, quantity_visible, false))
             .collect(),
         meta: response.meta,
     }))
@@ -952,7 +1246,7 @@ pub async fn repost(
         (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `posted` (`ticket_not_posted`)", body = ErrorBody),
+        (status = 422, description = "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -969,6 +1263,283 @@ pub async fn revert(
         &response.data,
         &response.labels,
         &actor,
+    )))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PresenceBody {
+    #[schema(example = false)]
+    present: Option<bool>,
+    #[schema(example = "2026-10-29T14:20:05-03:00")]
+    observed_at: Option<String>,
+    #[serde(default)]
+    #[schema(example = "2026-10-29T14:18:40-03:00")]
+    removed_at_scale_at: Option<String>,
+    #[serde(default)]
+    backlog: Option<bool>,
+    #[serde(default)]
+    #[schema(example = "log")]
+    source: Option<String>,
+}
+
+#[utoipa::path(
+    put,
+    path = "/scales/{scale_id}/tickets/{external_id}/presence",
+    operation_id = "weighing_ticket_report_presence",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("scale_id" = Uuid, Path, description = "The scale's id"),
+        ("external_id" = String, Path, description = "The scale's ticket id, as sent in `POST /tickets`, percent-encoded as one path segment (`/`, `%`, `.` and spaces too). It is decoded once; 1 to 200 characters, no control character")
+    ),
+    request_body(
+        content = PresenceBody,
+        description = "What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. `source` (optional: `log`, `absence` or `reconciliation`) tells how the app found it; `reconciliation` gives the episode the origin `reconciliation`, anything else `app_report`. `backlog: true` marks a notice of the app's first reconciliation (it goes to review). Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid`"
+    ),
+    responses(
+        (status = 204, description = "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes"),
+        (status = 400, description = "Malformed request or path (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`)", body = ErrorBody),
+        (status = 429, description = "More than 60 reports a minute for the key (`too_many_requests`, with `Retry-After`), or a 6th episode for the ticket in 24 hours (`scale_removal_limit`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn report_presence(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath((scale_id, external_id)): ApiPath<(Uuid, String)>,
+    ApiJson(body): ApiJson<PresenceBody>,
+) -> Result<Response, UseCaseError> {
+    let response = usecases
+        .report_presence
+        .handle(
+            &actor,
+            ReportScalePresenceRequest {
+                scale_id,
+                external_id,
+                present: body.present,
+                observed_at: body.observed_at,
+                removed_at_scale_at: body.removed_at_scale_at,
+                backlog: body.backlog.unwrap_or(false),
+                source: body.source,
+            },
+        )
+        .await?;
+    Ok(match response.answer {
+        PresenceAnswer::Accepted => StatusCode::NO_CONTENT.into_response(),
+        PresenceAnswer::TicketNotFound => error_response(
+            StatusCode::NOT_FOUND,
+            "scale_ticket_not_found",
+            "Este ticket da balança não está no sistema.",
+        ),
+    })
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScaleRemovalReasonBody {
+    #[schema(example = "duplicate")]
+    reason: Option<String>,
+    #[schema(example = "Pesagem de calibração da balança")]
+    note: Option<String>,
+}
+
+#[utoipa::path(
+    put,
+    path = "/tickets/{id}/scale-removal/reason",
+    operation_id = "weighing_ticket_scale_removal_reason_set",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(
+        content = ScaleRemovalReasonBody,
+        description = "The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of 10 to 500 characters); `note` only with `other`. `redone` is set only by the system"
+    ),
+    responses(
+        (status = 200, description = "The ticket with its deletion reason set or changed (who and when in `scale_removal`); the same reason again changes nothing. Allowed in every state but `returned`", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); or the ticket has no deletion episode not returned (`scale_removal_not_open`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn set_scale_removal_reason(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ScaleRemovalReasonBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .set_scale_removal_reason
+        .handle(
+            &actor,
+            SetScaleRemovalReasonRequest {
+                id,
+                reason: body.reason,
+                note: body.note,
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/scale-removal/keep",
+    operation_id = "weighing_ticket_scale_removal_keep",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(
+        content = ScaleRemovalReasonBody,
+        description = "Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one"
+    ),
+    responses(
+        (status = 200, description = "\"Manter no sistema\": the episode is `kept` (who and when); the ticket stays as it is (an excluded ticket stays `reverted` for a person to repost)", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `open`, `in_review` or `excluded` (`scale_removal_not_open`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn keep_scale_removal(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ScaleRemovalReasonBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .keep_scale_removal
+        .handle(
+            &actor,
+            KeepScaleRemovalRequest {
+                id,
+                reason: body.reason,
+                note: body.note,
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/scale-removal/revert",
+    operation_id = "weighing_ticket_scale_removal_revert",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(
+        content = ScaleRemovalReasonBody,
+        description = "Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one"
+    ),
+    responses(
+        (status = 200, description = "\"Estornar do estoque\": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with `reversal_refused` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `open` or `in_review` (`scale_removal_not_open`); or the stock has not answered the ticket yet (`ticket_not_posted`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn revert_scale_removal(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ScaleRemovalReasonBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .revert_scale_removal
+        .handle(
+            &actor,
+            RevertScaleRemovalRequest {
+                id,
+                reason: body.reason,
+                note: body.note,
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleReviewSummaryData {
+    #[schema(example = 3)]
+    removals: i64,
+    #[schema(example = 0)]
+    changes: i64,
+    #[schema(example = 5)]
+    reasons_pending: i64,
+    can_decide: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleReviewSummaryBody {
+    data: ScaleReviewSummaryData,
+}
+
+impl ScaleReviewSummaryBody {
+    fn new(summary: ScaleReviewSummary, can_decide: bool) -> Self {
+        Self {
+            data: ScaleReviewSummaryData {
+                removals: summary.removals,
+                changes: 0,
+                reasons_pending: summary.reasons_pending,
+                can_decide,
+            },
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/scale-reviews/summary",
+    operation_id = "weighing_scale_review_summary",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    responses(
+        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them", body = ScaleReviewSummaryBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn scale_review_summary(
+    State(usecases): WeighingState,
+    actor: Actor,
+) -> Result<Json<ScaleReviewSummaryBody>, UseCaseError> {
+    let response = usecases
+        .scale_review_summary
+        .handle(&actor, ScaleReviewSummaryRequest)
+        .await?;
+    Ok(Json(ScaleReviewSummaryBody::new(
+        response.data,
+        response.can_decide,
     )))
 }
 
