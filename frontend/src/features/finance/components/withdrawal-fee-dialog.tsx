@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Info } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -34,6 +34,7 @@ import { useUpdateWithdrawal, type Withdrawal } from "../api/withdrawals";
 import { producerName, sacksText } from "../lib/commercial";
 import { valueOf } from "../lib/grain-value";
 import { FINANCE_PATHS, titleHref } from "../lib/paths";
+import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   withdrawalFeeSchema,
@@ -198,6 +199,12 @@ function FeeForm({
         </Alert>
       ) : blocking ? (
         <RefreshAlert message={blocking.message} onRefresh={refresh} />
+      ) : null}
+      {withdrawal.fee_exemption === "shareholder" ? (
+        <Alert variant="info" role="note">
+          <Info aria-hidden="true" />
+          <AlertDescription>{SHAREHOLDER_TEXTS.dialogNote}</AlertDescription>
+        </Alert>
       ) : null}
       <FormField
         control={form.control}
