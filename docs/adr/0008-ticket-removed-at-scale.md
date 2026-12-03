@@ -618,7 +618,7 @@ Recorded in `docs/delivery/decisions.md` ("answers to the 17 consolidated scale 
 
 ### Revision 4 (2026-12-03): the API contract the screens need
 
-**Status:** proposed (Software Architect, 2026-12-03). It closes the gaps the Code Reviewer found between the screens (`agent/ux-scale` @ ac4eaa2f: `frontend/docs/design/screens/weighing/scale-review.md`, `scale-removal-reason.md`, `ticket-scale-status.md`, `scale-auto-reversal.md`) and this ADR. Where it differs from Delta 1 and Revisions 1 to 3, this revision wins. Everything here is additive: the tables are new in R1', or nullable columns.
+**Status:** approved (2026-12-03): the Code Reviewer approved the design against it; F1 decided by the user (§R19). Written by the Software Architect. It closes the gaps the Code Reviewer found between the screens (`agent/ux-scale` @ ac4eaa2f: `frontend/docs/design/screens/weighing/scale-review.md`, `scale-removal-reason.md`, `ticket-scale-status.md`, `scale-auto-reversal.md`) and this ADR. Where it differs from Delta 1 and Revisions 1 to 3, this revision wins. Everything here is additive: the tables are new in R1', or nullable columns.
 
 #### R11. Decision routes
 
