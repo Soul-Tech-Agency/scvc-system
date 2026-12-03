@@ -69,9 +69,10 @@ New badges and marks (6.9, `patterns-badges.md`, "Scale status of a ticket"). Th
 | `open` | Excluído na balança · aguardando | `info`, `Hourglass` |
 | `reverting` | Excluído na balança · estornando | `info`, `Hourglass` |
 | `in_review` | Excluído na balança · para revisar | `warning`, `TriangleAlert` |
-| `excluded`, reversed by the system | Excluído na balança · estoque estornado | `outline` neutral, `Trash2` |
-| `excluded`, not in the stock | Excluído na balança · sem estoque a estornar | `outline` neutral, `Trash2` |
-| `excluded`, reversed in the review | Excluído na balança · estornado na revisão | `outline` neutral, `Trash2` |
+| `excluded`, `outcome` `reversed_by_system` | Excluído na balança · estoque estornado | `outline` neutral, `Trash2` |
+| `excluded`, `outcome` `not_in_stock` | Excluído na balança · sem estoque a estornar | `outline` neutral, `Trash2` |
+| `excluded`, `outcome` `already_reversed` | Excluído na balança · já estava desfeito no sistema (wording proposed) | `outline` neutral, `Trash2` |
+| `excluded`, `outcome` `reversed_in_review` | Excluído na balança · estornado na revisão | `outline` neutral, `Trash2` |
 | `kept` | Mantido no sistema | `secondary`, `Pin` |
 | `returned` | (no badge: the ticket exists at the scale again; the history says it) | none |
 | a change waiting (`scale_change.status` = `in_review`) | Alteração para revisar | `warning`, `FileDiff` |
@@ -90,12 +91,13 @@ An `Alert` above the stock block (6.7 `variant` by state). Its title (`h2`) is "
 | `in_review`, with linked items | `warning` | "Este ticket foi excluído na balança em {data hora}, mas já tem lançamentos ligados a ele. Nada foi estornado. Revise em Balança: para revisar." and "Por que está aqui:" with the chips | the decisions below |
 | `in_review`, no linked items | `warning` | "Este ticket foi excluído na balança em {data hora}. Nada foi estornado." then one line per reason of the table in `scale-review.md` ("Limite diário de estornos automáticos atingido.", "Estorno automático desligado nesta balança.", "Grão já consumido: vendido, comprado ou retirado.", ...) | the decisions below |
 | `in_review` after `linked_after_reversal` | `warning` | "Este ticket foi excluído na balança em {data hora}. O estoque já foi estornado, mas um lançamento ligado apareceu depois. Revise em Balança: para revisar." | "Confirmar exclusão", "Manter no sistema" |
-| `excluded`, automatic | neutral | "Este ticket foi excluído na balança em {data hora}. O sistema estornou o estoque em {data hora}." | "Manter no sistema" |
-| `excluded`, not in the stock | neutral | "Este ticket foi excluído na balança em {data hora}. Ele não estava no estoque; nada foi estornado." | "Manter no sistema" |
-| `excluded`, by a person | neutral | "Este ticket foi excluído na balança em {data hora}. {nome} estornou o estoque na revisão, em {data hora}." | "Manter no sistema" |
+| `excluded`, `reversed_by_system` | neutral | "Este ticket foi excluído na balança em {data hora}. O sistema estornou o estoque em {data hora}." (`reversed_at`) | "Manter no sistema" |
+| `excluded`, `not_in_stock` | neutral | "Este ticket foi excluído na balança em {data hora}. Ele não estava no estoque; nada foi estornado." | "Manter no sistema" |
+| `excluded`, `already_reversed` | neutral | "Este ticket foi excluído na balança em {data hora}. Já estava desfeito no sistema; nada foi estornado." (proposal) | "Manter no sistema" |
+| `excluded`, `reversed_in_review` | neutral | "Este ticket foi excluído na balança em {data hora}. {nome} estornou o estoque na revisão, em {data hora}." (`resolved_by`, `resolved_at`) | "Manter no sistema" |
 | `kept` | neutral | "Este ticket foi excluído na balança em {data hora}, mas {nome} o manteve no sistema em {data hora}." | none |
-| `returned` after an automatic reversal | `success` | "Este ticket voltou na balança em {data hora}. O sistema o relançou no estoque." (the history line: "Voltou na balança em {data e hora}; relançado no estoque automaticamente.") | none |
-| `returned` after a reversal by a person (stock `reverted`) | `info` | "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | none here: the stock block has "Relançar no estoque" |
+| `returned`, `outcome` `returned_reposted` | `success` | "Este ticket voltou na balança em {data hora}. O sistema o relançou no estoque." (the history line: "Voltou na balança em {data e hora}; relançado no estoque automaticamente.") | none |
+| `returned`, `outcome` `returned` (nothing reposted; stock `reverted`) | `info` | "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | none here: the stock block has "Relançar no estoque" |
 
 The decisions (in review): "Estornar do estoque" (label "Confirmar exclusão" when the ticket is not in the stock), "Manter no sistema" (from `in_review`; "Manter no sistema" also from `excluded`), and "Corrigir ticket" (**pending the user's decision F1**: (a) allowed while in review, or (b) it first runs "Manter no sistema" with its reason, then opens `/balanca/tickets/{id}/corrigir`, recommended). No decision button appears while the state is `open` or `reverting`. They open the same dialogs as `scale-review.md`, with the reason fields inside. They need `ticket:update`; without it the block only reads, and the line "Peça a quem corrige tickets para decidir." replaces them.
 
@@ -115,11 +117,11 @@ The pair of AC-78. One `Alert` (`info`, icon `Replace`, no title) under the scal
 | the old one | suggested | "Possível substituto: ticket {código} ({+120 kg}). Confirmar?" | the same two buttons |
 | the old one | several candidates | "Possíveis substitutos: {código}, {código}." each a link | "Escolher" (opens the reason dialog) |
 
-The difference is computed as in `scale-review.md`. When the old ticket still has linked items (a sale, a contract, a note, a freight), the notice adds, in `text-muted-foreground`: "Os vínculos do ticket {código antigo} não passam sozinhos para o novo ticket. Refaça-os no registro de cada um." (AC-79). Confirming or rejecting writes to the history (`scale_redo_confirmed`, `scale_redo_rejected`).
+The pairs come from `scale_redos[]`: 0 to 2 elements, because a ticket can be the new one of a pair and the old one of another (the page draws one notice per pair, the `new` one first); each has `role` (`old` or `new`), `status`, `other_ticket_id`, `other_scale_code`, `difference_kg` (a decimal string, written with the sign), `paired_at`, `confirmed_by` ("pelo sistema" or the user's name). A `rejected` pair is not drawn (only the history says it). The candidates of an old ticket with several come from `scale_redo_candidates[]` (`ticket_id`, `scale_code`, `difference_kg`). "Não é este" and "Desfazer ligação" call `POST /scale-redos/{redo_id}/reject`. The difference is the API's `difference_kg`; the screen only formats it, as in `scale-review.md`. When the old ticket still has linked items (a sale, a contract, a note, a freight), the notice adds, in `text-muted-foreground`: "Os vínculos do ticket {código antigo} não passam sozinhos para o novo ticket. Refaça-os no registro de cada um." (AC-79). Confirming or rejecting writes to the history (`scale_redo_confirmed`, `scale_redo_rejected`).
 
 ## 4. The history ("Histórico")
 
-Replaces the table "Correções" of `ticket.md`: the header line of the page ("Corrigido em {data hora} por {nome}. Ver correções") keeps its text, and the link now scrolls to "Histórico". The section is `ChangeHistory` (6.27), newest first, built from three sources merged by time: `corrections[]` (a person's corrections and the scale's resends), `scale_removals[]` (the episodes: detected, reversed, kept, returned, reasons set) and the redo pair. Shown only when there is at least one entry.
+Replaces the table "Correções" of `ticket.md`: the header line of the page ("Corrigido em {data hora} por {nome}. Ver correções") keeps its text, and the link now scrolls to "Histórico". The section is `ChangeHistory` (6.27), newest first, built from three sources merged by time: `corrections[]` (a person's corrections and the scale's resends), `scale_removals[].events[]` (each `{ at, kind, actor, ... }`; `kind` is `detected`, `to_review`, `reversal_requested`, `reversed`, `excluded`, `kept`, `returned`, `reposted`, `reason_set` or `reason_changed`, with `before_reason` and `before_note` on a reason event; `actor.kind` is `user`, `system` or `integration`, ADR 0008 §R13) and the redo pairs (`scale_redos[]`). The origin of a change entry comes from `corrections[].source`: `user` ("Corrigido por {nome}"), `scale` ("Alterado na balança"), `scale_transport` ("Transporte completado pela balança") or `scale_redo` ("Corrigido pela balança: estoque estornado e relançado automaticamente"). The origin of a detection comes from `scale_removal.origin` (`app_report`: "pelo aplicativo da balança"; `reconciliation`: "pela conferência com a balança"). Shown only when there is at least one entry.
 
 **Change entries** (`corrections[]`, which gain `changes: [{ field, before, after }]`, ADR §R7):
 
@@ -174,7 +176,7 @@ Personal data (AC-84): the driver's name and the plates are shown on this page a
 ## 6. In the tickets list (`tickets.md`)
 
 - **Marks in "Situação"**, beside the situation badge, wrapping: the scale badge of section 1 (short form: "Excluído na balança", "Mantido no sistema", "Alteração para revisar"), "Motivo pendente", and the redo mark: "Substitui {código}" or "Substituído por {código}" (`outline` neutral, `Replace`; the code is part of the word, no tooltip).
-- **Filter "Na balança"** (a main filter of 6.26's bar): "Na balança: Todos", "Excluídos na balança", "Para revisar", "Mantidos no sistema", "Motivo pendente"; URL `balanca_status` (`excluidos`, `revisar`, `mantidos`, `sem-motivo`); API `removed_at_scale=true`, `scale_review=removal`, (kept: proposed `scale_kept=true`), `scale_review=reason_pending`. A ticket "Excluído na balança" stays in the list (it is not removed), with the badge.
+- **Filter "Na balança"** (a main filter of 6.26's bar): "Na balança: Todos", "Excluídos na balança", "Para revisar", "Mantidos no sistema", "Motivo pendente"; URL `balanca_status` (`excluidos`, `revisar`, `mantidos`, `sem-motivo`); API `removed_at_scale=true`, `scale_review=removal`, `scale_kept=true`, `scale_review=reason_pending` (ADR 0008 §R16; the list keeps its usual order unless a `scale_review` filter is on). A ticket "Excluído na balança" stays in the list (it is not removed), with the badge.
 - **Driver:** the cell "Placa" shows the driver's name under the plate (`text-muted-foreground`, `text-sm`, truncated at one line with the full name in `title` and in the ticket page), instead of the extra hidden-by-default column of the proposal (AC-83), because the system has no column chooser; from 1024 px. The search already finds a driver's name and a plate (`tickets.md`).
 - **Row menu:** the item "Informar motivo da exclusão" (or "Alterar motivo") for a ticket "Excluído na balança", owner or `ticket:update`; opens the dialog of `scale-removal-reason.md`. "Relançar no estoque" and "Desfazer lançamento" are not offered for a ticket in the states `open`, `reverting`, `in_review`, `excluded`.
 
@@ -182,7 +184,7 @@ Personal data (AC-84): the driver's name and the plates are shown on this page a
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | as `ticket.md`; the response gains `scale_removal` (the current episode or `null`), `scale_removals[]` (all, oldest first), `scale_change`, `scale_redo`, `corrections[].changes`, `links[]` | `GET /tickets/{id}` (`weighing_ticket_get`) |
+| Open the page | as `ticket.md`; the response gains `scale_removal` (the current episode or `null`), `scale_removals[]` (all, oldest first, each with `events[]`), `scale_change`, `scale_redos[]`, `scale_redo_candidates[]`, `corrections[].changes` and `.source`; the links are `scale_removal.links[]`, read live here (ADR 0008 §R13 to §R15) | `GET /tickets/{id}` (`weighing_ticket_get`) |
 | Estornar do estoque, Confirmar exclusão, Manter no sistema, Informar ou alterar o motivo, Confirmar, Não é este | the dialogs of `scale-review.md` and `scale-removal-reason.md` | as there |
 | Corrigir ticket | goes to the correction | none |
 | Mostrar mais antigas | shows 10 more entries of the history | none |
@@ -238,7 +240,8 @@ From `docs/product/features/ticket-correction.md`:
 
 ## Open points
 
-- **API fields.** The response of the ticket gains: `scale_removal`, `scale_removals[]`, `scale_change`, `scale_redo`, `links[]`, `corrections[].changes`. The names are the design's; the backend is not built. The Architect confirms, in particular `removed_by_scale_user` and `reason_set_by_name`, which are personal data.
+- **API fields:** aligned with ADR 0008 Revision 4 (§R11 to §R18). `removed_by_scale_user`, `reason_note` and the names in `reason_set_by`, `resolved_by` and `confirmed_by` are personal data: never in a toast or a live region.
+- **"Já estava desfeito no sistema"** (`outcome` `already_reversed`) is the designer's proposed wording.
 - **F1, pending the user's decision: "Corrigir" in review or excluded** (see `scale-review.md`): (a) allowed while in review; (b) first "Manter no sistema" with its reason, then the correction (recommended).
 - **Hidden stock buttons.** Hiding "Relançar no estoque" and "Desfazer lançamento" while the ticket is excluded or in review is the design's way to keep the reason in the path; if the user wants "Desfazer lançamento" kept as a shortcut, it would reverse without asking for the reason, which AC-66 forbids for the review.
 - **"Substitui {código}" in the list** instead of a plain mark, and the driver under the plate instead of a hidden column, are proposals.

@@ -89,7 +89,7 @@ Phone (360 px): one column, the same items, the facts stacked; the two decision 
 | Part | Content | API field |
 |---|---|---|
 | Code | `scale_code` as a link to `/balanca/tickets/{id}` (44 px target on phones), the direction badge (6.9), the scale's name in `text-muted-foreground` only when the company has two scales or more | `scale_code`, `direction`, `scale_name` |
-| Badge (right; under the code on phones) | by tab and state, 6.9: Exclusões "Excluído na balança · para revisar" (`warning`, `TriangleAlert`); Alterações "Alteração para revisar" (`warning`, `FileDiff`); in the "Sem motivo" view the state of the ticket instead ("Excluído na balança", "Excluído na balança · estoque estornado", "Mantido no sistema", ...) | `scale_removal.status`, `scale_removal.automatic` |
+| Badge (right; under the code on phones) | by tab and state, 6.9: Exclusões "Excluído na balança · para revisar" (`warning`, `TriangleAlert`); Alterações "Alteração para revisar" (`warning`, `FileDiff`); in the "Sem motivo" view the state of the ticket instead ("Excluído na balança", "Excluído na balança · estoque estornado", "Mantido no sistema", ...) | `scale_removal.status`, `scale_removal.outcome` |
 | Context line | product, producer (and customer on an exit, "Cliente: {nome}"), the safra, as the ticket says; "Código 3" in `text-muted-foreground` when the scale sent no name (7.10) | `product`, `participants[]`, `harvest_name` |
 | Facts line | "Pesagem {data hora}" (2nd weighing) and "Peso final {kg} ({sc} sc)" (sacas only for a grain product, 7.2, `tabular-nums`, the final weight written from its decimal string as `ticket.md` says) | `second_weighing_at`, `final_weight_kg`, `product.product_category` |
 | Detection line (Exclusões) | "Excluído na balança em {data hora}" + " por {usuário da balança}" when the scale knows who (AC-88) + " · detectado em {data hora}"; when the scale had no time for it: "Detectado em {data hora}" alone. The origin ("Aplicativo da balança" or "Conferência com a balança") goes in the `title` and in the hidden text of the line | `scale_removal.removed_at_scale_at`, `.removed_by_scale_user`, `.detected_at`, `.origin` |
@@ -99,7 +99,7 @@ Phone (360 px): one column, the same items, the facts stacked; the two decision 
 
 The reasons the system stopped (`reasons[]`) as one sentence per reason, in `text-sm`, each with the icon `Info`; then the linked items as outline `Badge` chips, each a link to its record when the member may open it and plain text when not. The chip names the kind and the number; no name of a person ever.
 
-| Reason (proposed API code) | Sentence | Chip or note |
+| Reason (API code, ADR 0008 §R17) | Sentence | Chip or note |
 |---|---|---|
 | `linked` | "Tem lançamentos ligados:" | the chips below |
 | `backlog` | "Exclusão antiga: nenhuma exclusão anterior ao estorno automático é estornada sem revisão." | none |
@@ -116,23 +116,24 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | `harvest_change` | "Troca de safra." | none |
 | `date_other_harvest` | "A nova data cai em outra safra." | none |
 | `harvest_unknown` | "A safra do lançamento não está registrada." | none |
-| `fee_charged` (applies once the fee table #98 exists; ticket-correction AC-30) | "Taxa de secagem e limpeza já cobrada." | chip "Título da taxa" when it has a record |
+| `fee_charged` (not in §R17 yet; added when the fee table #98 is built, ticket-correction AC-30; shown as it comes until then) | "Taxa de secagem e limpeza já cobrada." | chip "Título da taxa" when it has a record |
 | any other code | "Motivo: {código}" in `text-muted-foreground` | none |
 
-The codes above are the design's proposal where the ADR does not name them (`backlog`, `daily_cap`, `linked_after_reversal`, `harvest_unknown` are the ADR's); the Architect confirms the list (open points). An unknown code is shown as it came, so a code added later never breaks the screen.
+The codes above are the API's `scale_removal.reasons[]` and `scale_change.reasons[]` (ADR 0008 §R17); for `stock_rejected` the inventory's code comes in `stock_rejection`. The sentences are the design's. An unknown code is shown as it came, so a code added later never breaks the screen.
 
-**Linked items** (chips; AC-65; the kind comes from `links[].kind`, the number from `reference`; the target needs the record's own `:read`):
+**Linked items** (chips; AC-65; `links[]` of `{ kind, reference, record_id, detail }`, ADR 0008 §R14; the chip opens `record_id` when the member has the record's own `:read`; the item list is a snapshot taken when the episode went to review, the ticket's page reads it live):
 
-| Chip | Opens |
-|---|---|
-| "NF-e {número}" | `/fiscal/notas/{id}` |
-| "Venda com contrato", "Venda com fixação", "Venda com título" | `/comercial/vendas/{id}` |
-| "Retirada com título da taxa" | `/comercial/retiradas/{id}` |
-| "Frete" | `/financeiro/fretes/{id}` |
-| "Contrato de serviço {número}" | `/comercial/contratos/servico/{id}` |
-| "Fechamento da safra {safra}" | `/comercial/fechamentos-de-safra/{id}` |
-| "Grão já consumido" (not a record) | plain text, no link |
-| "Safra {safra} fechada" (not a record) | plain text, no link |
+| Chip (`kind`) | Text | Opens |
+|---|---|---|
+| `nfe` | "NF-e {detail.number}" | `/fiscal/notas/{record_id}` |
+| `sale` | "Venda com contrato" when `detail.contract_id`, "Venda com fixação" when `detail.fixation_ids` is not empty, "Venda com título" when `detail.title_id` (one chip per fact found) | `/comercial/vendas/{record_id}` |
+| `withdrawal` | "Retirada com título da taxa" | `/comercial/retiradas/{record_id}` |
+| `freight` | "Frete" | `/financeiro/fretes/{record_id}` |
+| `service_contract` | "Contrato de serviço {reference}" | `/comercial/contratos/servico/{record_id}` |
+| `harvest_closing` | "Fechamento da safra {reference}" | `/comercial/fechamentos-de-safra/{record_id}` |
+| `title` | "Título {reference}" (no record to open) | plain text |
+| `closed_harvest` | "Safra {reference} fechada" | plain text |
+| (`insufficient_stock` reason) | "Grão já consumido" | plain text |
 
 A chip that opens a record opens it in the same tab; the browser's Back brings the person back to the queue with its tab and filters (they are in the address).
 
@@ -145,8 +146,13 @@ One line: "Motivo da exclusão: {motivo}" with "por {nome}, {data}" in `text-mut
 | Pair | Shown as | Actions |
 |---|---|---|
 | none | nothing | none |
+
+The pairs come from `scale_redos[]` (0 to 2 elements; the item uses the one with `role: "old"`; `status`, `other_ticket_id`, `other_scale_code`, `difference_kg`, `paired_at`, `confirmed_by`) and the candidates from `scale_redo_candidates[]` (`{ ticket_id, scale_code, difference_kg }`), ADR 0008 §R15. A `rejected` pair is not shown.
+
+| Pair | Shown as | Actions |
+|---|---|---|
 | confirmed (strong match by the system, or by a person) | "Substituído pelo ticket {código} em {data hora}. Diferença no peso final: {diferença}." with the code as a link ("Refeito no ticket {código}" is only the label of the reason, `scale-removal-reason.md`); below, in `text-muted-foreground`, "Os vínculos do ticket {antigo} não passam sozinhos para o novo ticket. Refaça-os no registro de cada um." when the old ticket has linked items | none |
-| suggested (weak match) | "Possível substituto: ticket {código} ({diferença})." | "Confirmar" (`outline`, `sm`; opens the reason dialog with the pair chosen: choosing the reason and confirming is one step, ADR §R6) and "Não é este" (`ghost`, `sm`; rejects the pair, no dialog, toast "Pronto. O ticket {código} não será ligado a este.") |
+| suggested (weak match) | "Possível substituto: ticket {código} ({diferença})." | "Confirmar" (`outline`, `sm`; opens the reason dialog with the pair chosen: choosing the reason and confirming is one step, ADR §R6) and "Não é este" (`ghost`, `sm`; rejects the pair with `POST /scale-redos/{redo_id}/reject`, no dialog, toast "Pronto. O ticket {código} não será ligado a este.") |
 | several candidates | "Possíveis substitutos: {código}, {código}." with each code a link | "Escolher" (`outline`, `sm`; opens the reason dialog with the field "Novo ticket" open) |
 
 The difference is "{+120 kg}" or "{−340 kg}": the new ticket's final weight minus the old one's, with the sign (U+2212 for minus), in kg, and "sem diferença de peso" when equal; when the safra differs, "e safra diferente". It is computed from the two decimal strings in grams.
@@ -179,8 +185,8 @@ All dialogs stay open on an error (6.5), pending shows `Spinner` and the verb in
 | Estornar o ticket 48213 do estoque?                            |
 | Excluído na balança em 03/12/2026 10:47.                       |
 |                                                                |
-| O estoque estorna a entrada de 17.460 kg de Soja de João da    |
-| Silva e o movimento continua no histórico.                     |
+| O estoque estorna a entrada de 17.460 kg de Soja de Fulano     |
+| Exemplo e o movimento continua no histórico.                   |
 | O financeiro cancela a venda ou a retirada que este ticket     |
 | gerou. Títulos que já têm pagamento ficam para acerto manual.  |
 |                                                                |
@@ -199,9 +205,9 @@ All dialogs stay open on an error (6.5), pending shows `Spinner` and the verb in
 - **NF-e warning** (when a link of kind `nfe` exists): an `Alert` `warning` inside the dialog, "A NF-e {número} continua emitida. Cancele ou emita a nota de devolução no módulo fiscal." and the link "Abrir a NF-e" (to `/fiscal/notas/{id}`, with `invoice:read`). The reversal never touches the note; the alert says what to do next, in the business's words.
 - **The reason:** `ScaleRemovalReasonFields` (`scale-removal-reason.md`). With a reason already set, the dialog shows "Motivo da exclusão: {motivo}" and the `ghost` button "Alterar", which opens the fields. Without one the fields are open and have focus.
 - **Confirm** ("Estornar do estoque", `destructive`: it undoes a posting; pending "Estornando…"). Without a valid reason the dialog does not send: the field shows "Informe o motivo da exclusão para continuar." and takes focus.
-- **Call:** `POST /tickets/{id}/scale-removal/revert` with `{ reason, note?, redo_ticket_id? }` (the route is the design's proposal: ADR §R10 says the review action takes the reason with it; the Architect names it). → 200 with the ticket, now `reverting` or `excluded`.
+- **Call:** `POST /tickets/{id}/scale-removal/revert` with `{ reason, note?, redo_ticket_id? }` (ADR 0008 §R11; the reason fields are optional in the body, but the API refuses without one already set or sent). → 200 with the ticket: a `posted` ticket becomes `reverting`; a ticket not in the stock or already reversed becomes `excluded` at once, with `outcome` `not_in_stock` or `already_reversed`.
 - **Success:** the dialog closes; toast "Estorno pedido. O estoque está estornando o ticket {código}." (when the ticket was not in the stock: "Ticket {código} marcado como excluído na balança."). The item leaves the queue. If the stock refuses later (the grain was consumed), the item returns to the queue with the reason "Grão já consumido: vendido, comprado ou retirado." and the warning count rises.
-- **Errors:** 422 `scale_removal_reason_required` (the screen shows the one text "Informe o motivo da exclusão para continuar.", whatever the API's message) under "Motivo da exclusão"; 422 `scale_removal_not_open` and 409 `conflict` (someone decided at the same time): `Alert` `destructive` inside the dialog with the API's message and the button "Atualizar", which closes the dialog and reads the queue again; 409 `scale_redo_in_use`: under "Novo ticket" (`scale-removal-reason.md`). Any other error is a toast over the open dialog.
+- **Errors:** 422 `scale_removal_reason_required` (the screen shows the one text "Informe o motivo da exclusão para continuar.", whatever the API's message) under "Motivo da exclusão"; 422 `scale_removal_not_in_review` ("Este ticket não está em revisão de exclusão.") and 409 `conflict` (someone decided at the same time): `Alert` `destructive` inside the dialog with the API's message and the button "Atualizar", which closes the dialog and reads the queue again; 409 `scale_redo_in_use` and 422 `scale_redo_ticket_excluded`: under "Novo ticket" (`scale-removal-reason.md`). Any other error is a toast over the open dialog.
 
 ### Manter no sistema (`Dialog`)
 
@@ -212,21 +218,21 @@ Title "Manter o ticket 48213 no sistema?". Body: "O ticket continua como está e
 Title "Aplicar a alteração da balança no ticket 48210?". Body, in this order:
 
 1. "O estoque do ticket será estornado e a versão da balança será aplicada: {Produtor: Beltrano Exemplo → Ciclano Exemplo; Peso bruto: 34.300 kg → 34.180 kg}." (the same lines as the item, in a compact list).
-2. "A balança reenvia a versão nova em alguns minutos. Depois, relance o ticket no estoque." (the person reposts; ADR §4.)
+2. "O sistema aplica a versão da balança e relança o ticket no estoque." (ADR 0008 §R11: the server reposts; nobody has to wait for the balança.)
 3. The financial paragraph of the undo confirmation (`ticket.md`) for an exit; for an entry, as in "Estornar do estoque" above (what stays linked is named, never "nada muda").
 4. The NF-e warning `Alert` when a `nfe` link exists, as above.
 
-Confirm "Aplicar alteração" (`destructive`; pending "Aplicando…"). No reason (a reason belongs to deletions). Call: `POST /tickets/{id}/scale-change/apply` (proposed; the usecase is "revert, then the import applies the version", ADR Delta 1 §4). Success: toast "Estorno pedido. Quando a balança reenviar o ticket {código}, relance-o no estoque." The item leaves the queue. Errors: `scale_change_not_open` (the design's name for "someone decided already"), 409 `conflict`: `Alert` with "Atualizar".
+Confirm "Aplicar alteração" (`destructive`; pending "Aplicando…"). No reason (a reason belongs to deletions). Call: `POST /tickets/{id}/scale-change/apply`, no body (ADR 0008 §R11: the server applies the stored `changes[]`, reverts if the ticket is `posted`, applies the after-values as "Corrigido pela balança" and reposts with the pinned safra; it does not depend on the app's retry). The success toast is "Alteração aplicada no ticket {código}. O estoque está sendo refeito." The item leaves the queue. Errors: 422 `scale_change_not_in_review` ("Este ticket não tem alteração da balança para revisar."), 409 `conflict`: `Alert` with "Atualizar".
 
 ### Manter versão do sistema (`ConfirmDialog`, `simple`)
 
-Title "Manter a versão do sistema no ticket 48210?". Body: "O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista." Confirm "Manter versão do sistema" (`default`; pending "Mantendo…"). Call: `POST /tickets/{id}/scale-change/decline` (proposed; ADR §4, `declined`). Success: toast "Versão do sistema mantida no ticket {código}." Errors as above.
+Title "Manter a versão do sistema no ticket 48210?". Body: "O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista." Confirm "Manter versão do sistema" (`default`; pending "Mantendo…"). Call: `POST /tickets/{id}/scale-change/decline`, no body (ADR 0008 §R11, `declined`). Success: toast "Versão do sistema mantida no ticket {código}." Errors as above.
 
 ## Filters and list
 
 | Control | Label | Options | URL | API parameter |
 |---|---|---|---|---|
-| Aba | "Exclusões" / "Alterações" with the count, "Exclusões (3)" | the two | `aba` (`exclusoes` default, `alteracoes`) | `scale_review=removal` / `change` |
+| Aba | "Exclusões" / "Alterações" with the count, "Exclusões (3)" | the two | `aba` (`exclusoes` default, `alteracoes`) | `scale_review=removal` / `change` (oldest detection first, by the API) |
 | Busca | `SearchInput`, hidden label "Buscar tickets para revisar", placeholder "Buscar por código, produtor ou produto" | free text, 300 ms | `busca` | `search` |
 | Balança | "Balança: Todas" | the company's scales; shown only with `scale:read` and two scales or more | `balanca` | `scale_id` |
 | Mostrar (Exclusões) | "Para revisar ({n})" and "Sem motivo ({n})" | default "Para revisar" | `mostrar` (`revisar`, `sem-motivo`) | `scale_review=removal` / `reason_pending` |
@@ -237,11 +243,11 @@ The order is the API's: the oldest detection first (the queue is worked from the
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | reads the summary and the tab's list | `GET /scale-reviews/summary`; `GET /tickets?scale_review=removal\|change\|reason_pending&scale_id=&search=&page=&per_page=20` (`weighing_ticket_list`), each item with `scale_removal`, `scale_change`, `scale_redo`, `links` (the response is proposed: open points) |
+| Open the page | reads the summary and the tab's list | `GET /scale-reviews/summary`; `GET /tickets?scale_review=removal\|change\|reason_pending&scale_id=&search=&page=&per_page=20` (`weighing_ticket_list`), each item with `scale_removal` (with `links[]` and `reasons[]`), `scale_change` (with `changes[]`), `scale_redos[]` (ADR 0008 §R13 to §R16) |
 | Estornar do estoque, Confirmar exclusão | the dialog above | `POST /tickets/{id}/scale-removal/revert` |
 | Manter no sistema | the dialog above | `POST /tickets/{id}/scale-removal/keep` |
 | Informar ou alterar o motivo | `scale-removal-reason.md` | `PUT /tickets/{id}/scale-removal/reason` |
-| Confirmar, Não é este (a suggested pair) | links or rejects the pair | `PUT /tickets/{id}/scale-removal/reason` with `redo_ticket_id` (confirm); `POST /tickets/{id}/scale-redo/reject` (proposed name, audit `scale_redo_rejected`) |
+| Confirmar, Não é este (a suggested pair) | links or rejects the pair | `PUT /tickets/{id}/scale-removal/reason` with `redo_ticket_id` (confirm); `POST /scale-redos/{redo_id}/reject` (ADR 0008 §R11, audit `scale_redo_rejected`) |
 | Corrigir ticket | goes to the correction | none |
 | Aplicar alteração | the confirmation above | `POST /tickets/{id}/scale-change/apply` |
 | Manter versão do sistema | the confirmation above | `POST /tickets/{id}/scale-change/decline` |
@@ -304,8 +310,8 @@ From `docs/product/features/ticket-correction.md`:
 
 ## Open points
 
-- **The response of the queue** is the design's proposal and the backend is not built: `scale_removal`, `scale_change` (with `changes[]` of `{ field, before, after }`: ADR 0008 §4 stores only the field names in the change episode, and §R7 puts the values only on corrections; a pending change needs them too), `scale_redo` (`role`, `status`, the other ticket's id and code, `difference_kg`, the candidates), and `links[]` with `kind`, `reference`, the record's id, and for a sale the detail (contract, fixation, or title). The Architect confirms the names; the frontend builds on the shape above with MSW.
-- **The routes of the decisions** (`revert`, `apply`, `decline`, `scale-redo/reject`) are proposals; `keep` and the reason route are the ADR's.
+- **API contract:** aligned with ADR 0008 Revision 4 (§R11 to §R18; branch `agent/arch-scale`, not yet on `main`): the routes, `scale_removal`, `scale_change.changes[]`, `links[]` with `detail`, `scale_redos[]`, `scale_redo_candidates[]`, the error codes, and the list filters. The frontend builds on it with MSW; the generated `schema.ts` is the final word.
 - **F1, PENDING A USER DECISION: "Corrigir ticket" on an item in review or excluded.** The ADR refuses a correction on a ticket excluded (422 `ticket_removed_at_scale`: "Use «Manter no sistema» antes de alterá-lo."). Options: (a) the correction is allowed while the ticket is in review; (b) "Corrigir ticket" first runs "Manter no sistema" (with its reason dialog), then opens the correction (**recommended**: the API's rule stays, and the reason is never skipped). Until decided, the button is shown in the menu as designed in (b) and the spec does not resolve it.
 - **"Confirmar exclusão" for a ticket that is not in the stock** is the designer's wording; the user named only "Estornar do estoque".
 - The backlog text, the NF-e link, and the three new reason sentences (`third_party_change`, `date_other_harvest`, `harvest_unknown`) are proposals for the user's approval.
+- **"Já estava desfeito no sistema"** (`outcome` `already_reversed`: the ticket was reverted, by a person or the assistant, before it was deleted at the scale) is the designer's proposed wording. Where the item or the confirmation of a deletion in review has `stock_status` `reverted`, the button is "Confirmar exclusão" and the dialog says "O estoque deste ticket já estava desfeito. Ele fica marcado como excluído na balança."

@@ -50,13 +50,14 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 | Excluído na balança · aguardando | `info` | `Hourglass` | `open` | just detected, or waiting for a stock answer |
 | Excluído na balança · estornando | `info` | `Hourglass` | `reverting` | the reversal was asked |
 | Excluído na balança · para revisar | `warning` | `TriangleAlert` | `in_review` | waits for a person (`screens/weighing/scale-review.md`) |
-| Excluído na balança · estoque estornado | `outline` neutral | `Trash2` | `excluded`, automatic | the system reversed it |
-| Excluído na balança · sem estoque a estornar | `outline` neutral | `Trash2` | `excluded`, not in the stock | nothing to reverse |
-| Excluído na balança · estornado na revisão | `outline` neutral | `Trash2` | `excluded`, by a person | decided in the review |
+| Excluído na balança · estoque estornado | `outline` neutral | `Trash2` | `excluded`, `outcome` `reversed_by_system` | the system reversed it |
+| Excluído na balança · sem estoque a estornar | `outline` neutral | `Trash2` | `excluded`, `outcome` `not_in_stock` | nothing to reverse |
+| Excluído na balança · já estava desfeito no sistema (wording proposed) | `outline` neutral | `Trash2` | `excluded`, `outcome` `already_reversed` | the ticket was reverted before the deletion |
+| Excluído na balança · estornado na revisão | `outline` neutral | `Trash2` | `excluded`, `outcome` `reversed_in_review` | decided in the review |
 | Mantido no sistema | `secondary` | `Pin` | `kept` | a person kept it |
 | Alteração para revisar | `warning` | `FileDiff` | `scale_change.status` `in_review` | a change of the scale waits for a person |
 | Motivo pendente | `warning` | `CircleHelp` | `reason` is `null` | no deletion reason yet |
-| Substitui {código} / Substituído por {código} | `outline` neutral | `Replace` | `scale_redo` | the ticket was deleted and redone at the scale (the code is part of the word) |
+| Substitui {código} / Substituído por {código} | `outline` neutral | `Replace` | `scale_redos[]` | the ticket was deleted and redone at the scale (the code is part of the word) |
 
 A ticket that came back at the scale (`returned`) shows no badge; its history says it.
 

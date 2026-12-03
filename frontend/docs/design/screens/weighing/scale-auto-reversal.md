@@ -21,7 +21,7 @@ Edit mode of the scale, below the form (Name, Responsible) and above "Para a aut
 |         Vale para o que for detectado a partir de agora. O que   |
 |         já foi detectado vai para revisão.                       |
 |                                                                  |
-| Ligado desde 03/12/2026 10:55, por Carlos Pereira.               |
+| Ligado desde 03/12/2026 10:55, por Usuário Exemplo.              |
 |                                                                  |
 | Limite por dia          3 estornos automáticos                   |
 | Usados nas últimas 24 h 1 de 3                                   |
@@ -68,9 +68,9 @@ The explanation under the switch has the user's texts (AC-75, proposals approved
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | the scale's response gains `auto_reversal` | `GET /scales/{id}` (`weighing_scale_get`) → `{ ..., auto_reversal: { enabled, since, enabled_by_name, daily_cap, used_last_24h } }` (proposed shape) |
+| Open the page | the scale's response gains `auto_reversal` | `GET /scales/{id}` (`weighing_scale_get`) → `{ ..., auto_reversal: { enabled, since, enabled_by_user_id, enabled_by_name, daily_cap, used_last_24h } }` (ADR 0008 §R12) |
 | Turn on (the switch) | opens the confirmation below; the switch stays off until the call succeeds | none until confirmed |
-| Ligar estorno automático (the confirm) | the owner turns it on: the server sets `auto_resolve_since` to its own `now` (never a past date); pending "Ligando…"; success closes the dialog, the switch turns on, toast "Estorno automático ligado nesta balança." | `PUT /scales/{id}/auto-reversal` `{ enabled: true }` (proposed route; `PATCH /scales/{id}` takes only the name and the responsible today) → 200 with the scale |
+| Ligar estorno automático (the confirm) | the owner turns it on: the server sets `auto_resolve_since` to its own `now` (never a past date); pending "Ligando…"; success closes the dialog, the switch turns on, toast "Estorno automático ligado nesta balança." | `PUT /scales/{id}/auto-reversal` `{ enabled: true }` (ADR 0008 §R11: owner only; repeating the current state changes nothing, 200) → 200 with the scale |
 | Turn off (the switch) | acts at once, no confirmation: turning it off is the safe direction. Pending: the switch is disabled with a `Spinner`; success: toast "Estorno automático desligado. O que for detectado agora vai para revisão." What was already reversed stays reversed | `PUT /scales/{id}/auto-reversal` `{ enabled: false }` |
 
 ### Confirmation (`ConfirmDialog`, `simple`)
@@ -130,7 +130,7 @@ From `docs/product/features/scale-app.md`:
 
 ## Open points
 
-- **The route and the shape** (`PUT /scales/{id}/auto-reversal`, `auto_reversal` in the scale) are the design's proposal; the backend is not built.
+- **The route and the shape** (`PUT /scales/{id}/auto-reversal`, `auto_reversal` in the scale) are the ADR 0008 Revision 4 contract (§R11, §R12); the backend is not built.
 - **"Usados nas últimas 24 h"** needs the count from the server (the cap's own counter); if the Architect prefers not to expose it, the line goes and the `Alert` keeps working from `used_last_24h >= daily_cap`.
 - **Turning off without a confirmation** is the designer's call; if the user wants to ask there too, add a `ConfirmDialog` with "O que for detectado agora vai para revisão."
 - **The per-scale cap** (a setting) is not on screen because it is not approved (ADR §R3); the line "Limite por dia" is read-only.
