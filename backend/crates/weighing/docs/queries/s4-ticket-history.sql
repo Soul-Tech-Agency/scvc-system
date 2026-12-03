@@ -13,6 +13,10 @@
 --      actor_id is the user's or key's id (no name), to look up in Membros or Chaves;
 --   4. the ticket's sale or withdrawal in finance, its status, and when its title was removed.
 --
+-- Personal data: a company registered by its CPF (a farm) has a person's name as its company
+-- name. Read the output on screen; do not save it to a file (or delete the file right after),
+-- and do not paste it into AI assistants, chats or tickets.
+--
 -- Read only: one READ ONLY transaction, rolled back at the end; no writes, no DDL, no temporary
 -- tables. It gives up after 60 s, after 5 s waiting for a lock, or after 120 s idle in the
 -- transaction. Do not run it during a deploy or a migration.
@@ -133,7 +137,8 @@ FROM audit.change_records c
 LEFT JOIN LATERAL (
   SELECT r.method, r.route, r.status
   FROM audit.request_records r
-  WHERE r.request_id = c.request_id
+  WHERE r.company_id = c.company_id
+    AND r.request_id = c.request_id
     AND r.occurred_at BETWEEN c.occurred_at - interval '1 hour' AND c.occurred_at + interval '1 hour'
   LIMIT 1
 ) rr ON true
