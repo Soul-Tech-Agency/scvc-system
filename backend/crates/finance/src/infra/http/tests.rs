@@ -7909,3 +7909,116 @@ async fn a_manual_salary_answers_what_it_did_to_the_automatic_launch_of_its_mont
 
 #[path = "qa_s1b_tests.rs"]
 mod qa_s1b;
+
+#[sqlx::test(migrations = false)]
+async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareholders_with_fee(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let off = api.ok(Method::GET, "/finance/settings", None).await;
+    let on = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({
+                "drying_cleaning_fee_per_sack": 150,
+                "shareholder_ids": [api.producer],
+                "shareholder_withdrawals_fee_free": true,
+            })),
+        )
+        .await;
+    let kept = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_withdrawals_fee_free": null })),
+        )
+        .await;
+    let not_a_boolean = api
+        .error(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_withdrawals_fee_free": "sim" })),
+        )
+        .await;
+    let (member, _) = api
+        .call(
+            Some(&["withdrawal:update"]),
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_withdrawals_fee_free": false })),
+        )
+        .await;
+    api.deliver(&api.movement(
+        MovementKind::Exit,
+        None,
+        vec![(Some(api.producer), -300 * SACK)],
+    ))
+    .await;
+    api.deliver(&api.movement(
+        MovementKind::Exit,
+        None,
+        vec![(Some(api.buyer), -100 * SACK)],
+    ))
+    .await;
+
+    let exempt = api
+        .ok(Method::GET, "/withdrawals?fee_exemption=shareholder", None)
+        .await;
+    let none_with_fee = api
+        .ok(Method::GET, "/withdrawals?shareholder_with_fee=true", None)
+        .await;
+    let all = api
+        .ok(Method::GET, "/withdrawals?shareholder_with_fee=false", None)
+        .await;
+    let withdrawal = id(&exempt["data"][0]);
+    api.ok(
+        Method::PATCH,
+        &format!("/withdrawals/{withdrawal}"),
+        Some(json!({ "fee_per_sack": 150 })),
+    )
+    .await;
+    let with_fee = api
+        .ok(Method::GET, "/withdrawals?shareholder_with_fee=true", None)
+        .await;
+    let invalid = [
+        "/withdrawals?fee_exemption=foo",
+        "/withdrawals?fee_exemption=",
+        "/withdrawals?shareholder_with_fee=sim",
+    ];
+
+    assert_eq!(off["data"]["shareholder_withdrawals_fee_free"], false);
+    assert_eq!(on["data"]["shareholder_withdrawals_fee_free"], true);
+    assert_eq!(kept["data"]["shareholder_withdrawals_fee_free"], true);
+    assert_eq!(
+        not_a_boolean,
+        (StatusCode::BAD_REQUEST, "bad_request".to_string())
+    );
+    assert_eq!(member, StatusCode::FORBIDDEN);
+    assert_eq!(exempt["meta"]["total"], 1);
+    assert_eq!(exempt["data"][0]["fee_exemption"], "shareholder");
+    assert_eq!(exempt["data"][0]["status"], "priced");
+    assert_eq!(exempt["data"][0]["charge"]["value"], 0);
+    assert_eq!(exempt["data"][0]["title_id"], Value::Null);
+    assert_eq!(none_with_fee["meta"]["total"], 0);
+    assert_eq!(all["meta"]["total"], 2);
+    assert!(
+        all["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["fee_exemption"].is_null())
+    );
+    assert_eq!(with_fee["meta"]["total"], 1);
+    assert_eq!(id(&with_fee["data"][0]), withdrawal);
+    assert_eq!(with_fee["data"][0]["fee_exemption"], "shareholder");
+    assert_eq!(with_fee["data"][0]["charge"]["value"], 45_000);
+    assert_eq!(with_fee["data"][0]["title_status"], "open");
+    for uri in invalid {
+        assert_eq!(
+            api.error(Method::GET, uri, None).await,
+            (StatusCode::BAD_REQUEST, "bad_request".to_string()),
+            "{uri}"
+        );
+    }
+}

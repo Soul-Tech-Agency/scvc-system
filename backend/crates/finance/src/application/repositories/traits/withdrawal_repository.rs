@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 use crate::enterprise::value_objects::period::DatePeriod;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub struct WithdrawalFilter {
     pub ticket_id: Option<Uuid>,
     pub movement_id: Option<Uuid>,
     pub partner_contract_id: Option<Uuid>,
+    pub fee_exemption: Option<FeeExemption>,
+    pub shareholder_with_fee: bool,
 }
 
 #[async_trait]

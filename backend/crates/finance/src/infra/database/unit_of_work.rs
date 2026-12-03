@@ -778,8 +778,8 @@ async fn write_settings(
         "INSERT INTO finance.settings
            (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
             buyer_payment_business_days, producer_payment_business_days,
-            shortfall_charge_term_business_days)
-         VALUES ($1, $2, $3, $6, $7, $10)
+            shortfall_charge_term_business_days, shareholder_withdrawals_fee_free)
+         VALUES ($1, $2, $3, $6, $7, $10, $12)
          ON CONFLICT (company_id) DO UPDATE
          SET withdrawal_markup_per_sack = CASE WHEN $4
                THEN EXCLUDED.withdrawal_markup_per_sack
@@ -795,7 +795,10 @@ async fn write_settings(
                ELSE finance.settings.producer_payment_business_days END,
              shortfall_charge_term_business_days = CASE WHEN $11
                THEN EXCLUDED.shortfall_charge_term_business_days
-               ELSE finance.settings.shortfall_charge_term_business_days END",
+               ELSE finance.settings.shortfall_charge_term_business_days END,
+             shareholder_withdrawals_fee_free = CASE WHEN $13
+               THEN EXCLUDED.shareholder_withdrawals_fee_free
+               ELSE finance.settings.shareholder_withdrawals_fee_free END",
     )
     .bind(after.company_id())
     .bind(after.withdrawal_markup_per_sack())
@@ -810,6 +813,8 @@ async fn write_settings(
     .bind(
         before.shortfall_charge_term_business_days() != after.shortfall_charge_term_business_days(),
     )
+    .bind(after.shareholder_withdrawals_fee_free())
+    .bind(before.shareholder_withdrawals_fee_free() != after.shareholder_withdrawals_fee_free())
     .execute(&mut *conn)
     .await?;
     if before.shareholder_ids() != after.shareholder_ids() {
@@ -1820,8 +1825,8 @@ async fn write_withdrawal(
                 "INSERT INTO finance.withdrawals
                    (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
                     withdrawn_on, harvest_id, status, version, created_at,
-                    waived_by_service_contract_id, waived_quantity)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                    waived_by_service_contract_id, waived_quantity, fee_exemption)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
@@ -1837,6 +1842,11 @@ async fn write_withdrawal(
             .bind(withdrawal.created_at())
             .bind(withdrawal.waived_by_service_contract_id())
             .bind(withdrawal.waived_quantity())
+            .bind(
+                withdrawal
+                    .fee_exemption()
+                    .map(|exemption| exemption.as_str()),
+            )
             .execute(&mut *conn)
             .await?;
             allocations::write(

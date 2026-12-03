@@ -239,20 +239,25 @@ impl ApplyMovementUseCase {
                     occurred_at: movement.occurred_at,
                     harvest_id: change.harvest_id,
                 })?;
-                let balances = self
-                    .repositories
-                    .service_contracts
-                    .waiver_balances(
-                        actor.company_id(),
-                        producer_id,
-                        movement.product_id,
-                        withdrawal.withdrawn_on(),
-                    )
-                    .await?;
-                withdrawal.waive(&balances)?;
                 let settings = self.repositories.settings.get(actor.company_id()).await?;
+                if settings.exempts_shareholder(producer_id) {
+                    withdrawal.exempt_as_shareholder()?;
+                } else {
+                    let balances = self
+                        .repositories
+                        .service_contracts
+                        .waiver_balances(
+                            actor.company_id(),
+                            producer_id,
+                            movement.product_id,
+                            withdrawal.withdrawn_on(),
+                        )
+                        .await?;
+                    withdrawal.waive(&balances)?;
+                }
                 let mut title = None;
-                if withdrawal.charged_quantity() > 0
+                if withdrawal.fee_exemption().is_none()
+                    && withdrawal.charged_quantity() > 0
                     && let Some(fee) = settings.drying_cleaning_fee_per_sack()
                 {
                     withdrawal.charge_fee(fee)?;
@@ -1498,6 +1503,306 @@ mod tests {
             .unwrap();
 
         assert_eq!(shares(&kit, 1), vec![(next, sacks(30), 1)]);
+    }
+
+    mod shareholder_fee_free {
+        use super::*;
+        use crate::application::usecases::settings::update::{
+            UpdateSettingsRequest, UpdateSettingsUseCase,
+        };
+        use crate::application::usecases::withdrawal::cancel::{
+            CancelWithdrawalRequest, CancelWithdrawalUseCase,
+        };
+        use crate::application::usecases::withdrawal::update::{
+            UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
+        };
+        use crate::enterprise::entities::settings::Settings;
+        use crate::enterprise::value_objects::fee_exemption::FeeExemption;
+
+        fn settings(kit: &Kit, fee: Option<i64>, shareholders: Vec<Uuid>, on: bool) {
+            let mut settings = Settings::defaults(kit.company_id);
+            if let Some(fee) = fee {
+                settings.set_drying_cleaning_fee(fee).unwrap();
+            }
+            settings.set_shareholders(shareholders);
+            settings.set_shareholder_withdrawals_fee_free(on);
+            kit.store.seed(|state| {
+                state
+                    .settings
+                    .retain(|stored| stored.company_id() != kit.company_id);
+                state.settings.push(settings);
+            });
+        }
+
+        fn exit(kit: &Kit, producer: Uuid, sacks_count: i64) -> MovementRegistered {
+            movement(
+                kit,
+                MovementKind::Exit,
+                None,
+                vec![change(kit, Some(producer), -sacks(sacks_count))],
+            )
+        }
+
+        fn last(kit: &Kit) -> crate::enterprise::entities::withdrawal::Withdrawal {
+            kit.store.state().withdrawals.last().unwrap().clone()
+        }
+
+        #[tokio::test]
+        async fn the_switch_off_charges_a_shareholder_on_exempts_him_and_off_again_charges_him() {
+            let kit = Kit::new();
+
+            settings(&kit, Some(150), vec![kit.producer], false);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let first = last(&kit);
+            settings(&kit, Some(150), vec![kit.producer], true);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let second = last(&kit);
+            settings(&kit, Some(150), vec![kit.producer], false);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let third = last(&kit);
+
+            assert_eq!(first.fee_exemption(), None);
+            assert_eq!(first.charge().unwrap().value(), 15_000);
+            assert_eq!(second.fee_exemption(), Some(FeeExemption::Shareholder));
+            assert_eq!(second.charge().unwrap().value(), 0);
+            assert_eq!(third.fee_exemption(), None);
+            assert_eq!(third.charge().unwrap().value(), 15_000);
+            assert_eq!(kit.store.live_titles().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_shareholders_withdrawal_is_priced_at_zero_with_no_receivable_and_the_mark_audited()
+         {
+            let kit = Kit::new();
+            settings(&kit, Some(150), vec![kit.producer], true);
+
+            let outcome = apply(&kit, exit(&kit, kit.producer, 600)).await.unwrap();
+
+            let withdrawal = last(&kit);
+            assert_eq!(
+                outcome,
+                MovementOutcome::WithdrawalRegistered(withdrawal.id())
+            );
+            assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+            assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 0);
+            assert_eq!(withdrawal.charge().unwrap().value(), 0);
+            assert_eq!(withdrawal.fee_exemption(), Some(FeeExemption::Shareholder));
+            assert!(kit.store.titles().is_empty());
+            let action = kit.store.actions().pop().unwrap();
+            assert_eq!(action.action, ACTION_WITHDRAWAL);
+            assert_eq!(action.subject_ids, [kit.producer]);
+            let after = action.after.unwrap();
+            assert_eq!(after["withdrawal"]["fee_exemption"], "shareholder");
+            assert_eq!(after["title_id"], serde_json::Value::Null);
+        }
+
+        #[tokio::test]
+        async fn a_producer_who_isnt_a_shareholder_pays_the_fee_with_the_switch_on() {
+            let kit = Kit::new();
+            settings(&kit, Some(150), vec![kit.buyer], true);
+
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+
+            let withdrawal = last(&kit);
+            assert_eq!(withdrawal.fee_exemption(), None);
+            assert_eq!(withdrawal.charge().unwrap().value(), 15_000);
+            assert_eq!(kit.store.live_titles()[0].amount(), 15_000);
+            let after = kit.store.actions().pop().unwrap().after.unwrap();
+            assert_eq!(
+                after["withdrawal"]["fee_exemption"],
+                serde_json::Value::Null
+            );
+        }
+
+        #[tokio::test]
+        async fn without_a_settings_fee_a_shareholders_withdrawal_is_priced_at_zero_not_pending() {
+            let kit = Kit::new();
+            settings(&kit, None, vec![kit.producer], true);
+
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+
+            let withdrawal = last(&kit);
+            assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+            assert_eq!(withdrawal.charge().unwrap().value(), 0);
+            assert_eq!(withdrawal.fee_exemption(), Some(FeeExemption::Shareholder));
+        }
+
+        #[tokio::test]
+        async fn a_shareholder_with_a_service_contract_takes_no_waiver_and_leaves_its_remaining() {
+            let kit = Kit::new();
+            let contract = service_contract(&kit, 300).await;
+            settings(&kit, Some(150), vec![kit.producer], true);
+
+            let first = exit_of(&kit, "2026-03-02T15:00:00Z", 300);
+            apply(&kit, first.clone()).await.unwrap();
+
+            let withdrawal = last(&kit);
+            assert_eq!(withdrawal.fee_exemption(), Some(FeeExemption::Shareholder));
+            assert!(withdrawal.waiver().active().is_empty());
+            assert_eq!(withdrawal.waived_quantity(), 0);
+            assert_eq!(withdrawal.waived_by_service_contract_id(), None);
+            let balances = kit
+                .repositories
+                .service_contracts
+                .waiver_balances(
+                    kit.company_id,
+                    kit.producer,
+                    kit.soybean.id,
+                    withdrawal.withdrawn_on(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(balances[0].service_contract_id, contract);
+            assert_eq!(balances[0].remaining, sacks(300));
+
+            apply(&kit, reversal_of(&first)).await.unwrap();
+            assert_eq!(
+                kit.store.state().withdrawals[0].status(),
+                CommercialStatus::Canceled
+            );
+            assert!(kit.store.state().shortfall_charges.is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_shareholder_added_or_removed_later_changes_only_the_withdrawals_created_after() {
+            let kit = Kit::new();
+            settings(&kit, Some(150), vec![], true);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let before = last(&kit);
+
+            settings(&kit, Some(150), vec![kit.producer], true);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let exempt = last(&kit);
+            settings(&kit, Some(150), vec![], true);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let after = last(&kit);
+
+            let state = kit.store.state();
+            assert_eq!(state.withdrawals[0], before);
+            assert_eq!(before.charge().unwrap().value(), 15_000);
+            assert_eq!(state.withdrawals[1], exempt);
+            assert_eq!(exempt.fee_exemption(), Some(FeeExemption::Shareholder));
+            assert_eq!(after.fee_exemption(), None);
+            assert_eq!(after.charge().unwrap().value(), 15_000);
+        }
+
+        #[tokio::test]
+        async fn a_settings_fee_set_afterwards_prices_only_the_pending_withdrawals() {
+            let kit = Kit::new();
+            settings(&kit, None, vec![kit.producer], true);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            apply(&kit, exit(&kit, kit.buyer, 100)).await.unwrap();
+
+            UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSettingsRequest {
+                        withdrawal_markup_per_sack: None,
+                        drying_cleaning_fee_per_sack: Some(150),
+                        shareholder_ids: None,
+                        buyer_payment_business_days: None,
+                        producer_payment_business_days: None,
+                        shortfall_charge_term_business_days: None,
+                        shareholder_withdrawals_fee_free: None,
+                    },
+                )
+                .await
+                .unwrap();
+
+            let titles = kit.store.live_titles().len();
+            let state = kit.store.state();
+            assert_eq!(state.withdrawals[0].charge().unwrap().value(), 0);
+            assert_eq!(
+                state.withdrawals[0].fee_exemption(),
+                Some(FeeExemption::Shareholder)
+            );
+            assert_eq!(state.withdrawals[1].charge().unwrap().value(), 15_000);
+            assert_eq!(titles, 1);
+        }
+
+        #[tokio::test]
+        async fn a_fee_typed_by_hand_creates_the_receivable_keeps_the_mark_and_zero_removes_it() {
+            let kit = Kit::new();
+            settings(&kit, Some(150), vec![kit.producer], true);
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let id = last(&kit).id();
+            let usecase = UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone());
+            let member = kit.member(&["withdrawal:update"]);
+
+            let charged = usecase
+                .handle(
+                    &member,
+                    UpdateWithdrawalRequest {
+                        id,
+                        fee_per_sack: Some(200),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            let action = kit.store.actions().pop().unwrap();
+            let titles = kit.store.live_titles();
+            let zeroed = usecase
+                .handle(
+                    &member,
+                    UpdateWithdrawalRequest {
+                        id,
+                        fee_per_sack: Some(0),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(charged.charge().unwrap().value(), 20_000);
+            assert_eq!(charged.fee_exemption(), Some(FeeExemption::Shareholder));
+            assert_eq!(titles.len(), 1);
+            assert_eq!(titles[0].amount(), 20_000);
+            assert_eq!(action.action, "finance.withdrawal.update");
+            assert_eq!(action.subject_ids, [kit.producer]);
+            assert_eq!(action.before.unwrap()["fee_exemption"], "shareholder");
+            assert_eq!(
+                action.after.unwrap()["withdrawal"]["fee_exemption"],
+                "shareholder"
+            );
+            assert_eq!(zeroed.charge().unwrap().value(), 0);
+            assert_eq!(zeroed.fee_exemption(), Some(FeeExemption::Shareholder));
+            assert!(kit.store.live_titles().is_empty());
+        }
+
+        #[tokio::test]
+        async fn reversing_or_canceling_a_shareholders_withdrawal_ends_it_canceled_with_nothing_to_remove()
+         {
+            let kit = Kit::new();
+            settings(&kit, Some(150), vec![kit.producer], true);
+            let reversed = exit(&kit, kit.producer, 100);
+            apply(&kit, reversed.clone()).await.unwrap();
+            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
+            let canceled = last(&kit).id();
+
+            let outcome = apply(&kit, reversal_of(&reversed)).await.unwrap();
+            CancelWithdrawalUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["withdrawal:update"]),
+                    CancelWithdrawalRequest { id: canceled },
+                )
+                .await
+                .unwrap();
+
+            assert!(kit.store.titles().is_empty());
+            let state = kit.store.state();
+            assert!(matches!(outcome, MovementOutcome::WithdrawalUndone(_)));
+            assert_eq!(state.withdrawals[0].status(), CommercialStatus::Canceled);
+            assert_eq!(state.withdrawals[1].status(), CommercialStatus::Canceled);
+            assert!(
+                state
+                    .withdrawals
+                    .iter()
+                    .all(|withdrawal| withdrawal.fee_exemption()
+                        == Some(FeeExemption::Shareholder))
+            );
+            assert!(state.shortfall_charges.is_empty());
+        }
     }
 
     #[tokio::test]

@@ -900,6 +900,8 @@ mod sql_tests {
             ticket_id: None,
             movement_id: None,
             partner_contract_id: contract,
+            fee_exemption: None,
+            shareholder_with_fee: false,
         }
     }
 
@@ -1301,6 +1303,8 @@ mod qa_s1b {
     async fn linked_ids(pg: &Pg, contract: Option<Uuid>) -> Vec<Uuid> {
         let filter = WithdrawalFilter {
             partner_contract_id: contract,
+            fee_exemption: None,
+            shareholder_with_fee: false,
             ..WithdrawalFilter::default()
         };
         let page = pg

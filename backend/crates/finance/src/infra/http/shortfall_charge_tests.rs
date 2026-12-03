@@ -658,7 +658,7 @@ async fn a_relink_reduces_then_cancels_the_charge_and_the_export_has_them(pool: 
     let withdrawals = file("financeiro/retiradas.csv");
     let withdrawal: Vec<&str> = withdrawals.lines().nth(1).unwrap().split(';').collect();
     assert_eq!(
-        withdrawal[withdrawal.len() - 3..],
-        [id.as_str(), "29400", "0"]
+        withdrawal[withdrawal.len() - 4..],
+        [id.as_str(), "29400", "0", ""]
     );
 }
