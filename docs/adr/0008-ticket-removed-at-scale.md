@@ -180,7 +180,7 @@ The backend (R1, R2) is deployed before the app version that sends reports (DevO
 
 ## Delta 1 (2026-12-03): automatic reversal, review queue, reconciliation, changed tickets
 
-**Status:** proposed (Software Architect, 2026-12-03). It **reverses** the user decision of 2026-10-29 ("alert only, change nothing by itself") at the user's request of 2026-12-03. Needs the answers to Q-S1 to Q-S8 below; then Database Architect (storage), QA [Security] (the new route, an automatic stock change by an integration key's fact), Code Reviewer. The spec is updated in parallel by the PO (`agent/po-scale`); this delta fixes only the mechanism. Past-data query: [`backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql`](../../backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql).
+**Status:** approved as a design by the user (2026-12-03 ~10:50) with the adjustments of [Revision 1](#revision-1-2026-12-03-the-users-approval-and-four-adjustments), which win where they differ; proposed by the Software Architect (2026-12-03). It **reverses** the user decision of 2026-10-29 ("alert only, change nothing by itself") at the user's request of 2026-12-03. Needs the answers to Q-S1 to Q-S8 below; then Database Architect (storage), QA [Security] (the new route, an automatic stock change by an integration key's fact), Code Reviewer. The spec is updated in parallel by the PO (`agent/po-scale`); this delta fixes only the mechanism. Past-data query: [`backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql`](../../backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql).
 
 ### 0. What exists today (verified in the code, 2026-12-03)
 
@@ -232,7 +232,7 @@ R1's episode (`weighing.ticket_scale_removals`) gains a `status`. At most one ep
 - **The resolver** is `ResolveScaleRemovalsUseCase` (`System`), run every minute by `app`. Each episode in its own transaction, picked with `FOR UPDATE SKIP LOCKED`, moved by a conditional `UPDATE ... WHERE status = <from>`: two instances never move one episode twice.
 - **Gates for the automatic path** (all of them; otherwise `in_review` with the gate as reason):
   1. the scale's `auto_resolve_since` is set (new nullable column, set by the owner on the scale; null = off, the default);
-  2. the episode's `detected_at` is on or after `auto_resolve_since`, so reports held since October and older deletes are never reversed automatically (Q-S1);
+  2. the episode's `detected_at` is on or after `auto_resolve_since`, so reports held since October and older deletes are never reversed automatically (Q-S1; replaced by the three time gates of Revision 1, §R1);
   3. fewer than N automatic reversals of the scale in the last 24 hours (Q-S6, default 10); beyond it, `in_review` with `daily_cap` and one message to the owners.
 
 ### 3. "Linked": who owns which link
@@ -329,3 +329,75 @@ The scale's data is on the scale PC and production is in Postgres, so the compar
 - **Q-S6. Safety limit.** (a) At most 10 automatic reversals per scale per day; beyond it, review and a message to the owners (**recommended**: protects the stock if the scale's database is replaced or emptied). (b) No limit.
 - **Q-S7. Messages for automatic reversals.** (a) One WhatsApp per ticket, as for the review items, saying the stock was reversed (**recommended**: an automatic stock change is always told). (b) Only the review items get a message; automatic ones stay in the ticket's history.
 - **Q-S8. An outbound ticket whose sale or withdrawal has no price, contract or title yet.** (a) Not a link: the reversal cancels that sale or withdrawal (**recommended**). (b) Any sale or withdrawal record sends it to review.
+
+### Revision 1 (2026-12-03): the user's approval and four adjustments
+
+**Status:** the user approved Delta 1 as a design (2026-12-03 ~10:50, America/Sao_Paulo) with the four adjustments below; they replace the parts of Delta 1 they name. Q-S1 is decided ((a), made stricter by §R1); Q-S4 is replaced by §R2; Q-S6 by §R3. Q-S2, Q-S3, Q-S5, Q-S7 and Q-S8 stay open, plus Q-S9 to Q-S14 below. A second past-data query: [`s2-scale-tickets-per-day.sql`](../../backend/crates/weighing/docs/queries/s2-scale-tickets-per-day.sql).
+
+#### R1. The first load of notices always goes to review
+
+The user's rule: the notices the app v0.1.0 has held since 2026-10-31, delivered the day the route goes live, all go to review, even with automatic reversal on.
+
+**Does the bulk guard cover it? No.** The bulk guard (§1.2) runs only inside app 0.2.0's daily reconciliation. The held notices are individual presence reports that v0.1.0 sends one at a time, outside any reconciliation, so the guard never sees them. The server's daily cap (§R3) would still reverse the first N of them. Neither is the mechanism.
+
+**The mechanism: three server-side time gates, each one on its own enough to send an episode to `in_review` with the reason `backlog`.** They replace gate 2 of §2.
+1. **Observed before automatic mode.** The report's `t` (its `observed_at`, clamped) is earlier than the scale's `auto_resolve_since`. Verified in the app (`engine.rs` `send_presence`, `store.rs` `refresh_observed`): a report held because the route is missing (404/405, `NoRoute`) keeps the `observed_at` it was created with; only a `clock_skew` answer re-reads the clock, and the route answers none while it does not exist. So every held report carries a time before go-live, and therefore before any `auto_resolve_since` the owner can set (the column exists only after the deploy).
+2. **The first day of the route.** The scale gains `presence_first_accepted_at` (set once, by the first accepted report of the scale). Every episode whose report is accepted in the 24 hours after it goes to review, whatever its times. This covers the case where a PC clock was wrong when the notices were created.
+3. **A delete that happened before automatic mode.** `removed_at_scale_at` (from the log) earlier than `auto_resolve_since`; or, for a report without it (absence only), a ticket whose `second_weighing_at` is earlier than `auto_resolve_since`: nobody knows when it was deleted, so it is reviewed.
+
+App 0.2.0 also marks the reports of its **first** reconciliation after install with `"backlog": true` (optional body field, additive; the server sends them to review). Turning automatic mode on is always a forward action: `auto_resolve_since` is set to the server's `now` when the owner turns it on, never to a past date.
+
+#### R2. Changed tickets: which fields are redone automatically
+
+The user's rule: a **weight** change with nothing linked is redone automatically (revert, apply, repost); a **producer** change always goes to review, linked or not. Proposal for the other fields that move the stock (`docs/corrections.md`); a change episode with any field in the review column goes to review as a whole:
+
+| Field changed at the scale | With nothing linked | Status |
+|---|---|---|
+| `gross_weight_kg`, `tare_weight_kg` | automatic | user, 2026-12-03 |
+| `Producer` participant | review, always | user, 2026-12-03 |
+| `product` | review, always (another product's balance; same weight as the producer rule) | proposed, Q-S9 |
+| `discounts` (weight, percentage or code) | automatic: they change only the final weight | proposed, Q-S10 |
+| `second_weighing_at` (and the first) | automatic, safra pinned (below) | proposed, Q-S11 |
+| `Customer` participant (outbound buyer) | review, always (the sale's counterparty in `finance`) | proposed, Q-S9 |
+| `direction`, `third_party` | review, always (entry becomes exit, or the ticket leaves the stock) | proposed, Q-S9 |
+| any other field (names, plates, measured value) | applied as today, no stock event | unchanged |
+
+**Safra is pinned.** Safra is not a scale field: it is the ticket's `harvest_id` or the harvest `inventory` picked. An automatic repost must not move the grain to another safra silently, so it reposts with the harvest of the reversed movement. `TicketStockPosted` gains `harvest_id: Option<Uuid>` (serde default, additive), kept in `weighing.ticket_stock.posted_harvest_id` (nullable, additive). A ticket posted before this change has no recorded harvest: its change goes to review with the reason `harvest_unknown`. A person who changes the safra does it with `revert` and `repost` as today.
+
+#### R3. The daily cap, from the scale's volume
+
+**Formula.** `cap = min(20, max(3, ceil(0.10 × A)))`, where `A` = the scale's average tickets per day **with tickets** over the last 30 days. It counts the scale's tickets in the system by `second_weighing_at` in America/Sao_Paulo, removed ones included. The resolver computes it when it needs it (one indexed count per run). The cap counts automatic reversals of the scale (removals and changes) in a rolling 24 hours. Beyond it the episode goes to `in_review` with the reason `daily_cap`, and one message goes to the owners. Nothing is lost: it only waits for a person.
+
+**Why these numbers.** The fact of 2026-10-29 is 67 deletes among 1,109 ticket ids in about 14 months: about 6 % of tickets, about 0.16 deletes a day. 10 % of a day's average leaves room for a normal busy day. The floor of 3 lets a quiet day correct a few tickets. The ceiling of 20 bounds the damage if the scale's database is swapped. The cap is a setting per scale (`weighing.scales.auto_daily_cap`, nullable = the formula) once the user approves.
+
+**Provisional value: 3 per day.** 1,109 ids over about 425 days is about 2.6 tickets per calendar day. If they fall on about 20 days a month, that is about 4 per day with tickets, and ceil(0.4) is below the floor. The value is to be confirmed with:
+- **export F** from the scale: the total tickets, the min and max `Id`, and `TicketsLog` counts by `Operacao` with the first and last dates. These give the delete rate and the period, and show whether the log was purged;
+- **S-2 on production** (`s2-scale-tickets-per-day.sql`, read only): the days with tickets, the average, p90 and maximum per day, and the cap the formula gives today. The 30-day average falls outside the harvest; the user may prefer the peak (Q-S12).
+
+#### R4. A ticket deleted and redone at the scale
+
+Delta 1 did not pair them; this revision adds it.
+
+- **What the scale tells.** A redo is an `EXCLUSÃO` row for the old `Id` and a new `Id` with its own `ATUALIZAÇÃO` rows. The log does not link them. Whether the new ticket keeps the old `Codigo` (the number given to the producer) is unknown: export I below answers it.
+- **Recognition (server, no new app data).** When a removal episode opens, and again for 48 hours after it, `weighing` looks for a candidate. The candidate is a ticket of the same scale and direction, not removed, received in the 48 hours around `removed_at_scale_at` (or `detected_at`), with the same `Producer` alias and product alias. Each extra match is recorded as a reason in `matched_on`: the same `scale_code`, the same `tractor_plate`, a `first_weighing_at` within 24 hours.
+  - **Strong match:** exactly one candidate, with the same `scale_code` or the same plate. The pair is linked automatically (`confirmed`, by `System`).
+  - **Weak match:** exactly one candidate without either. The pair is suggested (`suggested`) and shown in the review queue for a person to confirm or reject.
+  - **Several candidates:** none is linked, and the candidates are listed on the old ticket for the person to choose.
+  - **Why a strong match may link alone:** linking moves no stock. It is history, and it shows the net change.
+- **Stock.** Each ticket follows its own path: the old one through §2 (reversed or reviewed), the new one through the normal import. The pair shows the **net change** (new final weight minus old, and producer, product or safra differences) on both tickets and in the queue. One improvement: while a pair exists, an old inbound ticket whose reversal `inventory` refused with `insufficient_stock` is retried once after the new ticket is `Posted`. The new grain often covers the old, so the refusal was not a real "consumed". If the retry also fails, it goes to review.
+- **Links are not moved.** A freight, service contract or sale on the old ticket is not moved to the new one automatically. The review item lists them, and the person re-attaches them in their modules (Q-S13).
+- **Storage (additive).** New table `weighing.ticket_scale_redos`:
+  - `id`, `old_ticket_id`, `new_ticket_id` (both with FK `ON DELETE CASCADE`);
+  - `status` (`suggested`, `confirmed`, `rejected`), `matched_on TEXT[]`, `suggested_at`, `resolved_at`, `resolved_by_user_id` (no FK);
+  - a partial unique index on `old_ticket_id` and one on `new_ticket_id`, both where `status <> 'rejected'`.
+- **Audit.** `weighing.ticket.scale_redo_suggested` and `scale_redo_linked` (System), `scale_redo_confirmed` and `scale_redo_rejected` (user). Each carries both ticket ids and `matched_on`, with no free text and no `personal_fields`.
+- **Export I (scale PC, counts only, for the user):** `SELECT COUNT(*) AS refeitos_com_mesmo_codigo FROM dbo.TicketsLog l JOIN dbo.Tickets t ON t.Codigo = l.Codigo WHERE l.Operacao = N'EXCLUSÃO';`. Run it as the admin in SSMS: the app's login is not granted the snapshot columns. It assumes the snapshot's column is named `Codigo`, like in `Tickets`. A high share of the 67 deletes means the same `Codigo` is a strong signal. Also ask the operator how a wrong ticket is corrected (edited or deleted and redone).
+
+#### New questions for the user
+
+- **Q-S9. Product, buyer, direction or "avulsa" changed at the scale.** (a) Always review, like the producer (**recommended**: they change whose or which grain, or whether it is in the stock). (b) Automatic when nothing is linked, like the weight.
+- **Q-S10. Discounts changed at the scale.** (a) Automatic when nothing is linked, like the weight: they change only the final weight (**recommended**). (b) Always review.
+- **Q-S11. Weighing date or time changed at the scale.** (a) Automatic when nothing is linked, the safra kept as it was (**recommended**). (b) Always review.
+- **Q-S12. The daily cap.** (a) `min(20, max(3, ceil(10 % of the average tickets per day with tickets in the last 30 days)))`, provisionally 3, confirmed with export F and S-2 (**recommended**). (b) The same formula on the busiest day of the last 90 days (higher during the harvest). (c) A fixed number chosen by you.
+- **Q-S13. Links of a ticket deleted and redone** (freight, service contract, sale). (a) Listed in the review for a person to move (**recommended**: moving a contract link or a freight by guess is a commercial decision). (b) Moved to the new ticket automatically when the pair is a strong match.
+- **Q-S14. Pairing a deleted ticket with its redo.** (a) Automatic for a strong match (one candidate, same code or same plate), suggested for a person to confirm otherwise (**recommended**: the link changes no stock). (b) Always suggested.
