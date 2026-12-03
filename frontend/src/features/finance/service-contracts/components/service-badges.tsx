@@ -2,23 +2,21 @@ import {
   Ban,
   CheckCircle2,
   CircleDashed,
+  Clock,
   CircleDot,
   Lock,
   Receipt,
-  ReceiptText,
   TriangleAlert,
   Undo2,
   Wrench,
 } from "lucide-react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
-import { formatCalendarDate } from "@/lib/formatters";
 
 import { MOISTURE_TEXTS, SERVICE_BADGE_LABEL } from "../lib/names";
 
 export const CHANGED_AFTER_BILLING = "Ticket alterado depois da medição";
 export const CHANGED_AFTER_BILLING_TITLE = "Estorne a medição e cobre de novo.";
-export const WAIVER_TITLE = "A taxa de secagem e limpeza não é cobrada nas retiradas até esta data.";
 
 export function ServiceBadge() {
   return <StatusBadge variant="outline" icon={Wrench} label={SERVICE_BADGE_LABEL} />;
@@ -29,15 +27,11 @@ export function ServiceStatusBadge({ status }: { status: string }) {
   return <StatusBadge variant="success" icon={CircleDot} label="Aberto" />;
 }
 
-export function WaiverBadge({ until }: { until: string }) {
-  return (
-    <StatusBadge
-      variant="outline"
-      icon={ReceiptText}
-      label={`Isenta até ${formatCalendarDate(until)}`}
-      title={WAIVER_TITLE}
-    />
-  );
+export function ShortfallStatusBadge({ status }: { status: string }) {
+  if (status === "approved") return <StatusBadge variant="success" icon={CheckCircle2} label="Aprovada" />;
+  if (status === "dismissed") return <StatusBadge variant="outline" icon={Ban} label="Dispensada" />;
+  if (status === "canceled") return <StatusBadge variant="secondary" icon={Undo2} label="Cancelada" />;
+  return <StatusBadge variant="warning" icon={Clock} label="Pendente" />;
 }
 
 export function BilledBadge() {

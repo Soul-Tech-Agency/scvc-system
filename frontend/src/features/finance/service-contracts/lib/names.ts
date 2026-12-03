@@ -1,6 +1,7 @@
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
+import { isCalendarDate } from "@/lib/validators";
 
 import type { BillingBasis, ServiceContract, ServiceLine, ServicePricing, ServiceType, TicketSummary } from "../api/types";
 
@@ -204,18 +205,16 @@ export function dueDateOf(terms: PaymentTerms, issuedOn: string): string {
   return issuedOn;
 }
 
-export function waiverConsequence(product: string | null, from: string | null, until: string | null): string {
+export const WAIVER_LABEL = "Taxa de retirada";
+
+export function waiverSentence(product: string | null, deliveryUntil: string | null): string {
   const of = product ? `de ${product}` : "do produto";
-  const start = from ? formatCalendarDate(from) : "o início do período";
-  const range = until ? `entre ${start} e ${formatCalendarDate(until)}` : `de ${start} até a data que você informar`;
-  return `O cliente não paga a taxa de secagem e limpeza nas retiradas ${of} com data ${range}, mesmo depois de o contrato ser encerrado. Vale só para as retiradas registradas daqui em diante: as que já existem não mudam.`;
+  const end = deliveryUntil && isCalendarDate(deliveryUntil) ? ` (${formatCalendarDate(addDays(deliveryUntil, 30))})` : "";
+  return `as retiradas ${of} deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período${end}. O que passar paga a taxa.`;
 }
 
-export function waiverLimit(deliveryUntil: string): string {
-  const [year = "0", month = "01", day = "01"] = deliveryUntil.split("-");
-  const next = `${String(Number(year) + 1).padStart(4, "0")}-${month}-${day}`;
-  if (month === "02" && day === "29") return `${String(Number(year) + 1).padStart(4, "0")}-02-28`;
-  return next;
+export function waiverLine(product: string | null, deliveryUntil: string | null): string {
+  return `${WAIVER_LABEL}: ${waiverSentence(product, deliveryUntil)}`;
 }
 
 export type MoistureState =

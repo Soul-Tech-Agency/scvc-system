@@ -36,6 +36,7 @@ pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
 pub mod sharing_repository;
+pub mod shortfall_charges;
 pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
@@ -194,9 +195,13 @@ mod service_contract_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
+mod shortfall_charge_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod transaction_correction_tests;
+#[cfg(test)]
+mod withdrawal_waiver_tests;
 
 #[cfg(test)]
 pub(crate) mod testing {
@@ -208,6 +213,70 @@ pub(crate) mod testing {
         outbox.create_schema("outbox");
         outbox.run(pool).await.unwrap();
         crate::migrate(pool).await.unwrap();
+    }
+
+    const LATEST: [(&str, &str, &str); 4] = [
+        (
+            "20261202100000",
+            include_str!(
+                "../../../migrations/20261202100000_add_withdrawal_waiver_allocations.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261202100000_add_withdrawal_waiver_allocations.down.sql"
+            ),
+        ),
+        (
+            "20261202100200",
+            include_str!("../../../migrations/20261202100200_validate_waiver_constraints.up.sql"),
+            include_str!("../../../migrations/20261202100200_validate_waiver_constraints.down.sql"),
+        ),
+        (
+            "20261202100300",
+            include_str!("../../../migrations/20261202100300_add_waiver_shortfall_charges.up.sql"),
+            include_str!(
+                "../../../migrations/20261202100300_add_waiver_shortfall_charges.down.sql"
+            ),
+        ),
+        (
+            "20261202100400",
+            include_str!(
+                "../../../migrations/20261202100400_validate_waiver_charge_constraints.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261202100400_validate_waiver_charge_constraints.down.sql"
+            ),
+        ),
+    ];
+
+    async fn run(pool: &PgPool, sql: &'static str) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    /// Takes back, newest first, the migrations that build on older ones a test reverts.
+    pub async fn revert_latest(pool: &PgPool) {
+        revert_after(pool, "").await;
+    }
+
+    /// Takes back, newest first, the latest migrations numbered after `version`.
+    pub async fn revert_after(pool: &PgPool, version: &str) {
+        for (_, _, down) in LATEST.iter().rev().filter(|(number, ..)| *number > version) {
+            run(pool, down).await;
+        }
+    }
+
+    /// Applies again, oldest first, what `revert_latest` took back.
+    pub async fn reapply_latest(pool: &PgPool) {
+        reapply_after(pool, "").await;
+    }
+
+    /// Applies again, oldest first, the latest migrations numbered after `version`.
+    pub async fn reapply_after(pool: &PgPool, version: &str) {
+        for (_, up, _) in LATEST.iter().filter(|(number, ..)| *number > version) {
+            run(pool, up).await;
+        }
     }
 
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {

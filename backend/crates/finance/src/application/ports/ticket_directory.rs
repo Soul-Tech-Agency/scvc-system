@@ -43,6 +43,8 @@ pub struct ServiceTicketInfo {
     pub owner_id: Option<Uuid>,
     pub product_id: Option<Uuid>,
     pub stock_status: TicketStockStatus,
+    /// The ticket's stock entry while posted (ADR 0034 D15.2, S3-W)
+    pub stock_movement_id: Option<Uuid>,
     pub moisture_values: Vec<Decimal>,
     pub second_weighing_at: DateTime<Utc>,
 }

@@ -27,7 +27,6 @@ import { RadioField } from "@/components/shared/radio-field";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
@@ -71,8 +70,9 @@ import {
   productLine,
   sacks,
   serviceContractPath,
-  waiverConsequence,
-  waiverLimit,
+  WAIVER_LABEL,
+  waiverLine,
+  waiverSentence,
   type PaymentTerms,
 } from "../lib/names";
 import {
@@ -93,7 +93,7 @@ export const SERVICE_FORM_TEXTS = {
   services: "Serviços e preços",
   servicesHelp: "Escolha os serviços e digite o preço de cada um. O preço é só seu: o sistema não sugere nenhum.",
   periodPayment: "Período e pagamento",
-  extras: "Estimativa e retirada",
+  extras: "Estimativa e observações",
   number: "Número do contrato",
   numberSearching: "Buscando o próximo número…",
   numberSuggested:
@@ -119,11 +119,6 @@ export const SERVICE_FORM_TEXTS = {
   dueOn: "Data de vencimento",
   estimate: "Quantidade estimada",
   estimateHelp: "Só para acompanhar o andamento. Não limita a cobrança.",
-  waives: "Isenta taxa de retirada",
-  waivesUntil: "Isenta até",
-  waivesHelp: "A isenção pode valer até 1 ano depois do fim do período. Ela não depende de o contrato estar aberto.",
-  waiverShown: "Campo da data da isenção mostrado",
-  waiverHidden: "Campo da data da isenção oculto",
   notes: "Observações",
   submit: "Cadastrar contrato de serviço",
   submitting: "Cadastrando…",
@@ -138,8 +133,6 @@ export const SERVICE_FORM_TEXTS = {
   lostOnRefresh: "Ao atualizar, o que você digitou se perde.",
   backToList: "contratos de serviço",
   reopen: "Reabrir contrato",
-  waived: (date: string) => `Isenta até ${formatCalendarDate(date)}`,
-  notWaived: "Não isenta",
   edit: "Editar",
 };
 
@@ -180,7 +173,6 @@ function apiErrorsOf(values: Pick<ServiceContractFormInput, "cleaning" | "drying
     payment_term_days: "days",
     payment_due_on: "dueOn",
     estimated_quantity: "estimate",
-    waives_withdrawal_fee_until: "waivesUntil",
     notes: "notes",
   };
   for (const type of ["cleaning", "drying"] as const) {
@@ -234,9 +226,6 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
       dueOn: contract.payment_due_on ?? "",
       estimate: contract.estimated_quantity,
       unit: "sc",
-      waives: contract.waives_withdrawal_fee,
-      waivesUntil: contract.waives_withdrawal_fee_until ?? "",
-      waivesUntilTouched: true,
       notes: contract.notes ?? "",
     };
   }
@@ -258,9 +247,6 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
     dueOn: "",
     estimate: null,
     unit: "sc",
-    waives: false,
-    waivesUntil: "",
-    waivesUntilTouched: false,
     notes: "",
   };
 }
@@ -279,8 +265,6 @@ export function registerBody(values: ServiceContractFormValues): RegisterService
     ...(values.payment_term_days !== null ? { payment_term_days: values.payment_term_days } : {}),
     ...(values.payment_due_on !== null ? { payment_due_on: values.payment_due_on } : {}),
     ...(values.estimated_quantity !== null ? { estimated_quantity: values.estimated_quantity } : {}),
-    waives_withdrawal_fee: values.waives_withdrawal_fee,
-    ...(values.waives_withdrawal_fee ? { waives_withdrawal_fee_until: values.waives_withdrawal_fee_until } : {}),
     ...(values.notes !== null ? { notes: values.notes } : {}),
   };
 }
@@ -322,12 +306,6 @@ export function serviceContractChanges(
   }
   if (values.delivery_until !== contract.delivery_until) body.delivery_until = values.delivery_until;
   if (values.estimated_quantity !== contract.estimated_quantity) body.estimated_quantity = values.estimated_quantity;
-  if (values.waives_withdrawal_fee !== contract.waives_withdrawal_fee) {
-    body.waives_withdrawal_fee = values.waives_withdrawal_fee;
-  }
-  if (values.waives_withdrawal_fee_until !== contract.waives_withdrawal_fee_until) {
-    body.waives_withdrawal_fee_until = values.waives_withdrawal_fee_until;
-  }
   if (values.notes !== contract.notes) body.notes = values.notes;
   return body;
 }
@@ -436,17 +414,6 @@ function useServiceSteps({
   }, [editing, nextNumber.data, form]);
 
   const deliveryUntil = values.deliveryUntil ?? "";
-  useEffect(() => {
-    if (editing || !form.getValues("waives") || form.getValues("waivesUntilTouched")) return;
-    if (form.getValues("waivesUntil") !== deliveryUntil) form.setValue("waivesUntil", deliveryUntil);
-  }, [editing, deliveryUntil, form]);
-
-  useEffect(() => {
-    if (!form.getValues("waives") || !isCalendarDate(deliveryUntil)) return;
-    const until = form.getValues("waivesUntil");
-    if (isCalendarDate(until) && until > waiverLimit(deliveryUntil)) void form.trigger("waivesUntil");
-  }, [deliveryUntil, form]);
-
   const numberTouched = values.numberTouched ?? false;
   const numberHelp = editing
     ? SERVICE_FORM_TEXTS.numberEdit
@@ -691,10 +658,9 @@ function useServiceSteps({
       </>
     );
 
-  const waives = values.waives ?? false;
-  const waiverHelpId = "isenta-consequencia";
   const productText = productName ?? productQuery.data?.name ?? (current ? current.product_name : null);
-  const limit = isCalendarDate(deliveryUntil) ? waiverLimit(deliveryUntil) : undefined;
+  const waiverText = waiverLine(productText, deliveryUntil);
+  const waiverBody = waiverSentence(productText, deliveryUntil);
 
   const extrasStep = (
     <>
@@ -718,56 +684,10 @@ function useServiceSteps({
           />
         )}
       />
-      <div className="flex flex-col gap-2">
-        <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-          <Checkbox
-            checked={waives}
-            aria-describedby={waiverHelpId}
-            onCheckedChange={(checked) => {
-              const on = checked === true;
-              form.setValue("waives", on, { shouldDirty: true });
-              if (on) {
-                if (form.getValues("waivesUntil") === "" || !editing) {
-                  form.setValue("waivesUntil", form.getValues("deliveryUntil"));
-                  form.setValue("waivesUntilTouched", editing);
-                }
-              } else {
-                form.setValue("waivesUntil", "");
-                form.setValue("waivesUntilTouched", false);
-                form.clearErrors("waivesUntil");
-              }
-              announce(on ? SERVICE_FORM_TEXTS.waiverShown : SERVICE_FORM_TEXTS.waiverHidden);
-            }}
-          />
-          {SERVICE_FORM_TEXTS.waives}
-        </label>
-        <p id={waiverHelpId} className="text-sm text-muted-foreground">
-          {waiverConsequence(productText, values.deliveryFrom ?? null, waives && isCalendarDate(values.waivesUntil ?? "") ? (values.waivesUntil ?? null) : null)}
-        </p>
-      </div>
-      {waives ? (
-        <FormField
-          control={form.control}
-          name="waivesUntil"
-          label={SERVICE_FORM_TEXTS.waivesUntil}
-          description={SERVICE_FORM_TEXTS.waivesHelp}
-          render={({ field, controlProps }) => (
-            <DateInput
-              {...controlProps}
-              ref={field.ref}
-              name={field.name}
-              value={field.value}
-              max={limit}
-              onChange={(next) => {
-                form.setValue("waivesUntilTouched", true);
-                field.onChange(next);
-              }}
-              onBlur={field.onBlur}
-              className="md:max-w-60"
-            />
-          )}
-        />
-      ) : null}
+      <Alert variant="info">
+        <Info aria-hidden="true" />
+        <AlertDescription>{waiverText}</AlertDescription>
+      </Alert>
       <FormField
         control={form.control}
         name="notes"
@@ -876,18 +796,15 @@ function useServiceSteps({
       ),
     },
     {
-      id: "estimativa-e-retirada",
+      id: "estimativa-e-observacoes",
       title: SERVICE_FORM_TEXTS.extras,
       optional: true,
-      fields: ["estimate", "waives", "waivesUntil", "notes"],
+      fields: ["estimate", "notes"],
       render: () => extrasStep,
       review: (each) => (
         <>
           <LabeledValue label="Estimativa" value={typeof each.estimate === "number" ? `${sacks(each.estimate)} (${kilos(each.estimate)})` : "—"} />
-          <LabeledValue
-            label="Taxa de retirada"
-            value={each.waives && each.waivesUntil ? SERVICE_FORM_TEXTS.waived(each.waivesUntil) : SERVICE_FORM_TEXTS.notWaived}
-          />
+          <LabeledValue label={WAIVER_LABEL} value={waiverBody} />
           <LabeledValue label={SERVICE_FORM_TEXTS.notes} value={each.notes.trim() || "—"} />
         </>
       ),
@@ -1078,14 +995,6 @@ export function ServiceContractReadOnly({ contract }: { contract: ServiceContrac
       <LabeledValue
         label="Estimativa"
         value={contract.estimated_quantity === null ? null : `${sacks(contract.estimated_quantity)} (${kilos(contract.estimated_quantity)})`}
-      />
-      <LabeledValue
-        label="Taxa de retirada"
-        value={
-          contract.waives_withdrawal_fee && contract.waives_withdrawal_fee_until
-            ? SERVICE_FORM_TEXTS.waived(contract.waives_withdrawal_fee_until)
-            : SERVICE_FORM_TEXTS.notWaived
-        }
       />
       <LabeledValue label={SERVICE_FORM_TEXTS.notes} value={contract.notes} />
     </LabeledValueList>

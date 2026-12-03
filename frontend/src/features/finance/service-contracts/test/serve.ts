@@ -5,6 +5,7 @@ import type {
   ServiceContract,
   ServiceStatement,
   ServiceTicketLink,
+  ShortfallCharge,
   StatementPreview,
   TicketSummary,
 } from "../api/types";
@@ -118,4 +119,25 @@ export function servePreview(preview: StatementPreview | (() => StatementPreview
     }),
   );
   return served;
+}
+
+export function serveShortfallCharges(rows: ShortfallCharge[]): Served {
+  const served = record();
+  server.use(
+    http.get("/waiver-shortfall-charges", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      const status = query.get("status");
+      const data = status ? rows.filter((row) => row.status === status) : rows;
+      const perPage = Number(query.get("per_page") ?? "20");
+      return response(200).json({ data: data.slice(0, perPage), meta: { page: 1, per_page: perPage, total: data.length } });
+    }),
+  );
+  return served;
+}
+
+export function serveShortfallCharge(charge: ShortfallCharge): void {
+  server.use(
+    http.get("/waiver-shortfall-charges/{id}", ({ response }) => response(200).json({ data: charge })),
+  );
 }

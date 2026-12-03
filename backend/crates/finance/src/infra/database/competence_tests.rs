@@ -991,6 +991,7 @@ async fn the_competence_down_migration_refuses_while_a_month_moved(pool: PgPool)
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-28").await;
     case.note(&purchase, Some("2026-10-02"), 1, false).await;
+    super::testing::revert_latest(&pool).await;
 
     let mut tx = pool.begin().await.unwrap();
     let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(COMPETENCE_DOWN))
@@ -1233,9 +1234,7 @@ async fn a_service_contract_waiver_and_a_funrural_competence_move_do_not_interfe
 
     let case = Case::new(&pool).await;
     let kit = &case.docs.kit;
-    let mut waiving = request(kit);
-    waiving.waives_withdrawal_fee = true;
-    waiving.waives_withdrawal_fee_until = Some(date("2026-12-20"));
+    let waiving = request(kit);
     let contract =
         RegisterServiceContractUseCase::new(case.docs.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), waiving)

@@ -254,6 +254,10 @@ finance_transaction_list                   read       -        Listar lançament
 finance_transaction_register               write      -        Cadastrar lançamento
 finance_transaction_remove                 write      soft     Remover lançamento
 finance_transaction_update                 write_s    -        Corrigir lançamento
+finance_waiver_shortfall_charge_approve    write      -        Aprovar cobrança de isenção excedida
+finance_waiver_shortfall_charge_dismiss    write      -        Dispensar cobrança de isenção excedida
+finance_waiver_shortfall_charge_get        read       -        Consultar cobrança de isenção excedida
+finance_waiver_shortfall_charge_list       read       -        Listar cobranças de isenção excedida
 finance_withdrawal_cancel                  write      soft     Cancelar retirada
 finance_withdrawal_get                     read       -        Consultar retirada
 finance_withdrawal_list                    read       -        Listar retiradas

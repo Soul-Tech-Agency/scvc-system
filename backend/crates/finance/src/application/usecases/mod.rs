@@ -35,6 +35,7 @@ pub mod service_statement;
 pub mod settings;
 pub mod settlement;
 pub mod sharing;
+pub mod shortfall_charge;
 pub mod title;
 pub mod transaction;
 pub mod withdrawal;

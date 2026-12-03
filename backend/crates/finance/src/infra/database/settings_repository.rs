@@ -20,14 +20,16 @@ impl PgSettingsRepository {
 #[async_trait]
 impl SettingsRepository for PgSettingsRepository {
     async fn get(&self, company_id: Uuid) -> Result<Settings, RepositoryError> {
-        let row: Option<(i64, Option<i64>, Option<i32>, Option<i32>)> = sqlx::query_as(
-            "SELECT withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
-                    buyer_payment_business_days, producer_payment_business_days
+        let row: Option<(i64, Option<i64>, Option<i32>, Option<i32>, Option<i32>)> =
+            sqlx::query_as(
+                "SELECT withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
+                    buyer_payment_business_days, producer_payment_business_days,
+                    shortfall_charge_term_business_days
              FROM finance.settings WHERE company_id = $1",
-        )
-        .bind(company_id)
-        .fetch_optional(&self.pool)
-        .await?;
+            )
+            .bind(company_id)
+            .fetch_optional(&self.pool)
+            .await?;
         let shareholders: Vec<Uuid> = sqlx::query_scalar(
             "SELECT partner_id FROM finance.settings_shareholders WHERE company_id = $1",
         )
@@ -35,13 +37,16 @@ impl SettingsRepository for PgSettingsRepository {
         .fetch_all(&self.pool)
         .await?;
         let mut settings = match row {
-            Some((markup, fee, buyer_days, producer_days)) => {
+            Some((markup, fee, buyer_days, producer_days, shortfall_days)) => {
                 let mut settings = Settings::restore(company_id, markup, fee).map_err(corrupt)?;
                 settings
                     .set_buyer_payment_days(buyer_days)
                     .map_err(corrupt)?;
                 settings
                     .set_producer_payment_days(producer_days)
+                    .map_err(corrupt)?;
+                settings
+                    .set_shortfall_charge_term(shortfall_days)
                     .map_err(corrupt)?;
                 settings
             }

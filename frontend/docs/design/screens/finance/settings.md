@@ -112,7 +112,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 |---|---|---|---|---|---|
 | Prazo do comprador | `Input` with `inputMode="numeric"`, digits only, up to 3, inside an `InputGroup` with the suffix "dias úteis"; placeholder "Não informado" | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `buyer_payment_business_days` (integer 0 to 365; `null` clears it) |
 | Prazo do produtor | the same | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `producer_payment_business_days` (the same) |
-| Prazo da cobrança de isenção (#84 Q-W12, decided 2026-12-01 17:40) | the same; helper "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | the backend's name, proposed `withdrawal_fee_term_business_days` (`service-contract-waiver.md`, section 5) |
+| Prazo da cobrança de isenção (#84 Q-W12, decided 2026-12-01 17:40) | the same; helper "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `shortfall_charge_term_business_days` (`service-contract-waiver.md`, section 5) |
 
 - **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel and the proposed due date of a waiver charge; nothing existing changes.
 - **Both are needed for the folga:** while either is empty the panel says "Informe os prazos de pagamento nas configurações do financeiro." (`receiving-capacity.md`), and the section says so: "O painel só calcula a folga quando os dois prazos estão informados."
@@ -126,7 +126,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 |---|---|---|
 | Salvar (retirada) | sends only the fields that changed; toast "Alterações salvas."; the page shows the new values (the answer is the settings as stored). When the fee goes from "Não definida" to a value and retiradas are waiting, the confirmation below comes first | `PATCH /finance/settings` with `drying_cleaning_fee_per_sack` and/or `withdrawal_markup_per_sack` (cents); owner only (`finance_settings_update`) |
 | Salvar (sócios) | the confirmation above, then sends the whole list | `PATCH /finance/settings` with `shareholder_ids`; the audit record keeps the sócios before and after |
-| Salvar (prazos) | sends only the terms that changed, `null` for a cleared one; toast "Alterações salvas." | `PATCH /finance/settings` with `buyer_payment_business_days`, `producer_payment_business_days` and/or the term of the waiver charge |
+| Salvar (prazos) | sends only the terms that changed, `null` for a cleared one; toast "Alterações salvas." | `PATCH /finance/settings` with `buyer_payment_business_days`, `producer_payment_business_days` and/or `shortfall_charge_term_business_days` |
 | Open the page | loads the settings (the defaults while nothing was saved: a markup of R$ 10,00, no fee, no sócios, no terms) | `GET /finance/settings` (`finance_settings_get`; any member) |
 
 Any field outside this list is a 400 `bad_request`; an unknown partner id is a 404 `not_found`.
