@@ -615,3 +615,161 @@ Recorded in `docs/delivery/decisions.md` ("answers to the 17 consolidated scale 
 
 **Questions still open after these answers.** Q-S5 (the queue's layout), Q-R1 to Q-R4 (Revision 3), and:
 - **Q-R5. "Mês fechado" for a date change.** The system has no month close today. (a) Until a month close exists, only "another safra" or a closed safra sends a date change to review (**recommended**). (b) A month counts as closed when its withheld-tax (Funrural) payable has a settlement. (c) Specify a month close first (a new feature).
+
+### Revision 4 (2026-12-03): the API contract the screens need
+
+**Status:** proposed (Software Architect, 2026-12-03). It closes the gaps the Code Reviewer found between the screens (`agent/ux-scale` @ ac4eaa2f: `frontend/docs/design/screens/weighing/scale-review.md`, `scale-removal-reason.md`, `ticket-scale-status.md`, `scale-auto-reversal.md`) and this ADR. Where it differs from Delta 1 and Revisions 1 to 3, this revision wins. Everything here is additive: the tables are new in R1', or nullable columns.
+
+#### R11. Decision routes
+
+All of them are for the owner or `ticket:update`, users only (an integration key gets 403); the assistant can use them with a preview. Each answers the ticket (`200`) and checks the aggregate's `version` (409 `conflict`). The reason fields are those of §R6.
+
+| Route | Body | From | Does |
+|---|---|---|---|
+| `POST /tickets/{id}/scale-removal/revert` ("Estornar do estoque" / "Confirmar exclusão") | `{ reason?, note?, redo_ticket_id? }` | `in_review` | sets the reason when one is sent; refuses without one (422 `scale_removal_reason_required`). A `posted` ticket → `reverting` (the usual revert, by the user). A ticket not in the stock, or already reversed (including `linked_after_reversal`) → `excluded`. |
+| `POST /tickets/{id}/scale-removal/keep` ("Manter no sistema") | `{ reason?, note?, redo_ticket_id? }` | `in_review`, `excluded` | the same reason rule; → `kept`. An `excluded` ticket goes back to `reverted`; the person reposts it. Replaces R1's body-less `keep`. |
+| `PUT /tickets/{id}/scale-removal/reason` | `{ reason, note?, redo_ticket_id? }` | any state except `returned` | §R6 |
+| `POST /tickets/{id}/scale-change/apply` ("Aplicar alteração") | none | change `in_review` | applies the stored `changes[]` (§R13): revert if `posted` (by the user), apply the after-values as "Corrigido pela balança", repost with the pinned safra; stores the episode's fingerprint as the scale's last sent version, so the app's held retry answers 200 → `applied` |
+| `POST /tickets/{id}/scale-change/decline` ("Manter versão do sistema") | none | change `in_review` | → `declined`; the import answers 200, unchanged, to that fingerprint |
+| `POST /scale-redos/{redo_id}/reject` ("Não é este" / "Desfazer ligação") | none | `suggested` or `confirmed` | → `rejected`; audit `scale_redo_rejected`. Confirming goes through the reason route (§R6). |
+| `PUT /scales/{id}/auto-reversal` | `{ enabled: bool }` | — | **owner only.** On: `auto_resolve_since` = the server's `now` and `auto_resolve_enabled_by_user_id` = the user. Off: both null. Repeating the current state changes nothing (200). Audit `weighing.scale.auto_reversal_set` with before and after. Answers the scale. |
+
+New errors:
+- 422 `scale_removal_not_in_review` ("Este ticket não está em revisão de exclusão.");
+- 422 `scale_change_not_in_review` ("Este ticket não tem alteração da balança para revisar.");
+- 422 `scale_redo_ticket_excluded` (§R18);
+- 422 `scale_redo_not_open` ("Esta ligação já foi desfeita.").
+
+#### R12. The scale's response
+
+`GET /scales/{id}` and every route that answers a scale gain:
+
+`auto_reversal: { enabled, since, enabled_by_user_id, enabled_by_name, daily_cap, used_last_24h }`
+
+- `enabled_by_name` is resolved like a correction's `user_name`: `null` for a former member.
+- `daily_cap` comes from the §R3 formula, computed when the scale is read.
+- `used_last_24h` counts the scale's automatic reversals, of removals and of changes.
+
+Storage: `weighing.scales.auto_resolve_enabled_by_user_id UUID NULL`, no FK, set exactly when `auto_resolve_since` is set.
+
+#### R13. The ticket's response: `scale_removal`, `scale_removals`, `scale_change`
+
+**`scale_removal`** is the latest episode, or `null` when there is none. A `returned` one is included, because the screens show "Voltou na balança". Its fields:
+
+| Field | Meaning |
+|---|---|
+| `id`, `status` | `open`, `reverting`, `in_review`, `excluded`, `kept`, `returned` |
+| `origin` | `app_report` ("Aplicativo da balança") or `reconciliation` ("Conferência com a balança", AC-60). The presence report gains the optional body field `source`: `log`, `absence` or `reconciliation`. A report with `reconciliation` stores `reconciliation`; any other, or none, stores `app_report`. |
+| `outcome` | what happened to the stock, apart from the status (see below) |
+| `detected_at`, `removed_at_scale_at`, `removed_by_scale_user` | as §2 and §R6 |
+| `reasons[]` | the review reasons (the codes of `scale-review.md`, confirmed in §R17) |
+| `links[]` | §R14. A snapshot taken when the episode went to `in_review`, so the list needs no live call. `GET /tickets/{id}` answers them live instead. |
+| `reason`, `reason_note`, `reason_set_at`, `reason_set_by` | `reason_set_by` is `{ kind: "user" | "system", user_id, name }` |
+| `reversed_at` | when `TicketStockReversed` arrived |
+| `automatic` | `true` when the system reversed it |
+| `resolved_at`, `resolved_by` | the person's decision (revert, keep), `{ user_id, name }` |
+| `returned_at`, `reposted_at` | when the ticket came back, and when it was reposted |
+
+**`outcome`** removes the ambiguity of a ticket already reversed before its deletion (production ticket 31171):
+
+| Value | When |
+|---|---|
+| `pending` | `open`, `reverting`, `in_review` |
+| `reversed_by_system` | `excluded` after an automatic reversal |
+| `reversed_in_review` | `excluded` after a person's "Estornar" |
+| `not_in_stock` | `excluded`; the ticket was `skipped`, `awaiting_links` or `rejected` when the episode was evaluated |
+| `already_reversed` | `excluded`; the ticket was already `reverted` when the episode was evaluated (reversed earlier by a person or the assistant) |
+| `kept` | `kept` |
+| `returned` | `returned`; nothing was reposted |
+| `returned_reposted` | `returned`; the system reposted it (Q-S3 (a)) |
+
+**`scale_removals`** lists every episode, oldest first, each with `events[]`:
+- each event has `at`, `kind`, `actor` (`{ kind: "user" | "system" | "integration", user_id, name }`), and the reason fields when it is a reason event;
+- `kind` is one of `detected`, `to_review`, `reversal_requested`, `reversed`, `excluded`, `kept`, `returned`, `reposted`, `reason_set`, `reason_changed`;
+- a reason event carries `{ reason, reason_note, before_reason, before_note }`.
+
+This is the history of AC-90. Storage: a new table, `weighing.ticket_scale_removal_events` (`id`, `episode_id` FK `ON DELETE CASCADE`, `at`, `kind`, `actor_kind`, `user_id` with no FK, `data JSONB`).
+- `data` holds the reason codes and notes. The notes are free text, so the audit lists them in `personal_fields`, and `data_export` exports the table with the ticket.
+- The episode table keeps its current columns as the latest state.
+
+**`scale_change`** is the latest change episode that is not `superseded`, or `null`. Its fields:
+- `id`;
+- `status`: `in_review`, `reverting`, `awaiting_resend`, `applied`, `declined`;
+- `detected_at` and `changed_at_scale_at`. The latter is the `ATUALIZAÇÃO` time of the log mark that announced the change. The import body gains it as an optional field, additive; it is `null` when the change was found by a rescan;
+- `reasons[]`;
+- `changes[]`, each `{ field, before, after }`, using the field registry of `ticket.md`. Weights are in kg as decimal strings. Participants and the product are `{ alias_id, external_id, name }`. Discounts are `{ alias_id, name, discount_percentage, weight_kg }`;
+- `automatic`, `resolved_at`, `resolved_by`.
+
+Storage: `weighing.ticket_scale_changes` gains `changes JSONB NOT NULL` and `changed_at_scale_at TIMESTAMPTZ NULL`. It is a new table, so both are part of its migration. `changes` is what "Aplicar alteração" applies (§R11), so the server never depends on the app's retry for it.
+
+#### R14. `links[]`
+
+Each link is `{ kind, reference, record_id, detail }`:
+- `kind` is one of `nfe`, `sale`, `withdrawal`, `freight`, `service_contract`, `harvest_closing`, `closed_harvest`, `title`;
+- `record_id` is the id the chip opens: the NF-e, sale, withdrawal, freight, service contract or closing;
+- `reference` is its number when it has one;
+- `detail` is the sale's `{ contract_id, contract_number, fixation_ids[], title_id, title_amount_cents, title_settled_cents }`, the NF-e's `{ number, series, status }`, the withdrawal's `{ title_id, title_amount_cents, title_settled_cents }`, or `null`.
+
+`finance::ticket_commercial_links` and `fiscal::active_issued_invoices_for_sales` (§3) return these fields. Nothing in them is personal data.
+
+#### R15. `scale_redos[]` and corrections
+
+**`scale_redos`** lists the ticket's pairs, from 0 to 2: a ticket can be the new one of one pair and the old one of another. Each element:
+- `id`;
+- `role` (`old`: this ticket was deleted; `new`: this ticket is the redo);
+- `status` (`suggested`, `confirmed`, `rejected`; a rejected pair is listed only in the history);
+- `other_ticket_id`, `other_scale_code`;
+- `difference_kg`: new final weight minus old, a decimal string;
+- `matched_on[]`;
+- `paired_at`: when it was suggested or confirmed;
+- `confirmed_by`: `{ kind: "system" | "user", user_id, name }`.
+
+`GET /tickets/{id}` also answers `scale_redo_candidates[]` for an old ticket with several candidates, each `{ ticket_id, scale_code, difference_kg }`, computed live.
+
+**`corrections[]`** each gain:
+- `changes`: `[{ field, before, after }]` as in `scale_change`; `null` for rows written before §R7;
+- `source`: `user`, `scale`, `scale_transport` ("Transporte completado pela balança", ADR 0006 Decision 17) or `scale_redo` (an automatic redo).
+
+#### R16. List filters
+
+`GET /tickets` gains these filters; the ordering applies only to the review filters:
+- `scale_review=removal`: tickets whose latest episode is `in_review`;
+- `scale_review=change`: tickets whose change episode is `in_review`;
+- `scale_review=reason_pending`: an episode not `returned` and without a reason;
+- `scale_kept=true`: tickets whose latest episode is `kept`.
+
+- **Order:** with `scale_review`, oldest detection first (`detected_at`, then `id`); otherwise the list keeps its usual order.
+- **Combining:** they combine with `scale_id` and `search`.
+- **How they are written:** each is an `EXISTS` on its table, so a ticket appears once. Each has its partial index: the R1' index on `status`, and the §R6 index for reasons.
+- **Unchanged:** `removed_at_scale=true` (R1) stays, meaning "any episode not returned".
+
+#### R17. Review reason codes
+
+The list proposed in `scale-review.md` is confirmed as the API's `reasons[]` codes:
+- `linked`, `backlog`, `auto_off`, `daily_cap`;
+- `insufficient_stock`, `stock_rejected` (with `stock_rejection` carrying the inventory's code);
+- `linked_after_reversal`;
+- `producer_change`, `product_change`, `customer_change`, `direction_change`, `third_party_change`;
+- `harvest_change`, `date_other_harvest`, `harvest_unknown`.
+
+`auto_off` is the gate "the scale's automatic mode is off". A new code is additive; the screens show an unknown code as it came.
+
+#### R18. Rule added to §R6: the new ticket of a redo
+
+`redo_ticket_id`, and every candidate of §R4, must be a ticket:
+- of the same company and scale;
+- not removed in the system;
+- not the same ticket;
+- **not "Excluído na balança"**, meaning it has no removal episode with status `open`, `reverting`, `in_review` or `excluded` (AC-87).
+
+Otherwise 422 `scale_redo_ticket_excluded` ("Este ticket também foi excluído na balança e não pode ser o novo ticket.") or 404 `not_found`. The ticket picker excludes such tickets: `GET /tickets?scale_id=…&search=…&scale_redo_target=true` applies the same rule.
+
+#### F1. "Corrigir ticket" on a ticket under review: pending the user
+
+Not decided. The options for the user:
+- **(a) Allow `PATCH /tickets/{id}` while an episode or change is `in_review`.** The correction follows its usual rules: `ticket_in_stock` refuses stock fields while the ticket is in the stock. The review item stays until a decision.
+  - For: one step.
+  - Against: the ticket and its pending decision can drift apart. A person could correct the weight while the review still offers "Estornar" on the old data.
+- **(b) "Corrigir" first confirms "Manter no sistema"** (`POST .../scale-removal/keep` with its reason, or `.../scale-change/decline` for a change), then opens the correction (**recommended**).
+  - For: the review is closed with a recorded decision and reason before the data changes. Nothing stays pending on stale data.
+  - Against: two steps in one flow.
