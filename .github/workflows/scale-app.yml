@@ -42,7 +42,7 @@ defaults:
 jobs:
   linux-tests:
     name: Rust tests (Linux, SQL Server)
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 30
     services:
       mssql:
@@ -101,6 +101,11 @@ jobs:
       - name: Install Rust
         if: steps.ws.outputs.present == 'true'
         run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
           rustup default "$RUST_TOOLCHAIN"
 
@@ -413,7 +418,7 @@ jobs:
     name: Publish to the public releases repository
     if: startsWith(github.ref, 'refs/tags/scale-app-v')
     needs: [release, license-gate]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 20
     # Same environment as `release`: its required reviewers already approved this run (ADR 0010 Amendment 1, A1.4).
     environment: scale-release

@@ -8,6 +8,8 @@ name="${1:?container name}"
 port="${2:?host port}"
 image="${POSTGRES_IMAGE:-postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37}"
 
+docker rm --force "$name" > /dev/null 2>&1 || true
+
 docker run --detach --name "$name" \
   --env POSTGRES_PASSWORD=ci-only \
   --publish "127.0.0.1:$port:5432" \

@@ -32,7 +32,7 @@ defaults:
 jobs:
   playwright:
     name: Playwright full (shard ${{ matrix.shard }}/8)
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 60
     strategy:
       fail-fast: false
