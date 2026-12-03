@@ -289,6 +289,12 @@ No other `TicketsLog` column is granted: not `Observacoes`, not the snapshot's n
 
 **Consequences.** Deletes are confirmed in one cycle (about 10 s) instead of two rescans (up to 10 min), with no false alert from a failed read. Edits arrive faster. The scale database sees one more indexed-or-small query every 10 s. The adapter now depends on the BJ program writing `TicketsLog`; if it stops, the app falls back to the slice 1–2 behavior, so nothing is lost. **Reversible:** remove the method's BJ implementation.
 
+**Delta (2026-12-03), proposed; the app side of [ADR 0008, Delta 1](0008-ticket-removed-at-scale.md#delta-1-2026-12-03-automatic-reversal-review-queue-reconciliation-changed-tickets).** Work item S4, app 0.2.0, additive to this decision:
+- **Daily reconciliation** with the system's list of the scale's `external_id`s (`GET /scales/{scale_id}/tickets/external-ids`) against `SELECT Id FROM dbo.Tickets`: an id the system has and the app does not know is adopted as accepted, so later `Deleted` marks on it are no longer dropped by `change_mark`'s `(_, None)` arm; an id missing at the scale is confirmed with `read_one` and reported as in item 3 (at once with an `EXCLUSÃO` row, else at the second check); an id the system shows as removed at the scale but present is reported `present: true`.
+- **Bulk guard:** more than max(10, 5 %) absences in one reconciliation report nothing and show "Conferência suspensa" on the status screen.
+- **Daily full rescan** from the setup date (fingerprint), in addition to the 30-day rescan every 5 minutes; the "discount-only edit" test of fact 11 is no longer needed.
+- **409 `ticket_in_stock` with `Retry-After`:** the blocked item is retried after `Retry-After` (300 s) instead of 1 hour; no other answer changes.
+
 ## Facts needed from the scale computer
 
 Collected by the user or a remote session (D0), before D2 is finished:
@@ -306,6 +312,7 @@ Collected by the user or a remote session (D0), before D2 is finished:
    - **Answered (user, 2026-10-29):** the operator sometimes edits a finished ticket, right away or a few days later. Covered: the content fingerprint over the 30-day window (Decision 4, Q-9) catches both; an older edit goes through "Reenviar". Which fields are edited is still to confirm with the schema.
 10. Ten anonymized rows of each table (names and plates replaced) for the fixtures.
 11. **`TicketsLog` (Decision 16), schema only:** its columns, keys and indexes (SSMS "Gerar scripts"). Optional: whether an edit made only to a discount writes a log row (edit one discount on a test ticket, then `SELECT TOP 3 Id, Operacao, DataAlteracao FROM dbo.TicketsLog ORDER BY DataAlteracao DESC;`).
+   - **2026-12-03:** the discount-only edit test is no longer needed (daily full rescan, Decision 16 Delta); the table script stays optional, for the query's cost only. The collection list for the past-data comparison is in ADR 0008, Delta 1, §11.
    - **Answered (user, 2026-10-29, guide item 8), collation and bytes:** `Operacao` is `nvarchar`, `Latin1_General_CI_AS`, two values with no trailing spaces (bytes in Decision 16, item 2). The script with keys and indexes and the discount-only edit test are still pending with the user.
 
 ## Slices, owners, and dependencies

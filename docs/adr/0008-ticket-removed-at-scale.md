@@ -1,6 +1,6 @@
 # ADR 0008: Tickets removed at the scale (the alert contract)
 
-**Status:** approved for build (2026-10-29): QA [Security] (after M-1 to M-3, L-1 to L-4, N-1 to N-3) and Database Architect (after E1 to E5); not built · **Author:** Software Architect · **Spec:** [scale app, slice 3](../product/features/scale-app.md#ticket-removed-at-the-scale-slice-3-d6-user-decision-2026-10-29) (AC-48 to AC-57; SA-16, this ADR; SA-17, SA-18 PO proposals; SA-19 user 2026-10-29) · **Detection on the app's side:** [ADR 0006, Decision 16](0006-scale-desktop-app.md#decision-16-tickets-removed-at-the-scale-and-the-change-log-slice-3) · **Module:** `weighing` (plus a subscriber in `notification`, screens in the frontend) · **Docs it changes when built:** `backend/crates/weighing/docs/{scales-and-import,tickets,integration}.md`, `backend/crates/notification/CLAUDE.md`
+**Status:** approved for build (2026-10-29): QA [Security] (after M-1 to M-3, L-1 to L-4, N-1 to N-3) and Database Architect (after E1 to E5); not built (R1+R2, R3 on unintegrated branches); **[Delta 1](#delta-1-2026-12-03-automatic-reversal-review-queue-reconciliation-changed-tickets) proposed 2026-12-03: automatic reversal or review queue, reverses "change nothing by itself"** · **Author:** Software Architect · **Spec:** [scale app, slice 3](../product/features/scale-app.md#ticket-removed-at-the-scale-slice-3-d6-user-decision-2026-10-29) (AC-48 to AC-57; SA-16, this ADR; SA-17, SA-18 PO proposals; SA-19 user 2026-10-29) · **Detection on the app's side:** [ADR 0006, Decision 16](0006-scale-desktop-app.md#decision-16-tickets-removed-at-the-scale-and-the-change-log-slice-3) · **Module:** `weighing` (plus a subscriber in `notification`, screens in the frontend) · **Docs it changes when built:** `backend/crates/weighing/docs/{scales-and-import,tickets,integration}.md`, `backend/crates/notification/CLAUDE.md`
 
 ## Context
 
@@ -177,3 +177,155 @@ The backend (R1, R2) is deployed before the app version that sends reports (DevO
 
 - Approve this contract (Maestro, then the user if the Maestro asks): route, permission reuse, "Manter no sistema" (SA-18) as a stored episode.
 - SA-17 (two checks) now applies only to a delete detected by absence alone; with a `EXCLUSÃO` log row the delete is confirmed in one cycle (ADR 0006, Decision 16). The PO aligns AC-48.
+
+## Delta 1 (2026-12-03): automatic reversal, review queue, reconciliation, changed tickets
+
+**Status:** proposed (Software Architect, 2026-12-03). It **reverses** the user decision of 2026-10-29 ("alert only, change nothing by itself") at the user's request of 2026-12-03. Needs the answers to Q-S1 to Q-S8 below; then Database Architect (storage), QA [Security] (the new route, an automatic stock change by an integration key's fact), Code Reviewer. The spec is updated in parallel by the PO (`agent/po-scale`); this delta fixes only the mechanism. Past-data query: [`backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql`](../../backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql).
+
+### 0. What exists today (verified in the code, 2026-12-03)
+
+- **Production backend** (`build/first-round` @ 58ac321b): only the import `POST /tickets`. No presence route, no episode table, no alert, nothing of this ADR. R1+R2 were built on `build/scale-r1-backend` @ 4dadaea5 (2026-10-30) and R3 on `build/scale-r3-frontend` @ a00a22ae; neither was integrated (wave split of 2026-10-30; X-62 of 2026-11-27 kept the branches). Both sit on the October lineage and must be ported, not merged.
+- **Scale app**: slice 3 (S3-a, S3-b) **is in the app since `scale-app-v0.1.0`** (tag published 2026-10-31). It reads, every 10 s, new tickets by `Id` cursor and `dbo.TicketsLog (Id, Operacao, DataAlteracao)` as a change feed (`EXCLUSÃO` rows of any age, read by `DataAlteracao` from the setup date); every 5 min it rescans the last 30 days by fingerprint (edits, and absence twice in a row). A confirmed delete becomes a presence report in its local queue (`presence_reports` in `balanca.db`). Against production the route answers 404/405, so the app **holds those reports and retries every hour, without pausing the import** (amendment of 2026-10-30). If v0.1.0 runs at the scale, the reports of every delete since its setup date are waiting there and arrive as soon as the route is deployed.
+- **Gaps** this delta closes:
+  - **G1.** A `Deleted` mark on a ticket the app has no record of is ignored (`engine.rs`, `change_mark`, `(_, None)`). So a ticket the system received before a reinstall or a lost `balanca.db`, from another integration, or deleted before the setup date, is never reported.
+  - **G2.** A delete without a log row is caught only inside the 30-day window.
+  - **G3.** A change at the scale reaches the system only through the import. A change of a stock field (weight, producer, product, discounts, times, direction) on a ticket in the stock answers 409 `ticket_in_stock`; the app holds it ("Desfaça o lançamento no sistema e toque em Reenviar", retried hourly) and **nothing in the system shows it**. A change older than 30 days without a log row needs "Reenviar".
+  - **G4.** No automatic reversal and no review queue.
+
+### 1. Detection
+
+**1.1 One fact per ticket, confirmed by the app.** A delete still reaches the system only as the presence report of this ADR (idempotent, ordered by `observed_at`, rate-limited, audited). The app confirms it before sending: an `EXCLUSÃO` row plus `read_one` absent (one cycle), or absence twice (Decision 16). The system never infers a delete from a list.
+
+**1.2 Daily reconciliation (app 0.2.0, closes G1 and G2).** A new, read-only route lists what the system holds for the scale:
+
+`GET /scales/{scale_id}/tickets/external-ids?after={external_id}&limit={1..1000}` → `{ "data": [ { "external_id", "scale_status": "present" | "removed_at_scale" | "in_review" } ], "next": "<external_id>" | null }`, ordered by `external_id`, tickets not removed in the system. Owner or `ticket:create` (the same automation; QA [Security] reviews), with the isolation order of the presence route (scale by `(company_id, scale_id)` first, one identical 404). No names, plates, weights or dates.
+
+Once a day (the first idle cycle after 02:00 in the setup zone, plus at start and on a "Conferir agora" button), the app pages through that list and compares it with one query on the scale, `SELECT Id FROM dbo.Tickets` (a granted column), and with its own skip rules:
+- an id the system has and the app has no record of is **adopted** into the app's `tickets` table as accepted (fixes G1 for every later log mark);
+- an id the system has that is not at the scale: `read_one` confirms it absent; with an `EXCLUSÃO` row in the log it is reported at once (`removed_at_scale_at` from the log), otherwise it is reported when the next reconciliation (or the 30-day rescan) finds it absent again (two checks, as AC-48);
+- an id the system shows as `removed_at_scale` or `in_review` that is at the scale is reported `present: true`.
+
+**Bulk guard (app).** If one reconciliation would report more than max(10, 5 % of the system's tickets of the scale) as absent, it reports **none**, and the status screen shows "Conferência suspensa: {n} tickets do sistema não estão no banco da balança. Confira se o aplicativo está ligado ao banco certo." The counts go to "Copiar diagnóstico". This protects against a wrong database, an emptied or restored one. The server has its own cap (§2, gates).
+
+Why the app compares, not the server: there is no "here is my whole list" endpoint that could remove hundreds of tickets in one call; each delete stays an individual, confirmed, audited fact.
+
+**1.3 Edits (closes G3's age gap).** The 30-day rescan stays every 5 minutes. A full rescan from the setup date runs once a day with the reconciliation (about 1,100 tickets in 14 months at the pilot scale; a page of 200 per query). The fingerprint covers every import field, weights, producer code, product code and discounts included. The optional "discount-only edit writes a log row" test (ADR 0006, fact 11) is no longer needed.
+
+### 2. The removal episode as a state machine (system)
+
+R1's episode (`weighing.ticket_scale_removals`) gains a `status`. At most one episode per ticket is not `returned` (unchanged rule).
+
+| From | Event | To | Who |
+|---|---|---|---|
+| none / `returned` | report `present: false` | `open` | integration key (R1) |
+| `open` | resolver: stock in flight (`requested`, `reversal_requested`) | `open` (waits) | System |
+| `open` | resolver: gates pass, no blocking link, stock `posted` | `reverting` (publishes `TicketStockReversalRequested`, ticket `ReversalRequested`) | System |
+| `open` | resolver: gates pass, no blocking link, stock `skipped`, `awaiting_links`, `rejected` or `reverted` | `excluded` | System |
+| `open` | resolver: a blocking link, or a gate fails | `in_review` (reasons stored) | System |
+| `reverting` | `TicketStockReversed` | `excluded` (then the links are read again: a link that appeared meanwhile moves it to `in_review` with `linked_after_reversal`; the stock stays reverted) | System |
+| `reverting` | `TicketStockReversalRejected` | `in_review` (reason = the code; `insufficient_stock` is shown as "grão já consumido: vendido, comprado ou retirado") | System |
+| `in_review` | "Estornar e marcar como excluído na balança" | `reverting` or `excluded`, as the resolver would, without the link check | user, `ticket:update` |
+| `in_review`, `excluded` | "Manter no sistema" | `kept` (an `excluded` ticket goes back to `Reverted` in the stock; the person reposts it) | user, `ticket:update` |
+| any not returned | report `present: true` | `returned` (see §6) | integration key |
+
+- **`excluded`** = the ticket shows "Excluído na balança". It is **not** removed (`deleted_at` stays null): a removed ticket answers `ticket_conflict` forever, and this one may come back. `weighing.tickets.scale_removed_at` is set while it lasts. Every job (`RequestTicketStock`, alerts, `repost_due`) skips it as it skips removed tickets; `repost` and `PATCH` answer 422 `ticket_removed_at_scale` ("Este ticket foi excluído na balança. Use \"Manter no sistema\" antes de alterá-lo.").
+- **The resolver** is `ResolveScaleRemovalsUseCase` (`System`), run every minute by `app`. Each episode in its own transaction, picked with `FOR UPDATE SKIP LOCKED`, moved by a conditional `UPDATE ... WHERE status = <from>`: two instances never move one episode twice.
+- **Gates for the automatic path** (all of them; otherwise `in_review` with the gate as reason):
+  1. the scale's `auto_resolve_since` is set (new nullable column, set by the owner on the scale; null = off, the default);
+  2. the episode's `detected_at` is on or after `auto_resolve_since`, so reports held since October and older deletes are never reversed automatically (Q-S1);
+  3. fewer than N automatic reversals of the scale in the last 24 hours (Q-S6, default 10); beyond it, `in_review` with `daily_cap` and one message to the owners.
+
+### 3. "Linked": who owns which link
+
+Only `weighing` decides; it reads the other modules through a port, never their tables.
+
+| Link | Owner | Blocks |
+|---|---|---|
+| NF-e issued (`processing` or `authorized`) for the ticket's sale | `fiscal` | yes |
+| Sale of the ticket (outbound, company's stock) with a contract, a fixation, or a title | `finance` | yes; a `Pending` sale without contract or title does not (Q-S8): `finance` cancels it on the reversal |
+| Withdrawal of the ticket (outbound, a producer's grain) with a fee title | `finance` | yes; without a title, no (Q-S8) |
+| Freight of the ticket | `finance` | yes |
+| Service contract link or statement item of the ticket (drying, cleaning) | `finance` | yes |
+| Harvest closing that took the ticket | `finance` | yes |
+| Inbound grain already consumed (withdrawals, purchases, fixations, Funrural, transfers took the owner's balance below the ticket's weight) | `inventory` | yes: the reversal of an entry is never allowed below zero (`negative_policy` = `Never`), so `inventory` refuses it atomically with `insufficient_stock` and the episode goes to `in_review`. No pre-check is needed and no race is possible |
+| The producer's purchases, contracts, fixations or Funrural in the same product and safra that did **not** consume this grain | `finance` | no by default: a producer's grain is one balance, never split by ticket (Q-S2) |
+
+**Port.** `weighing` declares `TicketLinkDirectory { async fn links(&self, company_id: Uuid, ticket_id: Uuid) -> Result<Vec<TicketLink>, PortError> }`, with `TicketLink { kind, reference: Option<String> }` (`kind` one of `nfe`, `sale`, `withdrawal`, `freight`, `service_contract`, `harvest_closing`; `reference` a contract, NF-e or statement number, never a name). `app` implements it (`adapters/finance_ticket_link_directory.rs`) from two new public queries: `finance::ticket_commercial_links(company_id, ticket_id)` and `fiscal::active_issued_invoices_for_sales(company_id, sale_ids)`. A port error leaves the episode `open` for the next minute; it is never read as "no links".
+
+**Race.** A link created between the port read and the reversal: `finance` already keeps a title with settlements and marks its sale or withdrawal `Reverted` for the user (Applying a movement, step 5), and the post-reversal read of §2 sends the episode to `in_review` with `linked_after_reversal`. Residual: an NF-e authorized in that window of seconds; it is then in the review queue with the stock reversed. Accepted by design, unless QA [Security] asks for more.
+
+### 4. Changed tickets: the same path
+
+- **Detection** stays the app's fingerprint and the import (`POST /tickets`, new `event_id`), plus the daily full rescan (§1.3).
+- A scale resend that today answers 409 `ticket_in_stock` **also opens a change episode** in its own transaction: `weighing.ticket_scale_changes` (`ticket_id`, `event_id`, `fingerprint`, `fields TEXT[]`, `detected_at`, `status`, `reasons TEXT[]`, `resolved_at`, `resolved_by_user_id`). The answer stays 409 `ticket_in_stock` (the app's contract does not change), now with `Retry-After: 300`; app 0.2.0 honours it, v0.1.0 retries hourly. One not-resolved change episode per ticket: a newer fingerprint supersedes the older one (`superseded`).
+- The resolver treats it as a removal: gates and links. Clean → `reverting` (the existing `revert`, `System`) → on `TicketStockReversed` → `awaiting_resend`; the app's next retry is applied by the import as "Corrigido pela balança" (the ticket is `Reverted`, so it is accepted), and in the same transaction the import, finding an `awaiting_resend` episode with that fingerprint, reposts the ticket (`System`) → `applied` (Q-S4).
+- Linked → `in_review` in the "Alterações" tab with the changed field names. The person either reverts the ticket (the app's retry then applies the version, and the person reposts) or presses "Manter versão do sistema" → `declined`: the import then answers 200, unchanged, for that exact fingerprint, so the app marks it done and stops retrying (stored in the episode; a later different change opens a new episode).
+- A change that moves no stock, or a ticket not in the stock, is applied as today. A removal episode wins: a ticket `excluded` supersedes its open change episode.
+
+### 5. Idempotency and ordering
+
+- Presence reports keep R1's order mark (`last_presence_observed_at`, ties ignored).
+- The resolver's moves are conditional on the current status; `inventory`'s reversal is idempotent (an already reversed movement answers `TicketStockReversed`); `weighing.inbox` de-duplicates the answers.
+- `present: true` before the reversal is published: `returned`, nothing reversed. `present: true` while `reverting`: `returned`; when `TicketStockReversed` arrives the ticket becomes `Reverted` and, the reversal having been automatic, is reposted (`System`, Q-S3).
+- An import of a ticket `excluded` that arrives before its `present: true` (send priority, not a barrier): applied as today; the ticket stays excluded until the report.
+
+### 6. A ticket that reappears
+
+`present: true` closes the episode as `returned` in every state. `open`, `in_review`: nothing else changes. `excluded` after an **automatic** reversal: `scale_removed_at` is cleared and the ticket is reposted automatically (Q-S3, recommended (a)); after a reversal by a person: cleared, stays `Reverted`, the banner says "Voltou na balança em {data}. Relance no estoque se estiver certo."
+
+### 7. Audit
+
+One `ActionPerformed` per transition, no free text, `personal_fields` empty, `subject_ids` as the other ticket records: `weighing.ticket.scale_removal_detected` and `scale_return_detected` (integration key, R1); `scale_removal_reversal_requested`, `scale_removal_excluded`, `scale_removal_to_review` (with the reason codes and link kinds), `scale_change_detected`, `scale_change_to_review`, `scale_change_applied` (System); `scale_removal_kept`, `scale_removal_reverted_by_user`, `scale_change_declined` (user). The stock reversal itself keeps its own records in `weighing` and `inventory`.
+
+### 8. Notification and the on-screen warning
+
+- WhatsApp moves from detection to resolution (still one per ticket per 24 hours, R1's limit, same recipients): automatic → "O ticket {código} da balança {nome} foi excluído na balança. O lançamento no estoque foi estornado automaticamente."; review → "O ticket {código} da balança {nome} foi excluído na balança e precisa de revisão em Exclusões para revisar." (texts: the PO). The daily-cap gate sends one message to the owners.
+- `GET /scale-reviews/summary` → `{ "removals": n, "changes": n }` for `ticket:read`. The frontend shell shows, while n > 0, "Há {n} exclusões da balança para revisar." linking to the queue (`GET /tickets?scale_review=removal|change`).
+
+### 9. Storage (all additive)
+
+- R1's migration as designed (the table and the two nullable columns), with, since the table is new: `status TEXT NOT NULL CHECK (status IN ('open','reverting','in_review','excluded','kept','returned'))`, `reasons TEXT[] NOT NULL DEFAULT '{}'`, `automatic BOOLEAN NOT NULL DEFAULT false`, `resolved_at TIMESTAMPTZ NULL`, `resolved_by_user_id UUID NULL` (no FK); a partial index on `(status)` for `open`, `reverting`, `in_review`.
+- `weighing.tickets.scale_removed_at TIMESTAMPTZ NULL`; `weighing.scales.auto_resolve_since TIMESTAMPTZ NULL`.
+- New `weighing.ticket_scale_changes` (`ON DELETE CASCADE` from the ticket; partial unique on `(ticket_id)` where not resolved).
+- Notification templates (insert only). `data_export` exports the two new tables.
+- **Nothing is dropped or narrowed.** No backfill, no rewrite. The behaviour change that touches production data (automatic stock reversals) is off until the owner sets `auto_resolve_since` on a scale, and never applies to episodes detected before it.
+
+### 10. Sequencing
+
+| # | Owner | Change | After |
+|---|---|---|---|
+| R1' | backend-dev | port R1+R2 (4dadaea5) onto `main`, then this delta: statuses, resolver, port and adapter, change episodes, gates, summary route, external-ids route, errors, audit; `openapi.json` | Q-S1 to Q-S8 answered; DBA on the migration |
+| R3' | frontend-dev | port R3 (a00a22ae), queue with two tabs, shell warning, actions | the contract, in parallel |
+| S4 | desktop | app 0.2.0: reconciliation, adoption, bulk guard, daily full rescan, `Retry-After` | the external-ids contract |
+| Gate | QA [Security] | the new route, the automatic reversal by a key's fact, the gates and caps | R1' |
+| Go-live | user | runs S-1 (§11), decides the past tickets, then sets `auto_resolve_since` per scale | deploy |
+
+Deploying R1' with every scale's `auto_resolve_since` null turns the held reports into review items only (Q-S1 (a)).
+
+### 11. Past data: the read-only comparison (S-1)
+
+The scale's data is on the scale PC and production is in Postgres, so the comparison is done with two exports from the scale and one read-only query on production, run by the user:
+1. On the scale PC the user exports the ids that still exist (`Tickets.Id`) and the `TicketsLog` `EXCLUSÃO` rows (id and time), as listed in "What to collect" below.
+2. On production, `s1-tickets-deleted-at-scale.sql` (psql, `BEGIN READ ONLY ... ROLLBACK`, SELECT only, no temporary tables) takes them as psql variables with the scale's `scale_id` and the export time, and lists every ticket of the scale, not removed, received before the export, whose `external_id` is not among the live ids: code, producer, product, safra, weights, stock status, whether the log has its delete and when, every link of §3 (sale, contract, fixation, title and settled amount, NF-e, withdrawal, freight, service contract, harvest closing), the owner's balance now and after the reversals, the producer's later purchases (with contract, with Funrural), and `would_auto` (what this delta would do). A first result checks the inputs; an empty id list lists nothing.
+3. Nothing is reversed: the user decides each ticket from that list (Q-S1).
+
+**What to collect on the scale computer** (only ids, times and counts; no names, plates or weights):
+- **A. The app.** Is "SCVC Balança" installed and running? From its window: the version, the date "A partir de que data", "Última leitura", the count under "Excluídos na balança"; then "Copiar diagnóstico" (no personal data) pasted into a text file. If it is not installed, what reads the scale today.
+- **B. The scale program's version.** `gerenciadorpesagem.exe` → right click → Propriedades → Detalhes → "Versão do produto" (or its "Sobre" screen).
+- **C. SQL Server.** In SSMS, on the scale's database: `SELECT @@VERSION;`.
+- **D. Live ids** → `bj-ticket-ids.txt`. In SSMS, Query → Results to → Results to File (Ctrl+Shift+F), then run `SET NOCOUNT ON; SELECT Id FROM dbo.Tickets ORDER BY Id;`. Or in a command prompt: `sqlcmd -S .\<INSTANCIA> -d <BANCO> -E -h -1 -W -Q "SET NOCOUNT ON; SELECT Id FROM dbo.Tickets ORDER BY Id" -o C:\temp\bj-ticket-ids.txt`. Note the date and time of the export.
+- **E. Deletion log** → `bj-deleted.txt`: `SET NOCOUNT ON; SELECT CAST(Id AS varchar(20)) + ';' + CONVERT(varchar(23), DataAlteracao, 126) FROM dbo.TicketsLog WHERE Operacao = N'EXCLUSÃO' ORDER BY DataAlteracao, Id;` (same way as D).
+- **F. Counts**, copied as text: `SELECT COUNT(*) AS tickets, MIN(Id) AS menor_id, MAX(Id) AS maior_id FROM dbo.Tickets;` and `SELECT Operacao, COUNT(*) AS linhas, COUNT(DISTINCT Id) AS ids, MIN(DataAlteracao) AS primeira, MAX(DataAlteracao) AS ultima FROM dbo.TicketsLog GROUP BY Operacao;` (shows whether the log was ever purged).
+- **G. Optional, for performance only:** the `TicketsLog` table script without data (SSMS → right click the table → Script Table as → CREATE To → New Query Window), for its keys and indexes (fact 11).
+- **H. In the system:** the scale's id (Balanças screen, or the app's Configuração).
+
+### 12. Questions for the user
+
+- **Q-S1. Past deletions** (the reports held since v0.1.0, and the S-1 list). (a) All go to "Exclusões para revisar"; the automatic rule applies only to deletions detected after you turn it on for the scale (**recommended**: nothing old is reversed without your OK). (b) Apply the automatic rule to them too.
+- **Q-S2. "Linked" for an inbound ticket.** The producer's grain is one balance, not split by ticket. (a) The ticket is linked when reversing it would take the producer's balance below zero (the grain was already sold, bought, fixed or withdrawn); a purchase that left enough balance does not block (**recommended**). (b) Any purchase, contract, fixation or Funrural of that producer in the same product and safra after the ticket blocks it (stricter; more items to review).
+- **Q-S3. A ticket reversed automatically that reappears at the scale.** (a) It goes back to the stock automatically, with the history (**recommended**: what the system undid alone, it redoes alone). (b) It stays reversed; a person reposts it.
+- **Q-S4. A ticket changed at the scale (weight, producer, product) already in the stock, with nothing linked.** (a) The system reverts, applies the scale's version and posts it again, recorded as "Corrigido pela balança" (**recommended**). (b) It always goes to the review queue.
+- **Q-S5. The queue.** (a) One screen "Balança: para revisar" with two tabs, "Exclusões" and "Alterações" (**recommended**). (b) Only "Exclusões para revisar"; changes in a separate list.
+- **Q-S6. Safety limit.** (a) At most 10 automatic reversals per scale per day; beyond it, review and a message to the owners (**recommended**: protects the stock if the scale's database is replaced or emptied). (b) No limit.
+- **Q-S7. Messages for automatic reversals.** (a) One WhatsApp per ticket, as for the review items, saying the stock was reversed (**recommended**: an automatic stock change is always told). (b) Only the review items get a message; automatic ones stay in the ticket's history.
+- **Q-S8. An outbound ticket whose sale or withdrawal has no price, contract or title yet.** (a) Not a link: the reversal cancels that sale or withdrawal (**recommended**). (b) Any sale or withdrawal record sends it to review.
