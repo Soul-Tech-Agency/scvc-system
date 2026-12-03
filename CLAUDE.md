@@ -28,7 +28,7 @@ User policy of 2026-11-30; full text in [docs/ops/delivery-and-resources.md](doc
 - When a task ends: remove its containers and volumes, delete `target/`, `agent rm` the worktree, close the session.
 - On "PARADA", "MANUTENÇÃO" or "PARE": commit WIP, push, and restart nothing until the user says so.
 - Never `docker system prune` or `docker volume prune`; never touch the other project's worktrees, containers, volumes or caches.
-- **CI is off (user, 2026-12-03): every workflow is manual only.** Before any merge into `main`, the agents run locally what CI would: backend fmt, clippy, build and tests (`cargo`), frontend lint, typecheck, tests and build (`pnpm`), and the license gate (`cargo deny` + `.github/scripts/license-gate.mjs`). Commands and order: [docs/ops/delivery-and-resources.md](docs/ops/delivery-and-resources.md) §10. Windows jobs of the scale app have no check: say so to the user when a change touches `desktop/scale-app`.
+- **CI is manual only (user, 2026-12-03), until the user turns it back on.** Everything enters `main` through a PR, never a direct push. A PR with code, configuration or dependencies merges only after the full local verification (backend fmt, clippy, build, tests; frontend lint, typecheck, tests, build; end-to-end; license gate), run on the PR's revision by the integration or QA agent and recorded in the PR body. Docs-only PRs need no verification. Commands: [docs/ops/delivery-and-resources.md](docs/ops/delivery-and-resources.md) §10. Windows jobs of the scale app have no check: say so to the user when a change touches `desktop/scale-app`.
 
 ## Agents
 
