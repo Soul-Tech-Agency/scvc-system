@@ -460,6 +460,7 @@ Delta 1 did not pair them; this revision adds it.
   - `wrong_weight_redone` → "Peso errado (refeito em outro ticket)"
   - `truck_cancelled` → "Caminhão desistiu ou cancelou"
   - `test` → "Teste"
+  - `redone` → "Refeito no ticket {código}" (set only by the automatic pairing, §R10)
   - `other` → "Outro", with a required text of 1 to 500 characters
 - **Independent of the state.** The reason is a property of the episode, separate from `status`. It can be set, and changed, in `open`, `reverting`, `in_review`, `excluded` and `kept`.
   - It never decides or changes a reversal or a review. `wrong_producer` does not send a ticket to review by itself; the rules of §2 and R2 do.
@@ -574,3 +575,43 @@ If query 1 shows a user column in `TicketsLog` (or in `Logs`, with the ticket's 
 - **Q-R2. Past deletions of tickets the system never received** (deleted before the app started sending, so not in the system). (a) Only the tickets in the system carry a reason; the others never touched the stock and stay only in the scale's log (**recommended**). (b) The system keeps a list of every scale deletion, with or without a ticket, so all 78 get a reason (a new list and screen).
 - **Q-R3. The drying/cleaning rate after a ticket is redone automatically** (when #98 exists). (a) The table version in force at the ticket's weighing, with the new moisture and impurity (**recommended**: never retroactive). (b) The version in force at the redo.
 - **Q-R4. A moisture or impurity change on a receipt whose fee was already charged in a withdrawal.** (a) Review: a person decides whether to adjust the withdrawal's fee (**recommended**). (b) Reprice automatically and adjust the withdrawal's receivable when it has no settlement.
+
+#### R10. The user's answers to the consolidated questions (2026-12-03)
+
+Recorded in `docs/delivery/decisions.md` ("answers to the 17 consolidated scale decisions"). They close these questions and win over the text above where it differs.
+
+- **Linked (Q-S2 (a), Q-S8 (a), and a new rule).**
+  - An inbound ticket is linked when reversing it would take the owner's balance below zero (`inventory` refuses it).
+  - A sale or withdrawal without price, contract or title is not a link.
+  - **A closed safra blocks.** A ticket whose stock movement is in a safra with a harvest closing in force (`finance.harvest_closings`, `reopened_at IS NULL`) is linked (`closed_harvest`, owned by `finance`, added to `ticket_commercial_links`). This covers deletions and changes alike.
+  - Quality standards, the drying/cleaning fee, the `drying` module and transfers between owners are not links. They count only through the below-zero balance.
+  - A financial title still is a link (the user's list of 12-03).
+  - Reading "fee" as the #98 receipt rate, R9's `fee_overridden` is dropped. R9's `fee_charged` stays only through the withdrawal's fee title, which is a title (Q-R4 stays open for the repricing question).
+- **Field rules (Q-S9, Q-S10, Q-S11, Q-T4, Q-T5).**
+  - Product, buyer and entrada↔saída: always review. "Avulsa" too (Q-T5 (a)).
+  - Discounts: like the weight.
+  - Date or time: automatic, keeping the safra. A new date that falls in **another safra** (by the product's harvest dates, `inventory`, read through the existing harvest catalog port) or in a **closed month** goes to review.
+  - "Closed month" has no definition in the system today: `finance` decided no date lock (2026-11-09, 5a). Until the user defines it (Q-R5), only the safra test applies.
+- **The daily cap (Q-S12):** `min(20, max(3, ceil(0.10 × A)))`, with A the scale's average per day with tickets over 30 days; 3 today. Approved.
+- **Redo pairing (Q-S14 (a), Q-S13 (a)).**
+  - A strong match is linked automatically and a weak one is suggested.
+  - The old ticket's links (freight, service contract, sale) are re-attached by a person.
+  - **The automatic link fills the deletion reason** when it is still empty. It uses a new code, `redone` → "Refeito no ticket {código do novo ticket}", set by `System` (audit `scale_removal_reason_set`), and a person may change it.
+- **A ticket that reappears (Q-S3 (a)).** One reversed automatically is reposted automatically. One reversed by a person waits for a person.
+- **A ticket deleted before it reached the stock** (`skipped`, `awaiting_links`, `rejected`) never enters the stock. It is `excluded`, and the jobs skip it.
+- **Review actions need a reason.** "Estornar e marcar como excluído na balança" and "Manter no sistema" are refused without a deletion reason set (422 `scale_removal_reason_required`: "Informe o motivo da exclusão antes de confirmar."). The form sends the reason with the action.
+- **Notifications (replaces §8's WhatsApp rule and Q-S7).**
+  - A WhatsApp per ticket goes **only when it goes to review**, to the scale's responsible, with R1's limit of one per ticket per 24 hours.
+  - Automatic reversals are **not** sent one by one. A daily job (`app`, 07:00 America/Sao_Paulo) sends **one summary per scale** to the responsible, with the count and the codes of the tickets reversed automatically in the previous day (`ScaleAutoReversalsSummarized`, counts and codes only, no names).
+  - **Owners** get a message only when the daily cap is exceeded (§R3).
+- **Transport (Q-T1, Q-T3).**
+  - A resend whose changes are only transport fields (driver, carrier, plates) records the reason **"Transporte completado pela balança"**, without the "Corrigido" mark.
+  - The driver's CPF is not read.
+  - Transport fields are applied at once; the weight follows its rule.
+- **Remove and purge.**
+  - "Remover" is the **soft remove**: `deleted_at` is set, and the ticket is hidden from the lists. Its rows, its episodes, its history and every audit record are kept. It still answers `ticket_conflict` to the scale. It is blocked while the ticket is in the stock, as today.
+  - **Purge is refused** for a ticket with any scale history: a removal episode, a change episode, or a redo pair. Answer: 422 `ticket_has_scale_history` ("Este ticket tem histórico da balança e não pode ser apagado de vez."). The assistant cannot purge either (purges are human-only).
+  - This replaces R1's "purging deletes them (cascade)". The `ON DELETE CASCADE` stays only for the company purge, which deletes the whole company by its own process.
+
+**Questions still open after these answers.** Q-S5 (the queue's layout), Q-R1 to Q-R4 (Revision 3), and:
+- **Q-R5. "Mês fechado" for a date change.** The system has no month close today. (a) Until a month close exists, only "another safra" or a closed safra sends a date change to review (**recommended**). (b) A month counts as closed when its withheld-tax (Funrural) payable has a settlement. (c) Specify a month close first (a new feature).
