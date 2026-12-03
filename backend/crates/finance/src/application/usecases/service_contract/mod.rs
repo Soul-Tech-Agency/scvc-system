@@ -46,7 +46,7 @@ pub const UPDATE: &str = "service_contract:update";
 pub const DELETE: &str = "service_contract:delete";
 
 pub const IN_USE: &str = "Este contrato de serviço tem tickets vinculados ou medições (as estornadas também contam). Desvincule os tickets para trocar o cliente ou o produto. Para parar de usar o contrato, encerre-o.";
-pub const BILLED: &str = "Este contrato de serviço já tem medição confirmada. Só dá para mudar o número, as observações, o fim do período, a quantidade estimada e a isenção da taxa de retirada.";
+pub const BILLED: &str = "Este contrato de serviço já tem medição confirmada. Só dá para mudar o número, as observações, o fim do período e a quantidade estimada.";
 
 pub const FLAGGED_LIMIT: usize = 1_000;
 pub const TICKET_BATCH: usize = 500;
