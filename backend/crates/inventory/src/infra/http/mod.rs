@@ -41,6 +41,8 @@ use crate::infra::database::{
         movements::get,
         movements::reverse,
         stock_balances::list,
+        stock_balances::summary,
+        stock_balances::totals,
     ),
     components(schemas(shared_kernel::http::ErrorBody, shared_kernel::PageMeta)),
     tags((name = "inventory", description = "Produtos, safras, movimentos e saldos de estoque"))
@@ -66,6 +68,8 @@ pub(crate) struct UseCases {
     get_movement: movement::get::GetMovementUseCase,
     reverse_movement: movement::reverse::ReverseMovementUseCase,
     list_stock_balances: stock_balance::list::ListStockBalancesUseCase,
+    summarize_stock: stock_balance::summary::SummarizeStockUseCase,
+    total_stock_balances: stock_balance::totals::TotalStockBalancesUseCase,
 }
 
 pub(crate) type State = axum::extract::State<Arc<UseCases>>;
@@ -108,7 +112,9 @@ pub(crate) fn router(
         reverse_movement: movement::reverse::ReverseMovementUseCase::new(
             movements, products, partners,
         ),
-        list_stock_balances: stock_balance::list::ListStockBalancesUseCase::new(balances),
+        list_stock_balances: stock_balance::list::ListStockBalancesUseCase::new(balances.clone()),
+        summarize_stock: stock_balance::summary::SummarizeStockUseCase::new(balances.clone()),
+        total_stock_balances: stock_balance::totals::TotalStockBalancesUseCase::new(balances),
     });
 
     Router::new()
@@ -133,5 +139,7 @@ pub(crate) fn router(
         .route("/movements/{id}", get(movements::get))
         .route("/movements/{id}/reverse", post(movements::reverse))
         .route("/stock-balances", get(stock_balances::list))
+        .route("/stock-balances/summary", get(stock_balances::summary))
+        .route("/stock-balances/totals", get(stock_balances::totals))
         .with_state(usecases)
 }

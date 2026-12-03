@@ -9,9 +9,9 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::{
-    AlertEffects, AlertGroup, AliasRepository, CountAction, DiscountAliasFilter, Outcome,
-    ParticipantAliasFilter, ProductAliasFilter, Refusal, Registered, ScaleRepository, TicketFilter,
-    TicketFinish, TicketRepository,
+    AlertEffects, AlertGroup, AliasRepository, CountAction, DiscountAliasFilter, NeedsAttention,
+    Outcome, ParticipantAliasFilter, ProductAliasFilter, Refusal, Registered, ScaleRepository,
+    TicketFilter, TicketFinish, TicketRepository, TicketTotals,
 };
 use crate::enterprise::entities::alias::ParticipantAliasParts;
 use crate::enterprise::entities::{
@@ -247,6 +247,23 @@ impl FakeWeighing {
         }
     }
 
+    pub(crate) fn add_linked_product_alias(
+        &self,
+        ticket: &Ticket,
+        alias_id: Uuid,
+        product_id: Option<Uuid>,
+    ) {
+        self.state().products.push(ProductAlias::restore(
+            alias_id,
+            ticket.company_id(),
+            ticket.scale_id(),
+            alias_id.to_string(),
+            "PRODUTO".into(),
+            product_id,
+            Utc::now(),
+        ));
+    }
+
     pub(crate) fn set_status(&self, id: Uuid, change: impl FnOnce(&mut Ticket)) {
         let mut state = self.state();
         if let Some(ticket) = state.tickets.iter_mut().find(|t| t.id() == id) {
@@ -441,7 +458,9 @@ impl TicketRepository for FakeWeighing {
             .filter(|t| filter.from.is_none_or(|at| t.second_weighing_at() >= at))
             .filter(|t| filter.to.is_none_or(|at| t.second_weighing_at() < at))
             .filter(|t| filter.direction.is_none_or(|d| t.direction() == d))
-            .filter(|t| filter.stock_status.is_none_or(|s| t.stock().status == s))
+            .filter(|t| {
+                filter.stock_status.is_empty() || filter.stock_status.contains(&t.stock().status)
+            })
             .filter(|t| {
                 filter
                     .scale_code
@@ -477,6 +496,61 @@ impl TicketRepository for FakeWeighing {
             (b.second_weighing_at(), b.id()).cmp(&(a.second_weighing_at(), a.id()))
         });
         Ok(page(items, request))
+    }
+
+    async fn totals_between(
+        &self,
+        company_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<TicketTotals>, RepositoryError> {
+        let state = self.state();
+        let mut groups: Vec<TicketTotals> = Vec::new();
+        for ticket in state.tickets.iter().filter(|t| {
+            t.company_id() == company_id
+                && t.deleted_at().is_none()
+                && t.second_weighing_at() >= from
+                && t.second_weighing_at() < to
+        }) {
+            let product_id = state.links(ticket).product_id;
+            let key = (ticket.direction(), ticket.third_party(), product_id);
+            match groups
+                .iter_mut()
+                .find(|g| (g.direction, g.third_party, g.product_id) == key)
+            {
+                Some(group) => {
+                    group.count += 1;
+                    group.net_weight_kg += i64::from(ticket.net_weight_kg());
+                }
+                None => groups.push(TicketTotals {
+                    direction: key.0,
+                    third_party: key.1,
+                    product_id: key.2,
+                    count: 1,
+                    net_weight_kg: i64::from(ticket.net_weight_kg()),
+                }),
+            }
+        }
+        Ok(groups)
+    }
+
+    async fn needs_attention(&self, company_id: Uuid) -> Result<NeedsAttention, RepositoryError> {
+        let state = self.state();
+        let count = |status: StockStatus| {
+            state
+                .tickets
+                .iter()
+                .filter(|t| {
+                    t.company_id() == company_id
+                        && t.deleted_at().is_none()
+                        && t.stock().status == status
+                })
+                .count() as i64
+        };
+        Ok(NeedsAttention {
+            awaiting_links: count(StockStatus::AwaitingLinks),
+            rejected: count(StockStatus::Rejected),
+        })
     }
 
     async fn register(

@@ -16,7 +16,7 @@ pub(crate) struct TicketFilter {
     pub(crate) to: Option<DateTime<Utc>>,
     pub(crate) scale_code: Option<String>,
     pub(crate) direction: Option<Direction>,
-    pub(crate) stock_status: Option<StockStatus>,
+    pub(crate) stock_status: Vec<StockStatus>,
     pub(crate) product_alias_id: Option<Uuid>,
     pub(crate) participant_alias_id: Option<Uuid>,
     pub(crate) product_id: Option<Uuid>,
@@ -40,6 +40,21 @@ pub(crate) struct AlertGroup {
     pub(crate) scale_name: String,
     pub(crate) responsible_user_id: Uuid,
     pub(crate) ticket_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TicketTotals {
+    pub(crate) direction: Direction,
+    pub(crate) third_party: bool,
+    pub(crate) product_id: Option<Uuid>,
+    pub(crate) count: i64,
+    pub(crate) net_weight_kg: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct NeedsAttention {
+    pub(crate) awaiting_links: i64,
+    pub(crate) rejected: i64,
 }
 
 pub(crate) type AlertEffects = Box<dyn FnOnce(u64) -> (ActionPerformed, Vec<EventEnvelope>) + Send>;
@@ -67,6 +82,13 @@ pub(crate) trait TicketRepository: Send + Sync {
         filter: &TicketFilter,
         page: &PageRequest,
     ) -> Result<Page<Ticket>, RepositoryError>;
+    async fn totals_between(
+        &self,
+        company_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<TicketTotals>, RepositoryError>;
+    async fn needs_attention(&self, company_id: Uuid) -> Result<NeedsAttention, RepositoryError>;
     async fn register(
         &self,
         draft: &TicketDraft,

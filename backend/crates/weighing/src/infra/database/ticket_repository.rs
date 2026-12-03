@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use super::{INBOX, corrupt};
 use crate::application::repositories::{
-    AlertEffects, AlertGroup, Outcome, Refusal, Registered, TicketFilter, TicketFinish,
-    TicketRepository,
+    AlertEffects, AlertGroup, NeedsAttention, Outcome, Refusal, Registered, TicketFilter,
+    TicketFinish, TicketRepository, TicketTotals,
 };
 use crate::enterprise::entities::ticket::TicketParts;
 use crate::enterprise::entities::{
@@ -115,7 +115,7 @@ macro_rules! ticket_filter {
   AND ($4::TIMESTAMPTZ IS NULL OR t.second_weighing_at < $4)
   AND ($5::TEXT IS NULL OR t.scale_code = $5)
   AND ($6::TEXT IS NULL OR t.direction = $6)
-  AND ($7::TEXT IS NULL OR s.stock_status = $7)
+  AND (cardinality($7::TEXT[]) = 0 OR s.stock_status = ANY($7))
   AND ($8::UUID IS NULL OR EXISTS (
     SELECT 1 FROM weighing.ticket_products p
     WHERE p.company_id = t.company_id AND p.ticket_id = t.id AND p.alias_id = $8))
@@ -155,6 +155,38 @@ const COUNT: &str = concat!(
 JOIN weighing.ticket_stock s ON s.company_id = t.company_id AND s.ticket_id = t.id ",
     ticket_filter!()
 );
+
+const TOTALS_BETWEEN: &str = "
+SELECT t.direction, t.third_party, pa.product_id,
+       count(*)::BIGINT AS count, coalesce(sum(t.net_weight_kg), 0)::BIGINT AS net_weight_kg
+FROM weighing.tickets t
+LEFT JOIN weighing.ticket_products tp ON tp.company_id = t.company_id AND tp.ticket_id = t.id
+LEFT JOIN weighing.product_aliases pa ON pa.company_id = tp.company_id AND pa.id = tp.alias_id
+WHERE t.company_id = $1 AND t.deleted_at IS NULL
+  AND t.second_weighing_at >= $2 AND t.second_weighing_at < $3
+GROUP BY t.direction, t.third_party, pa.product_id";
+
+const NEEDS_ATTENTION: &str = "
+SELECT count(*) FILTER (WHERE s.stock_status = 'awaiting_links')::BIGINT AS awaiting_links,
+       count(*) FILTER (WHERE s.stock_status = 'rejected')::BIGINT AS rejected
+FROM weighing.ticket_stock s
+JOIN weighing.tickets t ON t.company_id = s.company_id AND t.id = s.ticket_id
+WHERE s.company_id = $1 AND s.stock_status IN ('awaiting_links', 'rejected') AND t.deleted_at IS NULL";
+
+#[derive(FromRow)]
+struct TotalsRow {
+    direction: String,
+    third_party: bool,
+    product_id: Option<Uuid>,
+    count: i64,
+    net_weight_kg: i64,
+}
+
+#[derive(FromRow)]
+struct NeedsAttentionRow {
+    awaiting_links: i64,
+    rejected: i64,
+}
 
 const PRODUCTS: &str = "
 SELECT p.ticket_id, p.alias_id, a.external_id, p.name, a.product_id
@@ -698,7 +730,11 @@ impl TicketRepository for PgTicketRepository {
         page: &PageRequest,
     ) -> Result<Page<Ticket>, RepositoryError> {
         let direction = filter.direction.map(|d| d.as_str());
-        let status = filter.stock_status.map(|s| s.as_str());
+        let status: Vec<&str> = filter
+            .stock_status
+            .iter()
+            .map(StockStatus::as_str)
+            .collect();
         let partner_type = filter.partner_type.map(|t| t.as_str());
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query_as::<_, TicketRow>(LIST)
@@ -708,7 +744,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.to)
             .bind(filter.scale_code.as_deref())
             .bind(direction)
-            .bind(status)
+            .bind(&status)
             .bind(filter.product_alias_id)
             .bind(filter.participant_alias_id)
             .bind(filter.product_id)
@@ -726,7 +762,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.to)
             .bind(filter.scale_code.as_deref())
             .bind(direction)
-            .bind(status)
+            .bind(&status)
             .bind(filter.product_alias_id)
             .bind(filter.participant_alias_id)
             .bind(filter.product_id)
@@ -741,6 +777,42 @@ impl TicketRepository for PgTicketRepository {
             .map(|(ticket, _)| ticket)
             .collect();
         Ok(Page { items, total })
+    }
+
+    async fn totals_between(
+        &self,
+        company_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<TicketTotals>, RepositoryError> {
+        let rows = sqlx::query_as::<_, TotalsRow>(TOTALS_BETWEEN)
+            .bind(company_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(TicketTotals {
+                    direction: Direction::parse(&r.direction).map_err(corrupt)?,
+                    third_party: r.third_party,
+                    product_id: r.product_id,
+                    count: r.count,
+                    net_weight_kg: r.net_weight_kg,
+                })
+            })
+            .collect()
+    }
+
+    async fn needs_attention(&self, company_id: Uuid) -> Result<NeedsAttention, RepositoryError> {
+        let row = sqlx::query_as::<_, NeedsAttentionRow>(NEEDS_ATTENTION)
+            .bind(company_id)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(NeedsAttention {
+            awaiting_links: row.awaiting_links,
+            rejected: row.rejected,
+        })
     }
 
     async fn register(

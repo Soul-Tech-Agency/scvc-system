@@ -1,6 +1,8 @@
 use axum::extract::State;
-use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use axum::http::header::CACHE_CONTROL;
+use axum::http::{HeaderName, StatusCode};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono_tz::America::Sao_Paulo;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
@@ -19,6 +21,9 @@ use crate::application::usecases::ticket::register::{
 use crate::application::usecases::ticket::remove::RemoveTicketRequest;
 use crate::application::usecases::ticket::repost::RepostTicketRequest;
 use crate::application::usecases::ticket::revert::RevertTicketRequest;
+use crate::application::usecases::ticket::summary::{
+    SummarizeTicketsRequest, TicketSummary, WeightTotals,
+};
 use crate::enterprise::entities::Ticket;
 use shared_kernel::value_objects::PartnerType;
 
@@ -95,7 +100,7 @@ pub(crate) struct ListTicketsQuery {
     scale_code: Option<String>,
     #[param(value_type = Option<enums::TicketDirection>)]
     direction: Option<String>,
-    #[param(value_type = Option<enums::TicketStockStatus>)]
+    #[param(value_type = Option<Vec<enums::TicketStockStatus>>, style = Form, explode = false)]
     stock_status: Option<String>,
     product_alias_id: Option<Uuid>,
     participant_alias_id: Option<Uuid>,
@@ -233,6 +238,119 @@ impl TicketResponse {
 pub(crate) struct TicketListResponse {
     data: Vec<TicketData>,
     meta: PageMeta,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketWeightTotalsData {
+    count: i64,
+    net_weight_kg: i64,
+}
+
+impl From<WeightTotals> for TicketWeightTotalsData {
+    fn from(totals: WeightTotals) -> Self {
+        Self {
+            count: totals.count,
+            net_weight_kg: totals.net_weight_kg,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketCountData {
+    count: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProductTicketTotalsData {
+    product_id: Option<Uuid>,
+    product_name: Option<String>,
+    inbound: TicketWeightTotalsData,
+    outbound: TicketWeightTotalsData,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct NeedsAttentionData {
+    awaiting_links: i64,
+    rejected: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryData {
+    date: NaiveDate,
+    #[schema(value_type = String, format = DateTime)]
+    as_of: DateTime<FixedOffset>,
+    inbound: TicketWeightTotalsData,
+    outbound: TicketWeightTotalsData,
+    third_party: TicketCountData,
+    by_product: Vec<ProductTicketTotalsData>,
+    needs_attention: NeedsAttentionData,
+}
+
+impl From<TicketSummary> for TicketSummaryData {
+    fn from(summary: TicketSummary) -> Self {
+        Self {
+            date: summary.date,
+            as_of: summary.as_of.with_timezone(&Sao_Paulo).fixed_offset(),
+            inbound: summary.inbound.into(),
+            outbound: summary.outbound.into(),
+            third_party: TicketCountData {
+                count: summary.third_party_count,
+            },
+            by_product: summary
+                .by_product
+                .into_iter()
+                .map(|p| ProductTicketTotalsData {
+                    product_id: p.product_id,
+                    product_name: p.product_name,
+                    inbound: p.inbound.into(),
+                    outbound: p.outbound.into(),
+                })
+                .collect(),
+            needs_attention: NeedsAttentionData {
+                awaiting_links: summary.needs_attention.awaiting_links,
+                rejected: summary.needs_attention.rejected,
+            },
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TicketSummaryResponse {
+    data: TicketSummaryData,
+}
+
+type NoStore = [(HeaderName, &'static str); 1];
+
+const NO_STORE: NoStore = [(CACHE_CONTROL, "no-store")];
+
+#[utoipa::path(
+    get,
+    path = "/tickets/summary",
+    tag = "weighing",
+    responses(
+        (status = 200, description = "Os tickets de hoje (2ª pesagem na data de Brasília) por sentido, com o peso líquido em kg, também por produto vinculado (`product_id` nulo: sem produto vinculado; `product_name` nulo com `product_id`: produto excluído); as pesagens avulsas só contadas, fora dos pesos; e os tickets de qualquer dia aguardando vínculos ou recusados pelo estoque", body = TicketSummaryResponse),
+        (status = 400, description = "Requisição inválida ou nenhuma empresa ativa", body = ErrorBody),
+        (status = 401, description = "Não autenticado", body = ErrorBody),
+        (status = 403, description = "Sem permissão", body = ErrorBody),
+        (status = 404, description = "Módulo indisponível para a empresa", body = ErrorBody),
+        (status = 500, description = "Erro interno", body = ErrorBody),
+    ),
+    security(("session" = []), ("integration_key" = []))
+)]
+pub(crate) async fn summary(
+    State(usecases): WeighingState,
+    actor: Actor,
+) -> Result<(NoStore, ApiJson<TicketSummaryResponse>), UseCaseError> {
+    let response = usecases
+        .summarize_tickets
+        .handle(&actor, SummarizeTicketsRequest)
+        .await?;
+    Ok((
+        NO_STORE,
+        ApiJson(TicketSummaryResponse {
+            data: response.data.into(),
+        }),
+    ))
 }
 
 #[utoipa::path(

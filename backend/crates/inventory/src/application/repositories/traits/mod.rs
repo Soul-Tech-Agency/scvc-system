@@ -11,4 +11,6 @@ pub(crate) use outcome::{
     single_action,
 };
 pub(crate) use product_repository::{ProductFilter, ProductRepository};
-pub(crate) use stock_balance_repository::{StockBalanceFilter, StockBalanceRepository};
+pub(crate) use stock_balance_repository::{
+    GrainStock, StockBalanceFilter, StockBalanceRepository, StockTotals,
+};

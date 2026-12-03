@@ -279,11 +279,27 @@ async fn lists_with_every_filter(pool: PgPool) {
     );
     assert_eq!(
         list(TicketFilter {
-            stock_status: Some(StockStatus::Requested),
+            stock_status: vec![StockStatus::Requested],
             ..TicketFilter::default()
         })
         .await,
         [second.id()]
+    );
+    assert_eq!(
+        list(TicketFilter {
+            stock_status: vec![StockStatus::AwaitingLinks, StockStatus::Requested],
+            ..TicketFilter::default()
+        })
+        .await,
+        [second.id(), first.id()]
+    );
+    assert_eq!(
+        list(TicketFilter {
+            stock_status: vec![StockStatus::Rejected, StockStatus::Skipped],
+            ..TicketFilter::default()
+        })
+        .await,
+        Vec::<Uuid>::new()
     );
     assert_eq!(
         list(TicketFilter {
