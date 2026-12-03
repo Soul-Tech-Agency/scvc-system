@@ -146,7 +146,9 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, inbox, owner, system};
-    use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleRemovalStatus};
+    use crate::enterprise::value_objects::scale_review::{
+        RemovalEventKind, ReviewReason, ScaleRemovalStatus,
+    };
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> ApplyStockResultUseCase {
@@ -550,5 +552,112 @@ mod tests {
             ScaleRemovalStatus::InReview
         );
         assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reversal_refused_for_another_code_goes_to_review_as_stock_rejected() {
+        let world = World::new().linked();
+        let ticket = reverting_by_a_person(&world).await;
+
+        let refused = apply(
+            &world,
+            &ticket,
+            StockResult::ReversalRejected {
+                code: "movement_not_found".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+
+        let removal = refused.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert!(removal.reasons().contains(&ReviewReason::StockRejected));
+        assert!(!removal.reasons().contains(&ReviewReason::InsufficientStock));
+        assert_eq!(
+            removal.events().last().unwrap().kind(),
+            RemovalEventKind::ToReview
+        );
+    }
+
+    #[tokio::test]
+    async fn the_same_answer_twice_moves_the_episode_once() {
+        let world = World::new().linked();
+        let ticket = reverting_by_a_person(&world).await;
+        let entry = inbox("weighing.TicketStockReversed");
+        let answer = || ApplyStockResultRequest {
+            ticket_id: ticket.id(),
+            result: StockResult::Reversed,
+            inbox: InboxEntry {
+                event_id: entry.event_id,
+                subscriber: entry.subscriber,
+            },
+        };
+
+        usecase(&world)
+            .handle(&system(world.company_id), answer())
+            .await
+            .unwrap();
+        let once = world.store.ticket(ticket.id()).unwrap();
+        let actions = world.store.actions().len();
+        let second = usecase(&world)
+            .handle(&system(world.company_id), answer())
+            .await
+            .unwrap();
+
+        assert!(second.data.is_none());
+        assert_eq!(world.store.actions().len(), actions);
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().scale_removals(),
+            once.scale_removals()
+        );
+        let kinds: Vec<_> = once
+            .pending_scale_removal()
+            .unwrap()
+            .events()
+            .iter()
+            .map(|event| event.kind())
+            .collect();
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|kind| **kind == RemovalEventKind::Reversed)
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn an_answer_for_a_ticket_returned_at_the_scale_leaves_the_closed_episode_alone() {
+        let world = World::new().linked();
+        let ticket = reverting_by_a_person(&world).await;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            let report = crate::enterprise::value_objects::presence::PresenceReport::new(
+                Some(true),
+                Some(&(chrono::Utc::now() - chrono::Duration::seconds(5)).to_rfc3339()),
+                None,
+                false,
+            )
+            .unwrap()
+            .settle(chrono::Utc::now())
+            .unwrap();
+            let step = ticket
+                .report_presence(
+                    &report,
+                    &crate::enterprise::value_objects::scale_review::ReviewGates::default(),
+                    chrono::Utc::now(),
+                )
+                .unwrap();
+            ticket.apply_presence(&step);
+        });
+        let ticket = world.store.ticket(ticket.id()).unwrap();
+
+        let reverted = apply(&world, &ticket, StockResult::Reversed).await.unwrap();
+
+        assert_eq!(reverted.stock().status(), StockStatus::Reverted);
+        assert_eq!(
+            reverted.latest_scale_removal().unwrap().status(),
+            ScaleRemovalStatus::Returned
+        );
+        assert!(!reverted.held_by_scale_removal());
     }
 }

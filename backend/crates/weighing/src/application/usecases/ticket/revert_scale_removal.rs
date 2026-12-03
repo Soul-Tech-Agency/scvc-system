@@ -309,4 +309,32 @@ mod tests {
         ));
         assert!(world.store.events().is_empty());
     }
+
+    #[tokio::test]
+    async fn a_ticket_awaiting_links_or_skipped_is_excluded_as_not_in_stock() {
+        for skipped in [false, true] {
+            let world = World::new();
+            let ticket = world.import(&owner(world.company_id)).await;
+            assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
+            if skipped {
+                world
+                    .store
+                    .update_ticket(ticket.id(), |ticket| ticket.skip_awaiting_links());
+            }
+            let status = world.store.ticket(ticket.id()).unwrap().stock().status();
+            world.detect_removal(ticket.id());
+
+            usecase(&world)
+                .handle(&owner(world.company_id), revert(ticket.id(), Some("test")))
+                .await
+                .unwrap();
+
+            let stored = world.store.ticket(ticket.id()).unwrap();
+            assert_eq!(stored.stock().status(), status);
+            let removal = stored.pending_scale_removal().unwrap();
+            assert_eq!(removal.status(), ScaleRemovalStatus::Excluded);
+            assert_eq!(removal.outcome(), RemovalOutcome::NotInStock);
+            assert!(world.store.events().is_empty());
+        }
+    }
 }
