@@ -6,8 +6,6 @@ name: E2E nightly
 # E2E_BACKEND_LOG and do not run here either. See docs/deploy/ci.md.
 
 on:
-  schedule:
-    - cron: "0 6 * * *"
   workflow_call:
   workflow_dispatch:
 

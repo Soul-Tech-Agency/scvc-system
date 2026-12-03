@@ -7,8 +7,6 @@ name: Tests nightly
 # and backend.yml run only the tests related to the change. See docs/deploy/ci.md.
 
 on:
-  schedule:
-    - cron: "0 5 * * *"
   workflow_call:
   workflow_dispatch:
 

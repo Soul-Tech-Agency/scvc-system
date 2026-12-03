@@ -1,9 +1,8 @@
 name: License gate
 
 on:
-  push:
-    branches: [build/first-round, main]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
