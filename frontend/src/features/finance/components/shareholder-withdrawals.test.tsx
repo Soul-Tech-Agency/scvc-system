@@ -1,8 +1,9 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -167,6 +168,44 @@ describe("Withdrawals list: sócios", () => {
     await userEvent.click(clear[clear.length - 1] as HTMLElement);
     await waitFor(() => expect(lastList(withdrawals).has("shareholder_with_fee")).toBe(false));
     expect(await screen.findByRole("combobox", { name: "Sócio: Todas" })).toBeInTheDocument();
+  });
+});
+
+describe("Withdrawals list: sócios, a situação the worklist ignores", () => {
+  afterEach(() => setViewportWidth(1280));
+
+  it("drops it from the URL, so it does not come back when Sócio returns to Todas", async () => {
+    serveSettingsOf(300);
+    const withdrawals = serveWithdrawals(listRows([manual]));
+    const updates: URLSearchParams[] = [];
+    renderPage(<WithdrawalsPage />, {
+      searchParams: "?socio=com-taxa&situacao=reverted&periodo=todos",
+      onUrlUpdate: (event) => updates.push(event.searchParams),
+    });
+    await waitFor(() => expect(updates.at(-1)?.has("situacao")).toBe(false));
+    expect(updates.at(-1)?.get("socio")).toBe("com-taxa");
+    await userEvent.click(await screen.findByRole("combobox", { name: "Sócio: Sócios com taxa" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Todas" }));
+    await waitFor(() => expect(lastList(withdrawals).has("shareholder_with_fee")).toBe(false));
+    expect(lastList(withdrawals).has("status")).toBe(false);
+    expect(screen.getByRole("combobox", { name: "Situação: Todas" })).toBeInTheDocument();
+  });
+
+  it("clears it from the sheet's draft when the draft switches to Sócios com taxa", async () => {
+    setViewportWidth(375);
+    serveSettingsOf(300);
+    const withdrawals = serveWithdrawals(listRows([manual]));
+    renderPage(<WithdrawalsPage />, { searchParams: "?situacao=canceled" });
+    const bar = await screen.findByRole("group", { name: "Filtros da lista" });
+    await userEvent.click(within(bar).getByRole("button", { name: /^Filtros/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    expect(within(sheet).getByRole("combobox", { name: "Situação: Não cobradas" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("combobox", { name: "Sócio: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Sócios com taxa" }));
+    expect(within(sheet).getByRole("combobox", { name: "Situação: Todas" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => expect(lastList(withdrawals).get("shareholder_with_fee")).toBe("true"));
+    expect(lastList(withdrawals).has("status")).toBe(false);
   });
 });
 

@@ -205,8 +205,9 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const periodValue: PeriodValue = fromRecord ? { preset: "todos", from: null, to: null } : period.value;
   const socio = config.shareholder ? filters.socio : null;
   const worklist = socio === "com-taxa";
-  const situacao =
-    worklist && filters.situacao !== null && !WORKLIST_STATUSES.includes(filters.situacao) ? null : filters.situacao;
+  const situacaoDropped =
+    worklist && filters.situacao !== null && !WORKLIST_STATUSES.includes(filters.situacao);
+  const situacao = situacaoDropped ? null : filters.situacao;
   const otherPartnerKey: PartnerKey = config.partnerKey === "produtor" ? "comprador" : "produtor";
   const isChip = (key: string): key is CommercialChip => CHIP_KEYS.some((chip) => chip === key);
   const known = harvest.activeKeys(rawKeys).filter(
@@ -241,6 +242,10 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   useEffect(() => {
     if (harvestMissing) setFilters({ safra: null });
   }, [harvestMissing, setFilters]);
+
+  useEffect(() => {
+    if (situacaoDropped) setFilters({ situacao: null });
+  }, [situacaoDropped, setFilters]);
 
   const showPending = () => {
     setFilters({ situacao: "pending" });
@@ -386,9 +391,12 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
                   allLabel="Todas"
                   options={SHAREHOLDER_OPTIONS}
                   value={draft.socio}
-                  onChange={(next) =>
-                    change({ socio: SHAREHOLDER_FILTERS.find((each) => each === next) ?? null })
-                  }
+                  onChange={(next) => {
+                    const nextSocio = SHAREHOLDER_FILTERS.find((each) => each === next) ?? null;
+                    const dropSituacao =
+                      nextSocio === "com-taxa" && draft.situacao !== null && !WORKLIST_STATUSES.includes(draft.situacao);
+                    change(dropSituacao ? { socio: nextSocio, situacao: null } : { socio: nextSocio });
+                  }}
                 />
               </FilterField>
             ) : null}
