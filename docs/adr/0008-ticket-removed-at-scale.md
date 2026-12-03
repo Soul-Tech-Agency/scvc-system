@@ -785,3 +785,17 @@ Not decided. The options for the user:
 - **The top banner** ("Há {n} exclusões da balança para revisar." / "… sem motivo.", §8 and §R6) is shown only to users who can decide: the owner or `ticket:update`.
   - `GET /scale-reviews/summary` keeps `ticket:read`, so the counts stay readable where the lists already are.
   - The frontend hides the banner without `ticket:update`.
+
+#### R20. A report that opens an episode bumps the ticket's version (amends E1; Database Architect H-1 on B1, 2026-12-03)
+
+Since Delta 1 and §R19, an open episode **holds** the ticket: no `PATCH`, `repost`, stock request or soft remove while the ticket is "Excluído na balança". E1's rule ("a report never increments `weighing.tickets.version`") then lets a stale writer save over the hold. That writer read the ticket before the episode opened, and its `version` check still passes.
+
+**Amendment.** A presence report increments `weighing.tickets.version` **only when it opens an episode** (outcome `opened`). This happens in the same conditional `UPDATE` that moves `last_presence_observed_at`, in the report's transaction:
+- `SET last_presence_observed_at = $t, version = version + 1 [, scale_removal_notified_at = ...] WHERE id = $1 AND (last_presence_observed_at IS NULL OR last_presence_observed_at < $t)`;
+- with `version + 1` only on the opening path.
+
+A writer that read the ticket before the episode opened then fails its `version` check with 409 `conflict`. It re-reads the ticket and meets the hold (`ticket_removed_at_scale`).
+
+The other outcomes do **not** bump the version: `moved` (only the mark moves), `returned`, `kept_noop`, and every refused or ignored report. A return only lifts a hold, so a writer that read the held ticket was already refused and loses nothing. A user's correction or decision is therefore never failed by a report that changes nothing for it.
+
+The resolver's transitions of §2 and the decision routes of §R11 already save through the aggregate with the normal `version` check. Unchanged.
