@@ -31,7 +31,7 @@ The API's `message` is already in pt-BR and is shown as it comes (section 9). Th
 
 | Code | Text proposed for the API | Where the screen shows it |
 |---|---|---|
-| `service_contract_billed` | "Este contrato de serviço já tem medição confirmada. Só dá para mudar o número, as observações, o fim do período, a quantidade estimada e a isenção da taxa de retirada." | `Alert` destructive at the top of the form, with "Atualizar" |
+| `service_contract_billed` | "Este contrato de serviço já tem medição confirmada. Só dá para mudar o número, as observações, o fim do período e a quantidade estimada." (Q30, decided by the user 2026-12-02 16:02) | `Alert` destructive at the top of the form, with "Atualizar" |
 | `service_contract_in_use` | "Este contrato de serviço tem tickets vinculados ou medições (as estornadas também contam). Desvincule os tickets para trocar o cliente ou o produto. Para parar de usar o contrato, encerre-o." | the form's `Alert` (client or product); `Alert` inside the removal dialog |
 | `service_contract_closed` | "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo." | `Alert` destructive in "Sugerir tickets" and "Gerar medição", with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato". On a closed contract's `PATCH` that changes another field than the number, the API names the field; the screens never send it |
 | `service_contract_open` | "Este contrato de serviço já está aberto." | reopen: the dialog closes, the page reads the contract again, and the toast shows this text |
