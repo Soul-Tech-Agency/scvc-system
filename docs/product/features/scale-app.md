@@ -1,6 +1,6 @@
 # Scale app (aplicativo da balança)
 
-**Status:** specified; slices 1 and 2 ready except the items marked open (section Open questions: SA-1, SA-2 and SA-3 answered 2026-10-29 from the scale database; SA-11 to SA-14 decided by the user 2026-10-29; SA-4 and SA-5 answered 2026-10-29 (SA-4 closed); SA-7, SA-9, SA-15 and SA-16 to SA-18 still need a fact or a decision) · **Slice 3 (D6):** ticket deleted at the scale, revised 2026-12-03 (the user reversed the 2026-10-29 "alert only" decision: status "Excluído na balança", automatic stock reversal when nothing is linked, review otherwise; design ADR 0008 Delta 1 approved ~10:50 with four adjustments; the 17 consolidated answers of 2026-12-03 written; open SA-39, SA-40, SA-42 to SA-44) · **Backlog:** #62 · **Modules:** a new Windows desktop app outside the backend (the "scale app"); the system side is the existing import of `weighing` (no backend change is asked here) · **Company kinds:** `GrainMerchant` (as `weighing`) · **Input:** [intake](../scale-app-intake.md) (what the user told and what the n8n flow does) · **Decisions:** [decisions, 2026-10-28 (user): scale desktop app](../../delivery/decisions.md)
+**Status:** specified; slices 1 and 2 ready except the items marked open (section Open questions: SA-1, SA-2 and SA-3 answered 2026-10-29 from the scale database; SA-11 to SA-14 decided by the user 2026-10-29; SA-4 and SA-5 answered 2026-10-29 (SA-4 closed); SA-7, SA-9, SA-15 and SA-16 to SA-18 still need a fact or a decision) · **Slice 3 (D6):** ticket deleted at the scale, revised 2026-12-03 (the user reversed the 2026-10-29 "alert only" decision: status "Excluído na balança", automatic stock reversal when nothing is linked, review otherwise; design ADR 0008 Delta 1 approved ~10:50 with four adjustments; the 17 consolidated answers and the last open items (SA-39, SA-40, SA-42 to SA-44, Q-R2) decided 2026-12-03 and written; nothing open in slices 3 and 4) · **Backlog:** #62 · **Modules:** a new Windows desktop app outside the backend (the "scale app"); the system side is the existing import of `weighing` (no backend change is asked here) · **Company kinds:** `GrainMerchant` (as `weighing`) · **Input:** [intake](../scale-app-intake.md) (what the user told and what the n8n flow does) · **Decisions:** [decisions, 2026-10-28 (user): scale desktop app](../../delivery/decisions.md)
 
 Rules it relies on, not repeated here: [weighing, scales and import](../../../backend/crates/weighing/docs/scales-and-import.md) (the `POST /tickets` contract, idempotency by `event_id`, resend rules), [weighing, tickets](../../../backend/crates/weighing/docs/tickets.md) (fields, discounts), [scale resend by event id](scale-resend-by-event.md), [stock final weight](stock-final-weight.md) (the stock takes net weight minus discounts), [third-party weighing](third-party-weighing.md), [authorization, integration keys](../../../backend/docs/authorization.md).
 
@@ -54,7 +54,7 @@ The user approved the Software Architect's design, [ADR 0008, Delta 1](../../adr
 
 | Topic | Decision |
 |---|---|
-| Deletion reason | required on every ticket "Excluído na balança"; without it, "Motivo pendente", counted in the on-screen warning. Fixed list plus "Outro" with text: pesagem duplicada; produtor errado; produto errado; peso errado (refeito em outro ticket); caminhão desistiu ou cancelou; teste; outro. With "refeito em outro ticket" the user may give the new ticket, and the two stay linked. The scale user who deleted is shown when the scale's log has it (the Architect confirms). The 78 past deletions enter with "Motivo pendente" (AC-85 to AC-90) |
+| Deletion reason | required on every ticket "Excluído na balança"; without it, "Motivo pendente", counted in the on-screen warning. Fixed list plus "Outro" with text: pesagem duplicada; produtor errado; produto errado; peso errado (refeito em outro ticket); caminhão desistiu ou cancelou; teste; outro. With "refeito em outro ticket" the user may give the new ticket, and the two stay linked. The scale user who deleted is shown when the scale's log has it (the Architect confirms). The 78 past deletions enter with "Motivo pendente" (refined the same day, Q-R2 (a): only the deleted tickets the system holds carry a reason) (AC-85 to AC-90) |
 | Every change at the scale updates the ticket | product, discounts (moisture, impurity, others), weights, plate, driver, carrier. Driver, carrier, plate: update only (no reversal, no review). Weights and discounts: nothing linked → reverse and repost automatically; linked → review. Producer, product, safra: always review. Every change goes into the ticket's history, field by field, with before, after, date, and time ([ticket-correction](ticket-correction.md) AC-25 to AC-30). This settles SA-32 |
 | Drying and cleaning fee | a moisture or impurity change changes the fee; tied to the fee table (#98) in ticket-correction AC-29, AC-30 |
 
@@ -65,7 +65,7 @@ The user approved the Software Architect's design, [ADR 0008, Delta 1](../../adr
 | 1 | product or buyer (customer) changed → always review | ticket-correction AC-26 |
 | 2 | discounts follow the weight's rule | ticket-correction AC-26 |
 | 3 | entrada ↔ saída → always review | ticket-correction AC-26 |
-| 4 | a date or time change is applied automatically when it keeps the safra; a new date in another safra or in a closed month → review | ticket-correction AC-26; "closed month": SA-44 |
+| 4 | a date or time change is applied automatically when it keeps the safra; a new date in another safra or in a closed month → review | ticket-correction AC-26; "closed month" = a closed fiscal or accounting period once one exists (SA-44 (a)) |
 | 5 | daily cap = min(20, max(3, ceil(10 % of the scale's daily average over 30 days))), 3 today | AC-77 |
 | 6 | (a) automatic pairing on a strong match, suggested otherwise | AC-78 |
 | 7 | the old ticket's links are re-attached by a person | AC-79 |
@@ -79,6 +79,17 @@ The user approved the Software Architect's design, [ADR 0008, Delta 1](../../adr
 | 15 | no driver CPF | AC-80 |
 | 16 | the fill-in writes "Transporte completado pela balança", without "Corrigido", transport fields only | AC-82 |
 | 17 | transport applied at once, the weight follows its own rule | ticket-correction AC-23 |
+
+## Decisions (user, 2026-12-03, last entry of `docs/delivery/decisions.md`): the last open items
+
+| Item | Decision | Where |
+|---|---|---|
+| SA-39 | (a) anyone with `ticket:update` sets the deletion reason and may change it later, with history | AC-90 |
+| SA-40 | (b) "Outro" needs at least 10 characters | AC-86 |
+| Q-R2 | (a) only tickets the system holds carry a reason ("the 78" becomes "the deleted tickets the system holds") | AC-89 |
+| SA-42 | (a) a discount's measured value or percentage changed alone is applied without a reversal; if the fee changes with a title already issued, SA-43 applies (review) | ticket-correction AC-27 |
+| SA-43 | (a) a fee already charged in a withdrawal's title counts as linked: review | ticket-correction AC-30 |
+| SA-44 | (a) "closed month" = a closed fiscal or accounting period, once one exists; until then only another safra sends a date change to review | ticket-correction AC-26 |
 
 ## Users
 
@@ -110,7 +121,7 @@ The user approved the Software Architect's design, [ADR 0008, Delta 1](../../adr
 |---|---|---|---|
 | 1 | **Setup and first run** (AC-1 to AC-7), **reading and mapping** (AC-8 to AC-22), **sending, queue and retry** (AC-23 to AC-31), **status screen** (AC-32 to AC-36), tray and start with Windows (AC-37, AC-38), automatic updates (AC-45 to AC-47) | SA-4, SA-5 answered 2026-10-29; SA-1 to SA-3 answered 2026-10-29, SA-8 answered 2026-10-28; the system needs no change | ready once SA-7 and SA-15 are answered (criteria written) |
 | 2 | **Edited tickets resent** with a new `event_id` (AC-39 to AC-44), the Resend action (AC-35) | slice 1; SA-6 | ready once SA-6 is answered |
-| 3 (D6) | **Ticket deleted at the scale** (AC-48 to AC-57 as marked, AC-58 to AC-74): revised 2026-12-03, reversing 2026-10-29. Status "Excluído na balança", automatic stock reversal when nothing is linked, queue "Exclusões para revisar" otherwise, on-screen warning, reconciliation; changed tickets in [ticket-correction](ticket-correction.md) AC-16 to AC-20 | slice 1; the read-only past-tickets query first (AC-73); the system change of ADR 0008 Delta 1 (approved by the user 2026-12-03 ~10:50 with four adjustments); the scale switch, first load, cap, and redo link added (AC-75 to AC-79) | specified; the 17 answers of 2026-12-03 written; open SA-39, SA-40, SA-44 (and SA-42, SA-43 in ticket-correction) |
+| 3 (D6) | **Ticket deleted at the scale** (AC-48 to AC-57 as marked, AC-58 to AC-74): revised 2026-12-03, reversing 2026-10-29. Status "Excluído na balança", automatic stock reversal when nothing is linked, queue "Exclusões para revisar" otherwise, on-screen warning, reconciliation; changed tickets in [ticket-correction](ticket-correction.md) AC-16 to AC-20 | slice 1; the read-only past-tickets query first (AC-73); the system change of ADR 0008 Delta 1 (approved by the user 2026-12-03 ~10:50 with four adjustments); the scale switch, first load, cap, and redo link added (AC-75 to AC-79) | specified; the 17 answers and the last open items of 2026-12-03 written; nothing open (ready for design and build) |
 | 3a | **Past tickets** (AC-73, AC-74): the read-only comparison, before any code | the architect's query | ready (requirement only; nothing written in production) |
 | 4 | **Transport data** (AC-80 to AC-84; [ticket-correction](ticket-correction.md) AC-21 to AC-24): the driver and the plates that don't arrive today, and the resend of past tickets to fill them in (second request, 2026-12-03) | the Architect's finding of where they are lost (SA-36); SA-35 | specified; SA-35 to SA-37 decided 2026-12-03 (ready for design and build) |
 
@@ -337,11 +348,11 @@ Rules it relies on: [stock, `revert`](../../../backend/crates/weighing/docs/stoc
 **Deletion reason (user decision 2026-12-03, `docs/delivery/decisions.md`)**
 
 - **AC-85.** Given a ticket "Excluído na balança" (any outcome: reversed automatically, in review, kept), then it **needs a reason**. Without one it shows "Motivo pendente" (on the ticket screen, the list row, and the review row), the list filters by it, and it counts in the on-screen warning (AC-67), proposal: "Há {n} tickets excluídos na balança sem motivo." with the button "Informar motivo". A reason never changes the stock by itself; "Estornar" and "Manter no sistema" need it before they confirm (answer 9, AC-66); an automatic reversal runs without it and leaves "Motivo pendente" unless the automatic pairing filled it (AC-78).
-- **AC-86.** Given a person sets the reason, then it is one of a fixed list (pt-BR labels): "Pesagem duplicada", "Produtor errado", "Produto errado", "Peso errado (refeito em outro ticket)", "Caminhão desistiu ou cancelou", "Teste", "Outro". "Outro" requires a text (its minimum length: SA-40). The ticket shows "Motivo da exclusão: {motivo}" with who set it and when, and the history records it.
+- **AC-86.** Given a person sets the reason, then it is one of a fixed list (pt-BR labels): "Pesagem duplicada", "Produtor errado", "Produto errado", "Peso errado (refeito em outro ticket)", "Caminhão desistiu ou cancelou", "Teste", "Outro". "Outro" requires a text of **at least 10 characters** (SA-40 decided (b); otherwise "Descreva o motivo com pelo menos 10 caracteres."). The ticket shows "Motivo da exclusão: {motivo}" with who set it and when, and the history records it.
 - **AC-87.** Given the reason "Peso errado (refeito em outro ticket)", then the person may pick the new ticket (proposal: a search by code among the scale's tickets, the pair suggested by AC-78 first); the two stay linked as in AC-78 ("Substitui o ticket {código}" / "Substituído pelo ticket {código}"). Without a new ticket, the reason is still valid. Only a ticket of the same scale that is not "Excluído na balança" can be chosen (PROPOSAL PO).
 - **AC-88.** Given the scale's log records the scale user who deleted the ticket (the Architect confirms the column), then the ticket shows "Excluído na balança por {usuário da balança} em {data e hora}"; otherwise that part is left out. The scale user's name is personal data (never in logs or messages).
-- **AC-89.** Given the 78 past deletions (AC-73, AC-74), then each enters with "Motivo pendente", and the user or the team fill the reasons in.
-- **AC-90.** Who can set and change a reason, and whether it can be changed later, is SA-39; every set or change is audited with before and after.
+- **AC-89.** *(Decided 2026-12-03, Q-R2 (a).)* Given the deleted tickets the system holds (AC-73, AC-74), then each enters with "Motivo pendente", and the user or the team fill the reasons in. Only tickets the system holds carry a reason: a deletion at the scale of a ticket the system never received is not tracked.
+- **AC-90.** *(Decided 2026-12-03, SA-39 (a).)* Given a person with `ticket:update`, then they set the reason and may change it later, at any time; every set or change is kept in the ticket's history and audited with before and after.
 
 **Past tickets (slice 3a, before any code)**
 
@@ -415,9 +426,9 @@ Second request of 2026-12-03. Defect: tickets arrive without the driver's name; 
 **Deletion reason (2026-12-03):**
 
 - **SA-38. (Closed 2026-12-03, answer 9: "Estornar" and "Manter no sistema" need it; automatic reversals don't. AC-85.)** Does the reason gate anything? (a) No: a label only; the review and the automatic reversal run without it; (b) a review decision needs the reason first. **Recommendation:** (b) for tickets in review (one screen, one step), (a) for automatic ones.
-- **SA-39. Who sets and changes the reason, and later edits.** (a) `ticket:update`, changeable any time with history; (b) `ticket:update` to set, only the owner changes it once set; (c) set once, never changed. **Recommendation:** (a): the team fills the 78 past ones, and a wrong pick must be fixable; the history keeps every version.
-- **SA-40. Minimum text for "Outro".** (a) 3 characters, as a correction's reason; (b) 10 characters. **Recommendation:** (b): "Outro" without a real explanation defeats the list.
-- **SA-44. (new, 2026-12-03) What is a "closed month" for a ticket's date (answer 4)?** No module has a month closing for the stock today (only the harvest closing in `finance`, and the staff time clock). (a) The month of a closed fiscal or accounting period, when one exists (a future feature); until then only "another safra" sends a date change to review; (b) any month before the current one; (c) a month whose withdrawals or fees were already charged. **Recommendation:** (a), with (b) as a safe interim if the user wants protection now.
+- **SA-39. (Closed 2026-12-03, user: option a. AC-90.)** Who sets and changes the reason, and later edits. (a) `ticket:update`, changeable any time with history; (b) `ticket:update` to set, only the owner changes it once set; (c) set once, never changed. **Recommendation:** (a): the team fills the 78 past ones, and a wrong pick must be fixable; the history keeps every version.
+- **SA-40. (Closed 2026-12-03, user: option b, 10 characters. AC-86.)** Minimum text for "Outro". (a) 3 characters, as a correction's reason; (b) 10 characters. **Recommendation:** (b): "Outro" without a real explanation defeats the list.
+- **SA-44. (Closed 2026-12-03, user: option a; ticket-correction AC-26.) What is a "closed month" for a ticket's date (answer 4)?** No module has a month closing for the stock today (only the harvest closing in `finance`, and the staff time clock). (a) The month of a closed fiscal or accounting period, when one exists (a future feature); until then only "another safra" sends a date change to review; (b) any month before the current one; (c) a month whose withdrawals or fees were already charged. **Recommendation:** (a), with (b) as a safe interim if the user wants protection now.
 
 **Transport data (slice 4; 2026-12-03, second request):**
 
