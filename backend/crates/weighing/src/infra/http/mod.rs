@@ -8,7 +8,7 @@ mod ticket;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use serde::{Deserialize, Deserializer};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -41,12 +41,17 @@ use crate::application::usecases::scale::remove::RemoveScaleUseCase;
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
 use crate::application::usecases::ticket::get::GetTicketUseCase;
+use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
 use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
+use crate::application::usecases::ticket::report_presence::ReportScalePresenceUseCase;
 use crate::application::usecases::ticket::repost::RepostTicketUseCase;
 use crate::application::usecases::ticket::revert::RevertTicketUseCase;
+use crate::application::usecases::ticket::revert_scale_removal::RevertScaleRemovalUseCase;
+use crate::application::usecases::ticket::scale_review_summary::ScaleReviewSummaryUseCase;
+use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemovalReasonUseCase;
 use crate::application::usecases::ticket::update::UpdateTicketUseCase;
 use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
@@ -72,6 +77,11 @@ struct UseCases {
     purge_ticket: PurgeTicketUseCase,
     repost_ticket: RepostTicketUseCase,
     revert_ticket: RevertTicketUseCase,
+    report_presence: ReportScalePresenceUseCase,
+    keep_scale_removal: KeepScaleRemovalUseCase,
+    revert_scale_removal: RevertScaleRemovalUseCase,
+    set_scale_removal_reason: SetScaleRemovalReasonUseCase,
+    scale_review_summary: ScaleReviewSummaryUseCase,
     list_participant_aliases: ListParticipantAliasesUseCase,
     get_participant_alias: GetParticipantAliasUseCase,
     update_participant_alias: UpdateParticipantAliasUseCase,
@@ -134,7 +144,12 @@ pub fn router(
         remove_ticket: RemoveTicketUseCase::new(tickets.clone(), sources.clone()),
         purge_ticket: PurgeTicketUseCase::new(tickets.clone(), sources.clone()),
         repost_ticket: RepostTicketUseCase::new(tickets.clone(), sources.clone()),
-        revert_ticket: RevertTicketUseCase::new(tickets, sources),
+        revert_ticket: RevertTicketUseCase::new(tickets.clone(), sources.clone()),
+        report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
+        keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
+        revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
+        set_scale_removal_reason: SetScaleRemovalReasonUseCase::new(tickets.clone(), sources),
+        scale_review_summary: ScaleReviewSummaryUseCase::new(tickets),
         list_participant_aliases: ListParticipantAliasesUseCase::new(
             participant_aliases.clone(),
             scales.clone(),
@@ -191,6 +206,23 @@ pub fn router(
         .route("/tickets/{id}/purge", post(ticket::purge))
         .route("/tickets/{id}/repost", post(ticket::repost))
         .route("/tickets/{id}/revert", post(ticket::revert))
+        .route(
+            "/tickets/{id}/scale-removal/keep",
+            post(ticket::keep_scale_removal),
+        )
+        .route(
+            "/tickets/{id}/scale-removal/revert",
+            post(ticket::revert_scale_removal),
+        )
+        .route(
+            "/tickets/{id}/scale-removal/reason",
+            put(ticket::set_scale_removal_reason),
+        )
+        .route(
+            "/scales/{scale_id}/tickets/{external_id}/presence",
+            put(ticket::report_presence),
+        )
+        .route("/scale-reviews/summary", get(ticket::scale_review_summary))
         .route("/participant-aliases", get(participant_alias::list))
         .route(
             "/participant-aliases/{id}",
@@ -227,6 +259,11 @@ pub fn router(
         ticket::purge,
         ticket::repost,
         ticket::revert,
+        ticket::report_presence,
+        ticket::set_scale_removal_reason,
+        ticket::keep_scale_removal,
+        ticket::revert_scale_removal,
+        ticket::scale_review_summary,
         participant_alias::list,
         participant_alias::get,
         participant_alias::update,
@@ -261,6 +298,21 @@ pub fn router(
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
         ticket::TicketCorrectionData,
+        ticket::ScaleRemovalStatusData,
+        ticket::ScaleReviewReasonData,
+        ticket::RemovalOriginData,
+        ticket::RemovalOutcomeData,
+        ticket::RemovalEventKindData,
+        ticket::EventActorKindData,
+        ticket::RemovalActorData,
+        ticket::RemovalPersonData,
+        ticket::ScaleRemovalEventData,
+        ticket::DeletionReasonData,
+        ticket::ScaleRemovalData,
+        ticket::PresenceBody,
+        ticket::ScaleRemovalReasonBody,
+        ticket::ScaleReviewSummaryData,
+        ticket::ScaleReviewSummaryBody,
         ticket::TicketNegativeBalanceData,
         ticket::TicketData,
         ticket::TicketBody,
@@ -1575,7 +1627,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 24);
+        assert_eq!(ids.len(), 29);
     }
 
     #[test]
@@ -2602,7 +2654,10 @@ mod tests {
                 let refusing = method == "post"
                     || (method == "patch" && path != "/discount-aliases/{id}")
                     || (method == "delete" && path.starts_with("/tickets"));
-                let lists = method == "get" && !path.contains("{id}") && path != "/scale-program";
+                let lists = method == "get"
+                    && !path.contains("{id}")
+                    && path != "/scale-program"
+                    && path != "/scale-reviews/summary";
                 if refusing || lists {
                     assert!(documented("422"), "{method} {path} lacks 422");
                 }
@@ -2616,7 +2671,7 @@ mod tests {
                     .filter(|status| status.starts_with('2'))
                     .count();
                 assert!(success >= 1, "{method} {path} has no success");
-                for (status, response) in responses {
+                for (status, response) in responses.iter().filter(|(status, _)| *status != "204") {
                     assert!(
                         response["content"]["application/json"]["schema"]["$ref"].is_string(),
                         "{method} {path} {status} has no body schema"
@@ -2678,5 +2733,487 @@ mod tests {
         assert_eq!(by_user, StatusCode::CREATED);
         assert_eq!(good, StatusCode::OK);
         assert!(!body_ok.to_string().contains("0192f4a8"));
+    }
+
+    fn observed(seconds_ago: i64) -> String {
+        (chrono::Utc::now() - chrono::Duration::seconds(seconds_ago)).to_rfc3339()
+    }
+
+    fn presence(present: bool, seconds_ago: i64) -> Value {
+        json!({ "present": present, "observed_at": observed(seconds_ago) })
+    }
+
+    async fn send_ticket(api: &Api, scale: &Value, external_id: &str) -> String {
+        let mut body = api.ticket();
+        body["scale_id"] = scale["id"].clone();
+        body["external_id"] = json!(external_id);
+        let (status, ticket) = api
+            .call(
+                As::Key(&["ticket:create"]),
+                Method::POST,
+                "/tickets",
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{ticket}");
+        ticket["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    async fn put_presence(
+        api: &Api,
+        scale: &Value,
+        segment: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        api.call(
+            As::Key(&["ticket:create"]),
+            Method::PUT,
+            &format!(
+                "/scales/{}/tickets/{segment}/presence",
+                scale["id"].as_str().unwrap()
+            ),
+            Some(body),
+        )
+        .await
+    }
+
+    async fn listed(api: &Api, query: &str) -> Vec<String> {
+        let (status, list) = api
+            .owner(Method::GET, &format!("/tickets?{query}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        let mut ids: Vec<String> = list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|ticket| ticket["id"].as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_encoded_segment_reaches_the_route_with_its_decoded_id_and_never_another_route(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let plain = send_ticket(&api, &scale, "a/b").await;
+        let dots = send_ticket(&api, &scale, "..").await;
+        let percent = send_ticket(&api, &scale, "%2F").await;
+        let spaced = send_ticket(&api, &scale, "a b").await;
+        let accented = send_ticket(&api, &scale, "ção").await;
+        let decoy = send_ticket(&api, &scale, "a").await;
+
+        for (segment, expected) in [
+            ("a%2Fb", &plain),
+            ("%2e%2e", &dots),
+            ("%252F", &percent),
+            ("a%20b", &spaced),
+            ("%C3%A7%C3%A3o", &accented),
+        ] {
+            let (status, body) = put_presence(&api, &scale, segment, presence(false, 30)).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{segment}: {body}");
+            assert!(
+                listed(&api, "removed_at_scale=true")
+                    .await
+                    .contains(expected),
+                "{segment}"
+            );
+        }
+
+        let deleted = listed(&api, "removed_at_scale=true").await;
+        assert!(!deleted.contains(&decoy));
+        assert_eq!(deleted.len(), 5);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_slash_that_is_not_encoded_adds_a_segment_and_reaches_no_route(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        send_ticket(&api, &scale, "a/b").await;
+
+        let (status, _) = put_presence(&api, &scale, "a/b", presence(false, 30)).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(listed(&api, "removed_at_scale=true").await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_bad_id_in_the_path_is_422_before_any_lookup_and_an_unknown_one_is_404(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let long = "x".repeat(201);
+
+        for segment in ["%00", "%0A", "%1F", "%7F", "%20", long.as_str()] {
+            let (status, body) = put_presence(&api, &scale, segment, presence(false, 30)).await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{segment}: {body}"
+            );
+            assert_eq!(body["error"]["code"], "invalid");
+            assert_eq!(body["error"]["field"], "external_id");
+        }
+        let (status, body) = put_presence(&api, &scale, "never-sent", presence(false, 30)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "scale_ticket_not_found");
+        assert_eq!(
+            body["error"]["message"],
+            "Este ticket da balança não está no sistema."
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_companys_missing_and_removed_scales_answer_the_same_404(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        send_ticket(&api, &scale, "9001").await;
+        let path = |id: &str| format!("/scales/{id}/tickets/9001/presence");
+        let scale_id = scale["id"].as_str().unwrap().to_string();
+
+        let stranger = api
+            .call(
+                As::Stranger,
+                Method::PUT,
+                &path(&scale_id),
+                Some(presence(false, 30)),
+            )
+            .await;
+        let missing = api
+            .call(
+                As::Key(&["ticket:create"]),
+                Method::PUT,
+                &path(&Uuid::now_v7().to_string()),
+                Some(presence(false, 30)),
+            )
+            .await;
+        let (status, _) = api
+            .owner(Method::DELETE, &format!("/scales/{scale_id}"), None)
+            .await;
+        assert!(status.is_success());
+        let removed = put_presence(&api, &scale, "9001", presence(false, 30)).await;
+
+        assert_eq!(stranger.0, StatusCode::NOT_FOUND);
+        assert_eq!(stranger, missing);
+        assert_eq!(stranger, removed);
+        assert_eq!(stranger.1["error"]["code"], "not_found");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_body_and_the_permission_of_a_report_are_checked(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        send_ticket(&api, &scale, "9001").await;
+        let path = format!(
+            "/scales/{}/tickets/9001/presence",
+            scale["id"].as_str().unwrap()
+        );
+
+        for (body, code, field) in [
+            (json!({ "present": false }), "invalid", Some("observed_at")),
+            (
+                json!({ "observed_at": observed(5) }),
+                "invalid",
+                Some("present"),
+            ),
+            (
+                json!({ "present": false, "observed_at": "2026-10-29T14:00:00" }),
+                "invalid",
+                Some("observed_at"),
+            ),
+            (
+                json!({ "present": false, "observed_at": observed(5000) }),
+                "invalid",
+                Some("observed_at"),
+            ),
+            (
+                json!({ "present": false, "observed_at": observed(-400) }),
+                "clock_skew",
+                None,
+            ),
+            (
+                json!({ "present": true, "observed_at": observed(5), "removed_at_scale_at": observed(9) }),
+                "invalid",
+                Some("removed_at_scale_at"),
+            ),
+            (
+                json!({ "present": false, "observed_at": observed(5), "source": "manual" }),
+                "invalid",
+                Some("source"),
+            ),
+        ] {
+            let (status, answer) = put_presence(&api, &scale, "9001", body.clone()).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}: {answer}");
+            assert_eq!(answer["error"]["code"], code, "{body}");
+            assert_eq!(answer["error"]["field"].as_str(), field, "{body}");
+        }
+        let (status, _) = api
+            .call(
+                As::Key(&["ticket:read"]),
+                Method::PUT,
+                &path,
+                Some(presence(false, 5)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = api
+            .call(
+                As::Key(&["ticket:create"]),
+                Method::POST,
+                &path,
+                Some(presence(false, 5)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+        assert!(listed(&api, "removed_at_scale=true").await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_deletion_is_reviewed_given_a_reason_and_decided_through_the_screens_routes(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = send_ticket(&api, &scale, "9001").await;
+        let other = send_ticket(&api, &scale, "9002").await;
+
+        let (status, _) = put_presence(
+            &api,
+            &scale,
+            "9001",
+            json!({ "present": false, "observed_at": observed(30), "removed_at_scale_at": observed(40), "source": "log" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let (_, shown) = api
+            .owner(Method::GET, &format!("/tickets/{id}"), None)
+            .await;
+        let removal = &shown["data"]["scale_removal"];
+        assert_eq!(removal["status"], "in_review");
+        assert_eq!(removal["outcome"], "pending");
+        assert_eq!(removal["origin"], "app_report");
+        assert_eq!(removal["reasons"], json!(["auto_off", "backlog"]));
+        assert!(removal["reason"].is_null());
+        assert!(removal["removed_at_scale_at"].is_string());
+        assert_eq!(
+            shown["data"]["scale_removals"][0]["events"][0]["kind"],
+            "detected"
+        );
+        assert_eq!(
+            shown["data"]["scale_removals"][0]["events"][0]["actor"]["kind"],
+            "integration"
+        );
+        let (_, clean) = api
+            .owner(Method::GET, &format!("/tickets/{other}"), None)
+            .await;
+        assert!(clean["data"]["scale_removal"].is_null());
+        assert_eq!(
+            listed(&api, "scale_review=removal").await,
+            std::slice::from_ref(&id)
+        );
+        assert_eq!(
+            listed(&api, "scale_redo_target=true").await,
+            std::slice::from_ref(&other)
+        );
+
+        let (status, summary) = api
+            .call(
+                As::Member(&["ticket:read"]),
+                Method::GET,
+                "/scale-reviews/summary",
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(
+            summary["data"],
+            json!({ "removals": 1, "reasons_pending": 1, "can_decide": false })
+        );
+
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/scale-removal/keep"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "scale_removal_reason_required");
+        assert_eq!(
+            refused["error"]["message"],
+            "Informe o motivo da exclusão antes de confirmar."
+        );
+        let (status, patched) = api
+            .owner(
+                Method::PATCH,
+                &format!("/tickets/{id}"),
+                Some(json!({ "reason": "Placa errada", "tractor_plate": "XYZ9A87" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(patched["error"]["code"], "ticket_removed_at_scale");
+
+        let (status, denied) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::PUT,
+                &format!("/tickets/{id}/scale-removal/reason"),
+                Some(json!({ "reason": "test" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+        let (status, short) = api
+            .owner(
+                Method::PUT,
+                &format!("/tickets/{id}/scale-removal/reason"),
+                Some(json!({ "reason": "other", "note": "curto" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(short["error"]["field"], "note");
+        let (status, reasoned) = api
+            .call(
+                As::Member(&["ticket:update"]),
+                Method::PUT,
+                &format!("/tickets/{id}/scale-removal/reason"),
+                Some(json!({ "reason": "duplicate" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{reasoned}");
+        assert_eq!(reasoned["data"]["scale_removal"]["reason"], "duplicate");
+        assert_eq!(
+            reasoned["data"]["scale_removal"]["reason_set_by"]["kind"],
+            "user"
+        );
+        assert!(listed(&api, "scale_review=reason_pending").await.is_empty());
+
+        let (status, kept) = api
+            .call(
+                As::Member(&["ticket:update"]),
+                Method::POST,
+                &format!("/tickets/{id}/scale-removal/keep"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{kept}");
+        assert_eq!(kept["data"]["scale_removal"]["status"], "kept");
+        assert_eq!(kept["data"]["scale_removal"]["outcome"], "kept");
+        assert!(kept["data"]["scale_removal"]["resolved_by"]["user_id"].is_string());
+        assert_eq!(
+            listed(&api, "scale_kept=true").await,
+            std::slice::from_ref(&id)
+        );
+        let (_, summary) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
+        assert_eq!(
+            summary["data"],
+            json!({ "removals": 0, "reasons_pending": 0, "can_decide": true })
+        );
+        let (status, again) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/scale-removal/revert"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(again["error"]["code"], "scale_removal_not_in_review");
+
+        let (status, _) = put_presence(&api, &scale, "9001", presence(true, 10)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, back) = api
+            .owner(Method::GET, &format!("/tickets/{id}"), None)
+            .await;
+        assert_eq!(back["data"]["scale_removal"]["status"], "returned");
+        assert_eq!(back["data"]["scale_removal"]["outcome"], "returned");
+        assert!(listed(&api, "removed_at_scale=true").await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn estornar_with_the_reason_in_the_form_excludes_a_ticket_out_of_the_stock(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = send_ticket(&api, &scale, "9001").await;
+        put_presence(&api, &scale, "9001", presence(false, 30)).await;
+
+        let (status, denied) = api
+            .call(
+                As::Member(&["ticket:read"]),
+                Method::POST,
+                &format!("/tickets/{id}/scale-removal/revert"),
+                Some(json!({ "reason": "test" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+        let (status, unknown) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/scale-removal/revert"),
+                Some(json!({ "reason": "test", "extra": 1 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{unknown}");
+        let (status, reverted) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/scale-removal/revert"),
+                Some(json!({ "reason": "test" })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{reverted}");
+        let removal = &reverted["data"]["scale_removal"];
+        assert_eq!(removal["status"], "excluded");
+        assert_eq!(removal["outcome"], "not_in_stock");
+        assert_eq!(removal["reason"], "test");
+        let (status, repost) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/repost"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(repost["error"]["code"], "ticket_removed_at_scale");
+        let (status, purge) = api
+            .owner(Method::POST, &format!("/tickets/{id}/purge"), None)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{purge}");
+        assert_eq!(purge["error"]["code"], "ticket_has_scale_history");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ticket_removed_in_the_system_conflicts_over_http(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = send_ticket(&api, &scale, "9001").await;
+        api.owner(Method::DELETE, &format!("/tickets/{id}"), None)
+            .await;
+
+        let (status, body) = put_presence(&api, &scale, "9001", presence(false, 30)).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "ticket_conflict");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_sixth_episode_in_a_day_answers_429_with_its_own_code(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        send_ticket(&api, &scale, "9001").await;
+        for index in 0..5 {
+            put_presence(&api, &scale, "9001", presence(false, 200 - index * 40)).await;
+            put_presence(&api, &scale, "9001", presence(true, 180 - index * 40)).await;
+        }
+
+        let (status, body) = put_presence(&api, &scale, "9001", presence(false, 5)).await;
+
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(body["error"]["code"], "scale_removal_limit");
+        assert_eq!(
+            body["error"]["message"],
+            "Este ticket mudou muitas vezes na balança hoje. Tente novamente mais tarde."
+        );
     }
 }

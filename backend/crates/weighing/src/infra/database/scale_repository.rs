@@ -13,7 +13,8 @@ use crate::enterprise::entities::scale::{Scale, ScaleRecord};
 
 macro_rules! select_scales {
     () => {
-        "SELECT id, company_id, name, responsible_user_id, created_at, deleted_at
+        "SELECT id, company_id, name, responsible_user_id, auto_resolve_since,
+                presence_first_accepted_at, created_at, deleted_at
          FROM weighing.scales"
     };
 }
@@ -24,6 +25,8 @@ struct ScaleRow {
     company_id: Uuid,
     name: String,
     responsible_user_id: Uuid,
+    auto_resolve_since: Option<DateTime<Utc>>,
+    presence_first_accepted_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -35,6 +38,8 @@ impl ScaleRow {
             company_id: self.company_id,
             name: self.name,
             responsible_user_id: self.responsible_user_id,
+            auto_resolve_since: self.auto_resolve_since,
+            presence_first_accepted_at: self.presence_first_accepted_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })
@@ -350,6 +355,8 @@ mod tests {
                         company_id: other,
                         name: "Invasora".to_string(),
                         responsible_user_id: Uuid::now_v7(),
+                        auto_resolve_since: None,
+                        presence_first_accepted_at: None,
                         created_at: matriz.created_at(),
                         deleted_at: None,
                     })

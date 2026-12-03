@@ -11,6 +11,8 @@ pub mod export;
 #[cfg(test)]
 mod migration_tests;
 pub mod participant_alias_repository;
+#[cfg(test)]
+mod presence_tests;
 pub mod product_alias_repository;
 pub mod queries;
 pub mod scale_repository;
@@ -55,20 +57,21 @@ pub(crate) mod testing {
     use async_trait::async_trait;
     use chrono::{DateTime, Utc};
     use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
-    use shared_kernel::{Caller, Page, PageRequest, RepositoryError};
+    use shared_kernel::{Caller, Page, PageRequest, RepositoryError, UseCaseError};
     use sqlx::PgPool;
     use uuid::Uuid;
 
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
-        Admission, Admit, AlertBatch, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases,
-        TicketFilter, TicketKey, TicketRepository,
+        Admission, Admit, AlertBatch, AwaitingScale, Decide, PresenceVerdict, ScaleEvent,
+        ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
     use crate::application::usecases::ticket::register::{
         RegisterTicketRequest, RegisterTicketUseCase,
     };
+    use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
     use crate::infra::database::scale_repository::PgScaleRepository;
     use crate::infra::database::ticket_repository::PgTicketRepository;
@@ -312,6 +315,39 @@ pub(crate) mod testing {
         ) -> Result<(), RepositoryError> {
             self.rival_writes_first().await;
             self.inner.save(ticket, action, events).await
+        }
+
+        async fn report_presence(
+            &self,
+            company_id: Uuid,
+            scale_id: Uuid,
+            external_id: &str,
+            decide: &Decide<'_>,
+        ) -> Result<Option<PresenceVerdict>, UseCaseError> {
+            self.rival_writes_first().await;
+            self.inner
+                .report_presence(company_id, scale_id, external_id, decide)
+                .await
+        }
+
+        async fn save_scale_removal(
+            &self,
+            ticket: &Ticket,
+            removal: &ScaleRemoval,
+            actions: &[ActionPerformed],
+            events: &[EventEnvelope],
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner
+                .save_scale_removal(ticket, removal, actions, events)
+                .await
+        }
+
+        async fn scale_review_summary(
+            &self,
+            company_id: Uuid,
+        ) -> Result<ScaleReviewSummary, RepositoryError> {
+            self.inner.scale_review_summary(company_id).await
         }
 
         async fn answer(

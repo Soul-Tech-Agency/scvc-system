@@ -5,22 +5,25 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::paginate;
 use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AwaitingScale, DueAlert, DueScale,
-    ScaleEvent, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AwaitingScale, Decide, DueAlert,
+    DueScale, PresenceVerdict, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
+    TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
-use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
+use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::{
     AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, catch_up_summary_gap_start,
     ceiling_window_start, place,
 };
+use crate::enterprise::value_objects::scale_review::{ScaleRemovalStatus, ScaleReview};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use shared_kernel::events::{MissingProducer, MissingProduct};
 
@@ -170,7 +173,9 @@ impl FakeStore {
             catch_up_id: row.catch_up_id.clone(),
             due_at: row.due_at.unwrap_or(row.created_at),
             created_at: row.created_at,
-            awaiting: ticket.stock().status() == StockStatus::AwaitingLinks && !ticket.is_removed(),
+            awaiting: ticket.stock().status() == StockStatus::AwaitingLinks
+                && !ticket.is_removed()
+                && !ticket.held_by_scale_removal(),
             missing_product,
             missing_producer,
         }
@@ -223,6 +228,27 @@ impl FakeStore {
             && filter
                 .negative_balance
                 .is_none_or(|negative| ticket.stock().negative_balance().is_some() == negative)
+            && filter
+                .removed_at_scale
+                .is_none_or(|wanted| ticket.pending_scale_removal().is_some() == wanted)
+            && filter.scale_kept.is_none_or(|wanted| {
+                ticket
+                    .pending_scale_removal()
+                    .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Kept)
+                    == wanted
+            })
+            && filter
+                .scale_redo_target
+                .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)
+            && filter.scale_review.is_none_or(|review| {
+                ticket
+                    .pending_scale_removal()
+                    .is_some_and(|removal| match review {
+                        ScaleReview::Removal => removal.status() == ScaleRemovalStatus::InReview,
+                        ScaleReview::Change => false,
+                        ScaleReview::ReasonPending => removal.reason().is_none(),
+                    })
+            })
             && filter.product_alias_id.is_none_or(|id| {
                 ticket
                     .product()
@@ -416,6 +442,16 @@ impl TicketRepository for FakeStore {
             .filter(|ticket| self.matches(ticket, filter))
             .collect();
         tickets.sort_by_key(|ticket| std::cmp::Reverse((ticket.second_weighing_at(), ticket.id())));
+        if filter.scale_review.is_some() {
+            tickets.sort_by_key(|ticket| {
+                (
+                    ticket
+                        .pending_scale_removal()
+                        .map(|removal| removal.detected_at()),
+                    ticket.id(),
+                )
+            });
+        }
         Ok(paginate(tickets, page))
     }
 
@@ -567,6 +603,76 @@ impl TicketRepository for FakeStore {
         Ok(())
     }
 
+    async fn report_presence(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+        decide: &Decide<'_>,
+    ) -> Result<Option<PresenceVerdict>, UseCaseError> {
+        let Some(ticket) =
+            TicketRepository::find_by_external_id(self, company_id, scale_id, external_id).await?
+        else {
+            return Ok(None);
+        };
+        let verdict = decide(&ticket)?;
+        if matches!(verdict.step, PresenceStep::Ignored | PresenceStep::Limited) {
+            return Ok(Some(verdict));
+        }
+        self.update_ticket(ticket.id(), |stored| stored.apply_presence(&verdict.step));
+        self.update_scale(scale_id, |scale| {
+            scale.accept_first_presence_for_test(Utc::now())
+        });
+        if let Some(action) = &verdict.action {
+            self.record(action, &[]);
+        }
+        Ok(Some(verdict))
+    }
+
+    async fn save_scale_removal(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        actions: &[ActionPerformed],
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        let pending = self
+            .ticket(ticket.id())
+            .and_then(|stored| stored.pending_scale_removal().map(ScaleRemoval::id));
+        if pending != Some(removal.id()) {
+            return Err(RepositoryError::Conflict(
+                "weighing.ticket_scale_removals".to_string(),
+            ));
+        }
+        self.store_ticket(ticket)?;
+        for (index, action) in actions.iter().enumerate() {
+            self.record(action, if index == 0 { events } else { &[] });
+        }
+        Ok(())
+    }
+
+    async fn scale_review_summary(
+        &self,
+        company_id: Uuid,
+    ) -> Result<ScaleReviewSummary, RepositoryError> {
+        let pending: Vec<ScaleRemoval> = self
+            .tickets()
+            .iter()
+            .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+            .filter_map(|ticket| ticket.pending_scale_removal().cloned())
+            .collect();
+        Ok(ScaleReviewSummary {
+            removals: pending
+                .iter()
+                .filter(|removal| removal.status() == ScaleRemovalStatus::InReview)
+                .count() as i64,
+            reasons_pending: pending
+                .iter()
+                .filter(|removal| removal.reason().is_none())
+                .count() as i64,
+        })
+    }
+
     async fn answer(
         &self,
         inbox: &InboxEntry,
@@ -581,6 +687,9 @@ impl TicketRepository for FakeStore {
                 return Err(error);
             }
             self.record(change.action, &[]);
+            if let Some(removal) = change.scale_removal {
+                self.record(removal.action, &[]);
+            }
         }
         Ok(true)
     }
@@ -614,7 +723,7 @@ impl TicketRepository for FakeStore {
         if tickets.iter().any(|stored| {
             stored.id() == ticket.id()
                 && stored.company_id() == ticket.company_id()
-                && stored.stock().status().in_stock()
+                && (stored.stock().status().in_stock() || !stored.scale_removals().is_empty())
         }) {
             return Err(conflict());
         }
@@ -644,6 +753,7 @@ impl TicketRepository for FakeStore {
             .iter()
             .filter(|ticket| {
                 !ticket.is_removed()
+                    && !ticket.held_by_scale_removal()
                     && ticket.stock().status() == StockStatus::AwaitingLinks
                     && self.links_complete(ticket)
             })
@@ -667,7 +777,7 @@ impl TicketRepository for FakeStore {
         let mut keys: Vec<TicketKey> = self
             .tickets()
             .iter()
-            .filter(|ticket| ticket.stock().repost_due())
+            .filter(|ticket| ticket.stock().repost_due() && !ticket.held_by_scale_removal())
             .map(|ticket| TicketKey {
                 company_id: ticket.company_id(),
                 id: ticket.id(),
@@ -697,6 +807,7 @@ impl TicketRepository for FakeStore {
         let mut groups: BTreeMap<(Uuid, Uuid), Vec<Uuid>> = BTreeMap::new();
         for ticket in self.tickets() {
             if ticket.is_removed()
+                || ticket.held_by_scale_removal()
                 || ticket.stock().status() != StockStatus::AwaitingLinks
                 || ticket.created_at() > arrived_before
                 || ticket

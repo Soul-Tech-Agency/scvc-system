@@ -4,18 +4,20 @@ use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InboxEntry, MissingProducer, MissingProduct,
 };
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
-use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
+use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::scale_review::ScaleReview;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -117,6 +119,19 @@ pub trait AlertBatch: Send {
     async fn settle(self: Box<Self>, settlement: AlertSettlement) -> Result<(), RepositoryError>;
 }
 
+pub struct PresenceVerdict {
+    pub step: PresenceStep,
+    pub action: Option<ActionPerformed>,
+}
+
+pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> + Send + Sync + 'a;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScaleReviewSummary {
+    pub removals: i64,
+    pub reasons_pending: i64,
+}
+
 pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +176,10 @@ pub struct TicketFilter {
     /// `Some(true)`: only tickets whose posting left the producer's balance
     /// below zero (ADR 0013); `Some(false)`: only the others.
     pub negative_balance: Option<bool>,
+    pub removed_at_scale: Option<bool>,
+    pub scale_review: Option<ScaleReview>,
+    pub scale_kept: Option<bool>,
+    pub scale_redo_target: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,9 +198,15 @@ pub struct AwaitingScale {
     pub ticket_ids: Vec<Uuid>,
 }
 
+pub struct RemovalAnswer<'a> {
+    pub removal: &'a ScaleRemoval,
+    pub action: &'a ActionPerformed,
+}
+
 pub struct StockAnswer<'a> {
     pub ticket: &'a Ticket,
     pub action: &'a ActionPerformed,
+    pub scale_removal: Option<RemovalAnswer<'a>>,
 }
 
 #[async_trait]
@@ -240,6 +265,27 @@ pub trait TicketRepository: Send + Sync {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError>;
+
+    async fn report_presence(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+        decide: &Decide<'_>,
+    ) -> Result<Option<PresenceVerdict>, UseCaseError>;
+
+    async fn save_scale_removal(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        actions: &[ActionPerformed],
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError>;
+
+    async fn scale_review_summary(
+        &self,
+        company_id: Uuid,
+    ) -> Result<ScaleReviewSummary, RepositoryError>;
 
     async fn answer(
         &self,

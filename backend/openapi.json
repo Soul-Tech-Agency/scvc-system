@@ -45315,6 +45315,82 @@
         ]
       }
     },
+    "/scale-reviews/summary": {
+      "get": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_scale_review_summary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScaleReviewSummaryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/scales": {
       "get": {
         "tags": [
@@ -45962,6 +46038,145 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/scales/{scale_id}/tickets/{external_id}/presence": {
+      "put": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_report_presence",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "scale_id",
+            "in": "path",
+            "description": "The scale's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "external_id",
+            "in": "path",
+            "description": "The scale's ticket id, as sent in `POST /tickets`, percent-encoded as one path segment (`/`, `%`, `.` and spaces too). It is decoded once; 1 to 200 characters, no control character",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. `source` (optional: `log`, `absence` or `reconciliation`) tells how the app found it; `reconciliation` gives the episode the origin `reconciliation`, anything else `app_report`. `backlog: true` marks a notice of the app's first reconciliation (it goes to review). Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresenceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes"
+          },
+          "400": {
+            "description": "Malformed request or path (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 60 reports a minute for the key (`too_many_requests`, with `Retry-After`), or a 6th episode for the ticket in 24 hours (`scale_removal_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -53356,6 +53571,39 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "removed_at_scale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "scale_review",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "removal"
+          },
+          {
+            "name": "scale_kept",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "scale_redo_target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -54254,6 +54502,378 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-removal/keep": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_removal_keep",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleRemovalReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "\"Manter no sistema\": the episode is `kept` (who and when); the ticket stays as it is (an excluded ticket stays `reverted` for a person to repost)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `open`, `in_review` or `excluded` (`scale_removal_not_open`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-removal/reason": {
+      "put": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_removal_reason_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of 10 to 500 characters); `note` only with `other`. `redone` is set only by the system",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleRemovalReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket with its deletion reason set or changed (who and when in `scale_removal`); the same reason again changes nothing. Allowed in every state but `returned`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reason` or `note` invalid (`invalid`, with `field`); or the ticket has no deletion episode not returned (`scale_removal_not_open`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-removal/revert": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_removal_revert",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleRemovalReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "\"Estornar do estoque\": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with `reversal_refused` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `open` or `in_review` (`scale_removal_not_open`); or the stock has not answered the ticket yet (`ticket_not_posted`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -64257,6 +64877,19 @@
           }
         }
       },
+      "DeletionReasonData": {
+        "type": "string",
+        "enum": [
+          "duplicate",
+          "wrong_producer",
+          "wrong_product",
+          "wrong_weight_redone",
+          "truck_cancelled",
+          "test",
+          "redone",
+          "other"
+        ]
+      },
       "DeliveryCommissionData": {
         "type": "object",
         "required": [
@@ -65972,6 +66605,14 @@
             ]
           }
         }
+      },
+      "EventActorKindData": {
+        "type": "string",
+        "enum": [
+          "user",
+          "system",
+          "integration"
+        ]
       },
       "ExistingDocumentBody": {
         "type": "object",
@@ -73131,6 +73772,45 @@
           }
         }
       },
+      "PresenceBody": {
+        "type": "object",
+        "properties": {
+          "backlog": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-10-29T14:20:05-03:00"
+          },
+          "present": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": false
+          },
+          "removed_at_scale_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-10-29T14:18:40-03:00"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "log"
+          }
+        }
+      },
       "PreviewBalanceData": {
         "type": "object",
         "required": [
@@ -78670,6 +79350,88 @@
           }
         }
       },
+      "RemovalActorData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "user_id",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EventActorKindData"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RemovalEventKindData": {
+        "type": "string",
+        "enum": [
+          "detected",
+          "to_review",
+          "reversal_requested",
+          "reversed",
+          "excluded",
+          "kept",
+          "returned",
+          "reposted",
+          "reason_set",
+          "reason_changed"
+        ]
+      },
+      "RemovalOriginData": {
+        "type": "string",
+        "enum": [
+          "app_report",
+          "reconciliation"
+        ]
+      },
+      "RemovalOutcomeData": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "reversed_by_system",
+          "reversed_in_review",
+          "not_in_stock",
+          "already_reversed",
+          "kept",
+          "returned",
+          "returned_reposted"
+        ]
+      },
+      "RemovalPersonData": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RemovedContractLinkBody": {
         "type": "object",
         "required": [
@@ -80886,6 +81648,277 @@
           "not_published",
           "available"
         ]
+      },
+      "ScaleRemovalData": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "origin",
+          "outcome",
+          "detected_at",
+          "removed_at_scale_at",
+          "removed_by_scale_user",
+          "reasons",
+          "reason",
+          "reason_note",
+          "reason_set_at",
+          "reason_set_by",
+          "reversed_at",
+          "automatic",
+          "resolved_at",
+          "resolved_by",
+          "returned_at",
+          "reposted_at"
+        ],
+        "properties": {
+          "automatic": {
+            "type": "boolean"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScaleRemovalEventData"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/RemovalOriginData"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/RemovalOutcomeData"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletionReasonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Pesagem de calibração da balança"
+          },
+          "reason_set_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason_set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemovalActorData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleReviewReasonData"
+            }
+          },
+          "removed_at_scale_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_by_scale_user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reposted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemovalPersonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reversed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScaleRemovalStatusData"
+          }
+        }
+      },
+      "ScaleRemovalEventData": {
+        "type": "object",
+        "required": [
+          "at",
+          "kind",
+          "actor"
+        ],
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/RemovalActorData"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "before_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletionReasonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RemovalEventKindData"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletionReasonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ScaleRemovalReasonBody": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Pesagem de calibração da balança"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "duplicate"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScaleRemovalStatusData": {
+        "type": "string",
+        "enum": [
+          "open",
+          "reverting",
+          "in_review",
+          "excluded",
+          "kept",
+          "returned"
+        ]
+      },
+      "ScaleReviewReasonData": {
+        "type": "string",
+        "enum": [
+          "auto_off",
+          "backlog",
+          "insufficient_stock",
+          "stock_rejected"
+        ]
+      },
+      "ScaleReviewSummaryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ScaleReviewSummaryData"
+          }
+        }
+      },
+      "ScaleReviewSummaryData": {
+        "type": "object",
+        "required": [
+          "removals",
+          "reasons_pending",
+          "can_decide"
+        ],
+        "properties": {
+          "can_decide": {
+            "type": "boolean"
+          },
+          "reasons_pending": {
+            "type": "integer",
+            "format": "int64",
+            "example": 5
+          },
+          "removals": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          }
+        }
       },
       "SectorBody": {
         "type": "object",
@@ -84032,6 +85065,8 @@
           "harvest_name",
           "stock_negative_balance",
           "alerted_at",
+          "scale_removal",
+          "scale_removals",
           "created_at",
           "deleted_at"
         ],
@@ -84146,6 +85181,22 @@
               "null"
             ],
             "example": "Balança da matriz"
+          },
+          "scale_removal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScaleRemovalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scale_removals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleRemovalData"
+            }
           },
           "scale_responsible_name": {
             "type": [
