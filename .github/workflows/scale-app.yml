@@ -1,22 +1,6 @@
 name: scale-app
 
 on:
-  push:
-    branches: [main, build/first-round, "build/scale-*"]
-    tags: ["scale-app-v*"]
-    paths:
-      - "desktop/scale-app/**"
-      - "backend/openapi.json"
-      - ".github/workflows/scale-app.yml"
-      - ".github/scripts/*scale_release.py"
-      - ".github/scripts/publish-scale-release.sh"
-  pull_request:
-    paths:
-      - "desktop/scale-app/**"
-      - "backend/openapi.json"
-      - ".github/workflows/scale-app.yml"
-      - ".github/scripts/*scale_release.py"
-      - ".github/scripts/publish-scale-release.sh"
   workflow_dispatch:
 
 permissions:
