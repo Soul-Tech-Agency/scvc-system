@@ -43,6 +43,23 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 | Desfazendo no estoque | `info` | `Hourglass` | `reversal_requested` | the reversal was asked, waiting for the stock (transitional) |
 | Lançamento desfeito | `secondary` | `Undo2` | `reverted` | the stock reversed it; the ticket no longer counts |
 
+**Scale status of a ticket** (what the scale did; `screens/weighing/ticket-scale-status.md`). Beside the stock situation, never replacing it. The long form is in the detail's header; in a list and below 640 px the badge says "Excluído na balança" and the second part goes to a `text-xs` line under it.
+
+| Badge | Variant | Icon | API value (`scale_removal.status`) | When |
+|---|---|---|---|---|
+| Excluído na balança · aguardando | `info` | `Hourglass` | `open` | just detected, or waiting for a stock answer |
+| Excluído na balança · estornando | `info` | `Hourglass` | `reverting` | the reversal was asked |
+| Excluído na balança · para revisar | `warning` | `TriangleAlert` | `in_review` | waits for a person (`screens/weighing/scale-review.md`) |
+| Excluído na balança · estoque estornado | `outline` neutral | `Trash2` | `excluded`, automatic | the system reversed it |
+| Excluído na balança · sem estoque a estornar | `outline` neutral | `Trash2` | `excluded`, not in the stock | nothing to reverse |
+| Excluído na balança · estornado na revisão | `outline` neutral | `Trash2` | `excluded`, by a person | decided in the review |
+| Mantido no sistema | `secondary` | `Pin` | `kept` | a person kept it |
+| Alteração para revisar | `warning` | `FileDiff` | `scale_change.status` `in_review` | a change of the scale waits for a person |
+| Motivo pendente | `warning` | `CircleHelp` | `reason` is `null` | no deletion reason yet |
+| Substitui {código} / Substituído por {código} | `outline` neutral | `Replace` | `scale_redo` | the ticket was deleted and redone at the scale (the code is part of the word) |
+
+A ticket that came back at the scale (`returned`) shows no badge; its history says it.
+
 The two marks of a ticket are `outline` neutral badges that sit beside the situation and never replace it: **Corrigido** (`PencilLine`; the ticket has at least one correction) and **Avulsa** (`Truck`; pesagem avulsa). A third mark, **Peso do estoque** (`outline` neutral, `Warehouse`), sits beside the label of the row of the weights table whose weight the stock uses ("Peso final", or "Peso líquido" for a ticket posted before the final-weight rule; `screens/weighing/ticket.md`). It is a word with an icon and never replaces a situation. The icons of the transitional statuses are static (no spin), so nothing moves under reduced motion.
 
 **Finance** (contas, operations, contracts). The words are the business's; every badge has an icon.

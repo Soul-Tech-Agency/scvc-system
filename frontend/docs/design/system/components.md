@@ -72,6 +72,8 @@ Names are the contracts the specs use. Each one is described by behavior, not by
 | `StatusBadge` | the badge variants of 6.9 |
 | `RequirePermission`, `useCan(permission)` | show or hide by the member's permission (section 8) |
 | `Money`, `Quantity`, `DateTime`, `Document`, `Phone` | display components for formatted values (7.10) |
+| `ChangeHistory` | the history of a record, newest first, with before and after per field, the origin, and the outcome (6.27, `patterns-history.md`); first used by the ticket |
+| `ScaleRemovalReasonFields`, `ScaleRemovalReasonDialog`, `TicketCombobox` | the reason a ticket was deleted at the scale (the `Select`, the optional new ticket, the text of "Outro"), alone in a dialog or inside the decisions of the review; local to `features/weighing` (`screens/weighing/scale-removal-reason.md`) |
 | `Duration` | hours worked as `8h04` (7.10) |
 | `Area` | an area in ha, alq. paulista, and alq. mineiro (7.13) |
 | `PaymentAccountSummary` | one payment account of a partner (PIX, bank account, boleto, cheque, dinheiro) with its copy buttons (7.10): the list of `screens/party/payment-accounts.md` and the "Como pagar" block of `screens/finance/title.md` |
