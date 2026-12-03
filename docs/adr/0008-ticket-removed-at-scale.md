@@ -401,3 +401,26 @@ Delta 1 did not pair them; this revision adds it.
 - **Q-S12. The daily cap.** (a) `min(20, max(3, ceil(10 % of the average tickets per day with tickets in the last 30 days)))`, provisionally 3, confirmed with export F and S-2 (**recommended**). (b) The same formula on the busiest day of the last 90 days (higher during the harvest). (c) A fixed number chosen by you.
 - **Q-S13. Links of a ticket deleted and redone** (freight, service contract, sale). (a) Listed in the review for a person to move (**recommended**: moving a contract link or a freight by guess is a commercial decision). (b) Moved to the new ticket automatically when the pair is a strong match.
 - **Q-S14. Pairing a deleted ticket with its redo.** (a) Automatic for a strong match (one candidate, same code or same plate), suggested for a person to confirm otherwise (**recommended**: the link changes no stock). (b) Always suggested.
+
+### Revision 2 (2026-12-03): facts from the scale computer
+
+**Status:** facts collected by the user at the scale (export at about 10:50, America/Sao_Paulo; exports C, D, E and F of §11). They confirm the design, correct §R4 and recompute §R3. A, B and H (the app's state, the program's version, the scale's id for S-1 and S-2) come later.
+
+**Facts.**
+- SQL Server 2022 Express 16.0.1000.6 (RTM).
+- `dbo.Tickets`: 1,126 tickets, `Id` from 3 to 31201.
+- `dbo.TicketsLog`: `ATUALIZAÇÃO` has 8,640 rows over 1,204 ids. `EXCLUSÃO` has 78 rows over 78 ids, from 2025-08-11 to 2026-12-03 10:47.
+- 1,126 live + 78 deleted = 1,204: every ticket ever created has a log row, and the log has not been purged since the first ticket.
+- Checked against the two files (D, E): no deleted id is live. The union of live and deleted ids has no gap except three of exactly 9,999 ids (207–10205, 10252–20250, 20902–30900). These are SQL Server identity-cache jumps after restarts (a `bigint` identity pre-allocates 10,000 values). **No ticket vanished without a log row.**
+- Deletes per month are low except a cluster in July 2026: 25 on 2026-07-29 and 6 on 2026-07-27. No other day has more than 3.
+
+**What the identity jumps mean.**
+- **Absence checks** (ADR 0006, Decision 16, and §1.2) work per id the app or the system knows, never on ranges or "missing numbers". A jump has no ticket and no log row, so it is never reported. The S-1 query compares the system's ids with the live list, not with a range, so jumps cannot appear in it either. No change is needed; reading an `Id` gap as a delete is ruled out by design.
+- **`Id`s are never reused.** The identity only grows: the jumps prove it moves forward even across restarts, and the 78 deleted ids are all distinct from the live ones. The rule "external_id unique per scale, also among removed tickets" (import) is therefore safe. A deleted-and-redone ticket always has a **new** `Id`, as §R4 assumed. The `Id` cannot pair them.
+- **`scale_code` in §R4 means `Codigo`**, the number given to the producer, not the `Id`. Whether a redo keeps the old `Codigo` is still unknown. Export I answers exactly that, so it is still useful, but it is **optional**: without it, the strong match of §R4 uses the plate only, and the same `Codigo` only adds a reason in `matched_on`. A cheaper first check on production, read-only, tells whether `Codigo` is just the `Id`. If it is, a redo never keeps the code, and export I is moot:
+  `SELECT count(*) AS tickets, count(*) FILTER (WHERE scale_code = external_id) AS code_equals_id FROM weighing.tickets WHERE scale_id = '<scale_id>';`
+- **The log is reliable at this scale**, so the delete path through `EXCLUSÃO` rows (one cycle) is the normal one. The absence path stays as the safety net (a future program version, a purge).
+
+**§R3 recomputed.** There are 1,204 tickets over about 479 days (2025-08-11 to 2026-12-03): about 2.5 a calendar day, about 3.4 a working day (22 a month). The delete rate is 78 / 1,204 = 6.5 %, about 0.16 deletes a day. The formula gives `max(3, ceil(0.10 × 3.4))` = **3 per day**, unchanged. Against the real history, a cap of 3 would have reversed automatically every delete of every day except 2026-07-27 (6) and 2026-07-29 (25); on those two days the rest would have gone to review. That is the intended behaviour: a day with 25 deletes is a cleanup, and a cleanup must be looked at. S-2 on production still confirms the season's peak (Q-S12).
+
+**Export I** stays optional (see above). No other export from the scale is needed for this ADR.

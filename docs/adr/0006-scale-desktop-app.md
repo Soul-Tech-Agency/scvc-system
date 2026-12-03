@@ -367,6 +367,61 @@ A driver alias is usually never linked to a partner. So a partner purge does not
 - **Q-T4. Discounts are not in your list** (weight, producer, product, safra), but they change the final weight that goes to the stock. (a) Treat them as weight: redone automatically when nothing is linked, otherwise review (**recommended**; same as ADR 0008 Q-S10). (b) Always review. (c) Like the driver, never touching the stock: not possible without making the stock differ from the ticket.
 - **Q-T5. Other fields that move the stock and are not in your list:** the buyer on an outbound ticket, entrada/saída, "avulsa". (a) Always review, like the producer (**recommended**; ADR 0008 Q-S9). (b) Like the weight.
 
+**Decision 17, Revision 1 (2026-12-03): the facts from the scale.**
+- **Driver and carrier columns** (user, 2026-12-03). The foreign keys of `dbo.Tickets` are:
+  - `ClienteFornecedorId`, `TransportadoraId`, `MotoristaId` and `ProdutorId` → `dbo.Pessoas`;
+  - `UsuarioCadastroId` and `UsuarioEncerramentoId` → `dbo.Users`;
+  - `CardId` → `dbo.Cards`.
+
+  `MotoristaId` is filled on 1,117 of 1,126 tickets and `TransportadoraId` on 270. So:
+  - the **driver** is `Tickets.MotoristaId`, resolved through `Pessoas (Id, Nome)` exactly like the producer: a `Driver` participant with `external_id` = the id and `name` = `Pessoas.Nome`;
+  - the **carrier** is `Tickets.TransportadoraId` through `Pessoas` the same way, a `Carrier` participant;
+  - the grant line gains only `MotoristaId, TransportadoraId` on `dbo.Tickets`. No other table is granted: `Pessoas (Id, Nome)` is already granted;
+  - the fixture `tests/fixtures/bj/schema.sql` gains both columns (`bigint NULL`, FK to `Pessoas`).
+
+  The surveyed schema of 2026-10-29 lacked them because only the columns the n8n read were listed.
+- **Free-text item 2 is moot:** both columns are ids, so no `txt:` code is needed and **Q-T2 does not apply**. **Q-T3** (CPF) is very likely moot too: `Pessoas` holds the name, and a document would live in `PessoasFisicas` / `PessoasJuridicas`, which the app does not read and is not granted. Q-T3 stays only as a confirmation.
+- **The user's rule, now explicit:** a change of driver, **carrier** or plate only updates the ticket. No reversal, repost or review, even with an NF-e or contract linked. The server already behaves this way: `moves_stock` is false for `Carrier` and `Driver` (`entities/ticket.rs:54-56`). Review applies only to weight, producer, product and safra. A freight already registered in `finance` keeps the carrier it was registered with: changing the ticket's carrier does not change an existing freight or an issued NF-e.
+- **Backfill size:** about 1,117 resends (tickets with a driver), 270 of them with a carrier too. That is 1,117 driver names through the app's queue, kept only until each send is `done` (QA [Security]).
+- **The other tables** (`TicketPessoa`, `Veiculos`, `Placas`, `PlacaTicket`, `PessoasFisicas`, `PessoasJuridicas`). The app and the 2026-10-29 survey know only `Tickets`, `ProdutoTicket`, `Pessoas`, `Produtos`, `DescontoGraoTickets` and `TicketsLog`. With the driver and carrier as ids into `Pessoas`, and the plates as columns of `Tickets` (`PlacaCavalo`, `PlacaCarreta`, `PlacaCarreta2`, `PlacaVagao`), the path needs none of these tables:
+  - `PessoasFisicas` and `PessoasJuridicas` are most likely the person's documents (CPF, CNPJ). They are **excluded** by minimization, whatever they hold.
+  - `TicketPessoa`, `PlacaTicket`, `Placas` and `Veiculos` might hold more people or plates per ticket, or a vehicle register. They matter only if tickets keep there something `Tickets` lacks. The four read-only queries below settle it, with no row data. The app reads none of these tables until their columns are known and a gap is shown.
+
+**Queries for the user** (SSMS, on the scale's database; structure and counts only, no personal data):
+```sql
+-- 1. Columns of the tables in question
+SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'dbo'
+  AND TABLE_NAME IN ('TicketPessoa', 'Veiculos', 'Placas', 'PlacaTicket', 'PessoasFisicas', 'PessoasJuridicas', 'Pessoas')
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+
+-- 2. Their foreign keys (what points to what)
+SELECT OBJECT_NAME(fk.parent_object_id) AS tabela, c1.name AS coluna,
+       OBJECT_NAME(fk.referenced_object_id) AS referencia, c2.name AS coluna_referencia
+FROM sys.foreign_keys fk
+JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+JOIN sys.columns c1 ON c1.object_id = fkc.parent_object_id AND c1.column_id = fkc.parent_column_id
+JOIN sys.columns c2 ON c2.object_id = fkc.referenced_object_id AND c2.column_id = fkc.referenced_column_id
+WHERE OBJECT_NAME(fk.parent_object_id) IN ('TicketPessoa', 'Veiculos', 'Placas', 'PlacaTicket', 'PessoasFisicas', 'PessoasJuridicas')
+ORDER BY tabela, coluna;
+
+-- 3. How many rows each has
+SELECT t.name AS tabela, SUM(p.rows) AS linhas
+FROM sys.tables t
+JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
+WHERE t.name IN ('TicketPessoa', 'Veiculos', 'Placas', 'PlacaTicket', 'PessoasFisicas', 'PessoasJuridicas')
+GROUP BY t.name ORDER BY t.name;
+
+-- 4. Whether Tickets' own plate columns are filled
+SELECT COUNT(*) AS tickets,
+       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(PlacaCavalo)), '') IS NULL THEN 1 ELSE 0 END) AS sem_placa_cavalo,
+       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(PlacaCarreta)), '') IS NOT NULL THEN 1 ELSE 0 END) AS com_placa_carreta,
+       SUM(CASE WHEN NULLIF(LTRIM(RTRIM(PlacaVagao)), '') IS NOT NULL THEN 1 ELSE 0 END) AS com_placa_vagao
+FROM dbo.Tickets;
+```
+If `PlacaTicket` or `TicketPessoa` has rows and query 4 shows tickets without `PlacaCavalo`, the Architect adds the minimal read (named columns only) in a further revision. Otherwise they stay out.
+
 ## Facts needed from the scale computer
 
 Collected by the user or a remote session (D0), before D2 is finished:
@@ -384,6 +439,7 @@ Collected by the user or a remote session (D0), before D2 is finished:
    - **Answered (user, 2026-10-29):** the operator sometimes edits a finished ticket, right away or a few days later. Covered: the content fingerprint over the 30-day window (Decision 4, Q-9) catches both; an older edit goes through "Reenviar". Which fields are edited is still to confirm with the schema.
 10. Ten anonymized rows of each table (names and plates replaced) for the fixtures.
 11. **`TicketsLog` (Decision 16), schema only:** its columns, keys and indexes (SSMS "Gerar scripts"). Optional: whether an edit made only to a discount writes a log row (edit one discount on a test ticket, then `SELECT TOP 3 Id, Operacao, DataAlteracao FROM dbo.TicketsLog ORDER BY DataAlteracao DESC;`).
+   - **Answered (user, 2026-12-03):** SQL Server 2022 Express 16.0.1000.6 RTM; `TicketsLog` has 8,640 `ATUALIZAÇÃO` rows (1,204 ids) and 78 `EXCLUSÃO` rows (78 ids, 2025-08-11 to 2026-12-03), and every ticket ever created has log rows: the log is not purged. `Id` identity jumps of 9,999 after restarts (ADR 0008, Delta 1, Revision 2).
    - **2026-12-03:** the discount-only edit test is no longer needed (daily full rescan, Decision 16 Delta); the table script stays optional, for the query's cost only. The collection list for the past-data comparison is in ADR 0008, Delta 1, §11.
    - **Answered (user, 2026-10-29, guide item 8), collation and bytes:** `Operacao` is `nvarchar`, `Latin1_General_CI_AS`, two values with no trailing spaces (bytes in Decision 16, item 2). The script with keys and indexes and the discount-only edit test are still pending with the user.
 
