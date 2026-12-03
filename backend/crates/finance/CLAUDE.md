@@ -113,4 +113,7 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 - Withholding competence, Q-7 (spec `withholding-competence-by-nf.md`; `docs/withholdings.md`, Resolving it): whether a document whose key is present but ignored (wrong check digit, out of range) may use its typed issue date. Built on the default until the user answers: no, only a document with no key at all uses its typed date.
 
-1. Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.
+1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
+2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
+
+Decided 2026-11-27, not built: permissions `price:negotiate` (#97, `docs/stock-and-pricing.md`), `drying_fee_table:update`, `drying_fee_override:update` (#98); manual records get no partner reference, a purge's name review instead (`docs/integration.md`, Audit).

@@ -2,7 +2,7 @@
 
 **Status:** ready for the Architect's schema proposal (the user's brief is canonical; Q-1..Q-7 answered 2026-11-05) · **Backlog:** to be numbered by the Maestro · **Modules:** a new payroll area (placement is the Architect's call; it links to the existing person/partner model of [employees](employees.md)), `finance` (guides as payables, categories), `audit`, `data_export`, `app` (permissions); the assistant ([mcp-assistant](mcp-assistant.md)) reads only · **Company kinds:** `Farm` and `GrainMerchant`
 
-Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-05.md`) and its decisions in `docs/delivery/decisions.md` ("2026-11-05 - Payroll and employer charges per company"). Overlap with backlog #74: [employees](employees.md) and [employee-pay](employee-pay.md) on `build/po-finance-employees`. Related: [document-attachments](document-attachments.md) (the accountant's PDF and the guides' files), [drying-cost](drying-cost.md) is removed (ADR 0007) and is not a target.
+Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-05.md`) and its decisions in `docs/delivery/decisions.md` ("2026-11-05 - Payroll and employer charges per company"). Overlap with backlog #74: [employees](employees.md) and [employee-pay](employee-pay.md) on `build/po-finance-employees`. Related: [document-attachments](document-attachments.md) (the accountant's PDF and the guides' files), [drying-cost](drying-cost.md) is kept (the ADR 0007 removal was REVOKED by the user on 2026-11-26, R6; confirmed 2026-11-27, Phase 0 review); its slice 3 (the dryer staff's share of the salaries) reads employee pay (#37), and whether it should read payroll instead is for the Architect, not decided here.
 
 ## Problem
 

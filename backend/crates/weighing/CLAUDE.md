@@ -100,8 +100,10 @@ All tables live in the `weighing` schema (see Migrations in `backend/docs/databa
 
 Each topic file lists the tables of its subject.
 
+## Subjects of a `register` record linked later
+
+A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Decided by the user on 2026-11-27: `subject_ids` stay the links at the time of the record, and linking an alias later never changes past audit records. On a partner's or a user's purge, the records whose names match the person's name (ignoring case, accents, and spaces) are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data), never anonymized automatically; an owner anonymizes each match or dismisses it, and the list keeps a match at most 90 days. The whole review is in `docs/product/features/partner-purge-name-review.md` (at the repository root, decided 2026-11-27; not built, backlog #91).
+
 ## Pending (do not implement until defined)
 
-- **The weight limits on an imported ticket (#117, P-085, decided 2026-12-03: peso bruto at most 100 t, a confirmation from 80 t; see `docs/tickets.md`).** A ticket from the scale app (`POST /tickets`) has no person to confirm. Open: (1) an import from 80 t: accepted and marked for review, accepted as is, or held until someone confirms; (2) an import above 100 t: refused (the scale app keeps retrying it) or accepted and marked for review; (3) whether the confirmation applies to a correction (`PATCH /tickets/{id}`) only; (4) tickets already above 100 t in production (a read-only check before any constraint). Until decided, nothing changes on import or correction.
-
-- **Subjects of a `register` record linked later.** A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Should there be a rule for it? Until decided, `subject_ids` are taken from the links at the time of the record, and linking an alias later never changes past audit records.
+None.

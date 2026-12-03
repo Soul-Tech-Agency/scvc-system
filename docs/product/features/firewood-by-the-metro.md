@@ -4,7 +4,7 @@
 
 ## Problem
 
-The user: "existe o produto 'Lenha' que não é medido por KG e sim por Metro"; later: the metro is the metro cúbico (m³) and Lenha may also be bought by the tonne. The stock can't hold it in these units, and the user does not want it in the stock anyway: its use can't be measured. The purpose is to know the firewood spent per saca. The drying feature that gave firewood its use (#38) is removed ([ADR 0007](../../adr/0007-remove-the-drying-module.md)), so the rule stands on its own.
+The user: "existe o produto 'Lenha' que não é medido por KG e sim por Metro"; later: the metro is the metro cúbico (m³) and Lenha may also be bought by the tonne. The stock can't hold it in these units, and the user does not want it in the stock anyway: its use can't be measured. The purpose is to know the firewood spent per saca. The drying feature that gives firewood its use (#38) is kept: its removal ([ADR 0007](../../adr/0007-remove-the-drying-module.md)) was REVOKED by the user on 2026-11-26 (R6 of the directive; confirmed 2026-11-27, Phase 0 review, P-109 to P-111). The rule here stands on its own either way.
 
 ## Decisions (all confirmed by the user, 2026-10-30)
 

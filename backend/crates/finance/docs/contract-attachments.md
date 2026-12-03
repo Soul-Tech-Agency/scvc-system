@@ -61,6 +61,8 @@ The route's limits, in `app`: a time limit of 10 minutes; a body of up to 21 MB 
 
 `DELETE /contracts/{id}/attachments/{attachment_id}` (204), by the owner or a member with `contract:update` (user decision Q-D: whoever may change the contract removes; whoever sent it without `contract:update` does not); also on a closed contract. The attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine; a failure is logged at `warn` with the attachment's id, the removal still succeeds, and the company purge clears what is left). No trash and no way back. A removed attachment answers 404 to another removal.
 
+**To change (user, 2026-11-27, Phase 0 review, row P-114 answered NO; not built, backlog #120):** on a closed contract, only the owner removes a signed copy, and the removal is audited; a member with `contract:update` keeps removing on an open contract. The rejected provisional rule (2026-10-30: whoever has `contract:update` removes, also on a closed contract) no longer stands. The refusal's text is for the spec to follow.
+
 **Removing the contract** (contract `remove`) marks every attachment not removed as removed by the remover, in the same transaction, and deletes their objects after the commit, the same way. Its attachments' routes then answer 404.
 
 ## The signed mark

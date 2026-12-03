@@ -28,7 +28,7 @@ An owner's request to purge the company (see Purging a company).
 | Usecase | Who can | Rules |
 |---|---|---|
 | request_purge | owner only | `RequestCompanyPurgeUseCase`; also for a removed company the user owns; see Purging a company |
-| cancel_purge | owner only | `CancelCompanyPurgeUseCase`; any owner, not only the one who asked; also for a removed company the user owns; see Purging a company |
+| cancel_purge | owner only | `CancelCompanyPurgeUseCase`; any owner, not only the one who asked; also for a removed company the user owns; see Purging a company. Only the owner on the system's screen: the AI assistant (MCP) may NOT cancel a scheduled company purge (user, 2026-11-27, Phase 0 review, row P-029 answered NO; not built, backlog #112); the rejected provisional rule (Maestro, 2026-10-28: the assistant may cancel it, a write that prevents a deletion) no longer stands |
 | confirm_purge | `System` only | `ConfirmCompanyPurgeUseCase`, called by the `CompanyPurgeConfirmed` subscriber |
 | start_scheduled_purges | `System` only | `StartScheduledCompanyPurgesUseCase`, run every minute by `app` |
 | purge | `System` only | `PurgeCompanyUseCase`, called by the `CompanyExportReady` subscriber: deletes the company, its members, its partners with their payment accounts, and its purge request; publishes `CompanyPurged` |

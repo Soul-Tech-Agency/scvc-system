@@ -76,6 +76,10 @@ Users and companies don't follow the standard routes, because they act on the lo
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. In `PATCH /partners/{id}`, `address: null` and `state_registration: null` clear them.
 - An update that changes nothing writes nothing and records no `ActionPerformed`.
 
+## Document dispute
+
+When the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. Who does it: the platform admin, approved by the user on 2026-11-27 (a minimal role held only by the platform owner, every action audited, no general data access); the flow (`transfer-ownership`, `release-document`) is slice 4 of `docs/product/features/platform-admin.md` (at the repository root), whose later questions are asked when that slice is picked up.
+
 ## Pending (do not implement until defined)
 
-1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
+Nothing for now. Open for analysis (backlog #125, Phase 2): whether the contact-change request's uniqueness check of the new contact tells a logged-in user that the contact belongs to another account.

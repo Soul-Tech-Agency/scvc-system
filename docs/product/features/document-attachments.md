@@ -155,7 +155,7 @@ Raised by the Product Designer (`inbox/reports/design-attachments.md`); decided 
 - **AC-55 (company deletion, ADR 0016 D-2 and Amendment 1).** The retained documents leave with the full export; the company stays blocked until the .zip is downloaded and the download is recorded, and only then are the documents purged ([company-data-export](company-data-export.md) AC-17 to AC-21). Refines AC-33.
 - **AC-56 (barter, ADR 0016 D-1).** A settlement that is a barter compensation does not count as "sem comprovante"; the compensated account shows the link to the barter record as its proof.
 
-**Need the user (flagged):** only AC-51 (silent vs a visible "restricted" line for payroll documents) touches what the user decided on privacy (Q-6: payroll documents follow Folha); the PO default is silent. AC-49, AC-50, AC-52, AC-53 are low-risk and stay with the PO unless the user objects.
+**Was flagged for the user:** AC-51 (silent vs a visible "restricted" line for payroll documents); the user confirmed the defaults (D:322, with the indicators condition, and D:327; recorded as confirmed in the Phase 0 review of 2026-11-27, row P-063).
 
 ## Stock rule (user, 2026-11-05)
 
