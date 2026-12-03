@@ -81,6 +81,8 @@ service_contract:create  service_contract:read  service_contract:update  service
 service_statement:create  service_statement:read  service_statement:delete
 ```
 
+Decided, not built: `price:negotiate` (`docs/stock-and-pricing.md`, #97), `drying_fee_table:update` and `drying_fee_override:update` (`docs/purchases-sales-withdrawals.md`, Withdrawal, #98).
+
 `service_*` and `contract:*` grant nothing on each other's contracts; `service_statement:delete` is a statement's reverse (see `docs/service-contracts.md`).
 
 `employee_payment:delete` is the cancel of a payment to an employee. `shared_account:use` ("Usar conta de outra companhia") lists the accounts other companies offer (`docs/sharing-links.md`) and, with `settlement:create` or `settlement:delete`, pays with them or reverses such a payment (`docs/intercompany-payments.md`); only an owner grants it (`OWNER_GRANTED_PERMISSIONS`). `partner_contract:*` grants nothing on company contracts, and `contract:*` nothing on partner contracts; a partner contract's remove follows `partner_contract:update` (see `docs/partner-contracts.md`).
@@ -115,5 +117,3 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
-
-Decided 2026-11-27, not built: permissions `price:negotiate` (#97, `docs/stock-and-pricing.md`), `drying_fee_table:update`, `drying_fee_override:update` (#98); manual records get no partner reference, a purge's name review instead (`docs/integration.md`, Audit).

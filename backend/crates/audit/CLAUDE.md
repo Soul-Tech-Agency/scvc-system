@@ -203,7 +203,7 @@ Records are kept indefinitely. A retention period was not approved (user, 2026-1
 
 ## Records without a company
 
-Only the platform admin sees them (sign-up, login, a user's own profile). The platform admin was approved by the user on 2026-11-27 (a minimal role held only by the platform owner, every action audited, no general data access); the reads (`GET /admin/request-records`, `GET /admin/change-records`, only records with no company) are slice 3 of `docs/product/features/platform-admin.md` (at the repository root). Until that slice is built, these records aren't exposed.
+Only the platform admin (approved 2026-11-27) sees them; their reads are slice 3 of `docs/product/features/platform-admin.md` (at the repository root), not exposed until built.
 
 ## Pending (do not implement until defined)
 

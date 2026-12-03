@@ -15,6 +15,7 @@ Today an outbound ticket takes the most recent harvest where the owner has enoug
 - The company's own stock follows the same FIFO; the sobra técnica's repost at a harvest closing keeps naming the closed harvest (Q-H3, 2026-11-27).
 - The manual harvest choice is removed from outbound tickets; it stays only in a correction, with the existing ticket-correction permission (`ticket:update`) and a reason that is mandatory when the harvest changes, audited (R5; Q-H5 (a), 2026-11-27; rejected: a new permission).
 - Reposting existing tickets under this rule: a dry run first, applied only on the user's "pode aplicar".
+- The system's own reposts keep a pinned harvest, never FIFO: the sobra técnica's (Q-H3) and the automatic redo of a ticket changed at the scale, which keeps the original lines' harvests (user, 2026-12-03, answer 4; ADR 0008 §R2, §R11).
 - The same harvest order is the order in which the drying and cleaning fee table consumes a producer's receipts (#98, Q-F3 (a)).
 
 ## User stories
@@ -29,9 +30,10 @@ Today an outbound ticket takes the most recent harvest where the owner has enoug
 - **AC-3** Given João has 30 sacas sem safra and 100 in 2024/25, when an outbound ticket of 50 sacas is posted, then 30 leave sem safra and 20 leave 2024/25. (Q-H1)
 - **AC-4** Given the company's own stock has 40 sacas in 2024/25 and 200 in 2025/26, when an own-stock outbound ticket of 100 sacas is posted, then 40 leave 2024/25 and 60 leave 2025/26; beyond the whole own balance it is refused with `insufficient_stock`, as today (the sobra técnica). (Q-H3)
 - **AC-5** Given a harvest closing of 2024/25 records a sobra, when `weighing` reposts the sobra's tickets, then they are posted in 2024/25 (the closed harvest), not by FIFO. (Q-H3; [finance, The sobra técnica](../../../backend/crates/finance/docs/harvest-position.md#the-sobra-técnica))
-- **AC-6** Given an outbound ticket, then its screens and `repost` offer no harvest choice. Given a member with `ticket:update`, when he corrects the ticket's harvest with a reason, then it is applied and audited with the reason; without the reason: 422 `invalid` on `reason`; without the permission: 403 `forbidden`. (Q-H5; [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#stock))
+- **AC-6** Given an outbound ticket, then its screens and the user's `repost` offer no harvest choice; the system's own reposts pin a harvest (the sobra técnica's, AC-5; the automatic redo, AC-9). Given a member with `ticket:update`, when he corrects the ticket's harvest with a reason, then it is applied and audited with the reason; without the reason: 422 `invalid` on `reason`; without the permission: 403 `forbidden`. (Q-H5; [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#stock))
 - **AC-7** Given the movement left two harvests, then `finance` records the withdrawal (or sale) per harvest, so each harvest's position stays right.
 - **AC-8** Given tickets posted before the release, then none changes until a dry-run list was shown to the user and he said "pode aplicar".
+- **AC-9** Given an outbound ticket posted by FIFO in 2024/25 and 2025/26, when it is changed at the scale and the system redoes it automatically (revert, apply, repost; ADR 0008 Delta 1), then the new movement takes the original lines' harvests, not a new FIFO run. (User, 2026-12-03, answer 4; ADR 0008 §R2, §R11; [ticket-correction](ticket-correction.md) AC-26)
 
 ## Out of scope
 
@@ -42,7 +44,7 @@ Today an outbound ticket takes the most recent harvest where the owner has enoug
 
 None for the user. For the Architect (found when porting to main, 2026-12-03):
 
-- ADR 0008 Delta 1 (tickets deleted or changed at the scale, decided 2026-12-03) redoes a changed ticket automatically (revert, apply, repost). Under FIFO, an outbound ticket redone after the release takes the harvests of the moment of the repost, which can differ from its original lines; AC-8 protects only the bulk repost of existing tickets. Whether the redo keeps the original harvests or follows FIFO is for the Architect to propose and the user to confirm.
+- The automatic redo of a ticket changed at the scale (ADR 0008 Delta 1, §R2 "Safra is pinned" and §R11; ticket-correction AC-26; user, 2026-12-03, answer 4) **keeps the original lines' harvests**: it never re-runs FIFO (AC-9). Only the technical part is open: today the pin is one `posted_harvest_id`, while an outbound ticket under FIFO can have several harvest lines; how the redo pins several lines (and what it does when the corrected quantity differs from the original) is for the Architect.
 - `stock_negative_balance` on a ticket carries one `harvest_id`; with several lines only the current harvest can end negative (AC-2), so one stays enough; to confirm.
 - #121 (a sale allocated across several contracts) and #123 (sócio withdrawals fee-free) are decided after this spec; a sale or withdrawal per harvest (AC-7) must keep their allocations and marks per line.
 

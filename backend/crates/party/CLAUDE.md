@@ -78,7 +78,7 @@ Users and companies don't follow the standard routes, because they act on the lo
 
 ## Document dispute
 
-When the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. Who does it: the platform admin, approved by the user on 2026-11-27 (a minimal role held only by the platform owner, every action audited, no general data access); the flow (`transfer-ownership`, `release-document`) is slice 4 of `docs/product/features/platform-admin.md` (at the repository root), whose later questions are asked when that slice is picked up.
+Resolved by hand by the platform admin (approved 2026-11-27): slice 4 of `docs/product/features/platform-admin.md` (at the repository root).
 
 ## Pending (do not implement until defined)
 

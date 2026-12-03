@@ -108,7 +108,7 @@ All tables live in the `procurement` schema (see Migrations in `backend/docs/dat
 
 ## Typed names
 
-Who asked, who bought, and the stores are typed text, not linked by id; only the company's purge deletes them. Decided by the user on 2026-11-27: they stay typed text (no link to employees or partners), and on a partner's or a user's purge the texts that match the person's name (ignoring case, accents, and spaces) are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data), never anonymized automatically. An owner anonymizes each match or dismisses it; the list keeps a match at most 90 days. The whole review is in `docs/product/features/partner-purge-name-review.md` (at the repository root, decided 2026-11-27; not built, backlog #91).
+Who asked, who bought, and the stores stay typed text, not linked by id (user, 2026-11-27); on a partner's or user's purge their name matches go to the owners' review in `docs/product/features/partner-purge-name-review.md` (at the repository root; not built, #91).
 
 ## Pending (do not implement until defined)
 
