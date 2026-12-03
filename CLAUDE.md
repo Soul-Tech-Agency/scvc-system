@@ -28,6 +28,7 @@ User policy of 2026-11-30; full text in [docs/ops/delivery-and-resources.md](doc
 - When a task ends: remove its containers and volumes, delete `target/`, `agent rm` the worktree, close the session.
 - On "PARADA", "MANUTENÇÃO" or "PARE": commit WIP, push, and restart nothing until the user says so.
 - Never `docker system prune` or `docker volume prune`; never touch the other project's worktrees, containers, volumes or caches.
+- **CI is off (user, 2026-12-03): every workflow is manual only.** Before any merge into `main`, the agents run locally what CI would: backend fmt, clippy, build and tests (`cargo`), frontend lint, typecheck, tests and build (`pnpm`), and the license gate (`cargo deny` + `.github/scripts/license-gate.mjs`). Commands and order: [docs/ops/delivery-and-resources.md](docs/ops/delivery-and-resources.md) §10. Windows jobs of the scale app have no check: say so to the user when a change touches `desktop/scale-app`.
 
 ## Agents
 
