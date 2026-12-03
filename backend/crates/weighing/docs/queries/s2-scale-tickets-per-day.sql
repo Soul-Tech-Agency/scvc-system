@@ -1,3 +1,4 @@
+\pset pager off
 -- S-2 (ADR 0008, Delta 1, Revision 1 §R3): a scale's volume of tickets per day, for the daily
 -- cap of automatic reversals.
 --
@@ -14,15 +15,20 @@
 -- or a migration.
 --
 -- How to run:
---   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+--   psql "$DATABASE_URL" -X -P pager=off -v ON_ERROR_STOP=1 \
 --     -v scale_id='00000000-0000-0000-0000-000000000000' -v days=90 \
 --     -f s2-scale-tickets-per-day.sql
+--
+-- The first result names the company that owns the scale (company_name): confirm it is the one
+-- you mean before reading the numbers.
 --
 -- Schema: production lineage build/first-round @ 58ac321b.
 
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '5s';
+SET LOCAL idle_in_transaction_session_timeout = '120s';
+SET LOCAL TimeZone = 'America/Sao_Paulo';
 
 WITH per_day AS (
   SELECT (t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date AS day,
@@ -32,7 +38,10 @@ WITH per_day AS (
     AND t.second_weighing_at >= now() - make_interval(days => :'days'::int)
   GROUP BY 1
 )
-SELECT (SELECT name FROM weighing.scales WHERE id = :'scale_id'::uuid) AS scale_name,
+SELECT (SELECT sc.company_id FROM weighing.scales sc WHERE sc.id = :'scale_id'::uuid) AS company_id,
+       (SELECT co.name FROM weighing.scales sc JOIN party.companies co ON co.id = sc.company_id
+        WHERE sc.id = :'scale_id'::uuid) AS company_name,
+       (SELECT name FROM weighing.scales WHERE id = :'scale_id'::uuid) AS scale_name,
        :'days'::int AS days_looked_at,
        count(*) AS days_with_tickets,
        coalesce(sum(tickets), 0) AS tickets,

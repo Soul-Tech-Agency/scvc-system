@@ -1,3 +1,4 @@
+\pset pager off
 -- S-1 (ADR 0008, Delta 1 of 2026-12-03): tickets of one scale that are in the system but no
 -- longer exist in the scale program, with what is linked to each one.
 --
@@ -27,37 +28,51 @@
 --
 -- Read only: one READ ONLY transaction, rolled back at the end; no writes, no DDL, no temporary
 -- tables. It gives up after 60 s, or after 5 s waiting for a lock. Do not run it during a deploy
--- or a migration. The output has producers' names: keep it with the user, do not paste it into
--- tickets, chats or commits.
+-- or a migration.
+--
+-- Personal data: the output has producers' names. Read it on screen; do not redirect it to a
+-- file (or delete the file right after), do not paste it into AI assistants, chats, tickets or
+-- commits, and share it only with the company that owns the scale.
 --
 -- Inputs, all psql variables:
---   scale_id     the scale's id in the system (Balanças screen, or the scale app's setup).
---   exported_at  when the ids were exported at the scale, with the offset
---                (e.g. 2026-12-04 10:30:00-03). Tickets received after it are left out, so a
---                ticket weighed after the export is never listed as deleted.
---   live_ids     the scale's Tickets.Id, comma-separated. Anything that is not a whole number is
---                ignored (headers, dashes, "rows affected"), so an SSMS or sqlcmd export works.
---   deleted_log  the scale's TicketsLog EXCLUSÃO rows as "Id;DataAlteracao", comma-separated
---                (DataAlteracao as the scale wrote it, local time of the scale PC). Empty is
---                allowed ('').
+--   scale_id          the scale's id in the system (Balanças screen, or the scale app's setup).
+--   exported_at       when the ids were exported at the scale, with the offset
+--                     (e.g. 2026-12-04 10:30:00-03). Tickets received after it are left out, so a
+--                     ticket weighed after the export is never listed as deleted.
+--   live_ids_file     the file with the scale's Tickets.Id, one per line (export D). Read inside
+--                     psql, never passed on the command line, so its size has no limit. Anything
+--                     that is not a whole number is ignored (headers, dashes, "rows affected"),
+--                     so an SSMS or sqlcmd export works.
+--   deleted_log_file  the file with the scale's TicketsLog EXCLUSÃO rows as "Id;DataAlteracao",
+--                     one per line (export E; DataAlteracao as the scale wrote it, local time of
+--                     the scale PC).
+-- A missing or unreadable file counts as empty: 0 ids in the check row, and no listing.
 --
--- How to run (bash; the two .txt files come from the collection steps in ADR 0008, Delta 1):
---   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+-- How to run (bash, Git Bash or WSL, in the folder with the two .txt files):
+--   psql "$DATABASE_URL" -X -P pager=off -v ON_ERROR_STOP=1 \
 --     -v scale_id='00000000-0000-0000-0000-000000000000' \
 --     -v exported_at='2026-12-04 10:30:00-03' \
---     -v live_ids="$(tr -d '\r' < bj-ticket-ids.txt | paste -sd, -)" \
---     -v deleted_log="$(tr -d '\r' < bj-deleted.txt | paste -sd, -)" \
+--     -v live_ids_file=bj-ticket-ids.txt -v deleted_log_file=bj-deleted.txt \
 --     -f s1-tickets-deleted-at-scale.sql
 --
--- The first result is a check of the inputs. Read it first: live_ids_parsed must equal the
--- number of tickets counted at the scale (step F of the collection). With 0 live ids the
--- listing is empty on purpose (an empty export would otherwise list every ticket).
+-- The first result is a check of the inputs. Read it first:
+--   - company_name is the company that owns the scale: confirm it is the one you mean before
+--     reading the listing;
+--   - live_ids_parsed must equal the number of tickets counted at the scale (export F);
+--   - exported_at is shown as understood, in São Paulo time.
+-- With 0 live ids the listing is empty on purpose (an empty export would otherwise list every
+-- ticket).
 --
 -- Schema: production lineage build/first-round @ 58ac321b. Weights in kg, amounts in cents.
+
+\set live_ids `cat :'live_ids_file' 2>/dev/null | tr -d '\r' | paste -sd, -`
+\set deleted_log `cat :'deleted_log_file' 2>/dev/null | tr -d '\r' | paste -sd, -`
 
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '5s';
+SET LOCAL idle_in_transaction_session_timeout = '120s';
+SET LOCAL TimeZone = 'America/Sao_Paulo';
 
 WITH live AS (
   SELECT DISTINCT btrim(x) AS external_id
@@ -78,12 +93,18 @@ scale_tickets AS (
     AND t.deleted_at IS NULL
     AND t.created_at <= :'exported_at'::timestamptz
 )
-SELECT (SELECT count(*) FROM live) AS live_ids_parsed,
+SELECT sc.company_id,
+       co.name AS company_name,
+       sc.name AS scale_name,
+       :'exported_at'::timestamptz AS exported_at,
+       (SELECT count(*) FROM live) AS live_ids_parsed,
        (SELECT min(external_id::bigint) FROM live) AS live_min_id,
        (SELECT max(external_id::bigint) FROM live) AS live_max_id,
        (SELECT count(*) FROM deleted_log) AS deleted_log_ids_parsed,
-       (SELECT count(*) FROM scale_tickets) AS system_tickets_of_scale,
-       (SELECT name FROM weighing.scales WHERE id = :'scale_id'::uuid) AS scale_name;
+       (SELECT count(*) FROM scale_tickets) AS system_tickets_of_scale
+FROM (SELECT 1) one
+LEFT JOIN weighing.scales sc ON sc.id = :'scale_id'::uuid
+LEFT JOIN party.companies co ON co.id = sc.company_id;
 
 WITH live AS (
   SELECT DISTINCT btrim(x) AS external_id
@@ -135,7 +156,12 @@ title_totals AS (
   FROM finance.titles t
   JOIN finance.installments i ON i.title_id = t.id
   WHERE t.deleted_at IS NULL
-    AND t.origin IN ('sale', 'withdrawal', 'freight')
+    AND ((t.origin = 'sale'
+          AND t.origin_id IN (SELECT id FROM finance.sales WHERE ticket_id IN (SELECT id FROM missing)))
+      OR (t.origin = 'withdrawal'
+          AND t.origin_id IN (SELECT id FROM finance.withdrawals WHERE ticket_id IN (SELECT id FROM missing)))
+      OR (t.origin = 'freight'
+          AND t.origin_id IN (SELECT id FROM finance.freights WHERE ticket_id IN (SELECT id FROM missing))))
   GROUP BY t.origin, t.origin_id
 ),
 sale_links AS (
