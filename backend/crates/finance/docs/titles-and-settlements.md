@@ -109,6 +109,28 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | `settlement_exceeds_installment` | 422 | O valor passa do que falta pagar desta parcela. | settlement `register` above what the installment still owes; settlement `update` above what it owes without the settlement corrected |
 | `settlement_is_offset` | 422 | Esta baixa é uma compensação da troca e não pode ser editada. Estorne a compensação para refazê-la. | settlement `update` of a barter offset |
 
+## Pending (do not implement until defined)
+
+**Encontro de contas** (#126, spec `docs/product/features/offset-settlement.md` at the repository root): one payable installment and one receivable installment of the same partner settled against each other by two `offset` settlements with no account, outside the barter. Decided by the user (2026-12-10), written here as rules once the questions are answered: same partner and same company only; partial offsets, at most each installment's open amount, the remainder open; a purchase with Funrural is offset by its net (the producer's payable), the withholding stays owed; the date is the agreement's, typed by the user; a required reason, an optional agreement attached; reversing one side reverses both, never a hard delete, audited; no account movement; existing barter offsets unchanged. Open, nothing built until answered:
+
+| # | Question |
+|---|---|
+| Q-1 | the permission (`settlement:create` or a new one) |
+| Q-2 | which title origins may enter (employee payments and the month's withheld tax?) |
+| Q-3 | one installment per side, or several |
+| Q-4 | a date after today |
+| Q-5 | interest, fines, or discounts |
+| Q-6 | the encontro when the operation that generated its title is undone |
+| Q-7 | how the reports show it apart from the barter's `offset_paid` |
+| Q-8 | the receiving capacity's open-title figures |
+| Q-9 | the agreement's document type, links, and retention |
+| Q-10 | the wording on the title and the settlements list |
+| Q-11 | the screen and error texts, and `settlement_is_offset`'s message |
+| Q-12 | a reason to reverse it |
+| Q-13 | company kinds |
+| Q-14 | categories, plantios, and purchase requests of the two titles |
+| Q-15 | how the partner's debt is registered as a receivable |
+
 ## Tables
 
 | Table | Description |

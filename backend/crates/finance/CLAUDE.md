@@ -117,3 +117,4 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
+3. **Encontro de contas (#126, open):** an offset between a payable and a receivable of the same partner, outside the barter; Q-1 to Q-15 of the spec `offset-settlement.md` are open (see Pending in `docs/titles-and-settlements.md`). Nothing is built until they are answered and the ADR is approved.
