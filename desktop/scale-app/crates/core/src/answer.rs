@@ -116,6 +116,7 @@ pub fn backoff(step: u32, jitter: f64) -> Duration {
 /// Codes of `PUT /scales/{scale_id}/tickets/{external_id}/presence` (ADR 0008, Errors).
 pub const PRESENCE_CODES: &[&str] = &[
     "not_found",
+    "route_not_found",
     "scale_ticket_not_found",
     "ticket_conflict",
     "invalid",
