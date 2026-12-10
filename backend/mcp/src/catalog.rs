@@ -233,7 +233,7 @@ impl Catalog {
                 let Some(id) = operation["operationId"].as_str() else {
                     continue;
                 };
-                if id == WHOAMI_ONLY {
+                if id == WHOAMI_ONLY || crate::privacy::is_employee_operation(id) {
                     continue;
                 }
                 let Some(Entry {
@@ -482,6 +482,36 @@ mod tests {
             expected.sort_unstable();
             found.sort_unstable();
             assert_eq!(found, expected, "{scope}");
+        }
+    }
+
+    #[test]
+    fn no_scope_offers_employees_the_time_clock_or_the_payroll() {
+        let catalog = catalog();
+        let classes = Operations::embedded().unwrap();
+        let employee_ids: Vec<&str> = classes
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .filter(|id| crate::privacy::is_employee_operation(id))
+            .collect();
+        assert!(employee_ids.contains(&"staff_time_punch_list"));
+        assert!(employee_ids.contains(&"payroll_run_get"));
+        assert!(employee_ids.contains(&"finance_employee_payment_list"));
+        for id in &employee_ids {
+            assert!(
+                matches!(classes.get(id).unwrap().class, Class::Closed | Class::Purge),
+                "{id} must stay closed (AC-8c)"
+            );
+            assert!(catalog.get(id).is_none(), "{id}");
+        }
+        for scope in ["read", "partners_titles", "full"] {
+            let offered = ids(&catalog, scope);
+            assert!(
+                offered
+                    .iter()
+                    .all(|id| !crate::privacy::is_employee_operation(id)),
+                "{scope}"
+            );
         }
     }
 

@@ -641,6 +641,50 @@ fn depends_on_no_database_or_module_crate() {
 }
 
 #[tokio::test]
+async fn a_full_scope_never_reads_or_writes_employees_punches_or_payroll() {
+    let server = server().await;
+    for operation_id in [
+        "staff_employee_list",
+        "staff_employee_get",
+        "staff_time_punch_list",
+        "staff_time_sheet_get",
+        "staff_time_sheet_day",
+        "payroll_run_list",
+        "payroll_run_get",
+        "payroll_charges_get",
+        "finance_employee_payment_list",
+    ] {
+        let (is_error, text) = server
+            .call_as(FULL, "read", json!({ "operation_id": operation_id }))
+            .await;
+        assert!(is_error, "{operation_id}");
+        assert_eq!(text, crate::privacy::EMPLOYEE_DATA, "{operation_id}");
+    }
+    for operation_id in [
+        "staff_employee_register",
+        "staff_employee_update",
+        "staff_employee_terminate",
+        "staff_employee_remove",
+        "staff_time_punch_add",
+        "staff_time_sheet_close",
+        "payroll_run_record",
+    ] {
+        let (is_error, text) = server
+            .call_as(
+                FULL,
+                "preview_write",
+                json!({ "items": [{ "operation_id": operation_id, "path_params": {}, "body": {} }] }),
+            )
+            .await;
+        assert!(is_error, "{operation_id}");
+        assert!(
+            text.contains(crate::privacy::EMPLOYEE_DATA),
+            "{operation_id}: {text}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn rows_of_an_employee_keep_the_amounts_without_the_partner() {
     let server = server().await;
     let (is_error, text) = server
@@ -884,7 +928,7 @@ async fn read_refuses_an_unknown_operation_and_malformed_arguments_in_pt_br() {
         ),
         (
             json!({ "operation_id": "staff_time_punch_list" }),
-            "Operação não disponível para o assistente.",
+            crate::privacy::EMPLOYEE_DATA,
         ),
         (json!({}), "Informe operation_id."),
         (

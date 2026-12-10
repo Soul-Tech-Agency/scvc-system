@@ -1710,8 +1710,7 @@ async fn qa_pa1_folha_export_and_company_purge_leave_nothing_and_are_idempotent(
 
 // ---------------------------------------------------------------- the assistant
 
-const PAYROLL_MESSAGE: &str =
-    "Folha de pagamento não pode ser lançada nem alterada pelo assistente. Use a tela Folha.";
+const PAYROLL_MESSAGE: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
 
 fn assistant_classes() -> std::collections::BTreeMap<String, String> {
     include_str!("../../../../assistant-operations.txt")
@@ -1741,9 +1740,10 @@ async fn through_assistant(api: &Running, access: &str, request: &Call) -> (Stat
     }
 }
 
-/// D12 / AC-23 over the full scope: every `closed` payroll operation (the writes, and the three
-/// closed reads) is refused before any preview with the Folha message, directly and when asked
-/// for a confirmation; nothing is stored. Every read and full_read operation passes the gate.
+/// D12 / AC-23 and AC-8c of the assistant over the full scope: every payroll operation, reads
+/// included, is `closed` and refused before any preview with the employees' data message,
+/// directly and when asked for a confirmation; nothing is stored. Only the charge profiles and
+/// the cost centers, which name no employee, stay `read` and pass the gate.
 #[sqlx::test]
 async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_folha_message(pool: PgPool) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
@@ -1773,7 +1773,7 @@ async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_folha_messa
                     }
                 }
             }
-            "read" | "full_read" => {
+            "read" => {
                 if status == StatusCode::FORBIDDEN || status.is_server_error() {
                     mismatches.push(format!("{name} ({class}): {status} {answer}"));
                 }

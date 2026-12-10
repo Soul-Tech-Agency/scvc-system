@@ -286,6 +286,9 @@ fn with_query(path: &str, query: &[(String, String)]) -> String {
 impl Assistant {
     fn write_operation(&self, identity: &Identity, id: &str) -> Result<&Operation, &'static str> {
         let catalog = &self.state.catalog;
+        if privacy::is_employee_operation(id) && catalog.class_of(id) != Some(Class::Purge) {
+            return Err(privacy::EMPLOYEE_DATA);
+        }
         match catalog.get(id) {
             Some(operation)
                 if operation.is_write() && operation.class.reached_by(&identity.scope) =>

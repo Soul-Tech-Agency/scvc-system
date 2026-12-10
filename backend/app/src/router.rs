@@ -8659,10 +8659,12 @@ mod tests {
         employee["data"]["id"].as_str().unwrap().to_string()
     }
 
+    const EMPLOYEE_DATA: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+
+    /// AC-8c: a full connection gets no preview for any employee or time-clock write, salary or
+    /// not, and stores nothing.
     #[sqlx::test]
-    async fn the_full_assistant_gets_no_preview_for_a_salary_write_and_the_rest_is_unchanged(
-        pool: PgPool,
-    ) {
+    async fn the_full_assistant_gets_no_preview_for_any_employee_or_time_clock_write(pool: PgPool) {
         let Connected {
             api,
             session,
@@ -8672,332 +8674,75 @@ mod tests {
         let with_salary =
             salaried_employee(&api, &session, &company, "123.456.789-09", Some(300_000)).await;
         let plain = salaried_employee(&api, &session, &company, "529.982.247-25", None).await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
 
         for item in [
             json!({ "method": "POST", "path": "/employees", "body": {
                 "partner_id": Uuid::now_v7(), "kind": "registered", "job_title": "x",
                 "admitted_on": "2026-01-05", "salary": 300_000 } }),
-            json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "pay_day": 10 } }),
-            json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "salary_category_id": null } }),
-            json!({ "method": "PATCH", "path": format!("/employees/{with_salary}"), "body": { "job_title": "Chefe" } }),
-            json!({ "method": "POST", "path": format!("/employees/{with_salary}/terminate"), "body": {} }),
-            json!({ "method": "DELETE", "path": format!("/employees/{with_salary}"), "body": null }),
-        ] {
-            let (status, answer) = register_items(&api, &access, json!([item.clone()])).await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "{item} {answer}");
-            assert_eq!(answer["error"]["message"], message, "{item}");
-        }
-        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.assistant_confirmations")
-            .fetch_one(&api.pool)
-            .await
-            .unwrap();
-        assert_eq!(stored, 0);
-
-        for item in [
             json!({ "method": "POST", "path": "/employees", "body": {
                 "partner_id": Uuid::now_v7(), "kind": "day_laborer", "job_title": "x",
                 "admitted_on": "2026-01-05" } }),
             json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "job_title": "Chefe" } }),
+            json!({ "method": "PATCH", "path": format!("/employees/{with_salary}"), "body": { "pay_day": 10 } }),
             json!({ "method": "POST", "path": format!("/employees/{plain}/terminate"), "body": {} }),
+            json!({ "method": "DELETE", "path": format!("/employees/{plain}"), "body": null }),
         ] {
             let (status, answer) = register_items(&api, &access, json!([item.clone()])).await;
-            assert_eq!(status, StatusCode::CREATED, "{item} {answer}");
-        }
-    }
-
-    #[sqlx::test]
-    async fn a_confirmation_made_before_the_salary_exists_is_refused_at_execution(pool: PgPool) {
-        let Connected {
-            api,
-            session,
-            company,
-            access,
-        } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        // A `Registrado` registered before the salary feature has no terms row.
-        let employee =
-            salaried_employee(&api, &session, &company, "529.982.247-25", Some(300_000)).await;
-        sqlx::query("DELETE FROM staff.employee_salaries")
-            .execute(&api.pool)
-            .await
-            .unwrap();
-        let terminate = format!("/employees/{employee}/terminate");
-        let (token, batch) =
-            preview(&api.router, &access, &[("POST", &terminate, json!({}))]).await;
-        let (_, _, category) = api
-            .call(
-                "POST",
-                "/categories",
-                Some(&session),
-                Some(&company),
-                Some(json!({ "name": "Salários depois", "kind": "expense" })),
-            )
-            .await;
-        let (status, _, updated) = api
-            .call(
-                "PATCH",
-                &format!("/employees/{employee}"),
-                Some(&session),
-                Some(&company),
-                Some(json!({
-                    "salary": 250_000,
-                    "salary_category_id": category["data"]["id"]
-                })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{updated}");
-        let before = confirmation_items_started(&api.pool).await;
-        let header = format!("{token}; item=0; batch={batch}");
-        let (status, answer) = mcp_send(
-            &api.router,
-            "POST",
-            &terminate,
-            &access,
-            Some(&header),
-            &json!({}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-        assert_eq!(answer["error"]["message"], message);
-        assert_eq!(confirmation_items_started(&api.pool).await, before);
-        let (_, _, stored) = api
-            .call(
-                "GET",
-                &format!("/employees/{employee}"),
-                Some(&session),
-                Some(&company),
-                None,
-            )
-            .await;
-        assert_ne!(stored["data"]["status"], "terminated", "{stored}");
-    }
-
-    /// The salary gate runs before the NF-e approval flow: a batch that would need the
-    /// member's approval (a note with no homologation profile) is still refused whole, and
-    /// stores nothing, when one of its items writes a salaried employee, in either order.
-    #[sqlx::test]
-    async fn a_salary_write_is_refused_before_the_approval_flow_at_register(pool: PgPool) {
-        let Connected {
-            api,
-            session,
-            company,
-            access,
-        } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        let with_salary =
-            salaried_employee(&api, &session, &company, "123.456.789-09", Some(300_000)).await;
-        let note = previewed_issue(Uuid::now_v7());
-        let salary_items = [
-            json!({ "method": "PATCH", "path": format!("/employees/{with_salary}"), "body": { "job_title": "Chefe" } }),
-            json!({ "method": "POST", "path": "/employees", "body": {
-                "partner_id": Uuid::now_v7(), "kind": "registered", "job_title": "x",
-                "admitted_on": "2026-01-05", "salary": 300_000 } }),
-        ];
-        for salary_item in &salary_items {
-            for items in [
-                json!([note.clone(), salary_item.clone()]),
-                json!([salary_item.clone(), note.clone()]),
-            ] {
-                let (status, answer) = register_items(&api, &access, items.clone()).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{items} {answer}");
-                assert_eq!(answer["error"]["message"], message, "{items}");
-            }
+            assert_eq!(status, StatusCode::FORBIDDEN, "{item} {answer}");
+            assert_eq!(answer["error"]["message"], EMPLOYEE_DATA, "{item}");
         }
         assert_eq!(confirmations_stored(&api.pool).await, 0);
-
-        // The approval path is live in this setup: the note alone awaits approval.
-        let registered = register_one(&api, &access, note).await;
-        assert_eq!(registered.answer["data"]["approval"]["required"], true);
-    }
-
-    /// An approval never bypasses the salary gate: a batch registered (with the member's
-    /// approval required) while its employee had no salary terms, then approved after the
-    /// salary was set, is refused when the assistant applies the employee item.
-    #[sqlx::test]
-    async fn an_approved_confirmation_is_still_refused_when_the_employee_gets_a_salary(
-        pool: PgPool,
-    ) {
-        let Connected {
-            api,
-            session,
-            company,
-            access,
-        } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        let employee =
-            salaried_employee(&api, &session, &company, "529.982.247-25", Some(300_000)).await;
-        sqlx::query("DELETE FROM staff.employee_salaries")
-            .execute(&api.pool)
-            .await
-            .unwrap();
-        let terminate = format!("/employees/{employee}/terminate");
-        let (status, answer) = register_items(
-            &api,
-            &access,
-            json!([
-                previewed_issue(Uuid::now_v7()),
-                { "method": "POST", "path": terminate, "body": {},
-                  "summary": ["Desligar funcionário"] },
-            ]),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CREATED, "{answer}");
-        let data = &answer["data"];
-        assert_eq!(data["approval"]["required"], true, "{answer}");
-        let token = data["confirmation"].as_str().unwrap().to_string();
-        let batch = data["batch_sha256"].as_str().unwrap().to_string();
-        let id = data["approval"]["url"]
-            .as_str()
-            .and_then(|url| url.split_once("?c="))
-            .map(|(_, id)| id.to_string())
-            .unwrap();
-
-        let (_, _, category) = api
-            .call(
-                "POST",
-                "/categories",
-                Some(&session),
-                Some(&company),
-                Some(json!({ "name": "Salários depois", "kind": "expense" })),
-            )
-            .await;
-        let (status, _, updated) = api
-            .call(
-                "PATCH",
-                &format!("/employees/{employee}"),
-                Some(&session),
-                Some(&company),
-                Some(json!({
-                    "salary": 250_000,
-                    "salary_category_id": category["data"]["id"]
-                })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{updated}");
-        let (status, _, approved) = api
-            .call(
-                "POST",
-                &format!("/assistant/confirmations/{id}/approve"),
-                Some(&session),
-                None,
-                None,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{approved}");
-        assert_eq!(approved["data"]["state"], "approved", "{approved}");
-
-        let before = confirmation_items_started(&api.pool).await;
-        let header = format!("{token}; item=1; batch={batch}");
-        let (status, answer) = mcp_send(
-            &api.router,
-            "POST",
-            &terminate,
-            &access,
-            Some(&header),
-            &json!({}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-        assert_eq!(answer["error"]["message"], message);
-        assert_eq!(confirmation_items_started(&api.pool).await, before);
         let (_, _, stored) = api
             .call(
                 "GET",
-                &format!("/employees/{employee}"),
+                &format!("/employees/{plain}"),
                 Some(&session),
                 Some(&company),
                 None,
             )
             .await;
+        assert_eq!(stored["data"]["job_title"], "Operador", "{stored}");
         assert_ne!(stored["data"]["status"], "terminated", "{stored}");
     }
 
-    /// QA [Integration & E2E] (#74 rerun): a batch confirmed while the employee had no salary,
-    /// an update and a remove, is refused item by item at execution once the salary exists; nothing
-    /// is changed or canceled, and a confirmed write on an employee without a salary still runs.
+    /// AC-8c: a full connection reads no employee, punch, sheet or employee payment, and a
+    /// write sent with a confirmation header is refused before it runs.
     #[sqlx::test]
-    async fn qa_e2e_a_batch_confirmed_before_the_salary_runs_no_salaried_item(pool: PgPool) {
+    async fn the_full_assistant_never_reads_or_writes_employees_or_the_time_clock(pool: PgPool) {
         let Connected {
             api,
             session,
             company,
             access,
         } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        let target = salaried_employee(&api, &session, &company, "529.982.247-25", None).await;
-        let other = salaried_employee(&api, &session, &company, "111.444.777-35", None).await;
-        sqlx::query("UPDATE staff.employees SET kind = 'registered' WHERE id = $1")
-            .bind(Uuid::parse_str(&target).unwrap())
-            .execute(&api.pool)
-            .await
-            .unwrap();
-        let update = format!("/employees/{target}");
-        let other_update = format!("/employees/{other}");
-        let (token, batch) = preview(
+        let employee = salaried_employee(&api, &session, &company, "529.982.247-25", None).await;
+        for path in [
+            "/employees".to_string(),
+            format!("/employees/{employee}"),
+            "/time-punches".to_string(),
+            "/employee-payments".to_string(),
+        ] {
+            let (status, answer) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
+            assert_eq!(answer["error"]["message"], EMPLOYEE_DATA, "{path}");
+        }
+        let update = format!("/employees/{employee}");
+        let header = format!("{}; item=0; batch={}", Uuid::now_v7(), "0".repeat(64));
+        let (status, answer) = mcp_send(
             &api.router,
+            "PATCH",
+            &update,
             &access,
-            &[
-                ("PATCH", &update, json!({ "job_title": "Chefe" })),
-                ("DELETE", &update, Value::Null),
-                ("PATCH", &other_update, json!({ "job_title": "Colheita" })),
-            ],
+            Some(&header),
+            &json!({ "job_title": "Chefe" }),
         )
         .await;
-        let (_, _, category) = api
-            .call(
-                "POST",
-                "/categories",
-                Some(&session),
-                Some(&company),
-                Some(json!({ "name": "Salários QA", "kind": "expense" })),
-            )
-            .await;
-        let (status, _, updated) = api
-            .call(
-                "PATCH",
-                &update,
-                Some(&session),
-                Some(&company),
-                Some(json!({ "salary": 250_000, "salary_category_id": category["data"]["id"] })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{updated}");
-
-        for (item, method, body) in [
-            (0, "PATCH", json!({ "job_title": "Chefe" })),
-            (1, "DELETE", Value::Null),
-        ] {
-            let header = format!("{token}; item={item}; batch={batch}");
-            let (status, answer) =
-                mcp_send(&api.router, method, &update, &access, Some(&header), &body).await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "item {item}: {answer}");
-            assert_eq!(answer["error"]["message"], message, "item {item}");
-        }
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["error"]["message"], EMPLOYEE_DATA);
         let (_, _, stored) = api
             .call("GET", &update, Some(&session), Some(&company), None)
             .await;
         assert_eq!(stored["data"]["job_title"], "Operador", "{stored}");
-        assert!(stored["data"]["deleted_at"].is_null(), "{stored}");
-        let withdrawn: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM staff.salary_launches WHERE status IN ('withdrawing', 'withdrawn')",
-        )
-        .fetch_one(&api.pool)
-        .await
-        .unwrap();
-        assert_eq!(withdrawn, 0);
-
-        let header = format!("{token}; item=2; batch={batch}");
-        let (status, answer) = mcp_send(
-            &api.router,
-            "PATCH",
-            &other_update,
-            &access,
-            Some(&header),
-            &json!({ "job_title": "Colheita" }),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
     async fn an_employee_write_is_refused_in_scope(pool: PgPool, scope: &str) {
@@ -9021,6 +8766,11 @@ mod tests {
     #[sqlx::test]
     async fn the_partners_titles_scope_still_reaches_no_employee_write(pool: PgPool) {
         an_employee_write_is_refused_in_scope(pool, "partners_titles").await;
+    }
+
+    #[sqlx::test]
+    async fn the_full_scope_reaches_no_employee_write_either(pool: PgPool) {
+        an_employee_write_is_refused_in_scope(pool, "full").await;
     }
 
     async fn confirmations_stored(pool: &PgPool) -> i64 {

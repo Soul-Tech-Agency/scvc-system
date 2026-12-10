@@ -4,6 +4,20 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 pub const UNAVAILABLE: &str = "Este registro não está disponível para o assistente.";
+pub const EMPLOYEE_DATA: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+const EMPLOYEE_OPERATIONS: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
+const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
+    ["payroll_charge_profile_list", "payroll_cost_center_list"];
+
+/// Employees' data, the time clock and the payroll stay out of the assistant in every scope
+/// (AC-8c), whatever `assistant-operations.txt` says. The company's charge profiles and cost
+/// centers name no employee.
+pub fn is_employee_operation(operation_id: &str) -> bool {
+    EMPLOYEE_OPERATIONS
+        .iter()
+        .any(|prefix| operation_id.starts_with(prefix))
+        && !WITHOUT_EMPLOYEE_DATA.contains(&operation_id)
+}
 const BLOCKED: &str = "A resposta foi bloqueada por conter um dado sigiloso.";
 
 #[derive(Debug, Default)]
@@ -674,6 +688,31 @@ mod tests {
         }
         let mut body = json!({ "data": { "note": "Ok. Tudo certo." } });
         assert!(apply("tasks_task_get", &mut body, &Employees::default()).is_ok());
+    }
+
+    #[test]
+    fn employees_the_time_clock_and_the_payroll_are_employee_operations() {
+        for id in [
+            "staff_employee_list",
+            "staff_employee_get",
+            "staff_employee_register",
+            "staff_time_punch_list",
+            "staff_time_punch_add",
+            "staff_time_sheet_get",
+            "staff_time_sheet_day",
+            "payroll_run_get",
+            "payroll_charges_get",
+            "finance_employee_payment_list",
+        ] {
+            assert!(is_employee_operation(id), "{id}");
+        }
+        for id in [
+            "finance_title_list",
+            "payroll_cost_center_list",
+            "payroll_charge_profile_list",
+        ] {
+            assert!(!is_employee_operation(id), "{id}");
+        }
     }
 
     fn employees() -> Employees {

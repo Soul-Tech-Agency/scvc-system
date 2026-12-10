@@ -410,6 +410,9 @@ impl Assistant {
             .get("operation_id")
             .and_then(Value::as_str)
             .ok_or_else(|| ToolFailure::new("Informe operation_id."))?;
+        if privacy::is_employee_operation(operation_id) {
+            return Err(ToolFailure::new(privacy::EMPLOYEE_DATA));
+        }
         let operation = self
             .state
             .catalog
