@@ -21,6 +21,24 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 | Phase 1 e2e follow-up (1.F-13) | frontend-dev (session scvc-system-20, agent/e2e13), user OK 2026-12-02 09:45 | found 2026-11-30: e2e failing on main too (shared-accounts-delta contrast, finance-commerce-*, finance-brokerage, contract-buyers-qa:99 Escape race, popover-closing race in brokerage world :291 and qa-h4; lists.spec:607 tablet 44 px check fails at 43.99997 by sub-pixel) | — | WIP slot | test-only fix branch after fdue |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
+## Active wave (resumed 2026-12-10, America/Sao_Paulo)
+
+Work resumed 2026-12-10 after the 2026-12-03 pause; All Win stopped, its build slots lent to scvc. Agents run as the Maestro's subagents (account 1), each in its own worktree.
+
+| Slice | Owner | Status | Branch | Blockers | Next step |
+|---|---|---|---|---|---|
+| URGENT scale import stopped (tickets 1148–1156 missing since 12-03) | backend-dev (scalefix) | in progress: diagnosis | agent/scalefix | the user's scale-app logs | root cause, fix, exactly-once of 1148–1156; no backfill without the user's OK |
+| LGPD hotfix + #111/AC-8c employee filter in every scope | backend-dev (lgpd111) | in progress | agent/lgpd111 | — | hotfix commit → QA [Security] + Code Reviewer; tell the user before deploy; text B waits P-023 |
+| Scale B1 integration | backend-dev (int-scale-b1) | in progress: full vitest + e2e | agent/int-scale-b1 31ca123f | — | PR to main with verification table |
+| #123 gate: finance migration test fix | backend-dev (gate123) | in progress | agent/gate123 75ad6209 | — | QA resumes e2e and real-backend chunks |
+| Dependency advisories, frontend (pdfjs-dist, fast-uri) | frontend-dev (deps-fe) | in progress | agent/deps-fe | — | review + PR |
+| Dependency advisories, Rust (lettre, …) | backend-dev (deps-rs) | in progress | agent/deps-rs | — | review + PR |
+| #126 encontro de contas | product-owner (po-offset) | specified f277ca45; user answers 12-10 being written | agent/po-offset | — | Architect + DBA ADR (with #71 and sócio account), designer; code after #123 in production |
+| Conta corrente de sócio | product-owner (po-socio) | spec in progress | agent/po-socio | accountant (NF on corn to a sócio; Dr. Marco history) | user answers |
+| Inventory matches reality (+ #124 questions compiled) | product-owner (po-inventory) | spec in progress | agent/po-inventory | scale import fix before any data fix | user answers |
+| Bank reconciliation and period close | product-owner (po-close) | spec in progress | agent/po-close | — | user answers |
+| #85 slice 2 recordings | — | moved to the end of the queue (user 12-10) | agent/arch85 | — | — |
+
 ## Tracks and step times (policy [docs/ops/delivery-and-resources.md](../ops/delivery-and-resources.md), 2026-11-30)
 
 Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · implementation · review · fixes · integration · suite · GO.
