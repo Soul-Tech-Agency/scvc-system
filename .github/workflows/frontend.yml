@@ -10,10 +10,6 @@ name: Frontend
 # E2E_BACKEND_LOG and run in neither. See docs/deploy/ci.md.
 
 on:
-  push:
-    branches: [build/first-round, main]
-    paths-ignore:
-      - "docs/**"
   workflow_call:
     inputs:
       called-run:
