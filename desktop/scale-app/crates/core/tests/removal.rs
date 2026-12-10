@@ -509,6 +509,7 @@ async fn a_server_without_the_route_is_retried_every_hour() {
     for (status, code) in [
         (404, None),
         (404, Some("not_found")),
+        (404, Some("route_not_found")),
         (405, None),
         (405, Some("method_not_allowed")),
     ] {
@@ -570,6 +571,40 @@ async fn a_presence_not_found_holds_the_reports_but_the_import_pauses_on_it() {
         e.store().sender_state().unwrap().pause_cause,
         Some(PauseCause::ScaleNotFound)
     );
+}
+
+#[tokio::test]
+async fn an_unknown_route_report_lifts_a_server_error_pause_and_sends_each_waiting_ticket_once() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    delete_at_scale(&source, 1);
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    for id in 2..=4 {
+        source.put(id, finished(ticket(id, brt(2026, 10, 29, 9, 40 + id))));
+    }
+    e.read_cycle(later(60)).await.unwrap();
+    e.read_cycle(later(60)).await.unwrap();
+    e.store()
+        .set_pause(Some(PauseCause::ServerError), Some(later(65)), 6)
+        .unwrap();
+    assert_eq!(e.send_next(later(61)).await.unwrap(), SendStep::Paused);
+
+    api.presence_status(404, Some("route_not_found"), None);
+    drain(&mut e, later(66)).await;
+
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    assert_eq!(api.presence().len(), 1, "the report is held for an hour");
+    let sent = api.event_ids();
+    assert_eq!(sent.len(), 4);
+    let mut unique = sent.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 4, "each ticket once");
+    assert_eq!(removal_status_of(e.store()).unwrap().counts.pending, 1);
+
+    assert_eq!(drain(&mut e, later(90)).await, vec![SendStep::Idle]);
+    assert_eq!(api.event_ids().len(), 4, "nothing is sent again");
 }
 
 #[tokio::test]
