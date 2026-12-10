@@ -23,7 +23,7 @@ Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-
 
 ## Active wave (resumed 2026-12-10, America/Sao_Paulo)
 
-Work resumed 2026-12-10 after the 2026-12-03 pause; All Win stopped, its build slots lent to scvc. Agents run as the Maestro's subagents (account 1), each in its own worktree.
+Work resumed 2026-12-10 after the 2026-12-03 pause; All Win stopped, its build slots lent to scvc. Agents run as the Maestro's subagents (account 1), each in its own worktree. Cap (user 12-10): 4 code writers, 2 compiling. Open questions for the user: [questions-2026-12-10.md](questions-2026-12-10.md).
 
 | Slice | Owner | Status | Branch | Blockers | Next step |
 |---|---|---|---|---|---|
@@ -31,12 +31,12 @@ Work resumed 2026-12-10 after the 2026-12-03 pause; All Win stopped, its build s
 | LGPD hotfix + #111/AC-8c employee filter in every scope | backend-dev (lgpd111) | in progress | agent/lgpd111 | — | hotfix commit → QA [Security] + Code Reviewer; tell the user before deploy; text B waits P-023 |
 | Scale B1 integration | backend-dev (int-scale-b1) | in progress: full vitest + e2e | agent/int-scale-b1 31ca123f | — | PR to main with verification table |
 | #123 gate: finance migration test fix | backend-dev (gate123) | in progress | agent/gate123 75ad6209 | — | QA resumes e2e and real-backend chunks |
-| Dependency advisories, frontend (pdfjs-dist, fast-uri) | frontend-dev (deps-fe) | in progress | agent/deps-fe | — | review + PR |
-| Dependency advisories, Rust (lettre, …) | backend-dev (deps-rs) | in progress | agent/deps-rs | — | review + PR |
-| #126 encontro de contas | product-owner (po-offset) | specified f277ca45; user answers 12-10 being written | agent/po-offset | — | Architect + DBA ADR (with #71 and sócio account), designer; code after #123 in production |
-| Conta corrente de sócio | product-owner (po-socio) | spec in progress | agent/po-socio | accountant (NF on corn to a sócio; Dr. Marco history) | user answers |
-| Inventory matches reality (+ #124 questions compiled) | product-owner (po-inventory) | spec in progress | agent/po-inventory | scale import fix before any data fix | user answers |
-| Bank reconciliation and period close | product-owner (po-close) | spec in progress | agent/po-close | — | user answers |
+| Dependency advisories, frontend (pdfjs-dist, fast-uri) | frontend-dev (deps-fe) | paused (4-writer cap, user 12-10), WIP uncommitted in worktree | agent/deps-fe | — | review + PR |
+| Dependency advisories, Rust (lettre, …) | backend-dev (deps-rs) | paused (4-writer cap, user 12-10), WIP uncommitted in worktree | agent/deps-rs | — | review + PR |
+| #126 encontro de contas | product-owner (po-offset) | specified 1f4f29ab (AC-1..27; Q-16..18 open) | agent/po-offset | — | Architect + DBA ADR (with #71 and sócio account), designer; code after #123 in production |
+| #128 Conta corrente de sócio | product-owner (po-socio) | specified abd7b20e (AC-1..24, Q-1..15, P-1/P-2, A-1..A-3) | agent/po-socio | accountant (NF on corn to a sócio; Dr. Marco history) | user answers |
+| #127 Inventory matches reality (+ #124 questions compiled) | product-owner (po-inventory) | specified 8a1490df (AC-1..35, Q-1..27) | agent/po-inventory | scale import fix before any data fix | user answers |
+| #129 Bank reconciliation and period close | product-owner (po-close) | specified 4362f2a8 (AC-1..34, Q-1..20) | agent/po-close | — | user answers |
 | #85 slice 2 recordings | — | moved to the end of the queue (user 12-10) | agent/arch85 | — | — |
 
 ## Tracks and step times (policy [docs/ops/delivery-and-resources.md](../ops/delivery-and-resources.md), 2026-11-30)
