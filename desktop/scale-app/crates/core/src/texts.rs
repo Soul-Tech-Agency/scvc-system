@@ -282,9 +282,9 @@ pub fn presence_failed(
 pub const CLOCK_SLOW: &str =
     "O relógio deste computador pode estar atrasado. Acerte a data e a hora do Windows.";
 pub const CLOCK_FAST_REFUSED: &str = "O sistema recusou um aviso porque o relógio deste computador está adiantado. Acerte a data e a hora do Windows; depois disso o aplicativo reenvia o aviso em até 1 hora.";
-/// Neutral (ADR 0008 amended 2026-10-30): the same 404 `not_found` means an older system
-/// without the route or a scale that no longer exists, which the import cannot reveal when
-/// nothing is left to send.
+/// Neutral (ADR 0008 amended 2026-10-30 and 2026-12-10): 404 `not_found` or `route_not_found`
+/// means a system without the route or a scale that no longer exists, which the import cannot
+/// reveal when nothing is left to send.
 pub const PRESENCE_ROUTE_MISSING: &str = "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Confira o identificador em Configurações. O aplicativo tenta de novo a cada hora.";
 
 /// Below the error list: tickets weighed but still waiting for the scale to close them.

@@ -142,7 +142,7 @@ One `ActionPerformed` per change: `weighing.ticket.scale_removal_detected`, `wei
 | 204 | `done` |
 | 404 `scale_ticket_not_found`, 409 `ticket_conflict` | the app's record of the ticket is closed: it is no longer watched, and it is counted on the status screen, not as an error (AC-55, AC-57) |
 | 401, 403 | the whole queue pauses, as for the import |
-| 404 `not_found` | **not** a pause (amended 2026-10-30): the presence reports are held, the whole presence lane, and retried after 1 hour; the import keeps running. The router answers an unknown route with this same 404 `not_found` body (confirmed in R1), so on this route it cannot tell a missing scale from a server without the route. A scale that really is missing, of another company, or removed is detected by the import, whose route exists in every backend version: `POST /tickets` answers 404 `not_found` and pauses the queue as before |
+| 404 `not_found` (since 2026-12-01 also 404 `route_not_found`, amended 2026-12-10) | **not** a pause (amended 2026-10-30): the presence reports are held, the whole presence lane, and retried after 1 hour; the import keeps running. The router answers an unknown route with this same 404 `not_found` body (confirmed in R1), so on this route it cannot tell a missing scale from a server without the route. A scale that really is missing, of another company, or removed is detected by the import, whose route exists in every backend version: `POST /tickets` answers 404 `not_found` and pauses the queue as before |
 | 422 `invalid` | `failed`, shown: a defect, never retried by itself. On `observed_at` below the floor the status screen also points at the PC's clock (ADR 0006, Decision 16) |
 | 422 `clock_skew` | kept pending (not `failed`); the status screen shows the clock warning (ADR 0006, Decision 16); retried after 1 hour with a new `observed_at` read from the clock then, so it passes once the clock is fixed |
 | 429 `too_many_requests`, 429 `scale_removal_limit` | kept pending; retried after `Retry-After`, or after 1 hour for `scale_removal_limit`; the same body each time |
@@ -158,7 +158,7 @@ One `ActionPerformed` per change: `weighing.ticket.scale_removal_detected`, `wei
 ## Points to confirm in the build
 
 - The answer on a lost concurrency race (a user's correction and a report on the same ticket at the same time): the Backend Engineer confirms what the existing usecases answer. The app treats it as retryable.
-- ~~What the router answers for an unknown route~~ Answered in R1 (2026-10-30): 404 with the body `not_found`, and 405 with `method_not_allowed`. The answers table treats both as "no route yet" on the presence route (above), so a newer app never pauses the import because of an older backend.
+- ~~What the router answers for an unknown route~~ Answered in R1 (2026-10-30): 404 with the body `not_found`, and 405 with `method_not_allowed` (since 2026-12-01 404 `route_not_found`, see Amendment 2026-12-10). The answers table treats both as "no route yet" on the presence route (above), so a newer app never pauses the import because of an older backend.
 - **`%2F` through the real proxy:** the routing tests run against the backend directly, but a reverse proxy or load balancer in front of it may decode `%2F`, normalize `..`, or reject encoded slashes. DevOps tests `PUT .../tickets/a%2Fb/presence` and `.../tickets/%2e%2e/presence` through the production proxy chain (staging), and checks that `external_id` arrives as `a/b` and `..` in the same route. If the proxy decodes or refuses them, its configuration is fixed (pass the raw path) before the app version that sends reports is released.
 
 ## Sequencing and owners
@@ -171,7 +171,7 @@ One `ActionPerformed` per change: `weighing.ticket.scale_removal_detected`, `wei
 | S3-a | Desktop Application Engineer A | the presence item in the queue, the answers table above, percent-encoding of every segment, the clock warning | ADR 0006, Decision 16; a fake API until R1 |
 | Review | QA [Security] | the reuse of `ticket:create`; isolation and the path tests (L-4); the limits (M-2); no personal data in the new audit records or log lines | R1 |
 
-The backend (R1, R2) is deployed before the app version that sends reports (DevOps). The app also tolerates the reverse order, a rollback of the backend, or a proxy without the route: reports are held for an hour at a time (404 `not_found` and 405 rows of the answers table) and the import is never paused by them. The backend's route fallback does not change (a distinct code would not help against an older backend, which is the case to tolerate).
+The backend (R1, R2) is deployed before the app version that sends reports (DevOps). The app also tolerates the reverse order, a rollback of the backend, or a proxy without the route: reports are held for an hour at a time (404 `not_found` and 405 rows of the answers table) and the import is never paused by them. The backend's route fallback does not change (a distinct code would not help against an older backend, which is the case to tolerate) (it changed on 2026-12-01, see Amendment 2026-12-10).
 
 ## Decisions needed
 
@@ -799,3 +799,9 @@ A writer that read the ticket before the episode opened then fails its `version`
 The other outcomes do **not** bump the version: `moved` (only the mark moves), `returned`, `kept_noop`, and every refused or ignored report. A return only lifts a hold, so a writer that read the held ticket was already refused and loses nothing. A user's correction or decision is therefore never failed by a report that changes nothing for it.
 
 The resolver's transitions of §2 and the decision routes of §R11 already save through the aggregate with the normal `version` check. Unchanged.
+
+## Amendment (2026-12-10): the unknown-route answer is 404 `route_not_found`
+
+Since 4f2bdca0 (2026-12-01) the router answers a route it doesn't serve with 404 `route_not_found` (`backend/docs/http.md`), no longer with 404 `not_found` as confirmed in R1. The scale app 0.1.0 classified that answer on `PUT /scales/{scale_id}/tickets/{external_id}/presence` as an unexpected server answer and paused the whole queue; since reports go before ticket sends, the first removal notice (2026-12-03) held every ticket send until the fix.
+
+**Amendment.** On the presence route the app treats 404 `route_not_found` exactly as 404 `not_found`: "no route yet". The presence reports are held and retried after 1 hour, and the import keeps running (scale app 0.1.1, `desktop/scale-app/docs/queue.md`). The rows above that name 404 `not_found` as the unknown-route answer read as "404 `not_found` or `route_not_found`". Any change to the router's fallback answer is checked against the scale app first (`backend/docs/http.md`).
