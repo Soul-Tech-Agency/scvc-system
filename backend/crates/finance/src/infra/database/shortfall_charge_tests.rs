@@ -569,6 +569,7 @@ async fn the_migration_widens_the_origin_with_or_without_sale_allocation_and_goe
     run(&pool, VALIDATE_UP).await.unwrap();
     let widened = origins().await;
     assert!(widened.contains("sale_allocation") && widened.contains("waiver_shortfall_charge"));
+    super::testing::reapply_after(&pool, "20261202100400").await;
 
     let contract = pg.contract().await.id();
     let first = pg.ticket(100);
