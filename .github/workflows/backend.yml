@@ -7,10 +7,6 @@ name: Backend
 # What each job covers, and its known gaps, is in docs/deploy/ci.md.
 
 on:
-  push:
-    branches: [build/first-round, main]
-    paths-ignore:
-      - "docs/**"
   workflow_call:
     inputs:
       called-run:

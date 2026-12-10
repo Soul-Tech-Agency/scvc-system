@@ -15,7 +15,7 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | company_id | `Uuid` | |
 | planting_id | `Uuid` | a plantio of the company, not removed, whose talhão isn't removed (`field_removed`); cannot change |
 | harvested_on | `NaiveDate` | required; not in the future (Brasília's today) |
-| net_grams | `i64` | the peso líquido, greater than 0 and at most 100.000 kg (100 t, 100.000.000 g); above it, `invalid` on the weight |
+| net_grams | `i64` | the peso líquido, greater than 0 and at most 100.000 kg (100 t, 100.000.000 g); above it, `invalid` on the weight. **To change (user, 2026-11-27, Phase 0 review, row P-085 answered NO; 2026-12-03; not built, backlog #117):** the 100 t ceiling stays, and a peso líquido from 60 t up to 100 t, both inclusive (60.000.000 g ≤ `net_grams` ≤ 100.000.000 g; "a partir de 60 t" includes the exact value, user 2026-12-03), needs an explicit confirmation of the person saving it (a per-load sanity check), on `register` and on an `update` that changes the weight. The rejected provisional rule (Maestro, 2026-10-27: no weight cap per load until the user decides one) no longer stands. How the confirmation travels (a request flag, as the negative balance's), its text, and what the assistant shows are for the spec of #117 |
 | final_grams | `i64` | the peso final, after the discounts; greater than 0 and at most `net_grams` |
 | destination_id | `Option<Uuid>` | where the grain went (the cerealista): a partner of the company (`PartnerDirectory`) |
 | ticket_code | `Option<String>` | the ticket's code at the destination, as typed |

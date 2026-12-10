@@ -65,3 +65,32 @@ On "PARADA", "MANUTENÇÃO" or "PARE": stop, commit the work as WIP, push, and d
 
 - `docker system prune` and `docker volume prune` (they affect the other project).
 - Touching worktrees, containers, volumes or caches of the other project.
+
+## 10. Local verification while CI is off
+
+User decisions of 2026-12-03: no GitHub Actions spending and no self-hosted runner for now; every workflow runs only by `workflow_dispatch` (PR #2). Until the user turns CI back on: everything enters `main` through a pull request, never a direct push; a PR that changes code, configuration or dependencies merges only after this local run, complete and including end-to-end, on the PR's exact revision, by the integration or QA agent (never by the author alone), with every command, revision and pass/fail count written in the PR body. A docs-only PR (specs, ADRs, module docs, delivery records) needs no local run. Use the limits of §6 (`heavy`, `CARGO_BUILD_JOBS=4`, `--maxWorkers=2`, `--workers=2`), your own `CARGO_TARGET_DIR`, and your own Postgres container with a free port.
+
+Backend (`backend/`), what `backend.yml` runs:
+1. `cargo fmt --all --check`
+2. `cargo clippy --workspace --all-targets -- -D warnings`
+3. `cargo build --workspace`
+4. `cargo test --workspace` (Postgres up, as `.github/scripts/start-postgres.sh` does)
+5. OpenAPI up to date: regenerate `backend/openapi.json` and `frontend/src/lib/api/schema.ts` and confirm no diff.
+6. Migration gate when migrations change: `bash .github/scripts/migration-gate.sh <production revision>` (see `backend.yml`, job `migration-gate`).
+
+Frontend (`frontend/`), what `frontend.yml` runs:
+1. `pnpm install --frozen-lockfile`
+2. `pnpm lint`
+3. `pnpm typecheck`
+4. `pnpm test -- --maxWorkers=2`
+5. `pnpm build`
+6. `pnpm e2e --workers=2` (it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first).
+
+License gate, what `license-gate.yml` runs:
+1. `node --test .github/scripts/license-gate.test.mjs`
+2. In `backend/` and `desktop/scale-app/`: `cargo deny --config ../backend/deny.toml check licenses` (path to `backend/deny.toml` from that folder), then `cargo metadata --format-version 1 --locked > /tmp/<label>-metadata.json` and `node .github/scripts/license-gate.mjs cargo /tmp/<label>-metadata.json backend/deny.toml <label>` from the repository root.
+3. In `frontend/` and `desktop/scale-app/app/ui/`: `pnpm install --frozen-lockfile --ignore-scripts`, then `node <root>/.github/scripts/license-gate.mjs pnpm node_modules <root>/backend/deny.toml <label>`.
+
+Run only the parts the change touches during development (§6); the full list runs once, before the merge, and its results (command, revision, pass/fail counts) go in the PR body and in the delivery log entry.
+
+The scale app's Windows jobs (`windows-build`, `windows-install-smoke`, `release` in `scale-app.yml`) have no local equivalent: when a change touches `desktop/scale-app`, tell the user that its Windows build and install were not checked.

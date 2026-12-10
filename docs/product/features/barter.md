@@ -22,8 +22,8 @@ A farm often gets its inputs (fertilizer, seed, agrochemicals) before planting f
 | Changing the barter part (ADR 0003 Q-1 a) | only before the contract's first delivery, like its price | user, 2026-10-27 |
 | Barter above the contract (ADR 0003 Q-2 a) | refused: "A troca passa da quantidade do contrato." | user, 2026-10-27 |
 | The offset's date (ADR 0003 Q-3 a) | the sale's date | user, 2026-10-27 |
-| The contracts list (design Q-A a) | no "Troca" mark on the contracts list in slice 1 | Maestro (provisional), 2026-10-27 |
-| Who sees the barter summary | whoever reads a contract (`contract:read`) sees the summary of its input purchases (invoice number, purchase date, total, open amount); the links and other purchase details need `input_purchase:read` | user, 2026-10-27; summary fields and link split: Maestro (provisional), 2026-10-27 |
+| The contracts list (design Q-A a) | no "Troca" mark on the contracts list in slice 1 | Maestro, 2026-10-27; decided by the user 2026-11-27, Phase 0 review, P-039 |
+| Who sees the barter summary | whoever reads a contract (`contract:read`) sees the summary of its input purchases (invoice number, purchase date, total, open amount); the links and other purchase details need `input_purchase:read` | user, 2026-10-27; summary fields and link split: Maestro, 2026-10-27, decided by the user 2026-11-27, Phase 0 review, P-043 |
 | Barter above the contract on the screen | a notice on the screen; the API refuses it on save | user, 2026-10-27 |
 
 ## How it works
