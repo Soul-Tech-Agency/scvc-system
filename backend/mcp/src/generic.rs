@@ -332,18 +332,16 @@ impl Assistant {
                 Value::Null
             }
         };
-        if !identity.scope.split(' ').any(|scope| scope == "full") {
-            if is_employee_type(&body) {
-                return Err(NO_EMPLOYEES.to_owned());
-            }
-            let partner = body["partner_id"]
-                .as_str()
-                .map(|id| Map::from_iter([("id".to_owned(), Value::String(id.to_owned()))]));
-            if employees.mentioned_in(path_args)
-                || partner.is_some_and(|partner| employees.mentioned_in(&partner))
-            {
-                return Err(privacy::UNAVAILABLE.to_owned());
-            }
+        if is_employee_type(&body) {
+            return Err(NO_EMPLOYEES.to_owned());
+        }
+        let partner = body["partner_id"]
+            .as_str()
+            .map(|id| Map::from_iter([("id".to_owned(), Value::String(id.to_owned()))]));
+        if employees.mentioned_in(path_args)
+            || partner.is_some_and(|partner| employees.mentioned_in(&partner))
+        {
+            return Err(privacy::UNAVAILABLE.to_owned());
         }
         Ok(Prepared {
             operation,
@@ -383,7 +381,14 @@ impl Assistant {
             });
         }
         let mut body = response.json()?;
+        if body["data"].is_object() && employees.referenced_in(&body["data"]) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
+        if let Some(items) = body["data"].as_array_mut() {
+            items.retain(|item| !employees.referenced_in(item));
+        }
         if identity.scope.split(' ').any(|scope| scope == "full") {
+            privacy::filter_employees(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
             privacy::apply_full(&read.id, &mut body).map_err(ToolFailure::new)?;
         } else {
             privacy::apply(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
@@ -741,6 +746,7 @@ impl Assistant {
             "summary": [format!("{} ({})", operation.label, bodies.len())],
             "items": items,
         });
+        privacy::check_preview(&shown, employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
@@ -800,11 +806,7 @@ impl Assistant {
     ) -> Result<Value, ToolFailure> {
         let items = items_of(arguments)?;
         let full = identity.scope.split(' ').any(|scope| scope == "full");
-        let employees = if full {
-            Employees::default()
-        } else {
-            self.employees(identity).await?
-        };
+        let employees = self.employees(identity).await?;
         let mut prepared = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             prepared.push(
@@ -1011,6 +1013,7 @@ impl Assistant {
             summary.push(total);
         }
         let mut shown = json!({ "summary": summary, "items": shown });
+        privacy::check_preview(&shown, &employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {

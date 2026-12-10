@@ -765,6 +765,10 @@ impl Assistant {
             ""
         };
         let mut body = self.state.api.get_json(identity, path).await?;
+        let employees = self.employees(identity).await?;
+        if employees.referenced_in(&body["data"]) || privacy::is_payroll_record(&body["data"]) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
         privacy::apply_full(operation, &mut body).map_err(ToolFailure::new)?;
         Ok(body["data"].take())
     }

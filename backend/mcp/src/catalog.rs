@@ -543,7 +543,7 @@ mod tests {
     #[test]
     fn staff_and_payments_are_beyond_the_read_scopes() {
         let catalog = catalog();
-        for scope in ["read", "partners_titles"] {
+        for scope in ["read", "partners_titles", "full"] {
             for id in ids(&catalog, scope) {
                 assert!(
                     !id.starts_with("staff_") && !id.starts_with("finance_employee_payment_"),
@@ -551,15 +551,20 @@ mod tests {
                 );
             }
             for operation in catalog.reachable(scope) {
+                let exempt = operation.method.eq_ignore_ascii_case("GET")
+                    && ["/payroll/charge-profiles", "/payroll/cost-centers"]
+                        .contains(&operation.path.as_str());
                 assert!(
-                    ![
-                        "/employees",
-                        "/time-punches",
-                        "/time-sheets",
-                        "/employee-payments"
-                    ]
-                    .iter()
-                    .any(|prefix| operation.path.starts_with(prefix)),
+                    exempt
+                        || ![
+                            "/employees",
+                            "/time-punches",
+                            "/time-sheets",
+                            "/employee-payments",
+                            "/payroll",
+                        ]
+                        .iter()
+                        .any(|prefix| operation.path.starts_with(prefix)),
                     "{} is reachable by {scope}",
                     operation.id
                 );

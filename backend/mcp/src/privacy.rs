@@ -8,6 +8,15 @@ pub const EMPLOYEE_DATA: &str = "Dados de funcionários, o ponto e a folha ficam
 const EMPLOYEE_OPERATIONS: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
     ["payroll_charge_profile_list", "payroll_cost_center_list"];
+const EMPLOYEE_ACTIONS: [&str; 3] = ["staff.", "payroll.", "finance.employee_payment."];
+const EMPLOYEE_ROUTES: [&str; 5] = [
+    "/employees",
+    "/employee-payments",
+    "/payroll",
+    "/time-punches",
+    "/time-sheets",
+];
+const BLOCKED: &str = "A resposta foi bloqueada por conter um dado sigiloso.";
 
 /// Employees' data, the time clock and the payroll stay out of the assistant in every scope
 /// (AC-8c), whatever `assistant-operations.txt` says. The company's charge profiles and cost
@@ -18,7 +27,6 @@ pub fn is_employee_operation(operation_id: &str) -> bool {
         .any(|prefix| operation_id.starts_with(prefix))
         && !WITHOUT_EMPLOYEE_DATA.contains(&operation_id)
 }
-const BLOCKED: &str = "A resposta foi bloqueada por conter um dado sigiloso.";
 
 #[derive(Debug, Default)]
 pub struct Employees {
@@ -118,6 +126,22 @@ impl Employees {
         self.is_id(text)
     }
 
+    /// Whether any text at any depth of `value` holds an employee's id, alone or among other
+    /// words (a preview line).
+    pub fn referenced_in(&self, value: &Value) -> bool {
+        match value {
+            Value::Object(fields) => fields.values().any(|value| self.referenced_in(value)),
+            Value::Array(items) => items.iter().any(|item| self.referenced_in(item)),
+            Value::String(text) => {
+                self.is_id(text)
+                    || text
+                        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                        .any(|word| !word.is_empty() && self.is_id(word))
+            }
+            _ => false,
+        }
+    }
+
     fn is_one(&self, value: &Value) -> bool {
         value["id"].as_str().is_some_and(|id| self.is_id(id))
     }
@@ -181,13 +205,33 @@ impl Employees {
     }
 }
 
-pub fn apply(
+/// The employee filter (A5, AC-8c): runs in every scope, before anything else is shown.
+pub fn filter_employees(
     operation_id: &str,
     body: &mut Value,
     employees: &Employees,
 ) -> Result<(), &'static str> {
+    if is_employee_operation(operation_id) {
+        return Err(EMPLOYEE_DATA);
+    }
     if employees.is_one(&body["data"]) {
         return Err(UNAVAILABLE);
+    }
+    if operation_id.starts_with("finance_") {
+        if is_payroll_record(&body["data"]) {
+            return Err(UNAVAILABLE);
+        }
+        if let Some(items) = body["data"].as_array_mut() {
+            items.retain(|record| !is_payroll_record(record));
+        }
+    }
+    if operation_id.starts_with("audit_") {
+        if is_employee_record(&body["data"], employees) {
+            return Err(UNAVAILABLE);
+        }
+        if let Some(items) = body["data"].as_array_mut() {
+            items.retain(|record| !is_employee_record(record, employees));
+        }
     }
     if operation_id == "tasks_task_people" {
         drop_employee_items(body);
@@ -198,10 +242,6 @@ pub fn apply(
         }
     }
     employees.redact(body);
-    drop_fields(body, is_payment_account);
-    if let Some(data) = body.get_mut("data") {
-        drop_phone_labels(data);
-    }
     match operation_id {
         "party_partner_list" => {
             if let Some(items) = body["data"].as_array_mut() {
@@ -209,9 +249,73 @@ pub fn apply(
             }
         }
         "party_partner_get" if is_employee(&body["data"]) => return Err(UNAVAILABLE),
-        "finance_title_list" | "finance_title_get" => name_payee_less_titles(operation_id, body),
         _ => {}
     }
+    Ok(())
+}
+
+/// A preview shown in any scope: refused when the employee filter would change it or when any
+/// of its texts holds an employee's id (AC-8c: a write whose target or partner is an employee is
+/// refused before any preview).
+pub fn check_preview(shown: &Value, employees: &Employees) -> Result<(), &'static str> {
+    let mut filtered = shown.clone();
+    filter_employees("", &mut filtered, employees)?;
+    if &filtered != shown || employees.referenced_in(shown) {
+        return Err(UNAVAILABLE);
+    }
+    Ok(())
+}
+
+/// A payroll title (an employee's pay, or a title of a payroll category; finance's
+/// `payroll_titles`), or a record that says it belongs to one (AC-8c).
+pub fn is_payroll_record(record: &Value) -> bool {
+    record["origin"] == "employee_payment" || record["payroll"] == true
+}
+
+/// A title list asking for the employees' pay or the payroll (AC-8c).
+pub fn asks_for_payroll(operation_id: &str, query: &Map<String, Value>) -> bool {
+    operation_id == "finance_title_list"
+        && (query.get("origin").and_then(Value::as_str) == Some("employee_payment")
+            || matches!(query.get("payroll"), Some(value) if value == true || value == "true"))
+}
+
+/// An audit record of employees' data, the time clock or the payroll, or about an employee.
+fn is_employee_record(record: &Value, employees: &Employees) -> bool {
+    let Some(fields) = record.as_object() else {
+        return false;
+    };
+    let action = fields.get("action").and_then(Value::as_str);
+    let route = fields.get("route").and_then(Value::as_str);
+    action.is_some_and(|action| {
+        EMPLOYEE_ACTIONS
+            .iter()
+            .any(|prefix| action.starts_with(prefix))
+    }) || route.is_some_and(|route| {
+        EMPLOYEE_ROUTES.iter().any(|prefix| {
+            route
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?']))
+        })
+    }) || fields
+        .get("entity_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| employees.is_id(id))
+        || fields
+            .get("params")
+            .is_some_and(|params| employees.referenced_in(params))
+}
+
+pub fn apply(
+    operation_id: &str,
+    body: &mut Value,
+    employees: &Employees,
+) -> Result<(), &'static str> {
+    filter_employees(operation_id, body, employees)?;
+    drop_fields(body, is_payment_account);
+    if let Some(data) = body.get_mut("data") {
+        drop_phone_labels(data);
+    }
+    name_payee_less_titles(operation_id, body);
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
         items
             .iter_mut()
@@ -519,18 +623,179 @@ mod tests {
         assert_eq!(body["data"][0]["kind"], "member");
     }
 
+    fn full(
+        operation_id: &str,
+        body: &mut Value,
+        employees: &Employees,
+    ) -> Result<(), &'static str> {
+        filter_employees(operation_id, body, employees)?;
+        apply_full(operation_id, body)
+    }
+
     #[test]
-    fn a_full_scope_reads_the_employee_responsible_unchanged() {
-        let task = json!({ "data": { "number": 12, "caller_is_responsible": true,
+    fn a_full_scope_hides_the_employee_responsible_too() {
+        let mut task = json!({ "data": { "number": 12, "caller_is_responsible": true,
             "responsibles": [employee_responsible()] } });
-        let people = json!({ "data": [
+        let mut people = json!({ "data": [
             { "kind": "employee", "id": partner_id(), "name": "Luiz Funcionário", "access": false },
         ] });
-        for original in [task, people] {
-            let mut body = original.clone();
-            apply_full("", &mut body).unwrap();
-            assert_eq!(body, original);
+        full("tasks_task_get", &mut task, &with_the_employee()).unwrap();
+        full("tasks_task_people", &mut people, &with_the_employee()).unwrap();
+        assert_eq!(
+            task["data"]["responsibles"],
+            json!([{ "kind": "employee", "hidden": true }])
+        );
+        assert_eq!(people["data"], json!([]));
+    }
+
+    #[test]
+    fn a_full_scope_drops_a_partner_who_is_also_an_employee() {
+        let mut employees = Employees::default();
+        employees
+            .add(&[json!({ "id": partner_id(), "name": "Ana Ambos", "document": "11144477735" })]);
+        let mut list = json!({ "data": [
+            { "id": "p1", "name": "Produtor", "types": ["producer"] },
+            { "id": partner_id(), "name": "Ana Ambos", "types": ["producer"] },
+            { "id": "p2", "name": "Outro", "types": ["producer", "employee"] },
+        ] });
+        full("party_partner_list", &mut list, &employees).unwrap();
+        assert_eq!(
+            list["data"],
+            json!([{ "id": "p1", "name": "Produtor", "types": ["producer"] }])
+        );
+
+        let mut one =
+            json!({ "data": { "id": partner_id(), "name": "Ana Ambos", "types": ["producer"] } });
+        assert_eq!(
+            full("party_partner_get", &mut one, &employees),
+            Err(UNAVAILABLE)
+        );
+    }
+
+    #[test]
+    fn a_full_scope_drops_an_employees_title_partner_keeping_the_amount() {
+        let mut body = json!({ "data": [{ "id": "t1", "amount": 150000,
+            "partner_id": "e1", "partner_name": "José da Silva" }] });
+        full("finance_title_list", &mut body, &employees()).unwrap();
+        assert_eq!(body["data"], json!([{ "id": "t1", "amount": 150000 }]));
+    }
+
+    #[test]
+    fn payroll_titles_are_dropped_in_every_scope_even_with_another_payee() {
+        let list = json!({ "data": [
+            { "id": "t1", "origin": "manual", "payroll": false, "partner_id": "p1" },
+            { "id": "t2", "origin": "employee_payment", "payroll": true, "partner_id": "p1" },
+            { "id": "t3", "origin": "manual", "payroll": true, "partner_id": "p2" },
+        ] });
+        let mut in_full = list.clone();
+        full("finance_title_list", &mut in_full, &employees()).unwrap();
+        let mut in_read = list.clone();
+        apply("finance_title_list", &mut in_read, &employees()).unwrap();
+        for body in [in_full, in_read] {
+            assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
+            assert_eq!(body["data"][0]["id"], "t1");
         }
+        let mut one = json!({ "data": { "id": "t3", "origin": "manual", "payroll": true } });
+        assert_eq!(
+            full("finance_title_get", &mut one, &employees()),
+            Err(UNAVAILABLE)
+        );
+        let query = |pairs: Value| pairs.as_object().unwrap().clone();
+        assert!(asks_for_payroll(
+            "finance_title_list",
+            &query(json!({ "origin": "employee_payment" }))
+        ));
+        assert!(asks_for_payroll(
+            "finance_title_list",
+            &query(json!({ "payroll": true }))
+        ));
+        assert!(!asks_for_payroll(
+            "finance_title_list",
+            &query(json!({ "payroll": false }))
+        ));
+    }
+
+    #[test]
+    fn employees_the_time_clock_and_the_payroll_are_never_read_in_any_scope() {
+        for id in [
+            "staff_employee_list",
+            "staff_employee_get",
+            "staff_time_punch_list",
+            "staff_time_sheet_get",
+            "staff_time_sheet_day",
+            "payroll_run_get",
+            "payroll_charges_get",
+            "finance_employee_payment_list",
+        ] {
+            assert!(is_employee_operation(id), "{id}");
+            let mut body = json!({ "data": [] });
+            assert_eq!(
+                full(id, &mut body, &Employees::default()),
+                Err(EMPLOYEE_DATA),
+                "{id}"
+            );
+            assert_eq!(
+                apply(id, &mut body, &Employees::default()),
+                Err(EMPLOYEE_DATA),
+                "{id}"
+            );
+        }
+        assert!(!is_employee_operation("finance_title_list"));
+        assert!(!is_employee_operation("payroll_cost_center_list"));
+        assert!(!is_employee_operation("payroll_charge_profile_list"));
+    }
+
+    #[test]
+    fn audit_records_of_employees_punches_and_payroll_are_dropped() {
+        let mut changes = json!({ "data": [
+            { "id": "c1", "action": "party.partner.update", "entity_id": "p1" },
+            { "id": "c2", "action": "staff.time_punch.register", "entity_id": "x" },
+            { "id": "c3", "action": "payroll.run.record", "entity_id": "x" },
+            { "id": "c4", "action": "finance.employee_payment.register", "entity_id": "x" },
+            { "id": "c5", "action": "party.partner.update", "entity_id": "e1" },
+        ] });
+        full("audit_change_record_list", &mut changes, &employees()).unwrap();
+        assert_eq!(
+            changes["data"],
+            json!([{ "id": "c1", "action": "party.partner.update", "entity_id": "p1" }])
+        );
+        let mut requests = json!({ "data": [
+            { "id": "r1", "route": "/partners/{id}", "params": { "id": "p1" } },
+            { "id": "r2", "route": "/time-punches", "params": {} },
+            { "id": "r3", "route": "/employees/{id}", "params": {} },
+            { "id": "r4", "route": "/partners/{id}", "params": { "id": "e1" } },
+            { "id": "r5", "route": "/employeesx", "params": {} },
+        ] });
+        full("audit_request_record_list", &mut requests, &employees()).unwrap();
+        let kept: Vec<&str> = requests["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(kept, ["r1", "r5"]);
+        let mut one = json!({ "data": { "id": "c2", "action": "staff.employee.update" } });
+        assert_eq!(
+            full("audit_change_record_get", &mut one, &employees()),
+            Err(UNAVAILABLE)
+        );
+    }
+
+    #[test]
+    fn a_preview_that_holds_an_employee_anywhere_is_refused() {
+        let in_a_line = json!({ "items": [{ "lines": ["Id da conta a pagar/receber: e1"] }] });
+        let by_id = json!({ "items": [{ "after": { "title_id": "t1", "partner_id": "e1" } }] });
+        let by_name = json!({ "items": [{ "after": { "partner_name": "José da Silva" } }] });
+        let clean = json!({ "summary": ["Cadastrar parceiro (1)"], "items": [
+            { "lines": ["Empresa: Fazenda"], "after": { "name": "Produtor Silva" } } ] });
+        for preview in [in_a_line, by_id, by_name] {
+            assert_eq!(
+                check_preview(&preview, &employees()),
+                Err(UNAVAILABLE),
+                "{preview}"
+            );
+        }
+        assert_eq!(check_preview(&clean, &employees()), Ok(()));
     }
 
     #[test]

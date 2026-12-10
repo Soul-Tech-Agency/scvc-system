@@ -119,6 +119,52 @@ fn salary_lines(item: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn a_full_scope_refuses_settlements_of_a_salary_payable() {
+    let (server, ledger) = server().await;
+    let (settlement, _) = settlements_of(SALARY_TITLE);
+    for item in [
+        register(SALARY_TITLE, 1000, "2026-11-10"),
+        correct(settlement, 100),
+        remove(settlement),
+    ] {
+        let (error, text) = server
+            .call_as(FULL, "preview_write", json!({ "items": [item] }))
+            .await;
+        assert!(
+            error || text.contains("não está disponível para o assistente"),
+            "{text}"
+        );
+        assert!(!text.contains("Pagamento a funcionário"), "{text}");
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_full_scope_never_reads_a_salary_payable_or_its_settlements() {
+    let (server, _) = server().await;
+    let (salary_settlement, _) = settlements_of(SALARY_TITLE);
+    let (manual_settlement, _) = settlements_of(MANUAL_TITLE);
+    for arguments in [
+        json!({ "operation_id": "finance_title_get", "path": { "id": SALARY_TITLE } }),
+        json!({ "operation_id": "finance_settlement_get", "path": { "id": salary_settlement } }),
+        json!({ "operation_id": "finance_title_list", "query": { "origin": "employee_payment" } }),
+        json!({ "operation_id": "finance_title_list", "query": { "payroll": true } }),
+        json!({ "operation_id": "finance_title_list", "query": { "payroll": "true" } }),
+    ] {
+        let (error, text) = server.call_as(FULL, "read", arguments.clone()).await;
+        assert!(error, "{arguments} {text}");
+    }
+    for arguments in [
+        json!({ "operation_id": "finance_title_get", "path": { "id": MANUAL_TITLE } }),
+        json!({ "operation_id": "finance_settlement_get", "path": { "id": manual_settlement } }),
+    ] {
+        let (error, text) = server.call_as(FULL, "read", arguments.clone()).await;
+        assert!(!error, "{arguments} {text}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_register_that_completes_a_salary_installment_states_the_next_months() {
     let (server, ledger) = server().await;
 
@@ -146,6 +192,7 @@ async fn a_register_that_completes_a_salary_installment_states_the_next_months()
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_register_on_another_origin_or_a_partial_one_has_no_salary_line() {
     let (server, _) = server().await;
     for title in [MANUAL_TITLE, SALE_TITLE] {
@@ -164,6 +211,7 @@ async fn a_register_on_another_origin_or_a_partial_one_has_no_salary_line() {
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn the_register_that_completes_the_installment_in_a_batch_carries_the_line() {
     let (server, _) = server().await;
 
@@ -185,6 +233,7 @@ async fn the_register_that_completes_the_installment_in_a_batch_carries_the_line
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_salary_correction_states_the_effect_in_both_directions() {
     let (server, ledger) = server().await;
     let (first, second) = settlements_of(SALARY_TITLE);
@@ -211,6 +260,7 @@ async fn a_salary_correction_states_the_effect_in_both_directions() {
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_correction_on_another_origin_or_that_keeps_the_state_has_no_salary_line() {
     let (server, _) = server().await;
     for title in [MANUAL_TITLE, SALE_TITLE] {
@@ -233,6 +283,7 @@ async fn a_correction_on_another_origin_or_that_keeps_the_state_has_no_salary_li
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn an_estorno_of_a_salary_settlement_always_states_the_replacement() {
     let (server, _) = server().await;
     let (first, _) = settlements_of(SALARY_TITLE);
