@@ -68,6 +68,27 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 - ADR 0025 adds the kind `Intercompany { payment_id }`: B's settlement paid with an account another company offered, with no account and no transaction in B (interest and discount allowed). It is removed or corrected only through its payment (`settlement_intercompany`); see `docs/intercompany-payments.md`, which also has the inter-company titles (origins `intercompany_receivable`/`intercompany_payable`, no partner, category fixed: `title_category_fixed`).
 - Routes: each settlement carries `kind` (`payment` / `offset`), `account_id` (`null` for an offset), and `offset` (`id`, `contract_id`, `sale_id`; `null` for a payment); the screen labels an offset "Compensado na troca". `GET /settlements?account_id=` never returns offsets.
 
+### Encontro de contas (#126)
+
+Decided by the user on 2026-12-10, not built (spec `docs/product/features/offset-settlement.md` at the repository root; design: an ADR generalizing ADR 0003, still to write, after the Architect's evaluation of one model for compensating without a bank account, with the sócio's current account and #71's customer credit; code only after it is approved and after #123 ships). An offset outside the barter, recorded by a member: one payable installment and one receivable installment settled against each other. The open points are in Pending below.
+
+- **What it is:** one offset record and two settlements of kind `Offset`, one on each installment, same amount and same `settled_on`, no account, no transaction, `interest` and `discount` 0 (no interest, fine, or discount). One installment per side; several installments need several encontros. Every existing guard on `has_settlements()` sees it.
+- **Who can:** owner or `settlement:create` to record it; owner or `settlement:delete` to reverse it. No permission of its own.
+- **The titles:** one `Payable` and one `Receivable` ("Escolha uma conta a pagar e uma conta a receber."), of the same company, not removed, with the **same partner** ("As duas contas precisam ser do mesmo parceiro."; a title without a partner, a payee-less payable or an inter-company title, is refused the same way). Any origin except `EmployeePayment` and `MonthlyWithholding` ("Esta conta não pode entrar em um encontro de contas."); any categories, plantios, or purchase requests, each title keeping its own. A sócio's titles: Pending Q-17 (his compensations go through the sócio's current account, `docs/product/features/partner-current-account.md`, specified in parallel).
+- **Amount:** greater than 0, at most the open amount of each installment (`settlement_exceeds_installment`), within the money cap; what is left stays open. A purchase's payable is the producer's net (see `docs/withholdings.md`), so a purchase with Funrural is offset by its net and its month's withheld-tax payable stays owed.
+- **Date:** the agreement's, typed by the user, required ("Informe a data do acordo."); never filled from an NF, a purchase, or a due date; today (Brasília) or earlier ("A data do acordo não pode ser depois de hoje.", proposed); not inside a closed period (an account closed for that month, or the month closed) as `docs/product/features/period-close.md` (at the repository root, specified in parallel) defines it, which this rule depends on; how it applies with no account: Pending Q-18.
+- **Reason:** required ("Informe o motivo do encontro de contas."), under the module's text rules (trimmed, at most 200 characters, no control character); shown on both titles' settlements; personal in the audit.
+- **Reversal:** the estorno of either settlement, with a **required reason** (it has no bank statement as evidence; "Informe o motivo do estorno.", proposed; same text rules), reverses both settlements and the offset in one commit, marking them removed (never deleted); the reason is kept with the offset and audited. A barter offset's estorno keeps its rule (no reason). Correction in place is refused (`settlement_is_offset`).
+- **Origin operations:** reverting, canceling, or removing, through a `finance` usecase, the operation that generated a title with a live encontro is refused: "Estorne o encontro de contas primeiro." No automatic reversal; an encontro is never left without its origin. An undo that reaches `finance` as a stock `Reversal` already applied: Pending Q-16.
+- **Money and figures:** no account balance or statement changes; the receiving capacity's "Caixa" is unchanged, and its open-title figures follow the titles. The category report's `done` and the expense report's `paid` count it on `settled_on`, and each shows it apart: "Pago por encontro de contas" / "Recebido por encontro de contas" (proposed), next to the barter's "Pago em troca" (today's `offset_paid`); a barter offset never counts in the encontro's figure, an encontro never in a contract's barter figures.
+- **Agreement:** optional; one document of type `contrato`, linked to both settlements, uploaded right after saving; `contrato` is accepted on an offset's settlement (a widened CHECK; see `docs/documents.md`), retained 5 years like the other types; comprovante and recibo stay refused on offsets, and an offset never counts for the receipt indicators.
+- **Screens:** label "Encontro de contas" and "Compensado com a conta a receber "{descrição}", parcela {n}" (or "a conta a pagar"), linking to the other title, then "Motivo: {motivo}"; the barter keeps "Compensado na troca". Dialog: button "Encontro de contas", title "Encontro de contas com {parceiro}", fields "Valor", "Data do acordo", "Motivo", "Acordo (opcional)", confirmation "As duas contas serão baixadas em {valor}, sem movimentar conta bancária ou caixa."; reversal "Estornar o encontro de contas? As baixas das duas contas serão estornadas."
+- **Export:** `baixas.csv` type "Encontro de contas" with the offset's id and no account; `compensacoes.csv` adds the reason, both titles, and the reversal's reason.
+- **Audit:** create and reversal recorded with the offset, both settlements and titles, amount, date, the reasons (personal), the partner as subject.
+- **Assistant:** preview and confirmation as every write (a `write_s` with its enricher; `closed` until the enricher exists).
+- **Company kinds:** farm and grain merchant.
+- **Storage:** only widens; existing rows and the barter's offsets don't change.
+
 ### Value objects
 
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.
@@ -107,29 +128,17 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | `title_has_settlements` | 422 | A conta já tem baixas. Estorne as baixas antes. | changing the installments, removing, or revaluing a title with settlements (title, withdrawal, freight, fixation, and sale usecases) |
 | `title_total_fixed` | 422 | O total de uma conta gerada por uma operação não pode mudar. | title `update` changing a generated title's total |
 | `settlement_exceeds_installment` | 422 | O valor passa do que falta pagar desta parcela. | settlement `register` above what the installment still owes; settlement `update` above what it owes without the settlement corrected |
-| `settlement_is_offset` | 422 | Esta baixa é uma compensação da troca e não pode ser editada. Estorne a compensação para refazê-la. | settlement `update` of a barter offset |
+| `settlement_is_offset` | 422 | Esta baixa é uma compensação da troca e não pode ser editada. Estorne a compensação para refazê-la. (with #126, for both kinds: "Esta baixa é uma compensação e não pode ser editada. Estorne a compensação para refazê-la.", user 2026-12-10) | settlement `update` of an offset |
 
 ## Pending (do not implement until defined)
 
-**Encontro de contas** (#126, spec `docs/product/features/offset-settlement.md` at the repository root): one payable installment and one receivable installment of the same partner settled against each other by two `offset` settlements with no account, outside the barter. Decided by the user (2026-12-10), written here as rules once the questions are answered: same partner and same company only; partial offsets, at most each installment's open amount, the remainder open; a purchase with Funrural is offset by its net (the producer's payable), the withholding stays owed; the date is the agreement's, typed by the user; a required reason, an optional agreement attached; reversing one side reverses both, never a hard delete, audited; no account movement; existing barter offsets unchanged. Open, nothing built until answered:
+**Encontro de contas** (#126, spec `docs/product/features/offset-settlement.md` at the repository root; rules in Encontro de contas above). Open, the parts they touch are not built until answered:
 
 | # | Question |
 |---|---|
-| Q-1 | the permission (`settlement:create` or a new one) |
-| Q-2 | which title origins may enter (employee payments and the month's withheld tax?) |
-| Q-3 | one installment per side, or several |
-| Q-4 | a date after today |
-| Q-5 | interest, fines, or discounts |
-| Q-6 | the encontro when the operation that generated its title is undone |
-| Q-7 | how the reports show it apart from the barter's `offset_paid` |
-| Q-8 | the receiving capacity's open-title figures |
-| Q-9 | the agreement's document type, links, and retention |
-| Q-10 | the wording on the title and the settlements list |
-| Q-11 | the screen and error texts, and `settlement_is_offset`'s message |
-| Q-12 | a reason to reverse it |
-| Q-13 | company kinds |
-| Q-14 | categories, plantios, and purchase requests of the two titles |
-| Q-15 | how the partner's debt is registered as a receivable |
+| Q-16 | an undo that reaches `finance` as a stock `Reversal` already applied (a ticket reversed or corrected, a stock reversal, the scale's deletion): block it upstream in `weighing` and `inventory` through a `finance` query, with today's `Reverted` fallback in a race, or only the fallback |
+| Q-17 | a sócio's titles (`shareholder_ids`): refused, pointing to the sócio's current account, always, or only once it exists |
+| Q-18 | the closed period with no account: the company's month close only, and whether it also refuses the reversal of an encontro dated in a closed month |
 
 ## Tables
 

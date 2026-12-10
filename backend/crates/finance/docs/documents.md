@@ -15,7 +15,7 @@ Typed documents (nota fiscal, boleto, cupom, contrato, pedido, comprovante, reci
 - Access keys: 44 characters `[0-9]{6}[0-9A-Z]{12}[0-9]{26}`, mod-11 over ASCII − 48 (NT Conjunta 2025.001); model `55` for a nota fiscal, `65` for an NFC-e.
 - Boleto: 47 digits (three mod-10 fields, mod-11 general digit, amount from the last 10, due date from the factor with the 2025-02-22 reset, the date closest to today winning) or 48 digits starting with `8` (mod-10 or mod-11 by the third digit, amount only for `6`/`8`, no due date). With a line, the due date and amount come from it and cannot be typed (`field_read_from_file`).
 - A nota fiscal read from an XML has every field locked (`field_read_from_file`); a replace by another XML re-reads them.
-- Type vs target: titles take nota fiscal, boleto, cupom, contrato, pedido, outro; settlements take comprovante, recibo, outro (also a database CHECK). A comprovante or recibo on a barter offset is refused (`offset_has_no_payment`).
+- Type vs target: titles take nota fiscal, boleto, cupom, contrato, pedido, outro; settlements take comprovante, recibo, outro (also a database CHECK). A comprovante or recibo on a barter offset is refused (`offset_has_no_payment`). With the encontro de contas (#126, decided 2026-12-10, not built; `docs/titles-and-settlements.md`), a settlement of kind `offset` also takes `contrato` (the agreement, one document linked to both sides; the CHECK widens).
 
 ## Visible and counting links (Amendment 3, H1)
 
