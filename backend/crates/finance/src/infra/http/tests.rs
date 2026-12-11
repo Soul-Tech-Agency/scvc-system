@@ -8445,6 +8445,48 @@ async fn the_shareholder_routes_answer_the_documented_errors(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+    let mark = api
+        .created(
+            "/shareholder-bill-marks",
+            json!({ "title_id": title, "partner_id": api.producer }),
+        )
+        .await;
+    let purge = format!("/titles/{title}/purge");
+    let listed = api.ok(Method::GET, "/settlements", None).await;
+    let settlement = id(&listed["data"][0]);
+    let (with_settlement, _) = api.owner(Method::POST, &purge, None).await;
+    api.ok(Method::DELETE, &format!("/settlements/{settlement}"), None)
+        .await;
+
+    let (status, body) = api.owner(Method::POST, &purge, None).await;
+    let (still_there, _) = api
+        .owner(Method::GET, &format!("/titles/{title}"), None)
+        .await;
+    api.ok(
+        Method::POST,
+        &format!(
+            "/shareholder-bill-marks/{}/unmark",
+            mark["id"].as_str().unwrap()
+        ),
+        Some(json!({ "reason": "Engano" })),
+    )
+    .await;
+    let (purged, _) = api.owner(Method::POST, &purge, None).await;
+
+    assert_eq!(with_settlement, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "title_has_shareholder_mark");
+    assert_eq!(
+        body["error"]["message"],
+        "Esta conta está marcada como paga em nome de um sócio. Desmarque antes de excluir definitivamente."
+    );
+    assert_eq!(still_there, StatusCode::OK);
+    assert!(purged.is_success(), "{purged}");
+}
+
+#[sqlx::test(migrations = false)]
 async fn unmarking_over_http_needs_a_reason_and_leaves_the_mark_live(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
     let mark = api
