@@ -50,7 +50,7 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Screen | Route | Spec |
 |---|---|---|
 | Tickets | `/balanca/tickets` | `screens/weighing/tickets.md` |
-| Um ticket (com o relançamento, o desfazer e a remoção) | `/balanca/tickets/{id}` | `screens/weighing/ticket.md` |
+| Um ticket (com o relançamento, o desfazer e a remoção, and "Para onde foram as sacas": the purchases or the sale of the ticket) | `/balanca/tickets/{id}` | `screens/weighing/ticket.md` |
 | Corrigir ticket | `/balanca/tickets/{id}/corrigir` | `screens/weighing/ticket-correction.md` |
 | Marcar ou desmarcar pesagem avulsa (a dialog opened from the list and the detail) | none | `screens/weighing/third-party-dialog.md` |
 | Vincular código (a dialog opened from the code lists and the ticket) | none | `screens/weighing/link-alias-dialog.md` |
@@ -84,7 +84,11 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
 | Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
 | Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |
-| Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
+| Uma compra (with "Definir preço", the ticket link, and "Registrar fixação" of a part a fixar) | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
+| Dividir a entrega entre contratos (a producer's ticket split into one purchase per contract; #130) | `/comercial/compras/dividir?ticket={id}` | `screens/finance/purchase-split.md` |
+| Registrar fixação de uma compra a fixar (a dialog opened from a purchase, the purchases list, a purchase contract, and the ticket panel; #130) | none | `screens/finance/purchase-fixation-dialog.md` |
+| Ligar e desligar uma compra de um ticket (two dialogs opened from a purchase; #130) | none | `screens/finance/purchase.md` |
+| Base da nota de um ticket dividido: "Por ticket" or "Por sacas", per part (the issue dialog of a sale, the attach of a producer's note; #121 and #130) | none | `screens/finance/split-note-basis.md` |
 | Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
 | Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
 | Dividir a venda entre contratos (the split editor; and "Dividir ticket", a dialog opened from a sale contract; #121) | `/comercial/vendas/{id}/dividir` (`?contrato=&voltar=contrato` from a contract) | `screens/finance/sale-split.md` |

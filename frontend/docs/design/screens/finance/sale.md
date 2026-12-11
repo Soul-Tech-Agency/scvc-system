@@ -125,11 +125,11 @@ The sale's active allocations (`allocations[]`, by `position`) and what is left.
 ```
 Contratos                                              [ Dividir entre contratos ]
 +-------------------------------------------------------------------------------+
-| Contrato                        Quantidade             Preço         Valor          Conta a receber                |
-| 007/2026 · Agro Comercial       19.819,8 kg (330,33 sc) R$ 120,00/sc  R$ 39.639,60   Vence 05/03/2026 [Em aberto]   |
-| 008/2026 · Agro Comercial       58.900,2 kg (981,67 sc) R$ 122,00/sc  R$ 119.763,74  Vence 04/04/2026 [Em aberto]   |
+| Contrato                        Quantidade             Preço         Valor          Conta a receber                Nota                    |
+| 007/2026 · Agro Comercial       19.819,8 kg (330,33 sc) R$ 120,00/sc  R$ 39.639,60   Vence 05/03/2026 [Em aberto]   NF 1201 · por sacas      |
+| 008/2026 · Agro Comercial       58.900,2 kg (981,67 sc) R$ 122,00/sc  R$ 119.763,74  Vence 04/04/2026 [Em aberto]   Sem nota                 |
 |   Comissão do corretor R$ 98,17 · Ganha                                                                           |
-| Não alocado                     0,0 kg (0,00 sc)        [Alocada]                                                  |
+| Não alocado                     0,0 kg (0,00 sc)        [Alocada]                                          Sem nota                 |
 +-------------------------------------------------------------------------------+
 ```
 
@@ -140,6 +140,7 @@ Contratos                                              [ Dividir entre contratos
 | Preço | `Money` `per="sc"` for a fixed contract; for a contract a fixar, "A fixar" and, under it, "{x} sc pela fixação · {y} sc sem preço" when part waits | `contract_pricing`, `allocations[].unpriced_quantity` |
 | Valor | `Money` of the priced part; "—" when none | `allocations[].value` |
 | Conta a receber | "Vence {data}" with the situation badge, as a link to the conta (`title:read`); for a contract a fixar "Nas contas das fixações" (the fixation lines of "No financeiro"); "—" while the sale has no buyer | `allocations[].title_*` |
+| Nota (AC-21b, `split-note-basis.md`) | `NoteCover` (6.28.6): "NF {número} · por sacas", "NF {número} · por ticket" or "Sem nota", a link to the note with `invoice:read`. With a note "por ticket" every row, and "Não alocado" when it has a priced remainder, shows the same note; with "por sacas" each row shows its own. The "Não alocado" row shows a cover only when it has a priced remainder (a part of its own). A sale with one part shows its one note here too | `allocations[].note`, `remainder_note` |
 | (under the row) | "Comissão do corretor {valor} · {situação}" only when `allocations[].commission` is present (the API sends it only with `commission:read`, as Q121) | `allocations[].commission` |
 
 The last row, "Não alocado", is the `tfoot`: "{kg} kg ({sc} sc)" and, in the price cell, the badge **Alocada** at 0 (the sale's allocation status, below), "Preço digitado: R$ {x} / sc" for a typed remainder price (venda avulsa), or "Sem contrato e sem preço" (`text-warning`). The section header carries the sale's **allocation status** badge (approved 2026-12-01 17:40): **Alocada** (`success`, `CheckCircle2`; `unallocated_quantity` 0 and at least one allocation), **Parcialmente alocada** (`warning`, `TriangleAlert`; some allocated, some not), **Não alocada** (`outline` neutral, `CircleDashed`; no allocation), and, beside any of them, **Acima do contrato** (`warning`, `TriangleAlert`) when an allocation has `over_contract`. The button **Dividir entre contratos** (`outline`, owner or `sale:update`, Pendente or Precificada) sits in the section header; the empty state is "Esta venda ainda não está em nenhum contrato." with the same button. Phone: one block per contract (name and badge; quantity; price and value; the conta), then the "Não alocado" block.
@@ -167,7 +168,7 @@ The last row, "Valor da parte com preço", is the sum of the items that have one
 
 ### Notas fiscais
 
-The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="sale"`. It lists the notes issued for this sale and has the button "Emitir nota fiscal" (owner or `invoice:create`), enabled only when the sale is Precificada and has no note Processando or Autorizada. One note per ticket, with one item per price and every conta's parcelas (#121 AC-21); while part of the ticket has no contract and no price the button is disabled with the line "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; for anyone else it is absent. The sale gives the block its buyer (id and name), product, quantity text, and whether it is Precificada; the dialog and the refusals are in the fiscal spec. The block is not part of the status block: a sale is Precificada without a note, and the note is the fiscal side of it.
+The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="sale"`. It lists the notes issued for this sale and has the button "Emitir nota fiscal" (owner or `invoice:create`). **A sale without a split** keeps one note, as before (enabled only when Precificada and without a note Processando or Autorizada). **A split sale** has one of two bases (#121 AC-21 to AC-21b, `split-note-basis.md`): "por ticket", one note for the whole ticket (one item per price and every conta's parcelas; only when every part is priced: while part has no contract and no price that option is disabled with the line "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado."), or "por sacas", one note per part, a priced part may be invoiced while another is not. The button's rules, the dialog's basis step and the column "Cobre" of the table are in `split-note-basis.md`; the cover of each part is in "Contratos" above. It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; for anyone else it is absent. The sale gives the block its buyer (id and name), product, quantity text, and whether it is Precificada; the dialog and the refusals are in the fiscal spec. The block is not part of the status block: a sale is Precificada without a note, and the note is the fiscal side of it.
 
 ### Como corrigir
 
@@ -176,7 +177,8 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Pendente | "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda." | "Definir comprador e preço", "Cancelar venda" |
 | Precificada, an allocation's conta has a baixa (#121 AC-31) | first line: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." | the link "Ver a conta a receber" |
 | Precificada, with or without allocations, no note and no baixa (#121 AC-29) | first line: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas." | "Dividir entre contratos" |
-| Precificada, with a note Processando or Autorizada (#121 AC-30 to AC-32) | first line: "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas." (Q-10 (a), decided) | "Dividir entre contratos" |
+| Precificada, with a note "por ticket" Processando or Autorizada (#121 AC-30 to AC-32) | first line: "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas." (Q-10 (a), decided) | "Dividir entre contratos" |
+| Precificada, with notes "por sacas" on some parts (#121 AC-21c) | first line: "As partes com nota não mudam: {contratos}. As outras partes mudam normalmente." | "Dividir entre contratos" |
 | Precificada, from a ticket | "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
 | Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a receber é removida." | "Estornar venda" |
 | Precificada, from a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
@@ -308,7 +310,7 @@ From `docs/product/features/contract-broker.md`: AC-2 (a sale allocated to a con
 
 Derived from the finance rules: a sale gets its price from a typed price, a sale contract, or (for a producer) the lousa plus the markup; it is Priced when it has a buyer and every item has a price; `update` and `cancel` only while Pending (`sale_not_pending`); a sale is undone by reversing its movement, and the conta is removed, or kept with the sale marked Reverted when it has a baixa.
 
-From `docs/product/features/sale-allocations.md` (#121): AC-6 and AC-8 (the "Não alocado" row and the status block's missing part), AC-16 to AC-19 (a conta per fixed allocation, the fixations for a contract a fixar, the commission per allocation), AC-21 (one note per ticket), AC-24 (the allocations read), AC-29 to AC-32 ("Como corrigir"); the editor itself is `sale-split.md`.
+From `docs/product/features/sale-allocations.md` (#121): AC-6 and AC-8 (the "Não alocado" row and the status block's missing part), AC-16 to AC-19 (a conta per fixed allocation, the fixations for a contract a fixar, the commission per allocation), AC-21 to AC-21c (notes "por ticket" or "por sacas", the cover of each part), AC-24 (the allocations read), AC-29 to AC-32 ("Como corrigir"); the editor itself is `sale-split.md`.
 
 ## Open points
 

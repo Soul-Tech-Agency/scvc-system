@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/contracts.md` (Contract, Fixation, Contract,
 
 In a sale contract a fixar the buyer closes the price in parts: "fixo 1.000 sacas a R$ 130,00 hoje". The clerk registers that moment here, with the buyer's price, typed. The grain of a sale contract a fixar leaves before it has a price, so a fixation does two things at once: it prices the sales that were waiting, oldest first, and it makes one conta a receber for what it priced.
 
-A **purchase** contract has no fixation of this kind: its fixation is a purchase, priced by the lousa of that moment plus the adicional, never typed. For a purchase contract the screens offer "Registrar fixação" as a link to the purchase form (`purchase-form.md`), never this dialog (AC-10).
+A **purchase** contract has no fixation of this kind: its fixation is a purchase, priced by the lousa of that moment plus the adicional, never typed. For a purchase contract the screens offer "Registrar fixação" as a link to the purchase form (`purchase-form.md`), never this dialog (AC-10). A part of a split delivery that entered a purchase contract a fixar **with no price** ("A fixar", #130) is priced by its own dialog, `purchase-fixation-dialog.md`: it prices one purchase, it is not a fixation of the contract.
 
 ```mermaid
 sequenceDiagram
