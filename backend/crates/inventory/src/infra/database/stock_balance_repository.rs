@@ -823,4 +823,29 @@ mod tests {
                 .is_empty()
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_entry_outside_every_harvest_answers_no_harvest(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        PgProductRepository::new(pool.clone())
+            .register(&soybean, &action(soybean.id()))
+            .await
+            .unwrap();
+        let harvest = soybean_harvest(company_id);
+        PgHarvestRepository::new(pool.clone())
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+
+        let outside = post_entry(&pool, &soybean, None, "2030-01-10T12:00:00Z").await;
+
+        assert_eq!(
+            find_movement_harvests(&pool, company_id, &[outside])
+                .await
+                .unwrap(),
+            vec![(outside, None)]
+        );
+    }
 }
