@@ -1655,7 +1655,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 34] = [
+    const TABLES: [&str; 35] = [
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -1680,6 +1680,7 @@ mod purge_and_defaults {
         "purchase_items",
         "sales",
         "sale_items",
+        "sale_allocations",
         "withdrawals",
         "withdrawal_charges",
         "input_purchases",
