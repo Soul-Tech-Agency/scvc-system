@@ -222,6 +222,71 @@ Since the feature "Stock by the final weight" (`docs/product/features/stock-fina
 - **A ticket sent after the rule** shows "Peso lançado: {17.460 kg} (peso final)".
 - The ticket is never reposted by the page by itself: undoing and relaunching are the person's choice (a batch repost is out of scope of the feature).
 
+## Para onde foram as sacas (#121 part 2 and #130)
+
+The section right under the status block: where the ticket's sacas went in the finance, with the action to divide them. It is the shared `TicketPartsPanel` (`system/patterns-split.md`, 6.28.7), written in `features/finance/components` and **mounted by this page**; the page passes only the ticket's id, direction and situation. It answers the question the scale operator and the clerk ask first: "this truck, where did it go?".
+
+**When it shows.** Grain merchant only. An **inbound** ticket shows "Compras deste ticket" when the member has `purchase:read` and (the ticket is No estoque with a producer **or** it already has purchases). An **outbound** ticket shows "Venda deste ticket" when the member has `sale:read` and the ticket has a sale not Cancelada (`GET /sales?ticket_id=`); an outbound ticket that is a producer's withdrawal has no sale, so no section. Anything else: the section is absent, with no message.
+
+### Inbound: "Compras deste ticket"
+
+```
+Compras deste ticket                          [ Dividir entre contratos ] [Mais v]
++--------------------------------------------------------------------------------+
+| Contrato          Quantidade      Preço            Situação     Nota           |
+| Compra 003/2026   100,00 sc       R$ 118,00 / sc   [Precificada] NF 5531 · por sacas |
+|                   6.000,0 kg                                                   |
+| Compra 004/2026   300,00 sc       A fixar          [A fixar]    Sem nota   [Fixar] |
+|                   18.000,0 kg                                                  |
+| Em depósito       0,00 sc  Nada em depósito.                                   |
++--------------------------------------------------------------------------------+
+Peso final 24.000,0 kg · comprado 24.000,0 kg · em depósito 0,0 kg.
+```
+
+| Column | Content | API field |
+|---|---|---|
+| Contrato | the contract's name ("Compra 003/2026", a link to `/comercial/contratos/{id}` with `contract:read`) or **"Pela lousa do dia"** for a spot purchase; under it the link "Ver compra" (`/comercial/compras/{id}`) | `purchases[].contract_*`, `id` |
+| Quantidade | `Quantity` in sacas with the kilos under it; right-aligned, `tabular-nums` | `purchases[].quantity` |
+| Preço | `Money` `per="sc"`; **"A fixar"** while `awaiting_fixation` (the badge of 6.9 is in "Situação"); "—" for a Cancelada one | `purchases[].price_per_sack`, `awaiting_fixation` |
+| Situação | the purchase's badge (Sem preço, A fixar, Precificada, Cancelada, Desfeita) | `purchases[].status` |
+| Nota | `NoteCover` (6.28.6): "NF {número} · por sacas", "NF {número} · por ticket", "Sem nota" | `purchases[].note` |
+| (Ações) | `MoreHorizontal` named "Ações da compra de {sc} sc": "Ver compra"; "Registrar fixação" (owner or `purchase:update`; "A fixar" only; `purchase-fixation-dialog.md`); "Desligar do ticket" (owner or `purchase:update`; `purchase.md`); "Anexar nota da compra" (owner or `invoice:create`; `split-note-basis.md`). On a phone, a part "A fixar" shows the button "Registrar fixação" directly (one tap) | — |
+
+- **The last row, "Em depósito"** (`tfoot`): the part of the ticket not bought, which stays in the producer's balance: "{sc} sc" with "Fica no saldo do produtor." and, at 0, "Nada em depósito." When the purchases pass the ticket's weight (the weight was corrected down at the scale): "As compras deste ticket passam do peso dele em {kg} kg." (`warning`, `TriangleAlert`) instead.
+- **The line under the table:** "Peso final {kg} kg · comprado {kg} kg · em depósito {kg} kg." (`final_weight_kg` of the ticket, `purchased_quantity`, `in_deposit_quantity`).
+- **Header button "Dividir entre contratos"** (`outline`: the page's one `default` button stays in the status block; owner or `purchase:create`; goes to `/comercial/compras/dividir?ticket={id}`). Disabled with the reason as visible text: "Este ticket já foi todo comprado." (no free weight), "O ticket precisa estar no estoque para receber compras." (not No estoque). **Menu "Mais"** (`DropdownMenu`): "Anexar nota do ticket" (owner or `invoice:create`: one note "por ticket" for every purchase; disabled with "Este ticket usa notas por sacas." when it has a live "por sacas" note; `split-note-basis.md`) and "Ver as compras do ticket" (`/comercial/compras?ticket={id}&periodo=todos`).
+- **The alert of a ticket reversed, removed or deleted at the scale** (AC-9a), at the top of the section, `Alert` `warning` with `TriangleAlert`, `role="status"`: "Ticket estornado na balança: confira as compras deste ticket." The purchases stay as they are (they took from the producer's balance); the office reverses a purchase by hand if needed (the row's "Ver compra" → "Estornar compra"). The section is shown in this case **even when the ticket is no longer No estoque**; "Dividir entre contratos" is then absent.
+- **Empty** (the ticket is No estoque, no purchase yet): "Nenhuma compra neste ticket. O peso todo está em depósito no saldo de {produtor}." and the buttons "Dividir entre contratos" and "Registrar compra" (`outline`; goes to `/comercial/compras/nova?produtor={id}&produto={id}&safra={id}`, `purchase:create`). A ticket that has never gone to the stock has no section.
+- **Phone (360 px):** each purchase is a block (contract and "Ver compra", quantity and price on one line, the situation badge, the cover line, the action button full width at 44 px); "Em depósito" is the last block; the header button is full width under the section title.
+
+### Outbound: "Venda deste ticket"
+
+```
+Venda deste ticket                [ Dividir entre contratos ]  Ver a venda
++--------------------------------------------------------------------------------+
+| Contrato          Quantidade                 Valor           Nota              |
+| 007/2026          19.819,8 kg (330,33 sc)    R$ 39.639,60    NF 1201 · por sacas |
+| 008/2026          58.900,2 kg (981,67 sc)    R$ 119.763,74   Sem nota          |
+| Não alocado       0,0 kg (0,00 sc)           [Alocada]                          |
++--------------------------------------------------------------------------------+
+```
+
+The same table as "Contratos" of `sale.md` (contract, quantity in kg first as the editor, value, `NoteCover`, the flag **Acima do contrato**), without the conta and commission columns: they stay on the sale. The row "Não alocado" and the sale's allocation badge (**Alocada**, **Parcialmente alocada**, **Não alocada**) close it. The buttons: "Dividir entre contratos" (`outline`; owner or `sale:update`; the sale Pendente or Precificada; goes to `/comercial/vendas/{sale_id}/dividir`) and the link "Ver a venda" (`/comercial/vendas/{id}`). Empty: "Esta venda ainda não está em nenhum contrato." with the same button. A sale to a buyer not yet defined says "A venda ainda não tem comprador." with "Definir comprador e preço" (the dialog of `sale.md`). Reads `GET /sales?ticket_id={id}&per_page=1` (the first not Cancelada).
+
+### States, access, and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | the section's heading and a skeleton of 2 rows |
+| Error | the heading and an `Alert` destructive "Não foi possível carregar as compras deste ticket." (or "a venda") with "Tentar de novo"; the rest of the page works |
+| No permission to read purchases or sales | the section is absent |
+| Waiting for the stock (the ticket is Aguardando o estoque) | the section is absent until the ticket is No estoque |
+| After the split | the page returns here with the toast "Compras registradas." (or "Divisão salva."), the section is read again and focus is on its `h2` |
+
+Accessibility: the section is an `h2` "Compras deste ticket" / "Venda deste ticket" (the page's heading on the status block stays first); the table has the hidden `caption` "Compras do ticket" / "Venda do ticket" and `th scope`; "Em depósito" is a `tfoot` row; the alert is `role="status"` (it is not the person's own action); buttons name their target ("Fixar: compra de 300,00 sc").
+
+Open point of the section: the sale and withdrawal pages already link to the ticket; this section is the link back that the open point of Q95 asked for (the `GET /sales?ticket_id=` the list takes).
+
 ## Content below the block
 
 ### O ticket
@@ -342,7 +407,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 +--------------------------------------------------------------+
 ```
 
-- The sentence is "a entrada" or "a saída" by the direction, and the weight in it is the one the ticket put in the stock ("The weight the stock uses": `stock_weight_kg`, or the net weight for a ticket sent before the rule). For a ticket sent before the rule that has discounts, the dialog adds a line after the first paragraph: "Ao relançar, o ticket entra pelo peso final ({17.460 kg}), não pelo líquido de antes." **The financial paragraph depends on the direction** (settled with the finance screens; `crates/finance/docs/stock-and-pricing.md`, steps 5 and 6, and AC-15 of the correction feature). For an **outbound** ticket it is the paragraph above: finance made a sale (from the company's stock) or a withdrawal (from a producer's balance) from that exit, and cancels it. For an **inbound** ticket finance does nothing with an entry, so the paragraph is replaced by "A entrada não gera cobrança, então o financeiro não muda." The wireframe shows an outbound ticket. "Desfeita" and the sale's wait for a price are the words of `screens/finance/sale.md` and `withdrawal.md`.
+- The sentence is "a entrada" or "a saída" by the direction, and the weight in it is the one the ticket put in the stock ("The weight the stock uses": `stock_weight_kg`, or the net weight for a ticket sent before the rule). For a ticket sent before the rule that has discounts, the dialog adds a line after the first paragraph: "Ao relançar, o ticket entra pelo peso final ({17.460 kg}), não pelo líquido de antes." **The financial paragraph depends on the direction** (settled with the finance screens; `crates/finance/docs/stock-and-pricing.md`, steps 5 and 6, and AC-15 of the correction feature). For an **outbound** ticket it is the paragraph above: finance made a sale (from the company's stock) or a withdrawal (from a producer's balance) from that exit, and cancels it. For an **inbound** ticket finance does nothing with an entry, so the paragraph is replaced by "A entrada não gera cobrança, então o financeiro não muda." **Unless the ticket has purchases (#130 AC-9a)**: the paragraph then is "As {n} compras deste ticket continuam valendo: elas saíram do saldo do produtor. Depois de desfazer, o ticket mostra «Ticket estornado na balança: confira as compras deste ticket.» e você estorna as compras à mão, se for o caso." (the stock may refuse to undo an entry whose grain a purchase already took from the producer's balance, `insufficient_stock`, which the refusal texts below already cover; ADR 0041 PS3 leaves this to ADR 0008 Delta 1's owner, see the report). The wireframe shows an outbound ticket. "Desfeita" and the sale's wait for a price are the words of `screens/finance/sale.md` and `withdrawal.md`.
 - The confirm is `destructive`: "Desfazer lançamento"; pending "Desfazendo…", both buttons disabled. The dialog does not close until the API answers.
 - **Success** (the API answers with the ticket in `Desfazendo no estoque`): the dialog closes; toast "Desfazendo o lançamento no estoque."; the page waits as in 6.13. When the stock answers, the situation becomes Lançamento desfeito (the block says what to do) or goes back to No estoque with the refusal.
 - **Error:** `ticket_not_posted` (422; the API's message, "Só um ticket lançado no estoque pode ter o lançamento desfeito.") as an `Alert` (destructive) inside the dialog with the button "Atualizar" (asks the ticket again), and the confirm is disabled; 409 `conflict` (the ticket changed at the same time) the same way, with the API's message; any other error as in section 9.
@@ -476,6 +541,16 @@ From `docs/product/features/stock-final-weight.md`:
 No feature spec for the rest (#6). Derived from `weighing`: a ticket's links are complete when the product alias has a product and the `Producer` alias has a partner or is the company's own stock; linking does not touch tickets, and `RequestTicketStockUseCase` moves the waiting ones within a minute; `revert` only for a `Posted` ticket and `repost` only for a `Rejected` or `Reverted` one; `remove` is blocked while the ticket is `Requested`, `Posted`, or `ReversalRequested`; the stock uses the final weight (the net weight minus the discounts) since "Stock by the final weight", and the net weight before it.
 
 **Contrato de sócio (#75):** an outbound ticket **No estoque** whose withdrawal is linkable or linked (`partner_contract_linkable`, `partner_contract` from `GET /withdrawals?ticket_id=`) gets, inside the status block, the line about his withdrawal and "Ligar a contrato de sócio" (`screens/finance/partner-contract-link.md`). It sits under the negative-balance alert when there is one.
+
+## Acceptance criteria covered (#121 part 2 and #130)
+
+| AC | Where |
+|---|---|
+| `purchase-split.md` AC-7 (the ticket lists its purchases and "Em depósito") | "Compras deste ticket" |
+| `purchase-split.md` AC-9a (the ticket and its purchases show "Ticket estornado na balança: confira as compras deste ticket.") | the alert at the top of the section, and the undo dialog's inbound paragraph |
+| `purchase-split.md` AC-1 (the action on the ticket), AC-8 | the header button "Dividir entre contratos"; "Desligar do ticket" in a row's menu |
+| `sale-allocations.md` AC-21b (each part shows its note) | the "Nota" column of both sections |
+| `sale-allocations.md` AC-24 (the sale reads its allocations) | "Venda deste ticket" |
 
 ## Open points
 

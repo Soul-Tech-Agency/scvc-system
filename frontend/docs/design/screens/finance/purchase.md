@@ -100,10 +100,10 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 |---|---|
 | Breadcrumb | "Compras de grão / Compra de {produto}"; below 640 px a single link "Compras de grão" |
 | Title | "Compra de {produto}" |
-| Badge | the situation (6.9: Sem preço, Precificada, Cancelada, Desfeita) |
-| Description | "{produtor} · {data}" |
-| Button "Definir preço" | `default`; owner or `purchase:update`; only while Sem preço; **below 768 px only** (`md:hidden`). From 768 px the one primary button is the status block's "Definir preço", next to the words that explain it, so a desktop page never has two (6.15) |
-| Menu "Mais ações" | "Ver o movimento" (owner or `movement:read`; when it exists); "Ver conta a pagar" (owner or `title:read`; when it exists); "Mudar os impostos retidos" (owner or `purchase:update` **and** `withholding_tax:read`; the purchase is Sem preço, or Precificada with a conta that has no baixa; goes to `/comercial/compras/{id}/impostos`); "Ver os impostos retidos do mês" (owner or `purchase:read`; when the purchase has a withholding; goes to `/financeiro/impostos-retidos?periodo=personalizado&de={primeiro dia}&ate={último dia}` of the purchase's month); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Estornar compra" (owner or `movement:create`, `text-destructive`; only when the purchase has a movement and is Precificada or Sem preço) |
+| Badge | the situation (6.9: Sem preço, **A fixar** (#130: `awaiting_fixation`), Precificada, Cancelada, Desfeita); beside it the mark **Ticket estornado** (`warning`) when `ticket_alert` is set |
+| Description | "{produtor} · {data}"; with a ticket, "{produtor} · {data} · Ticket {código}" (the code is a link with `ticket:read`) |
+| Button "Definir preço" | `default`; owner or `purchase:update`; only while Sem preço (**never for a part "A fixar"**: there the primary button is "Registrar fixação", below); **below 768 px only** (`md:hidden`). From 768 px the one primary button is the status block's "Definir preço", next to the words that explain it, so a desktop page never has two (6.15) |
+| Menu "Mais ações" | "Registrar fixação" (owner or `purchase:update`; "A fixar" only; opens `purchase-fixation-dialog.md`; below 768 px the header's primary button is this one instead); "Ver o ticket" (owner or `ticket:read`; with a ticket); "Ligar a um ticket" (owner or `purchase:update`; no ticket and not Cancelada; opens the dialog below) or "Desligar do ticket" (with a ticket; the confirmation below); "Ver o movimento" (owner or `movement:read`; when it exists); "Ver conta a pagar" (owner or `title:read`; when it exists); "Mudar os impostos retidos" (owner or `purchase:update` **and** `withholding_tax:read`; the purchase is Sem preço, or Precificada with a conta that has no baixa; goes to `/comercial/compras/{id}/impostos`); "Ver os impostos retidos do mês" (owner or `purchase:read`; when the purchase has a withholding; goes to `/financeiro/impostos-retidos?periodo=personalizado&de={primeiro dia}&ate={último dia}` of the purchase's month); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Estornar compra" (owner or `movement:create`, `text-destructive`; only when the purchase has a movement and is Precificada or Sem preço) |
 
 ## The status block
 
@@ -112,13 +112,14 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Situation | Sentence | Buttons |
 |---|---|---|
 | Sem preço | "A compra ainda não tem preço, então não gerou conta a pagar." then "O que falta:" and the list "O preço: pela lousa do dia ou por um contrato." | "Definir preço" (`default`) |
+| A fixar (#130 AC-3a; `awaiting_fixation`; `info`, `CircleHelp`) | "Esta parte entrou a fixar no contrato {número}: o preço vem na fixação. Sem preço, ela ainda não gerou conta a pagar." then "O que falta:" and the list "A fixação do produtor: a data e a lousa do dia." The grain already passed to the company's stock (the waiting-for-stock line below applies as for any purchase). | "Registrar fixação" (`default`, owner or `purchase:update`; opens `purchase-fixation-dialog.md`) |
 | Precificada | "A compra está registrada: {valor} a pagar a {produtor}." and the link "Ver a conta a pagar" (with `title:read`). **With taxes withheld** the value is the net and the sentence goes on: "A compra está registrada: R$ 29.511,00 a pagar a Pedro (R$ 30.000,00 menos R$ 489,00 de impostos retidos)." | none |
 | Cancelada, with `rejection_code` | "O estoque recusou esta compra." + the cause (table below) | "Registrar compra" (`outline` link to `/comercial/compras/nova?produtor=…&produto=…&safra=…`, with `purchase:create`; a purchase that had no harvest sends `safra=sem`, which opens the form on "Sem safra") |
 | Cancelada, without a cause, the grain never moved | "Esta compra foi cancelada e não gera conta a pagar." | none |
 | Cancelada, the movement was undone | "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor." | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a pagar" | none |
 
-**Waiting for the stock** (6.13): while the purchase is Sem preço or Precificada and has no movement, the block adds the line "Aguardando o estoque: o grão ainda não passou para a companhia. Costuma levar poucos segundos." and the page asks for it every 3 seconds, up to 40 times, paused while the tab is hidden. When the movement appears, a polite status says "O estoque registrou a compra." (no second toast); when the stock refuses, the badge becomes Cancelada and the block turns into the refusal, as an `Alert` with `role="alert"` only if the person was on the page when it happened. After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
+**Waiting for the stock** (6.13): while the purchase is Sem preço, A fixar or Precificada and has no movement, the block adds the line "Aguardando o estoque: o grão ainda não passou para a companhia. Costuma levar poucos segundos." and the page asks for it every 3 seconds, up to 40 times, paused while the tab is hidden. When the movement appears, a polite status says "O estoque registrou a compra." (no second toast); when the stock refuses, the badge becomes Cancelada and the block turns into the refusal, as an `Alert` with `role="alert"` only if the person was on the page when it happened. After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
 
 **Causes of a refusal** (`rejection_code`, Q37; the stock's own codes, all five handled the same way by finance, which cancels the purchase and keeps the code). The data export writes the same causes in words, so these texts are the product's one wording:
 
@@ -145,6 +146,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `purchased_on` | `purchased_on` |
 | Contrato | the full name of `contract.md`, "How a contract is named" ("Contrato de compra 004/2026 · {produtor}"; "Contrato de compra · {produtor}" without a number) with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_number`, `contract_partner_name`, `contract_quantity`, `contract_pricing` (`fixed`, `to_be_fixed`), `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
+| Ticket (#130 AC-7, AC-8, AC-9a) | "Ticket {ticket_scale_code}" as a link to `/balanca/tickets/{ticket_id}` (with `ticket:read`; plain text without it) and, when the producer's ticket has other purchases, "· uma de {n} compras do ticket"; **"Sem ticket"** in `text-muted-foreground` for a purchase taken from the producer's balance (valid as always) with the link-button "Ligar a um ticket" (`purchase:update`). When `ticket_alert` is `ticket_reverted`, an `Alert` `warning` sits right under the status block: "Ticket estornado na balança: confira as compras deste ticket." with the link "Ver o ticket"; when `purchases_exceed_ticket`: "As compras deste ticket passam do peso dele em {kg} kg." (the purchase stays as it is: it took from the producer's balance) | `ticket_id`, `ticket_scale_code`, `ticket_alert` |
 | Comissão do corretor | shown only when `commission` is not `null`. The API sends it **only to a caller with `commission:read`** and `null` to anyone else, exactly as for a purchase that has none (Q121, decided), so the screen has no permission check of its own and **the row is simply absent in both cases**: nothing says that a commission exists to a member who may not see it. When present: "{valor} · {situação}" ("R$ 50,00 · Ganha"; "Aguardando o preço" while the value is `null`), with the link "Ver as comissões deste contrato" (to `/financeiro/comissoes?contrato={contract_id}&periodo=todos`). The situations are those of `commissions.md` (Aguardando preço, Ganha, Cancelada, Revertida) | `commission` (`id`, `value`, `status`) |
 
 ### Valores
@@ -155,7 +157,7 @@ A table of one row (a purchase has one item), `text-base`, right-aligned numbers
 |---|---|---|
 | Quantidade | `Quantity` in sacas | `items[0].quantity` |
 | Preço | `Money` with `per="sc"`; "—" while Sem preço | `items[0].price_per_sack` |
-| De onde vem o preço | by origin: "Lousa de {preço da lousa} (desde {data e hora}) mais adicional de {adicional}" (a `spot_price`: `spot_price.board_price`, `spot_price.board_price_effective_at`, `spot_price.premium`) · "Lousa de {…} mais adicional do contrato de {adicional}" (a contract a fixar: `items[0].board_price`, `items[0].board_price_effective_at`, `contract_premium`) · "Preço do contrato" (`contract_pricing` is `fixed`) · "—" (no price) | `spot_price`, `items[0]`, `contract_*` |
+| De onde vem o preço | by origin: "Lousa de {preço da lousa} (desde {data e hora}) mais adicional de {adicional}" (a `spot_price`: `spot_price.board_price`, `spot_price.board_price_effective_at`, `spot_price.premium`) · "Lousa de {…} mais adicional do contrato de {adicional}" (a contract a fixar: `items[0].board_price`, `items[0].board_price_effective_at`, `contract_premium`) · "Preço do contrato" (`contract_pricing` is `fixed`) · "—" (no price) · **"A fixar: o preço vem na fixação."** while "A fixar" · **"Fixação de {fixed_on}: lousa de {…} (desde {data e hora}) mais adicional do contrato de {adicional}"** once a part was priced by its fixação (#130: the lousa entry is `items[0].board_price`; the date is `fixed_on`) | `spot_price`, `items[0]`, `contract_*`, `fixed_on` |
 | Valor | `Money` | `items[0].value` (and `value` of the purchase) |
 
 Under it, when the price came from the lousa: "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda." (AC-5).
@@ -189,6 +191,7 @@ The button "Mudar os impostos retidos" (`outline` `sm`, owner or `purchase:updat
 |---|---|---|
 | Conta a pagar | the description as a link to `/financeiro/contas-a-pagar/{title_id}`, "vence em {title_next_due_on}" (or "{title_installments_count} parcelas") and the situation badge (`title_status`, with the mark Vencida when `title_overdue`); "Ainda não há: ela nasce quando o preço for definido." while Sem preço; "Removida." when Cancelada | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without a conta) |
 | Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{stock_movement_id}`, with `movement:read`); "Aguardando o estoque" while it does not exist | `stock_movement_id` |
+| Nota (#130 AC-10, `split-note-basis.md`) | `NoteCover` (6.28.6): "NF {número} · por sacas", "NF {número} · por ticket" or "Sem nota"; for a purchase without a ticket, "Sem nota" or the notes linked to it as today; absent on a Cancelada purchase | `note` |
 
 ### Notas fiscais
 
@@ -199,6 +202,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Situation | Text | Action |
 |---|---|---|
 | Sem preço | "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne." | "Definir preço" (`outline`: the primary one is in the status block), "Estornar compra" (`outline`, `text-destructive`) |
+| A fixar (#130) | "Registre a fixação quando o produtor fixar: o preço, a conta a pagar e os impostos nascem nela. A fixação vale para a parte inteira. Se a compra foi registrada por engano, estorne: a parte volta para o peso livre do ticket." | "Registrar fixação" (`outline`: the primary one is in the status block), "Estornar compra" |
 | Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa." | "Estornar compra" |
 | Precificada, and the conta has a baixa | the text above and, in an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida." and the link "Ver a conta a pagar" | "Estornar compra" stays available |
 | Cancelada | "Nada a corrigir: esta compra não vale. Registre outra, se for o caso." | "Registrar compra" (`outline` link, as in the status block) |
@@ -234,16 +238,51 @@ The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Po
 
 Errors: `purchase_not_pending` ("Esta compra já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with the button "Atualizar"; `board_price_missing`, `board_price_not_in_effect`, `contract_mismatch`, `contract_harvest_mismatch`, and `contract_closed` under their fields, as in the form; 409 `conflict` (the purchase or the contract changed at the same time) as an `Alert` with "Atualizar"; the rest as in section 9.
 
+## Dialog: Ligar a um ticket (#130 AC-8)
+
+For a purchase **with no ticket** (old purchases are never linked by themselves; a purchase taken from the producer's balance stays valid without one). `sm:max-w-lg`, `Dialog`; owner or `purchase:update`; the purchase is not Cancelada.
+
+```
++--------------------------------------------------------------+
+| Ligar a compra a um ticket                              [x]  |
+| Compra de Soja · Ana · 100,00 sc · 10/03/2026                |
+|                                                              |
+| Ticket                                                       |
+| [ Ticket 48213 · 10/03/2026 · livre 400,00 sc            v ] |
+| Só aparecem entradas lançadas no estoque de Ana, de Soja     |
+| 2025/26, com peso livre.                                     |
+|                                                              |
+| Depois de ligar: 300,00 sc livres no ticket.                 |
+|                                                              |
+|                       [ Cancelar ] [ Ligar ao ticket ]       |
++--------------------------------------------------------------+
+```
+
+| Label | Type | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Ticket | `Select`/combobox of the producer's posted inbound tickets of the purchase's product and harvest, newest first, each "Ticket {código} · {data} · livre {sc} sc"; a ticket whose free weight is below the purchase's quantity is shown disabled with "Peso livre menor que a compra." | yes | none (the only candidate is preselected) | "Escolha o ticket." | `ticket_id` |
+
+- The line "Depois de ligar: {sc} sc livres no ticket." is computed on the screen (free weight minus the purchase); the API decides.
+- Empty: "Nenhum ticket de entrada de {produtor} com peso livre nesta safra." and the link "Ver os tickets" (`/balanca/tickets`, with `ticket:read`).
+- A purchase of a **different** producer, product or harvest than the ticket is never offered (the list is filtered).
+- **Call:** `PATCH /purchases/{id}` with `{ ticket_id }` → 200; toast "Compra ligada ao ticket {código}."; the page is read again. Errors in the dialog (`Alert`): 422 `purchase_already_linked` "Esta compra já está ligada ao ticket {código}." (with "Atualizar"); 422 `purchase_split_exceeds_ticket` "A soma passa do peso do ticket em {kg} kg."; 422 `ticket_note_basis_conflict` the API's message (the purchase has notes that clash with the ticket's basis; "por ticket"/"por sacas", `split-note-basis.md`); 422 `ticket_not_purchasable` "Este ticket não pode receber compras: precisa ser uma entrada de produtor lançada no estoque."; 404 and 409 `conflict` with "Atualizar".
+
+## Desligar do ticket (`ConfirmDialog`, `simple`)
+
+The way back from a wrong manual link (ADR 0041 PS2). Title "Desligar a compra do ticket {código}?"; text "A compra continua valendo, com o mesmo preço e a mesma conta a pagar. Ela só deixa de aparecer entre as compras do ticket, e os {sc} sc voltam a ficar livres nele."; buttons "Cancelar" and "Desligar" (`default`: nothing is lost). Call: `PATCH /purchases/{id}` with `{ ticket_id: null }`; toast "Compra desligada do ticket." Error: 422 `ticket_note_basis_conflict` (the last purchase of a ticket that has a "por ticket" note: "A nota {número} cobre as compras deste ticket: desligue a nota antes." text proposed, the API's message wins); 409 `conflict` with "Atualizar". Audited (`finance.purchase.ticket_link`).
+
 ## Estornar compra
 
-Opens the `ReverseMovementDialog` (kind "purchase") of `screens/inventory/movement.md`, on the purchase's movement, with its sentences about what the financeiro does. The dialog is the same one the movement's page uses. When the conta has a baixa the dialog adds the warning of "Como corrigir". On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
+Opens the `ReverseMovementDialog` (kind "purchase") of `screens/inventory/movement.md`, on the purchase's movement, with its sentences about what the financeiro does. The dialog is the same one the movement's page uses. When the conta has a baixa the dialog adds the warning of "Como corrigir". For a purchase with a ticket (#130 AC-9) the dialog adds "Os {sc} sc voltam a ficar livres no ticket {código}: você pode dividir a entrega de novo." and, for a part "A fixar", nothing about a conta (it has none). On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the purchase with its item, the lousa entry, the contract, the conta, and the movement | `GET /purchases/{id}` (`finance_purchase_get`) |
-| Definir preço | the dialog above | `PATCH /purchases/{id}` |
+| Definir preço | the dialog above (never for "A fixar": `purchase_awaiting_fixation`, "Esta compra está num contrato a fixar: o preço vem na fixação.") | `PATCH /purchases/{id}` |
+| Registrar fixação (#130) | `purchase-fixation-dialog.md` | `POST /purchases/{id}/fixation` |
+| Ligar a um ticket, Desligar do ticket (#130) | the dialog and the confirmation above | `PATCH /purchases/{id}` with `ticket_id` |
 | Estornar compra | the dialog above | `POST /movements/{id}/reverse` |
 | Atualizar (after the wait ran out) | asks the purchase again | `GET /purchases/{id}` |
 | Ver o movimento; Ver a conta a pagar; Ver histórico | navigate | none |
@@ -261,6 +300,7 @@ As built (flat names; Q34 and Q37 answered):
 | Conta | `title_id`, `title_description`, `title_amount` (the **net** value when taxes were withheld), `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
 | Taxes and values | `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value`, `net_value` (the last three `null` while Sem preço) |
 | Broker | `commission` (`id`, `value`, `status`), or `null` (no commission, or a caller without `commission:read`) |
+| Ticket and fixação (#130, ADR 0041 PS2/PS4) | `ticket_id`, `ticket_scale_code`, `ticket_alert` (`ticket_reverted`, `purchases_exceed_ticket`, or `null`; `null` also when `weighing` did not answer: the screen then says nothing), `awaiting_fixation`, `fixed_on`, `note` (`invoice_id`, `number`, `basis`, `status`, or `null`) |
 
 The product's category and unit are not in the response: a purchase is always of a grain, written in sacas and kilos.
 
@@ -313,8 +353,19 @@ From `docs/product/features/contract-broker.md`: AC-3 (a purchase under a contra
 
 Derived from the finance rules: a purchase is priced when its item has a price and then generates its payable; `purchase update` only while Pending (`purchase_not_pending`); a purchase is undone by reversing its movement, and the conta is removed, or kept with the purchase marked Reverted when it has a baixa; a purchase is never removed.
 
+From `docs/product/features/purchase-split.md` (#130):
+
+| AC | Where |
+|---|---|
+| AC-3a, US-5 | the status block "A fixar", "Registrar fixação" (`purchase-fixation-dialog.md`), the price origin "Fixação de {data}" |
+| AC-7 | the row "Ticket" ("Sem ticket" for a purchase without one) |
+| AC-8 | "Ligar a um ticket" and "Desligar do ticket" |
+| AC-9, AC-9a | "Estornar compra" with the ticket's free weight; the `Alert` "Ticket estornado na balança: confira as compras deste ticket." |
+| AC-10 | the row "Nota" (`split-note-basis.md`) |
+
 ## Open points
 
+- A "Ligar a um ticket" picker needs a list of the producer's tickets with free weight: not in ADR 0041 (see `purchase-split.md`, API needs).
 - `stock_movement_id` and `rejection_code` (Q37) and the flat names and the conta fields (Q34) are answered by the API as built. A conta kept by an undone purchase (Q38) is open in `design-system.md`, 14.2.
 - The module's docs add the way to undo a paid purchase: estornar the baixa first, which the "Como corrigir" row already says.
 - The purchase's response carries `commission` only for a caller with `commission:read` (Q121, decided in the backend docs), so the row needs no check on the screen. A purchase keeps a tax that was deactivated later when its taxes change (Q114, decided; `purchase-withholding-form.md`).

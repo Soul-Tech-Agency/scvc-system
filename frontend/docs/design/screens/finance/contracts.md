@@ -83,8 +83,9 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 | Parceiro (finds the contract by its principal or any other buyer, #71: the line and the "Inclui {nome}" row note are in `contract-buyers.md`) | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros" | `parceiro` (the id) | `partner_id` |
 | Pagamento | "Pagamento: Todos" | Todos; A prazo (`term`); Por fixação (`on_fixation`); Sobre rodas (`on_delivery`) | `pagamento` | `payment_modality` |
 | Corretor | "Corretor: Todos" | `PartnerCombobox` with the brokers first (6.12), first option "Todos os corretores": the contracts whose **current** brokerage has that broker | `corretor` (the id) | `broker_id` |
+| Quantidade (#121 AC-27b, #130 AC-6a) | "Quantidade: Todas" (in "Mais filtros", 6.26; a `Select`) | Todas; Contrato completo (`complete=true`: delivered reached the quantity, still open until encerrado); Com saldo a entregar (`complete=false`) | `completo` (`sim`, `nao`) | `complete` |
 
-The filter "Via assinada" (`assinado`, API `signed`) and the mark in the "Situação" column are specified in `contract-signed-copies.md`. A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Abertos.
+The filter "Quantidade" also applies to the totals block (`contracts-totals.md`), which reads the same filters (the API's `complete=` is filtered in SQL before paging, so the list, its count and the totals agree). The filter "Via assinada" (`assinado`, API `signed`) and the mark in the "Situação" column are specified in `contract-signed-copies.md`. A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Abertos.
 
 **A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Parceiro: Parceiro não encontrado", "Corretor: Parceiro não encontrado", or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
 
@@ -97,7 +98,7 @@ The filter "Via assinada" (`assinado`, API `signed`) and the mark in the "Situa�
 | Entregue | `Quantity` in sacas over the contract's quantity, a `Progress` bar, and "Fixado {x} sc" for a contract a fixar | right, `tabular-nums` | `delivered`, `quantity`, `fixed` |
 | Cobertura | the coverage bar and its short text ("250,00 de 1.000,00 sc · 25%", "Nenhuma cobertura", "Coberto"; "Com destino" and "Sem destino" for a purchase), in sacas: `contract-coverage-bar.md` (#63) | right, `tabular-nums` | `covered`, `quantity` |
 | Margem | as described above | right, `tabular-nums` | `margin_per_sack`, `margin_total`, `margin_partial` |
-| Situação | the badge Aberto or Encerrado | left | `status` (`open`, `closed`) |
+| Situação | the badge Aberto or Encerrado; **Contrato completo** (`info`, `PackageCheck`) beside "Aberto" when `complete`, and **Acima do contrato** (`warning`) when `over_delivered` (6.28.3), so the clerk sees at a glance which open contracts are full and could be closed | left | `status` (`open`, `closed`), `complete`, `over_delivered` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 Quantities are in sacas with the kilos in the `title` of the cell (7.2, finance). The order is the API's: latest first (`created_at DESC, id DESC`).

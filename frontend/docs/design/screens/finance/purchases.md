@@ -70,7 +70,8 @@ Between the header and the filters (6.16), title "Compras que precisam de você"
 
 | Line | Shown when | Text | Button |
 |---|---|---|---|
-| Without price | the count is above 0 and the list is not already filtered to Sem preço | "{n} compras estão sem preço e ainda não geraram conta a pagar." ("1 compra está sem preço e ainda não gerou conta a pagar.") | "Ver compras" (sets `situacao=pending` and `periodo=todos`) |
+| Without price | the count is above 0 and the list is not already filtered to Sem preço | "{n} compras estão sem preço e ainda não geraram conta a pagar." ("1 compra está sem preço e ainda não gerou conta a pagar.") | "Ver compras" (sets `situacao=pending` and `periodo=todos`). **A part "A fixar" is not counted here** (it waits on the producer by design): the count is `status=pending&awaiting_fixation=false` |
+| To fix (#130) | the count of parts "A fixar" is above 0 and the list is not already filtered to them | `info`: "{n} partes estão esperando a fixação do produtor." ("1 parte está esperando a fixação do produtor.") | "Ver partes" (sets `a_fixar=1` and `periodo=todos`) |
 
 The count is `GET /purchases?status=pending&per_page=1` (reads `meta.total`).
 
@@ -86,6 +87,8 @@ The default view is the last 30 days, newest `purchased_on` first, 20 per page (
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. There is **no "Sem safra" option**: this list takes `harvest_id` only (unlike the stock lists, Q17), so a purchase without a harvest is found by clearing the filter; Q76 asks for `without_harvest` | `safra` (an id) | `harvest_id` |
 | Situação | "Situação: Todas" | Todas; Sem preço (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
 | (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
+| (chip) Um ticket (#130) | "Só deste ticket: {código}" with an `X`, when opened from a ticket; no period (as the contract chip). Its name comes from the ticket query, never from the rows | none | `ticket` (the id) | `ticket_id` |
+| A fixar (#130) | in "Mais filtros" (6.26): `Checkbox` "Só partes a fixar"; its chip "A fixar"; empty text "Nenhuma parte está esperando fixação." | off | `a_fixar=1` | `awaiting_fixation=true` (API need, below) |
 
 A change in any filter goes back to page 1. "Limpar filtros" clears them and the chip and puts the period back to Últimos 30 dias. A page opened with `contrato` has no period. The chip is one button, named "Só deste contrato: {número} (remover filtro)" (Q90).
 
@@ -100,7 +103,9 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
 | Preço | `Money` with `per="sc"`; below it the source in `text-muted-foreground`; "—" without a price. The source is read from the response: a spot price (`spot_price` present) is "Lousa {spot_price.board_price} + {spot_price.premium}"; a contract with a fixed price (`contract_pricing` is `fixed`) is "Contrato {contract_number}" ("Contrato de {contract_partner_name}" when `contract_number` is `null`); a contract a fixar is "Lousa {items[0].board_price} + {contract_premium} (contrato)" | right, `tabular-nums` | `items[0].price_per_sack`, `spot_price`, `contract_*` |
 | Valor | `Money`: the gross value of the purchase; when taxes were withheld, a second line in `text-muted-foreground`, "A pagar R$ 29.511,00" (the net value the producer is paid) | right, `tabular-nums` | `value`, `net_value`, `withheld_value` (the second line only when `withheld_value` is above 0) |
-| Situação | the badge of 6.9 (Sem preço, Precificada, Cancelada, Desfeita) | left | `status` |
+| Ticket (#130 AC-7) | "Ticket {código}" as a link to `/balanca/tickets/{ticket_id}` (with `ticket:read`; plain text without it), or "Sem ticket" in `text-muted-foreground` (a purchase taken from the producer's balance, valid as always); the mark **Ticket estornado** (`warning`) with the line "Ticket estornado na balança: confira as compras deste ticket." when `ticket_alert` is set. From 1280 px; below that, a line under the date | left | `ticket_id`, `ticket_scale_code`, `ticket_alert` |
+| Nota (#130 AC-10, `split-note-basis.md`) | `NoteCover` (6.28.6): "NF {número} · por sacas", "NF {número} · por ticket" or "Sem nota"; "—" for a Cancelada purchase. From 1280 px; below that, a line under the ticket | left | `note` |
+| Situação | the badge of 6.9 (Sem preço, **A fixar** (`awaiting_fixation`: a part of a split on a contract a fixar, waiting for its fixação, no price and no conta a pagar), Precificada, Cancelada, Desfeita) | left | `status`, `awaiting_fixation` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
@@ -110,7 +115,10 @@ The menu button is named "Ações da compra de {produtor}".
 | Item | Visible when | What it does |
 |---|---|---|
 | Ver compra | always | goes to `/comercial/compras/{id}` |
-| Definir preço | owner or `purchase:update`, and the status is Sem preço | opens the dialog of `purchase.md` |
+| Definir preço | owner or `purchase:update`, and the status is Sem preço (**not** a part "A fixar") | opens the dialog of `purchase.md` |
+| Registrar fixação (#130) | owner or `purchase:update`, and the purchase is "A fixar" | opens `purchase-fixation-dialog.md` |
+| Ver ticket (#130) | owner or `ticket:read`, and the purchase has a ticket | goes to `/balanca/tickets/{ticket_id}` |
+| Ligar a um ticket / Desligar do ticket (#130 AC-8) | owner or `purchase:update`; the purchase is not Cancelada; "Ligar" when it has no ticket, "Desligar" when it has one | the dialogs of `purchase.md` |
 | Ver conta a pagar | owner or `title:read`, and the purchase has one (`title_id` is not `null`) | goes to `/financeiro/contas-a-pagar/{title_id}` |
 | Ver movimento | owner or `movement:read`, and the purchase has a movement (`stock_movement_id` is not `null`) | goes to `/estoque/movimentos/{stock_movement_id}` |
 | Estornar compra | owner or `movement:create`, and the status is Precificada or Sem preço and the purchase has a movement | opens the `ReverseMovementDialog` (kind "purchase") of the purchase's movement |
@@ -121,7 +129,7 @@ The menu button is named "Ações da compra de {produtor}".
 | Action | What it does | Call |
 |---|---|---|
 | Registrar compra (`purchase:create`) | goes to `/comercial/compras/nova` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /purchases?page=&per_page=&producer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=` (`finance_purchase_list`) |
+| Open the list; filter; page | changes the URL, then the query | `GET /purchases?page=&per_page=&producer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=&ticket_id=&awaiting_fixation=` (`finance_purchase_list`) |
 | The attention strip | one count | `GET /purchases?status=pending&per_page=1` |
 | Estornar compra | the stock's estorno | `POST /movements/{id}/reverse` (inventory, reverse movement; `movement.md`) |
 | Limpar filtros | as above | same list call |
@@ -158,6 +166,7 @@ None directly (the list). The ACs about purchases are in `purchase-form.md` and 
 
 ## Open points
 
+- **#130 API needs:** the list takes `ticket_id` and `awaiting_fixation` (true/false) and every purchase answers `ticket_id`, `ticket_scale_code`, `ticket_alert`, `awaiting_fixation`, `fixed_on`, and `note` (ADR 0041 PS2 lists the first, third and fourth; the filter `awaiting_fixation` and the strip's second count are **not** in the ADR). Without the filter, the strip's second line is not drawn and the "Sem preço" count would include the parts "A fixar", which the PO should know (Q-5 of the report).
 - Answered by the API as built: names, the contract summary, the conta, and the movement are flat fields of each purchase (Q34), `stock_movement_id` and `rejection_code` exist (Q37), and `contract_id` is a filter (Q36). The list gives **no total** (no `meta.totals`): a sum of `value` for the filter is not shown (Q35).
 - A purchase with a canceled status can have been refused by the stock; the cause is shown on its page (`purchase.md`).
 - The "Sem safra" filter is not offered by the API (Q76).
