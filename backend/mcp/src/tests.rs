@@ -21,6 +21,7 @@ mod manual_reversal;
 mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;
+mod payroll_records;
 mod qa_ac8c;
 mod qa_inline_depth;
 mod qa_partner_incomplete;
@@ -78,7 +79,7 @@ fn fake_api(resource: String) -> Router {
             }
             Json(json!({ "data": [
                 { "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735" },
-            ] }))
+            ], "payroll_record_ids": [], "payroll_category_ids": [] }))
             .into_response()
         }),
     )
@@ -1272,7 +1273,12 @@ async fn a_read_answers_when_an_employee_name_has_no_letters() {
     let server = server_with(|resource| {
         fake_api_with(
             resource,
-            get(|| async { Json(json!({ "data": [{ "id": EMPLOYEE, "name": "..." }] })) }),
+            get(|| async {
+                Json(json!({
+                    "data": [{ "id": EMPLOYEE, "name": "..." }],
+                    "payroll_record_ids": [], "payroll_category_ids": [],
+                }))
+            }),
         )
     })
     .await;

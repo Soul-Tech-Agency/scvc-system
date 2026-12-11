@@ -469,6 +469,40 @@ pub async fn find_settlement_title_id(
     .await?)
 }
 
+/// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
+/// category) and their settlements, removed ones included, for the assistant (#111, AC-8c).
+pub async fn find_payroll_record_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
+         UNION ALL
+         SELECT s.id FROM finance.settlements s
+         JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
+         WHERE s.company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// The company's payroll categories (`is_payroll`), removed ones included, for the assistant
+/// (#111, AC-8c).
+pub async fn find_payroll_category_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(
+        sqlx::query_scalar(
+            "SELECT id FROM finance.categories WHERE company_id = $1 AND is_payroll",
+        )
+        .bind(company_id)
+        .fetch_all(pool)
+        .await?,
+    )
+}
+
 /// ADR 0016 Amendment 4 `DocumentDirectory::by_access_key`: the finance nota fiscal holding a
 /// key, for fiscal's import ("Já anexada"); `restricted` follows Decision 9.
 #[derive(Debug, Clone)]
@@ -1293,6 +1327,91 @@ mod tests {
                 .await
                 .unwrap(),
             None
+        );
+    }
+
+    async fn settle(pool: &PgPool, company_id: Uuid, title_id: Uuid, account_id: Uuid) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.settlements
+               (id, company_id, title_id, installment_number, account_id, amount, interest,
+                discount, settled_on, created_at)
+             VALUES ($1, $2, $3, 1, $4, 100, 0, 0, '2026-11-05', $5)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(title_id)
+        .bind(account_id)
+        .bind(Utc::now())
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn finds_the_company_s_payroll_titles_their_settlements_and_payroll_categories(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let energy = category(&pool, company_id, "Energia", "expense").await;
+        let salaries = category(&pool, company_id, "Salários", "expense").await;
+        sqlx::query("UPDATE finance.categories SET is_payroll = true WHERE id = $1")
+            .bind(salaries)
+            .execute(&pool)
+            .await
+            .unwrap();
+        payable(&pool, company_id, energy, &[("2026-11-05", 100)], false).await;
+        payable(&pool, company_id, salaries, &[("2026-11-05", 100)], true).await;
+        let title_of = |category_id: Uuid| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM finance.titles WHERE category_id = $1",
+                )
+                .bind(category_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let (energy_title, payroll_title) = (title_of(energy).await, title_of(salaries).await);
+        let account_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+             VALUES ($1, $2, 'Caixa', 'cash', 0, '2026-01-01', $3)",
+        )
+        .bind(account_id)
+        .bind(company_id)
+        .bind(Utc::now())
+        .execute(&pool)
+        .await
+        .unwrap();
+        settle(&pool, company_id, energy_title, account_id).await;
+        let payroll_settlement = settle(&pool, company_id, payroll_title, account_id).await;
+
+        let mut found = find_payroll_record_ids(&pool, company_id).await.unwrap();
+        found.sort();
+        let mut expected = vec![payroll_title, payroll_settlement];
+        expected.sort();
+        assert_eq!(found, expected);
+        assert_eq!(
+            find_payroll_category_ids(&pool, company_id).await.unwrap(),
+            vec![salaries]
+        );
+        assert!(
+            find_payroll_record_ids(&pool, Uuid::now_v7())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            find_payroll_category_ids(&pool, Uuid::now_v7())
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 }

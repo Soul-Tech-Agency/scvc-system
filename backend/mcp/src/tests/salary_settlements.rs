@@ -130,10 +130,8 @@ async fn a_full_scope_refuses_settlements_of_a_salary_payable() {
         let (error, text) = server
             .call_as(FULL, "preview_write", json!({ "items": [item] }))
             .await;
-        assert!(
-            error || text.contains("não está disponível para o assistente"),
-            "{text}"
-        );
+        assert!(error, "{text}");
+        assert!(text.contains(crate::privacy::UNAVAILABLE), "{text}");
         assert!(!text.contains("Pagamento a funcionário"), "{text}");
     }
     assert!(ledger.lock().unwrap().previews.is_empty());

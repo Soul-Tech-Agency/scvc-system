@@ -33,6 +33,8 @@ pub struct Employees {
     ids: HashSet<String>,
     names: HashSet<String>,
     documents: HashSet<String>,
+    payroll: HashSet<String>,
+    payroll_categories: HashSet<String>,
 }
 
 fn normalized(name: &str) -> String {
@@ -75,6 +77,50 @@ impl Employees {
         for employee in employees {
             self.insert(employee);
         }
+    }
+
+    /// The company's payroll titles and their settlements (`payroll_record_ids`), and its
+    /// payroll categories (`payroll_category_ids`), as `GET /assistant/employees` gives them.
+    pub fn add_payroll(&mut self, records: &[Value], categories: &[Value]) {
+        let ids = |values: &[Value]| -> HashSet<String> {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(canonical)
+                .collect()
+        };
+        self.payroll.extend(ids(records));
+        self.payroll_categories.extend(ids(categories));
+    }
+
+    /// Whether any text at any depth of `value` holds the id of a payroll title or of one of
+    /// its settlements, alone or among other words (AC-8c).
+    pub fn names_payroll(&self, value: &Value) -> bool {
+        match value {
+            Value::Object(fields) => fields.values().any(|value| self.names_payroll(value)),
+            Value::Array(items) => items.iter().any(|item| self.names_payroll(item)),
+            Value::String(text) => {
+                self.payroll.contains(&canonical(text))
+                    || text
+                        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                        .any(|word| !word.is_empty() && self.payroll.contains(&canonical(word)))
+            }
+            _ => false,
+        }
+    }
+
+    /// A write that touches the payroll (AC-8c): one naming a payroll title or settlement in
+    /// its path or body, one that sets a category's `is_payroll`, or a title in a payroll
+    /// category.
+    pub fn payroll_write(&self, path: &str, path_args: &Map<String, Value>, body: &Value) -> bool {
+        let collection = path.trim_start_matches('/').split('/').next();
+        (collection == Some("categories") && body.get("is_payroll").is_some())
+            || (collection == Some("titles")
+                && body["category_id"]
+                    .as_str()
+                    .is_some_and(|id| self.payroll_categories.contains(&canonical(id))))
+            || path_args.values().any(|value| self.names_payroll(value))
+            || self.names_payroll(body)
     }
 
     fn insert(&mut self, partner: &Value) {
@@ -218,19 +264,31 @@ pub fn filter_employees(
         return Err(UNAVAILABLE);
     }
     if operation_id.starts_with("finance_") {
-        if is_payroll_record(&body["data"]) {
+        let data = &body["data"];
+        if is_payroll_record(data) || (data.is_object() && employees.names_payroll(data)) {
             return Err(UNAVAILABLE);
         }
         if let Some(items) = body["data"].as_array_mut() {
-            items.retain(|record| !is_payroll_record(record));
+            items.retain(|record| !is_payroll_record(record) && !employees.names_payroll(record));
+        }
+        if operation_id == "finance_title_list"
+            && !employees.payroll.is_empty()
+            && let Some(meta) = body["meta"].as_object_mut()
+        {
+            meta.remove("totals");
         }
     }
     if operation_id.starts_with("audit_") {
-        if is_employee_record(&body["data"], employees) {
+        let data = &body["data"];
+        if is_employee_record(data, employees)
+            || (data.is_object() && employees.names_payroll(data))
+        {
             return Err(UNAVAILABLE);
         }
         if let Some(items) = body["data"].as_array_mut() {
-            items.retain(|record| !is_employee_record(record, employees));
+            items.retain(|record| {
+                !is_employee_record(record, employees) && !employees.names_payroll(record)
+            });
         }
     }
     if operation_id == "tasks_task_people" {
@@ -260,7 +318,7 @@ pub fn filter_employees(
 pub fn check_preview(shown: &Value, employees: &Employees) -> Result<(), &'static str> {
     let mut filtered = shown.clone();
     filter_employees("", &mut filtered, employees)?;
-    if &filtered != shown || employees.referenced_in(shown) {
+    if &filtered != shown || employees.referenced_in(shown) || employees.names_payroll(shown) {
         return Err(UNAVAILABLE);
     }
     Ok(())

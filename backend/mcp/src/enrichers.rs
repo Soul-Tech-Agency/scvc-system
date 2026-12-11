@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::api::{Identity, ToolFailure};
 use crate::catalog::Operation;
 use crate::import_confirm::clean;
-use crate::privacy;
+use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
 
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
@@ -757,6 +757,7 @@ impl Assistant {
     pub(crate) async fn record(
         &self,
         identity: &Identity,
+        employees: &Employees,
         path: &str,
     ) -> Result<Value, ToolFailure> {
         let operation = if path.starts_with("/titles/") {
@@ -765,17 +766,21 @@ impl Assistant {
             ""
         };
         let mut body = self.state.api.get_json(identity, path).await?;
-        let employees = self.employees(identity).await?;
-        if employees.referenced_in(&body["data"]) || privacy::is_payroll_record(&body["data"]) {
+        if employees.referenced_in(&body["data"])
+            || employees.names_payroll(&body["data"])
+            || privacy::is_payroll_record(&body["data"])
+        {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         privacy::apply_full(operation, &mut body).map_err(ToolFailure::new)?;
         Ok(body["data"].take())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn enrich(
         &self,
         identity: &Identity,
+        employees: &Employees,
         operation: &Operation,
         path_args: &Map<String, Value>,
         body: &Value,
@@ -783,13 +788,25 @@ impl Assistant {
         batch: &mut Batch,
     ) -> Result<Enriched, ToolFailure> {
         match operation.id.as_str() {
-            SETTLEMENT_REGISTER => self.settlement_register(identity, body, batch).await,
-            SETTLEMENT_UPDATE => self.settlement_update(identity, body, before, batch).await,
-            TRANSACTION_UPDATE => self.transaction_update(identity, body, before).await,
+            SETTLEMENT_REGISTER => {
+                self.settlement_register(identity, employees, body, batch)
+                    .await
+            }
+            SETTLEMENT_UPDATE => {
+                self.settlement_update(identity, employees, body, before, batch)
+                    .await
+            }
+            TRANSACTION_UPDATE => {
+                self.transaction_update(identity, employees, body, before)
+                    .await
+            }
             corrections::ACCOUNT_UPDATE => Ok(corrections::account_update(body, before)),
-            SETTLEMENT_REMOVE => self.settlement_remove(identity, before).await,
-            ACCOUNT_TRANSFER => self.account_transfer(identity, path_args, body).await,
-            "party_company_cancel_purge" => self.cancel_purge(identity).await,
+            SETTLEMENT_REMOVE => self.settlement_remove(identity, employees, before).await,
+            ACCOUNT_TRANSFER => {
+                self.account_transfer(identity, employees, path_args, body)
+                    .await
+            }
+            "party_company_cancel_purge" => self.cancel_purge(identity, employees).await,
             IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
@@ -820,9 +837,11 @@ impl Assistant {
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
-            PURCHASE_REGISTER => Ok(self.purchase_balance(identity, body, batch).await),
+            PURCHASE_REGISTER => Ok(self
+                .purchase_balance(identity, employees, body, batch)
+                .await),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
-            SERVICE_STATEMENT_REGISTER => self.statement_register(identity, body).await,
+            SERVICE_STATEMENT_REGISTER => self.statement_register(identity, employees, body).await,
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
                 Ok(shortfall_charge(&operation.id, before, body))
             }
@@ -837,6 +856,7 @@ impl Assistant {
     async fn purchase_balance(
         &self,
         identity: &Identity,
+        employees: &Employees,
         body: &Value,
         batch: &mut Batch,
     ) -> Enriched {
@@ -855,23 +875,23 @@ impl Assistant {
                 ..Enriched::default()
             };
         };
-        let line = match self.producer_balance(identity, key).await {
+        let line = match self.producer_balance(identity, employees, key).await {
             Ok((row, balance)) => {
                 let balance = balance.saturating_sub(batch.purchased(key));
                 // Names are read only for the line that shows them.
                 if balance.saturating_sub(quantity) < 0 {
-                    match self.balance_names(identity, key, &row).await {
+                    match self.balance_names(identity, employees, key, &row).await {
                         Ok(names) => {
                             sent.insert(NEGATIVE_FLAG.to_owned(), Value::Bool(true));
                             negative_line(&names, balance, quantity)
                         }
-                        Err(()) => Some(self.unread_line(identity, key.1).await),
+                        Err(()) => Some(self.unread_line(identity, employees, key.1).await),
                     }
                 } else {
                     None
                 }
             }
-            Err(()) => Some(self.unread_line(identity, key.1).await),
+            Err(()) => Some(self.unread_line(identity, employees, key.1).await),
         };
         batch.purchase(key, quantity);
         Enriched {
@@ -883,9 +903,14 @@ impl Assistant {
 
     /// AC-3b's fallback line, naming the producer when the partner's name
     /// can be read.
-    async fn unread_line(&self, identity: &Identity, producer: Uuid) -> String {
+    async fn unread_line(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        producer: Uuid,
+    ) -> String {
         let producer = self
-            .name_of(identity, &format!("/partners/{producer}"))
+            .name_of(identity, employees, &format!("/partners/{producer}"))
             .await
             .ok();
         unread_balance_line(producer.as_deref())
@@ -897,6 +922,7 @@ impl Assistant {
     async fn producer_balance(
         &self,
         identity: &Identity,
+        employees: &Employees,
         key: (Uuid, Uuid, Option<Uuid>),
     ) -> Result<(Value, i64), ()> {
         let (product, producer, harvest) = key;
@@ -907,7 +933,10 @@ impl Assistant {
         let path = format!(
             "/stock-balances?product_id={product}&owner_id={producer}&{scope}&include_zero=true"
         );
-        let rows = self.record(identity, &path).await.map_err(|_| ())?;
+        let rows = self
+            .record(identity, employees, &path)
+            .await
+            .map_err(|_| ())?;
         Ok(match balance_row(&rows, identity.company_id, key)? {
             Some(row) => (row.clone(), cents(&row["quantity"])),
             None => (Value::Null, 0),
@@ -920,6 +949,7 @@ impl Assistant {
     async fn balance_names(
         &self,
         identity: &Identity,
+        employees: &Employees,
         key: (Uuid, Uuid, Option<Uuid>),
         row: &Value,
     ) -> Result<BalanceNames, ()> {
@@ -927,14 +957,14 @@ impl Assistant {
         let producer = match shown_name(&row["owner_name"]) {
             Some(name) => name,
             None => {
-                self.name_of(identity, &format!("/partners/{producer}"))
+                self.name_of(identity, employees, &format!("/partners/{producer}"))
                     .await?
             }
         };
         let product = match shown_name(&row["product_name"]) {
             Some(name) => name,
             None => {
-                self.name_of(identity, &format!("/products/{product}"))
+                self.name_of(identity, employees, &format!("/products/{product}"))
                     .await?
             }
         };
@@ -942,7 +972,7 @@ impl Assistant {
             (None, _) => None,
             (Some(_), Some(name)) => Some(name),
             (Some(harvest), None) => Some(
-                self.name_of(identity, &format!("/harvests/{harvest}"))
+                self.name_of(identity, employees, &format!("/harvests/{harvest}"))
                     .await?,
             ),
         };
@@ -955,8 +985,16 @@ impl Assistant {
 
     /// The `name` of the record at `path`, in the preview's company; `Err`
     /// when it cannot be read or has none, so no placeholder reaches a line.
-    pub(crate) async fn name_of(&self, identity: &Identity, path: &str) -> Result<String, ()> {
-        let record = self.record(identity, path).await.map_err(|_| ())?;
+    pub(crate) async fn name_of(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        path: &str,
+    ) -> Result<String, ()> {
+        let record = self
+            .record(identity, employees, path)
+            .await
+            .map_err(|_| ())?;
         shown_name(&record["name"]).ok_or(())
     }
 
@@ -1022,6 +1060,7 @@ impl Assistant {
     async fn statement_register(
         &self,
         identity: &Identity,
+        employees: &Employees,
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
         let asked = json!({
@@ -1059,6 +1098,7 @@ impl Assistant {
         let contract = self
             .record(
                 identity,
+                employees,
                 &record_path("service-contracts", &body["service_contract_id"])?,
             )
             .await?;
@@ -1100,8 +1140,12 @@ impl Assistant {
         }
     }
 
-    async fn cancel_purge(&self, identity: &Identity) -> Result<Enriched, ToolFailure> {
-        let company = self.record(identity, "/company").await?;
+    async fn cancel_purge(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+    ) -> Result<Enriched, ToolFailure> {
+        let company = self.record(identity, employees, "/company").await?;
         let purge = &company["purge"];
         let name = text(&company["name"]);
         let line = if purge.is_null() {
@@ -1123,11 +1167,16 @@ impl Assistant {
     async fn settlement_remove(
         &self,
         identity: &Identity,
+        employees: &Employees,
         before: Option<&Value>,
     ) -> Result<Enriched, ToolFailure> {
         let settlement = before.ok_or_else(|| ToolFailure::new("Baixa não encontrada."))?;
         let title = self
-            .record(identity, &record_path("titles", &settlement["title_id"])?)
+            .record(
+                identity,
+                employees,
+                &record_path("titles", &settlement["title_id"])?,
+            )
             .await?;
         let amount = cents(&settlement["amount"]);
         let number = settlement["installment_number"]
@@ -1167,15 +1216,24 @@ impl Assistant {
     async fn account_transfer(
         &self,
         identity: &Identity,
+        employees: &Employees,
         path_args: &Map<String, Value>,
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
         capped(&[&body["amount"]])?;
         let from = self
-            .record(identity, &record_path("accounts", &path_args["id"])?)
+            .record(
+                identity,
+                employees,
+                &record_path("accounts", &path_args["id"])?,
+            )
             .await?;
         let to = self
-            .record(identity, &record_path("accounts", &body["to_account_id"])?)
+            .record(
+                identity,
+                employees,
+                &record_path("accounts", &body["to_account_id"])?,
+            )
             .await?;
         let amount = cents(&body["amount"]);
         Ok(Enriched {

@@ -445,8 +445,15 @@ impl Assistant {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
-        self.refuse_payroll_title(identity, operation_id, args("path")?, args("query")?, &body)
-            .await?;
+        self.refuse_payroll_title(
+            identity,
+            &employees,
+            operation_id,
+            args("path")?,
+            args("query")?,
+            &body,
+        )
+        .await?;
         if full {
             privacy::filter_employees(operation_id, &mut body, &employees)
                 .map_err(ToolFailure::new)?;
@@ -462,6 +469,7 @@ impl Assistant {
     async fn refuse_payroll_title(
         &self,
         identity: &Identity,
+        employees: &Employees,
         operation_id: &str,
         path: &Map<String, Value>,
         query: &Map<String, Value>,
@@ -476,15 +484,23 @@ impl Assistant {
             "finance_settlement_documents" => {
                 let id = path.get("id").cloned().unwrap_or_default();
                 let settlement = self
-                    .record(identity, &enrichers::record_path("settlements", &id)?)
+                    .record(
+                        identity,
+                        employees,
+                        &enrichers::record_path("settlements", &id)?,
+                    )
                     .await?;
                 Some(settlement["title_id"].clone())
             }
             _ => None,
         };
         if let Some(title_id) = title_id {
-            self.record(identity, &enrichers::record_path("titles", &title_id)?)
-                .await?;
+            self.record(
+                identity,
+                employees,
+                &enrichers::record_path("titles", &title_id)?,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -499,8 +515,16 @@ impl Assistant {
         let found = body["data"]
             .as_array()
             .ok_or_else(|| ToolFailure::new("O sistema respondeu algo inesperado."))?;
+        let unexpected = || ToolFailure::new("O sistema respondeu algo inesperado.");
+        let records = body["payroll_record_ids"]
+            .as_array()
+            .ok_or_else(unexpected)?;
+        let categories = body["payroll_category_ids"]
+            .as_array()
+            .ok_or_else(unexpected)?;
         let mut employees = Employees::default();
         employees.add(found);
+        employees.add_payroll(records, categories);
         Ok(employees)
     }
 }

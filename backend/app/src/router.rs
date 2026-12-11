@@ -123,6 +123,11 @@ pub async fn permissions(
 #[derive(Serialize, ToSchema)]
 pub struct AssistantEmployeesBody {
     data: Vec<AssistantEmployee>,
+    /// The company's payroll titles (an employee's pay or a payroll category) and their
+    /// settlements, removed ones included (#111, AC-8c)
+    payroll_record_ids: Vec<uuid::Uuid>,
+    /// The company's payroll categories, removed ones included (#111, AC-8c)
+    payroll_category_ids: Vec<uuid::Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -141,7 +146,7 @@ pub struct AssistantEmployee {
     tag = "app",
     security(("integration_key" = [])),
     responses(
-        (status = 200, description = "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = AssistantEmployeesBody),
+        (status = 200, description = "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included, with the ids of the company's payroll titles, their settlements and its payroll categories; only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = AssistantEmployeesBody),
         (status = 401, description = "Not authenticated (`unauthenticated`)", body = ErrorBody),
         (status = 404, description = "Not an assistant caller, or the assistant is off (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -154,8 +159,9 @@ pub async fn assistant_employees(
     if actor.caller().assistant_connection_id().is_none() {
         return Err(UseCaseError::NotFound("route"));
     }
+    let company_id = actor.company_id();
     Ok(Json(AssistantEmployeesBody {
-        data: middleware::employee_partner_ids(&pool, actor.company_id())
+        data: middleware::employee_partner_ids(&pool, company_id)
             .await?
             .into_iter()
             .map(|partner| AssistantEmployee {
@@ -164,6 +170,8 @@ pub async fn assistant_employees(
                 document: partner.document,
             })
             .collect(),
+        payroll_record_ids: finance::find_payroll_record_ids(&pool, company_id).await?,
+        payroll_category_ids: finance::find_payroll_category_ids(&pool, company_id).await?,
     }))
 }
 
@@ -7088,6 +7096,7 @@ mod tests {
                 StatusCode::FORBIDDEN,
                 "{method} {path} {body} {answer}"
             );
+            assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
         }
         let (status, answer) = confirmed_send(
             &api,
@@ -7269,6 +7278,138 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(untouched, 2);
+    }
+
+    #[sqlx::test]
+    async fn the_full_assistant_never_classifies_payroll_links_it_or_names_an_employee_anywhere(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let call = |method: &'static str, path: String, body: Value| {
+            let (api, session, company) = (&api, &session, &company);
+            async move {
+                let (status, _, answer) = api
+                    .call(method, &path, Some(session), Some(company), Some(body))
+                    .await;
+                assert!(status.is_success(), "{path} {answer}");
+                answer
+            }
+        };
+        let employee = call(
+            "POST",
+            "/partners".to_string(),
+            json!({
+                "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                "document": "111.444.777-35", "types": ["employee"]
+            }),
+        )
+        .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category_named = |name: &str| {
+            categories["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|category| category["name"] == name)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (energy, salaries) = (category_named("Energia"), category_named("Salários"));
+        call(
+            "PATCH",
+            format!("/categories/{salaries}"),
+            json!({ "is_payroll": true }),
+        )
+        .await;
+        let title = |description: &str, category: &str| {
+            json!({
+                "kind": "payable", "description": description, "category_id": category,
+                "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+            })
+        };
+        let payroll_title = call("POST", "/titles".to_string(), title("INSS", &salaries)).await;
+        let energy_title = call("POST", "/titles".to_string(), title("Luz", &energy)).await;
+        let energy_title_id = energy_title["data"]["id"].as_str().unwrap();
+        let cases = [
+            (
+                "PATCH",
+                format!("/categories/{energy}"),
+                json!({ "is_payroll": true }),
+            ),
+            (
+                "PATCH",
+                format!("/categories/{salaries}"),
+                json!({ "is_payroll": false }),
+            ),
+            ("POST", "/titles".to_string(), title("FGTS", &salaries)),
+            (
+                "PATCH",
+                format!("/titles/{energy_title_id}"),
+                json!({ "category_id": salaries, "version": energy_title["data"]["version"] }),
+            ),
+            (
+                "POST",
+                format!("/documents/{}/links", Uuid::now_v7()),
+                json!({ "links": [{ "target": "title", "id": payroll_title["data"]["id"] }] }),
+            ),
+            (
+                "POST",
+                "/contracts".to_string(),
+                json!({ "partner_id": employee_id }),
+            ),
+            (
+                "POST",
+                "/service-contracts".to_string(),
+                json!({ "parties": [{ "provider": { "partner_id": employee_id } }] }),
+            ),
+        ];
+
+        for (method, path, body) in cases {
+            let (status, answer) = confirmed_send(&api, &access, method, &path, body.clone()).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{method} {path} {body} {answer}"
+            );
+            assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
+        }
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/categories/{energy}"),
+            json!({ "name": "Energia elétrica" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let payroll_categories: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM finance.categories WHERE is_payroll ORDER BY name",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(payroll_categories, vec!["Salários".to_string()]);
+        let titles: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.titles")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(titles, 2);
     }
 
     #[sqlx::test]
