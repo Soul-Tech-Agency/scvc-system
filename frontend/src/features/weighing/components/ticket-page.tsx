@@ -114,8 +114,9 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: {
+function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, section }: {
   extra?: ReactNode;
+  section?: ReactNode;
   ticket: Ticket;
   timedOut: boolean;
   refreshing: boolean;
@@ -191,6 +192,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           onRefresh,
         }}
       />
+      {section}
       <TicketFacts ticket={ticket} />
       <WeightsSection ticket={ticket} />
       <DiscountsSection ticket={ticket} />
@@ -219,7 +221,15 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   );
 }
 
-function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
+function TicketDetail({
+  id,
+  renderExtra,
+  renderSection,
+}: {
+  id: string;
+  renderExtra?: (ticket: Ticket) => ReactNode;
+  renderSection?: (ticket: Ticket) => ReactNode;
+}) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const [seen, setSeen] = useState<StockStatus | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -266,12 +276,21 @@ function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: 
         onRefresh={refresh}
         onGone={refresh}
         extra={renderExtra?.(data)}
+        section={renderSection?.(data)}
       />
     </>
   );
 }
 
-export function TicketPage({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
+export function TicketPage({
+  id,
+  renderExtra,
+  renderSection,
+}: {
+  id: string;
+  renderExtra?: (ticket: Ticket) => ReactNode;
+  renderSection?: (ticket: Ticket) => ReactNode;
+}) {
   const canRead = useCan("ticket:read");
-  return canRead ? <TicketDetail id={id} renderExtra={renderExtra} /> : <ForbiddenState />;
+  return canRead ? <TicketDetail id={id} renderExtra={renderExtra} renderSection={renderSection} /> : <ForbiddenState />;
 }
