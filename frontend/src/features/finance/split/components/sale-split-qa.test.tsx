@@ -315,4 +315,36 @@ describe("QA: defects fixed in the first round", () => {
     expect(await screen.findByText(/«Refazer a sugestão» reparte o ticket inteiro de novo/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Refazer a sugestão" })).toBeVisible();
   });
+  it("asks for confirmation before redoing a sale that has allocations, then splits the whole ticket again", async () => {
+    serveSale(() =>
+      aSplitSale({ allocations: [anAllocation({ contract_id: CONTRACT_A, quantity: sc(100) })], unallocated_quantity: sc(300) }),
+    );
+    serveSuggestion(() => ({
+      candidates: [C007, C008],
+      lines: [{ contract_id: CONTRACT_A, quantity: sc(100) }, { contract_id: CONTRACT_B, quantity: sc(300) }],
+    }));
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await screen.findByText(/«Refazer a sugestão» reparte o ticket inteiro de novo/);
+    await userEvent.click(screen.getByRole("button", { name: "Refazer a sugestão" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Refazer a sugestão?" });
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Refazer" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(quantityInput(2)).toBeVisible());
+  });
+
+  it("disables «Refazer a sugestão» with the reason when a line is locked by a note", async () => {
+    serveSale(() =>
+      aSplitSale({
+        quantity: sc(400),
+        allocations: [anAllocation({ contract_id: CONTRACT_A, quantity: sc(100), note: aNote({ basis: "sacas" }) })],
+        unallocated_quantity: sc(300),
+      }),
+    );
+    serveSuggestion(() => ({ candidates: [C007, C008], lines: [] }));
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    const redo = await screen.findByRole("button", { name: "Refazer a sugestão" });
+    expect(redo).toBeDisabled();
+    expect(screen.getByText("Há linhas travadas: ajuste as outras à mão.")).toBeVisible();
+  });
 });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { seriousAxeViolations } from "@/test/axe";
 import { restrictedTo } from "@/test/render";
 
 import { PurchasePage } from "../../components/purchase-page";
@@ -138,6 +139,33 @@ describe("Registrar fixação of a part a fixar (#130 AC-3a)", () => {
     ).toBeVisible();
     expect(within(dialog).queryByRole("textbox", { name: /Preço combinado/ })).not.toBeInTheDocument();
     expect(within(dialog).getByText(/Preço por saca: R\$\s126,00/)).toBeVisible();
+  });
+
+  it("counts the price note against 500 and has no serious axe violation, with and without price:negotiate", async () => {
+    serveTodayBoardPrice();
+    serveContract(() => null);
+    renderPage(<PurchaseFixationDialog open onOpenChange={() => undefined} purchase={toFix} />, {
+      membership: restrictedTo("purchase:update", "price:negotiate", "board_price:read"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    const agreed = within(dialog).getByRole("textbox", { name: /Preço combinado/ });
+    await waitFor(() => expect(agreed).toHaveValue("126,00"));
+    await userEvent.clear(agreed);
+    await userEvent.type(agreed, "13000");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Observação do preço/ }), "Combinado");
+    expect(within(dialog).getByText("9/500")).toBeVisible();
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+  });
+
+  it("has no serious axe violation on the read-only fixação dialog", async () => {
+    serveTodayBoardPrice();
+    serveContract(() => null);
+    renderPage(<PurchaseFixationDialog open onOpenChange={() => undefined} purchase={toFix} />, {
+      membership: restrictedTo("purchase:update", "board_price:read"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    await within(dialog).findByText(/Preço R\$\s126,00 \/ sc/);
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 
   it("withholds the producer's taxes, shows the net payable and splits it in installments", async () => {
