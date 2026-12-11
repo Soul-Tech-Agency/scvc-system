@@ -2335,4 +2335,95 @@ mod service_ticket_tests {
 
         assert_eq!(found.iter().map(|t| t.id).collect::<Vec<_>>(), [newest]);
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn producer_tickets_take_a_backslash_and_an_underscore_in_the_prefix_literally(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let producer = c.producer(Some(partner), false).await;
+        let product = c.product(Some(soy)).await;
+        let at = "2026-03-01T12:00:00-03:00";
+        let backslash = c.ticket(posted(at, producer, product)).await;
+        let plain = c.ticket(posted(at, producer, product)).await;
+        let underscore = c.ticket(posted(at, producer, product)).await;
+        set_scale_code(&pool, backslash, "A\\B1").await;
+        set_scale_code(&pool, plain, "AXB1").await;
+        set_scale_code(&pool, underscore, "A_B2").await;
+
+        let by_backslash =
+            find_producer_purchase_tickets(&pool, c.id, partner, soy, Some("A\\"), 100)
+                .await
+                .unwrap();
+        let by_underscore =
+            find_producer_purchase_tickets(&pool, c.id, partner, soy, Some("A_"), 100)
+                .await
+                .unwrap();
+        let lower = find_producer_purchase_tickets(&pool, c.id, partner, soy, Some("a_"), 100)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            by_backslash.iter().map(|t| t.id).collect::<Vec<_>>(),
+            [backslash]
+        );
+        assert_eq!(
+            by_underscore.iter().map(|t| t.id).collect::<Vec<_>>(),
+            [underscore]
+        );
+        assert!(lower.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn producer_tickets_apply_the_limit_after_the_prefix_keeping_the_newest(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let producer = c.producer(Some(partner), false).await;
+        let product = c.product(Some(soy)).await;
+        let oldest = c
+            .ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+        let middle = c
+            .ticket(posted("2026-03-02T12:00:00-03:00", producer, product))
+            .await;
+        let newest_other_code = c
+            .ticket(posted("2026-03-03T12:00:00-03:00", producer, product))
+            .await;
+        set_scale_code(&pool, oldest, "77-1").await;
+        set_scale_code(&pool, middle, "77-2").await;
+        set_scale_code(&pool, newest_other_code, "99-3").await;
+
+        let found = find_producer_purchase_tickets(&pool, c.id, partner, soy, Some("77"), 1)
+            .await
+            .unwrap();
+
+        assert_eq!(found.iter().map(|t| t.id).collect::<Vec<_>>(), [middle]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn producer_tickets_do_not_change_any_row(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let producer = c.producer(Some(partner), false).await;
+        let product = c.product(Some(soy)).await;
+        c.ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+        let snapshot = "SELECT (SELECT count(*) FROM weighing.tickets)::text
+                        || (SELECT count(*) FROM weighing.ticket_stock)::text
+                        || (SELECT stock_status FROM weighing.ticket_stock LIMIT 1)
+                        || (SELECT count(*) FROM weighing.product_aliases)::text";
+        let before: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+
+        let found = find_producer_purchase_tickets(&pool, c.id, partner, soy, None, 100)
+            .await
+            .unwrap();
+
+        let after: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(before, after);
+    }
 }
