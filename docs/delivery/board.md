@@ -27,12 +27,12 @@ Work resumed 2026-12-10 after the 2026-12-03 pause; All Win stopped, its build s
 
 | Slice | Owner | Status | Branch | Blockers | Next step |
 |---|---|---|---|---|---|
-| URGENT scale import stopped (tickets 1148–1156 missing since 12-03) | backend-dev (scalefix) | in progress: diagnosis | agent/scalefix | the user's scale-app logs | root cause, fix, exactly-once of 1148–1156; no backfill without the user's OK |
-| LGPD hotfix + #111/AC-8c employee filter in every scope | backend-dev (lgpd111) | in progress | agent/lgpd111 | — | hotfix commit → QA [Security] + Code Reviewer; tell the user before deploy; text B waits P-023 |
-| Scale B1 integration | backend-dev (int-scale-b1) | in progress: full vitest + e2e | agent/int-scale-b1 31ca123f | — | PR to main with verification table |
-| #123 gate: finance migration test fix | backend-dev (gate123) | in progress | agent/gate123 75ad6209 | — | QA resumes e2e and real-backend chunks |
-| Dependency advisories, frontend (pdfjs-dist, fast-uri) | frontend-dev (deps-fe) | paused (4-writer cap, user 12-10), WIP uncommitted in worktree | agent/deps-fe | — | review + PR |
-| Dependency advisories, Rust (lettre, …) | backend-dev (deps-rs) | paused (4-writer cap, user 12-10), WIP uncommitted in worktree | agent/deps-rs | — | review + PR |
+| URGENT scale import stopped (tickets 1148–1156 missing since 12-03) | Maestro | integrated: PR #5 merged ccb3a3d4, tag scale-app-v0.1.1 (QA + Code Reviewer APPROVED a32a05d1) | main | release blocked: GitHub Actions refuses jobs (billing) | user: fix billing and dispatch the release, or backend workaround; then install 0.1.1 at the scale PC |
+| LGPD hotfix + #111/AC-8c employee filter in every scope | backend-dev (lgpd111) | APPROVED f02fa585 (backend-qa, Code Reviewer, QA [Security], 3 rounds); integration verification running | agent/lgpd111 cc86a4e5 | e2e waits for B1's run | PR to main; user: F-5 payroll totals, AC-3 wording, deploy |
+| Scale B1 integration | backend-dev (int-scale-b1) | full verification: e2e running | agent/int-scale-b1 19b8e011 | — | PR to main with verification table |
+| #123 sócio withdrawals fee-free | — | release gate GREEN 03435729; Code Reviewer APPROVED the test fix | PR #6 | — | user OK to merge, then deploy |
+| Dependency advisories, frontend (pdfjs-dist 6, shadcn, …; 32 → 0) | frontend-dev (deps-fe) | QA [Security] APPROVED a827cc49 | PR #7 | full e2e not run (PDF specs only) | user OK to merge |
+| Dependency advisories, Rust (19 RustSec incl. lettre SMTP injection) | backend-dev (deps-rs) | QA [Security] APPROVED 79928e63; workspace tests 11314 pass | PR #8 | frontend checks/e2e not run (no frontend change) | user OK to merge; follow-ups: scale-app lockfile advisories, chrono unmaintained |
 | #126 encontro de contas | product-owner (po-offset) | specified 1f4f29ab (AC-1..27; Q-16..18 open) | agent/po-offset | — | Architect + DBA ADR (with #71 and sócio account), designer; code after #123 in production |
 | #128 Conta corrente de sócio | product-owner (po-socio) | specified abd7b20e (AC-1..24, Q-1..15, P-1/P-2, A-1..A-3) | agent/po-socio | accountant (NF on corn to a sócio; Dr. Marco history) | user answers |
 | #127 Inventory matches reality (+ #124 questions compiled) | product-owner (po-inventory) | specified 8a1490df (AC-1..35, Q-1..27) | agent/po-inventory | scale import fix before any data fix | user answers |
