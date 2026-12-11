@@ -27,12 +27,14 @@ paths:
                   - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Marco Antônio Martins Ramos", company_owes_total: 15000000, shareholder_owes_total: 22037980, net: -7037980, grain_value_missing: false }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /shareholder-positions/{partner_id}:
     get:
       operationId: finance_shareholder_position_get
       tags: [finance]
       description: >-
-        The sócio's position, computed at the request; posts nothing. 404 when partner_id is not a current sócio of the
+        The sócio's position, computed at the request; posts nothing. Each list answers at most 500 lines with a truncated
+        flag; totals and net always cover every line. Sums are checked; an overflow answers 422 invalid. 404 when partner_id is not a current sócio of the
         active company (a removed partner, a former sócio or another company's partner alike).
       parameters:
         - { name: partner_id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -53,6 +55,7 @@ paths:
                   company_owes:
                     total: 15000000
                     ledger_balance: null
+                    open_payables_truncated: false
                     open_payables:
                       - title_id: "0c000000-0000-4000-8000-000000000010"
                         description: "Compra de milho 23/09/2026"
@@ -67,11 +70,13 @@ paths:
                     total: 22037980
                     paid_bills:
                       total: 4000000
+                      truncated: false
                       items:
                         - { mark_id: "0c000000-0000-4000-8000-000000000020", title_id: "0c000000-0000-4000-8000-000000000021", payee_name: "Copel", description: "Energia fazenda", last_settled_on: "2026-08-10", paid_amount: 4000000, marked_by_name: "Luan", marked_at: "2026-12-11T14:00:00Z" }
-                    open_receivables: { total: 0, items: [] }
+                    open_receivables: { total: 0, truncated: false, items: [] }
                     grain_debts:
                       total_value: 18037980
+                      truncated: false
                       items:
                         - product_id: "0c000000-0000-4000-8000-000000000030"
                           product_name: "Milho"
@@ -82,9 +87,11 @@ paths:
                           reference_value: 18037980
                   net: { amount: -7037980, grain_value_missing: false }
                   not_charged: []
+                  not_charged_truncated: false
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /shareholder-reference-prices:
     post:
       operationId: finance_shareholder_reference_price_set
@@ -285,18 +292,19 @@ components:
         decided_at: { type: string, format: date-time }
     ShareholderPosition:
       type: object
-      required: [partner_id, partner_name, as_of, company_owes, shareholder_owes, net, not_charged]
+      required: [partner_id, partner_name, as_of, company_owes, shareholder_owes, net, not_charged, not_charged_truncated]
       properties:
         partner_id: { type: string, format: uuid }
         partner_name: { type: [string, 'null'] }
         as_of: { type: string, format: date }
         company_owes:
           type: object
-          required: [total, ledger_balance, open_payables]
+          required: [total, ledger_balance, open_payables, open_payables_truncated]
           properties:
-            total: { type: integer, format: int64 }
+            total: { type: integer, format: int64, description: over every line, not only the returned ones }
             ledger_balance: { type: [integer, 'null'], format: int64, description: "null until #128 S1" }
-            open_payables: { type: array, items: { $ref: '#/components/schemas/PayableLine' } }
+            open_payables: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PayableLine' } }
+            open_payables_truncated: { type: boolean, description: true when the sócio has more than 500 open payables }
         shareholder_owes:
           type: object
           required: [total, paid_bills, open_receivables, grain_debts]
@@ -304,29 +312,33 @@ components:
             total: { type: integer, format: int64 }
             paid_bills:
               type: object
-              required: [total, items]
+              required: [total, truncated, items]
               properties:
                 total: { type: integer, format: int64 }
-                items: { type: array, items: { $ref: '#/components/schemas/PaidBillLine' } }
+                truncated: { type: boolean }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PaidBillLine' } }
             open_receivables:
               type: object
-              required: [total, items]
+              required: [total, truncated, items]
               properties:
                 total: { type: integer, format: int64 }
-                items: { type: array, items: { $ref: '#/components/schemas/TitleLine' } }
+                truncated: { type: boolean }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TitleLine' } }
             grain_debts:
               type: object
-              required: [total_value, items]
+              required: [total_value, truncated, items]
               properties:
                 total_value: { type: integer, format: int64, description: sum of the non-null reference values }
-                items: { type: array, items: { $ref: '#/components/schemas/GrainDebtLine' } }
+                truncated: { type: boolean }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/GrainDebtLine' } }
         net:
           type: object
           required: [amount, grain_value_missing]
           properties:
             amount: { type: integer, format: int64 }
             grain_value_missing: { type: boolean }
-        not_charged: { type: array, items: { $ref: '#/components/schemas/NotChargedLine' }, description: empty until the waiver slices ship }
+        not_charged: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/NotChargedLine' }, description: empty until the waiver slices ship }
+        not_charged_truncated: { type: boolean }
     ReferencePriceInput:
       type: object
       additionalProperties: false
