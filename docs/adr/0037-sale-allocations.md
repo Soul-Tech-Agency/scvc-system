@@ -1,7 +1,8 @@
 # ADR 0037: A sale allocated across several sale contracts (`finance.sale_allocations`)
 
-**Status:** **Proposed (2026-12-01, America/Sao_Paulo)**. Draft by the Software Architect (with the Database Architect view). Slice B1 is built and on `main` (0ed01a59, Delta 6); the rest is not built. Track **Full** (money, receivables, commissions, migration). The user answered Q-1..Q-8 and the spec's questions 1-16 on 2026-12-01 (`docs/delivery/decisions.md`, entry 12:12, numbering note 12:13: backlog #121): every recommendation was accepted; see section 5. Q-9 (b) and Q-10 (a) decided on 2026-12-01 17:40 (5.d). Section 6: option (a) kept for future back-to-back cases (QP-2..QP-6 decided); the loads of contracts 015 and 006 are **not** option (a): they are the producer's own sales, proposed in ADR 0038 (not decided).
+**Status:** **Proposed (2026-12-01, America/Sao_Paulo)**. Draft by the Software Architect (with the Database Architect view). Slice B1 is built and on `main` (0ed01a59, Delta 6); the rest is not built. Track **Full** (money, receivables, commissions, migration). The user answered Q-1..Q-8 and the spec's questions 1-16 on 2026-12-01 (`docs/delivery/decisions.md`, entry 12:12, numbering note 12:13: backlog #121): every recommendation was accepted; see section 5. Q-9 (b) and Q-10 (a) decided on 2026-12-01 17:40 (5.d). Section 6: option (a) kept for future back-to-back cases (QP-2..QP-6 decided); the loads of contracts 015 and 006 are **not** option (a): they are the producer's own sales, proposed in ADR 0038 (not decided). **Delta 7 (2026-12-11)** amends part 2 (B2 to B6, F1 to F3) with the user's decisions of 2026-12-11; see section 7.
 
+- **Delta 7 (2026-12-11, the user's decisions of 2026-12-11; spec `sale-allocations.md` on `agent/po-socio` @ `977a91a0`, AC-8, AC-11, AC-21 to AC-21c, AC-27a, AC-27b, AC-34; its F-1 to F-3):** the suggestion in contract order, "Contrato completo", and the note basis per part ("Por ticket" / "Por sacas") are designed once for both sides in **ADR 0041 Part A** and applied here (section 7); D7.d, D7.f, D10 and D11 change for the basis (marked inline); B4, B5 and B6 grow, B5 splits into B5a (`finance`) and FX1/FX3 (`fiscal`); section 6's reading of contract 006 is superseded by ADR 0038 Amendment 2026-12-11 (no Marco Filho settlement). One user approval (A-1, ADR 0041 §8) gates "Por sacas" with more than one note per sale.
 - **Request:** the user, 2026-12-01: a truck (outbound ticket → `Sale`) is split between contracts (ticket 832: 19,819.8 kg to contract 007 and 58,900.2 kg to contract 008; ticket 876 across three), but `finance.sales.contract_id` holds one contract, so the contracts' delivered totals are wrong.
 - **Delta 6 (2026-12-02, aligned with B1 as built and reviewed, `main` 0ed01a59; follow-ups of `docs/delivery/log/2026-12-02-121-b1-sale-allocations-r1.md`):** D3 R1 step 3: only the offsets of the sale's contract get `allocation_id`, the others stay `NULL`, and a `DO` check verifies it; D3 R2 step 1: the relink of `NULL` offsets filters by `contract_id` and `company_id` like B1's backfill (CR M1 = DBA L3); D0 and D1: the purge/export index is `(company_id, <source>_id)`, not `(company_id)` (DBA L2); section 3: the guard trigger is built in B1 (not B4), the sum-per-contract query moves from B1 to B4, and B2 gains the offsets' `(sale_id, company_id)` FK after a `DO` check, a clearer "empresa divergente" message in the offsets `DO`, `sale_allocations` in the purge counts and the export, and the module doc's Tables section.
 - **Delta 5 (2026-12-01, review round 2 on `0b52b46b`):** the fixation receivables are locked `FOR UPDATE` before Q-9 (b)'s settled check (rev2 DBA M2, D7.f); the correction note stays required under Q-9 (b) (`sale_allocation_locked`, spec AC-30; the PO's point).
@@ -265,7 +266,7 @@ R2 writes `sales.contract_id` = the contract of the single active allocation **w
 
 **c. The unallocated remainder.** Decided (Q-1 (a)): **no receivable until it is allocated or priced**. The user may give the remainder a typed price (`remainder_price_per_sack`, "venda avulsa"), which makes one item and one receivable with origin `Sale(id)`, due on `sold_on`, as a typed-price sale today. A remainder without a price leaves the sale `Pending`.
 
-**d. Sale status.** `Priced` when it has a buyer and every gram is priced (each allocation priced or covered by fixations, and the remainder zero or typed-priced); otherwise `Pending`, even if some allocation receivables already exist (precedent: a `ToBeFixed` sale partly fixed is `Pending` with values in fixation receivables). The NF-e needs a fully priced sale (`fiscal` reads `fully_priced`), so a ticket with an unpriced remainder cannot be invoiced: the screen says so.
+**d. Sale status.** `Priced` when it has a buyer and every gram is priced (each allocation priced or covered by fixations, and the remainder zero or typed-priced); otherwise `Pending`, even if some allocation receivables already exist (precedent: a `ToBeFixed` sale partly fixed is `Pending` with values in fixation receivables). The NF-e needs a fully priced sale (`fiscal` reads `fully_priced`), so a ticket with an unpriced remainder cannot be invoiced: the screen says so. *(Delta 7: on the "Por ticket" basis only; on "Por sacas" a priced part is invoiced alone, §7.3.)*
 
 **e. Withholdings / Funrural.** None on sales: withholdings exist only on purchases (`docs/withholdings.md`). Nothing changes. Barter offsets, see D9.
 
@@ -291,9 +292,13 @@ The offset (ADR 0003) is planned on the receivable of the allocation to the bart
 
 ### D10. `fiscal` and the note
 
+*(Delta 7: superseded in part. The user decided two bases on 2026-12-11, "Por ticket" (this section, unchanged) and "Por sacas" (one note per part); see §7.3 and ADR 0041 A3.1.)*
+
 `fiscal` keeps one note per sale, that is, **one NF-e per ticket** (decided 2026-12-01, spec Q13, **revisitable**: the user takes it to the accountant; a note per allocation would be a later ADR, the allocations already carry what it needs). The note's recipient must be a buyer of **every** allocated contract (spec Q12). `find_sales` returns the sale's items (one per allocation price, already the case for `ToBeFixed`), its installments from all of the sale's receivables (`sale` + `sale_allocation` + fixation shares), and `contract_buyer_ids` as the intersection of the allocated contracts' buyers. A note with two items of the same product at two prices is valid NF-e; `fiscal` is asked to confirm its item builder (risk R-4).
 
 ### D11. Port "is this sale invoiced"
+
+*(Delta 7: the port answers per part, `sale_notes`, §7.4; the `sale_changed` check stays and moves to FX1.)*
 
 `FiscalNoteReader` gains `locked_sale_notes(company_id, sale_ids) -> HashMap<Uuid, NoteState>` with the sales that have a note `processing` or `authorized` (not canceled, not rejected), implemented in `app` from `fiscal.issued_invoices` (`status`, unique `sale_id` among `processing`/`authorized`). A note `processing` locks like an authorized one (Code Reviewer S3: a note built before the PUT and authorized after it would carry the old values). The remaining window (the issue starts between the PUT's read and its commit) is closed on the `fiscal` side: the issue records the sale's `version` when it builds the note and, when it moves the note to `processing`, re-reads the sale and refuses (`sale_changed`, "A venda mudou enquanto a nota era montada. Monte a nota de novo.") if the version differs. That `fiscal` change is part of B5 (`Integration`, since it touches `fiscal` and `app`).
 
@@ -311,7 +316,7 @@ The offset (ADR 0003) is planned on the receivable of the allocation to the bart
 | B2 | `backend-dev` | reads switch (all of 1.b: aggregate, totals, in_use, sale_buyers, sale filter, `of_contract`, `awaiting_fixation`, `awaiting_board_price`, `find_sales`, export, purge, fakes); answers `allocations[]`, `unallocated_quantity`; offsets' composite FK `(sale_id, company_id)` → `sales` preceded by a `DO` check, with a clearer "empresa divergente" message in the offsets `DO`; `sale_allocations` in the purge counts and the export; the module doc's Tables section lists the table and the new columns (Delta 6) | B1 |
 | B3 | `backend-dev` | R2 migration (origins re-point + checks); `TitleOrigin::SaleAllocation`, `CommissionOrigin::SaleAllocation`; `sale_title`, `undo_sale`, `FixationPool`, barter per allocation; title origin mapping | B2 |
 | B4 | `backend-dev` | `SetSaleAllocationsUseCase`, `PUT /sales/{id}/allocations`, `PATCH` shortcut, remainder price, D2 validations, contract touches, the sum-per-contract query (D0's `infra/database/allocations.rs`), audit; OpenAPI | B3 |
-| B5 | `backend-dev` | locks and correction (D7.f), `authorized_sale_notes` port + `app` adapter, errors, audit | B4 |
+| B5 | `backend-dev` | locks and correction (D7.f), `authorized_sale_notes` port + `app` adapter, errors, audit *(Delta 7: replaced by B5a, FX1 and FX3, §7.6)* | B4 |
 | B6 | `backend-dev` (Integration) | `assistant-operations.txt`, MCP enricher, `openapi.json`, `schema.ts` regen, full backend validation | B5 |
 | F1 | `frontend-dev` | sale page: allocations table + split editor (live remaining, blocked over the ticket, correction note) | B4, S0-D |
 | F2 | `frontend-dev` | contract page "Dividir ticket", deliveries by allocation; sales list column and `unallocated` filter | F1 |
@@ -458,3 +463,60 @@ A record on the sale contract (date, quantity, producer, optional ticket, note, 
 - **QP-4** Who issues the NF-e to the buyer, and which kind (venda direta, venda à ordem)? **Recommendation:** the company, as for any sale; confirm with the accountant together with spec Q13.
 - **QP-5** The loads already made (015, 006 and others): convert them, or only from now on? **Recommendation:** convert them, one by one, by the conversion usecase, after checking that the withdrawal fee was not paid.
 - **QP-6** Until it is built, may the clerks register the purchase before weighing and post such tickets out of the company's stock? **Recommendation:** yes; it needs no code.
+
+## 7. Delta 7 (2026-12-11): part 2 with the user's decisions of 2026-12-11
+
+**Source:** the user, 2026-12-11 (`docs/delivery/decisions.md`), as written by the PO in `docs/product/features/sale-allocations.md` (`agent/po-socio` @ `977a91a0`): AC-27a (suggestion in contract order), AC-27b ("Contrato completo"), AC-11 kept (#127 Q-14), AC-8 and AC-21 to AC-21c (the note basis per part), AC-34 (no Marco Filho settlement). The rules shared with the purchase side (#130) are designed once in **ADR 0041 Part A**; this section applies them to the `Sale` aggregate. Nothing here changes B1 (on `main`) or the R1/R2/R3 migrations of D3.
+
+### 7.1 The suggestion (AC-27a)
+
+- `GET /sales/{id}/allocation-suggestion` (owner or `sale:read`; read-only): `candidates` and `lines` from ADR 0041 A1's `fill_in_order`, for the sale's quantity. Candidates: open, not removed sale contracts of the sale's product and harvest of which the sale's buyer is a buyer (`Contract::is_buyer`), ordered by `delivery_from`, `created_at`, `id`; each with `remaining = max(quantity − delivered_without_this_sale, 0)`, `complete`, `over_delivered`. The sale's own active allocations are left out of `delivered`, so reopening the editor suggests what was saved. A sale to a producer (`movement_kind = 'transfer'`, D2.3) answers no candidates.
+- Used by the split editor (F1) and "Dividir ticket" (F2) to prefill; nothing is saved by it (the PUT of D6 is unchanged). The excess of a line above its contract (AC-11) is moved by the frontend to the next contract of `candidates`.
+- Built in **B4** (the function's first user; the purchase side reuses it).
+
+### 7.2 "Contrato completo" and "Acima do contrato" (AC-27b, AC-11)
+
+ADR 0041 A2: `complete` and `over_delivered` answered by every contract (both kinds), derived from `delivered`, never stored; `GET /contracts` and the totals take `complete=`. D2's `allocation_over_contract` / `confirm_over_contract` is unchanged and is the only way a "Contrato completo" contract receives more. Built in **B2** (the read switch already touches `delivered`).
+
+### 7.3 The note basis (AC-8, AC-21 to AC-21b; spec F-1)
+
+ADR 0041 A3 and A3.1. A sale's parts are its active allocations (keyed by **contract**) and its priced remainder (no contract). "Por ticket" is D10 as written (one note, whole sale fully priced, recipient a buyer of every allocated contract). "Por sacas" is one note per part: the part fully priced, the recipient a buyer of that part's contract (the sale's buyer for the remainder), items and duplicatas of that part only (`FinanceDirectory.sale_part`). One basis per sale, set by the first live note, free when none is live. D7.d's "a ticket with an unpriced part cannot be invoiced" holds for "Por ticket" only. D7.g (ADR 0012 slice 2): a "Por sacas" note's recipient re-points only that part's receivable.
+
+The sale answer adds, per allocation and for the remainder, `note: { invoice_id, number, basis, status } | null`, read through the port of §7.4; the contract screen's deliveries carry the same per allocation.
+
+### 7.4 Locks per part (AC-21c; spec F-2) — replaces D11's port and refines D7.f
+
+- **Port:** `FiscalNoteReader.sale_notes(company_id, sale_ids) -> Vec<SaleNote { sale_id, invoice_id, number, basis, part_contract_id, status }>` (live notes: `processing` or `authorized`), implemented in `app` from a `fiscal` public query (FX1). It replaces D11's `locked_sale_notes` (never built).
+- **Which allocations a note locks:** a live "Por ticket" note → every part of the sale; a live "Por sacas" note → only the part of its `part_contract_id` (or the remainder). A touched part that is covered needs `correction: { note }` (else `sale_allocation_locked`), as D7.f.
+- **What a correction may change:** with "Por ticket", D7.f's checks on the whole sale (`sale_invoiced_value_change`, `sale_invoiced_terms_change`), unchanged. With "Por sacas", the same two checks **per covered part**: its value (Σ its items) and the multiset of its installments `(due_on, amount)` (its allocation receivable, or its items' shares of fixation receivables, or the remainder's `Sale(id)` title) must stay equal. A covered part whose contract disappears from the list or whose quantity changes changes its value, so moving quantity into or out of it is refused with `sale_invoiced_value_change` (AC-21c's "as AC-32 says"). Uncovered parts follow AC-29 to AC-31a.
+- **Races:** unchanged in kind. The issue path takes a per-sale advisory lock and re-reads the sale `version` when the note moves to `processing` (D11's `sale_changed`, built in FX1); the PUT reads `sale_notes` after D0's locks, so a note issued before the PUT is seen and one built during it is refused by `sale_changed`.
+
+### 7.5 Titles' "sem nota fiscal"
+
+`documents`' `missing_invoice` (`backend/crates/finance/docs/documents.md`) matches a title to its note by `fiscal_notes.operation = titles.origin`. After B3 a contract sale's receivable has origin `sale_allocation`, which no note's operation names: without a change every such receivable would read "sem nota fiscal" (a case of R-3). **B3:** a `sale_allocation` title is covered by an active issued note of its allocation's sale. **B5a:** exact per part, from `finance.fiscal_notes.sale_basis` / `sale_part_contract_id` (ADR 0041 M-P2, fed by the new `FiscalNoteChanged` fields): covered when a live note of the sale is "ticket", or "sacas" with `part_contract_id` = the allocation's contract. The remainder's `sale` title: a "ticket" note, or a "sacas" note with no part contract.
+
+### 7.6 Slices of part 2 (supersedes the rows B4 to B6 and F1 to F3 of section 3 where they differ)
+
+| # | Owner | What (added by Delta 7 in bold) | Depends |
+|---|---|---|---|
+| B2 | `backend-dev` Owns: finance | as section 3, **+ `complete`, `over_delivered`, `complete` filter (§7.2)** | B1 |
+| B3 | same | as section 3, **+ `missing_invoice` for `sale_allocation` titles (§7.5)** | B2 |
+| B4 | same | as section 3, **+ `fill_in_order` and `GET /sales/{id}/allocation-suggestion` (§7.1)** | B3 |
+| B5a | same | D7.f locks and correction **per part (§7.4)**, `FiscalNoteReader.sale_notes` (trait + fake), the allocations' `note`, **M-P2** (ADR 0041), `missing_invoice` per part, errors, audit | B4, ADR 0041 I-0 |
+| FX1 | `backend-dev` Owns: fiscal | **M-F1, `basis`/`part` on issue, preview, retry, recipient per part, per-sale lock, `sale_changed` (D11), `FinanceDirectory.sale_part`, the event's fields, public query `sale_notes`** (ADR 0041 A3.1) | ADR 0041 I-0; runs in parallel with B2 to B5a |
+| FX3 | same | **the index swap (A-1), only after the user's approval, the release after FX1** | A-1 |
+| B6 | `backend-dev` Integration | as section 3, **+ app adapters for `sale_notes` and `sale_part`** | B5a, FX1 |
+| F1 | `frontend-dev` Owns: finance | as section 3, **+ prefill from the suggestion, "Contrato completo" in the contract list, "Passar o excedente para o próximo contrato"** | B4 (MSW), ADR 0041 D-1 |
+| F2 | same | as section 3, **+ suggestion on "Dividir ticket"**; contract badges | F1 |
+| F3 | same | as section 3, **+ the note per part on the sale and contract screens** | B5a, F2 |
+| FF1 | `frontend-dev` Owns: fiscal | **the issue dialog: basis and part, which parts are priced and which have notes** | FX1 (MSW), D-1 |
+
+The purchase side's slices, and the order of the whole `finance` lane, are in ADR 0041 section 6.
+
+### 7.7 Section 6 and ADR 0038
+
+Section 6's reading of contract 006 ("Marco Filho's sale in his name with the cerealista's money", QP-1) is superseded by ADR 0038 Amendment 2026-12-11 (on `agent/adr0038-1211`): the Cevamix CTR2610 deal is Marco Filho's own, with no settlement with the cerealista; spec AC-34 removes the settlement title. Nothing of this ADR's slices touches 015 or 006. `fiscal` Pending 6 (c) still describes the withdrawn settlement: the PO updates it (#121 F-3).
+
+### 7.8 Production data
+
+Nothing in this Delta changes a stored row. M-P2 and M-F1 are additive (ADR 0041 section 7); `complete`/`over_delivered` are reads; every existing note reads as "Por ticket", which it is. The only change that needs the user's approval is A-1 (ADR 0041 §8), which gates "Por sacas" with more than one note per sale; "Por ticket" ships without it.
