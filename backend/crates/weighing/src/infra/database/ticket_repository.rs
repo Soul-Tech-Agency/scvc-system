@@ -481,7 +481,10 @@ async fn hydrate(
 }
 
 const PRESENCE_ATTEMPTS: usize = 3;
-const REMOVALS_CONSTRAINT: &str = "ticket_scale_removals_";
+const REMOVALS_UNIQUE_KEYS: [&str; 2] = [
+    "ticket_scale_removals_open_key",
+    "ticket_scale_removals_detected_key",
+];
 
 fn removals_conflict() -> RepositoryError {
     RepositoryError::Conflict("weighing.ticket_scale_removals".to_string())
@@ -629,16 +632,19 @@ async fn write_removal(
     write_removal_events(conn, removal).await
 }
 
+fn is_removal_key(constraint: &str) -> bool {
+    REMOVALS_UNIQUE_KEYS.contains(&constraint)
+}
+
 fn is_removal_race(error: &UseCaseError) -> bool {
     match error {
-        UseCaseError::Repository(RepositoryError::Conflict(name)) => {
-            name.starts_with(REMOVALS_CONSTRAINT)
-        }
+        UseCaseError::Repository(RepositoryError::Conflict(name)) => is_removal_key(name),
         UseCaseError::Repository(RepositoryError::Unexpected(source)) => source
             .downcast_ref::<sqlx::Error>()
             .and_then(sqlx::Error::as_database_error)
+            .filter(|database| database.is_unique_violation())
             .and_then(|database| database.constraint())
-            .is_some_and(|constraint| constraint.starts_with(REMOVALS_CONSTRAINT)),
+            .is_some_and(is_removal_key),
         _ => false,
     }
 }
@@ -3159,6 +3165,75 @@ mod race_tests {
         );
         assert_eq!(stored.corrections(), retried.corrections());
         assert_eq!(event_count(&pool).await, 2);
+    }
+
+    async fn refused(pool: &PgPool, table: &'static str, insert: &'static str) -> UseCaseError {
+        let mut conn = pool.acquire().await.unwrap();
+        sqlx::query(table).execute(&mut *conn).await.unwrap();
+        let mut error = None;
+        for _ in 0..2 {
+            if let Err(refusal) = sqlx::query(insert).execute(&mut *conn).await {
+                error = Some(refusal);
+                break;
+            }
+        }
+        UseCaseError::Repository(RepositoryError::from(error.unwrap()))
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_check_violation_on_the_removals_is_not_retried_and_answers_500(pool: PgPool) {
+        let error = refused(
+            &pool,
+            "CREATE TEMP TABLE removals (
+               status INT CONSTRAINT ticket_scale_removals_status_check CHECK (status > 0)
+             )",
+            "INSERT INTO removals (status) VALUES (0)",
+        )
+        .await;
+
+        assert!(!is_removal_race(&error));
+        assert_eq!(
+            axum::response::IntoResponse::into_response(error).status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_unique_violation_on_a_removal_key_is_retried(pool: PgPool) {
+        let open = refused(
+            &pool,
+            "CREATE TEMP TABLE open_removals (id INT CONSTRAINT ticket_scale_removals_open_key UNIQUE)",
+            "INSERT INTO open_removals (id) VALUES (1)",
+        )
+        .await;
+        let detected = refused(
+            &pool,
+            "CREATE TEMP TABLE detected_removals (
+               id INT CONSTRAINT ticket_scale_removals_detected_key UNIQUE
+             )",
+            "INSERT INTO detected_removals (id) VALUES (1)",
+        )
+        .await;
+
+        assert!(is_removal_race(&open));
+        assert!(is_removal_race(&detected));
+    }
+
+    #[test]
+    fn only_the_removal_keys_are_a_race() {
+        let conflict =
+            |name: &str| UseCaseError::Repository(RepositoryError::Conflict(name.to_string()));
+
+        assert!(is_removal_race(&conflict("ticket_scale_removals_open_key")));
+        assert!(is_removal_race(&conflict(
+            "ticket_scale_removals_detected_key"
+        )));
+        assert!(!is_removal_race(&conflict(
+            "ticket_scale_removals_ticket_id_fkey"
+        )));
+        assert!(!is_removal_race(&conflict(
+            "weighing.ticket_scale_removals"
+        )));
     }
 }
 

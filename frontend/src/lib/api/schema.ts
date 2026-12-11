@@ -55788,7 +55788,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `open`, `in_review` or `excluded` (`scale_removal_not_open`) */
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `in_review` or `excluded` (`scale_removal_not_in_review`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55924,7 +55924,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description "Estornar do estoque": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with `reversal_refused` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded */
+            /** @description "Estornar do estoque": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with the reason `insufficient_stock` or `stock_rejected` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -55978,7 +55978,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `open` or `in_review` (`scale_removal_not_open`); or the stock has not answered the ticket yet (`ticket_not_posted`) */
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`) */
             422: {
                 headers: {
                     [name: string]: unknown;

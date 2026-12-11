@@ -1412,7 +1412,7 @@ pub async fn set_scale_removal_reason(
         (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `open`, `in_review` or `excluded` (`scale_removal_not_open`)", body = ErrorBody),
+        (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `in_review` or `excluded` (`scale_removal_not_in_review`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1452,13 +1452,13 @@ pub async fn keep_scale_removal(
         description = "Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one"
     ),
     responses(
-        (status = 200, description = "\"Estornar do estoque\": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with `reversal_refused` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded", body = TicketBody),
+        (status = 200, description = "\"Estornar do estoque\": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with the reason `insufficient_stock` or `stock_rejected` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `open` or `in_review` (`scale_removal_not_open`); or the stock has not answered the ticket yet (`ticket_not_posted`)", body = ErrorBody),
+        (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
