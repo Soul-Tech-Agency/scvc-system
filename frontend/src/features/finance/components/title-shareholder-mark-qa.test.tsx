@@ -90,6 +90,32 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent(message);
   });
 
+  it("keeps the chosen sócio after not_a_shareholder and the sócio list read again", async () => {
+    let lists = 0;
+    serveTitle(() => paidTitle());
+    server.use(
+      shareholderHttp.get("/shareholder-positions", ({ response }) => {
+        lists += 1;
+        return response(200).json({
+          data: [aSummary(), aSummary({ partner_id: "0c000000-0000-4000-8000-000000000099", partner_name: "Carlos" })],
+        });
+      }),
+      shareholderHttp.post("/shareholder-bill-marks", ({ response }) =>
+        response.untyped(failure(422, "not_a_shareholder", "Só um sócio cadastrado nas configurações tem conta corrente.")),
+      ),
+    );
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });
+    const dialog = await openMarkDialog();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Sócio" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Carlos" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
+    await within(dialog).findByRole("alert");
+    await waitFor(() => expect(lists).toBeGreaterThan(1));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(within(screen.getByRole("dialog")).getByRole("combobox", { name: "Sócio" })).toHaveTextContent("Carlos");
+    expect(within(screen.getByRole("dialog")).getByRole("alert")).toBeInTheDocument();
+  });
+
   it("shows a toast on a 500 and a 403 and an alert on a network failure, keeping the dialog", async () => {
     vi.spyOn(notify, "error").mockImplementation(() => 1);
     let answer: () => Response = () => failure(500, "internal", "Erro interno.");

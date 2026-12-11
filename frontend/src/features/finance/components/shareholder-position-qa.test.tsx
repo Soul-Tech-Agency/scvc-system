@@ -244,6 +244,22 @@ describe("Posição do sócio: states and texts", () => {
   });
 });
 
+describe("Posição do sócio: refresh failure retry", () => {
+  it("offers a retry in the error alert that recovers the position", async () => {
+    let fail = false;
+    serve(() => (fail ? failure(500, "internal", "Erro interno.") : aPosition()));
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
+    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    fail = true;
+    await userEvent.click(screen.getByRole("button", { name: "Atualizar a posição" }));
+    expect(await screen.findByText("Erro interno.")).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
+    await waitFor(() => expect(screen.queryByText("Erro interno.")).not.toBeInTheDocument());
+    expect(screen.getByText("Compra de milho 23/09/2026")).toBeInTheDocument();
+  });
+});
+
 describe("Posição do sócio: the price dialog", () => {
   async function openPriceDialog() {
     serve(() => aPosition());
