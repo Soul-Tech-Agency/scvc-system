@@ -7113,6 +7113,46 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_full_assistant_never_removes_an_employee_or_the_title_of_one(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let (_, _, employee) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                    "document": "111.444.777-35", "types": ["employee"]
+                })),
+            )
+            .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "DELETE",
+            &format!("/partners/{employee_id}"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        let removed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.partners WHERE id = $1::uuid AND deleted_at IS NOT NULL",
+        )
+        .bind(&employee_id)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(removed, 0);
+    }
+
+    #[sqlx::test]
     async fn the_full_assistant_never_corrects_or_reverses_a_settlement_of_an_employee_or_payroll_title(
         pool: PgPool,
     ) {
