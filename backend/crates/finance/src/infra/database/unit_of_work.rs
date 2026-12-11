@@ -17,6 +17,7 @@ use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
 use super::service_contract_repository::{WAIVER_REMAINING, write_service};
+use super::shareholder_repository::write_shareholder;
 use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
@@ -2463,6 +2464,7 @@ impl PgUnitOfWork {
         for entry in &changes.deleted_board_prices {
             delete_board_price(&mut tx, entry).await?;
         }
+        write_shareholder(&mut tx, &changes.shareholder).await?;
         let settled = settled_salaries(&mut tx, &changes).await?;
         let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
         if settled.is_empty() {

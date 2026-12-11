@@ -1,0 +1,510 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use shared_kernel::{DomainError, RepositoryError};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::{conflict, corrupt, write_error};
+use crate::application::repositories::traits::shareholder_repository::{
+    Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown, ShareholderChanges,
+    ShareholderRepository, TitleLine,
+};
+use crate::application::repositories::traits::unit_of_work::Stored;
+use crate::enterprise::entities::shareholder_bill_mark::{
+    ShareholderBillMark, ShareholderBillMarkRecord, Unmarking,
+};
+use crate::enterprise::entities::shareholder_reference_price::{
+    ShareholderReferencePrice, ShareholderReferencePriceRecord,
+};
+use crate::enterprise::value_objects::title_origin::TitleOriginKind;
+
+const TITLE_LINES: &str = "WITH lines AS (
+   SELECT t.id, t.partner_id, t.kind, t.description, t.origin, t.origin_id,
+          c.name AS category_name,
+          SUM(i.amount)::bigint AS amount,
+          SUM(i.settled)::bigint AS settled_amount,
+          SUM(i.amount - i.settled)::bigint AS open_amount,
+          MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on
+   FROM finance.titles t
+   JOIN finance.installments i ON i.title_id = t.id
+   LEFT JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
+   WHERE t.company_id = $1 AND t.partner_id = ANY($2) AND t.deleted_at IS NULL
+     AND ((t.kind = 'payable' AND t.origin <> 'employee_payment')
+       OR (t.kind = 'receivable'
+           AND t.origin NOT IN ('withdrawal', 'service_statement', 'waiver_shortfall_charge')))
+   GROUP BY t.id, c.name
+   HAVING SUM(i.amount - i.settled) > 0
+ )";
+
+const PAID_BILLS: &str = "WITH bills AS (
+   SELECT m.id AS mark_id, m.title_id, m.partner_id, t.partner_id AS payee_id, t.description,
+          m.marked_by, m.marked_at,
+          MAX(s.settled_on) AS last_settled_on,
+          COALESCE(SUM(s.amount + s.interest - s.discount), 0) AS paid_amount
+   FROM finance.shareholder_bill_marks m
+   JOIN finance.titles t ON t.id = m.title_id AND t.company_id = m.company_id
+                        AND t.deleted_at IS NULL
+   LEFT JOIN finance.settlements s ON s.title_id = t.id AND s.deleted_at IS NULL
+                                  AND s.kind IN ('payment', 'intercompany')
+   WHERE m.company_id = $1 AND m.partner_id = ANY($2) AND m.unmarked_at IS NULL
+   GROUP BY m.id, t.id
+ )";
+
+const SELECT_MARKS: &str = "SELECT id, company_id, title_id, partner_id, marked_by, marked_at,
+        unmarked_by, unmarked_at, unmark_reason
+ FROM finance.shareholder_bill_marks";
+
+const SELECT_PRICES: &str = "SELECT id, company_id, partner_id, product_id, price_per_sack,
+        created_by, created_at
+ FROM finance.shareholder_reference_prices";
+
+#[derive(sqlx::FromRow)]
+struct TitleLineRow {
+    id: Uuid,
+    partner_id: Uuid,
+    kind: String,
+    description: String,
+    origin: String,
+    category_name: Option<String>,
+    amount: i64,
+    settled_amount: i64,
+    open_amount: i64,
+    next_due_on: Option<NaiveDate>,
+    purchase_id: Option<Uuid>,
+    purchased_on: Option<NaiveDate>,
+    gross_value: Option<i64>,
+    withheld: Option<i64>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PaidBillRow {
+    mark_id: Uuid,
+    title_id: Uuid,
+    partner_id: Uuid,
+    payee_id: Option<Uuid>,
+    description: String,
+    marked_by: Uuid,
+    marked_at: DateTime<Utc>,
+    last_settled_on: Option<NaiveDate>,
+    paid_amount: Decimal,
+}
+
+type TotalRow = (Uuid, String, i64, Decimal);
+
+type MarkRow = (
+    Uuid,
+    Uuid,
+    Uuid,
+    Uuid,
+    Uuid,
+    DateTime<Utc>,
+    Option<Uuid>,
+    Option<DateTime<Utc>>,
+    Option<String>,
+);
+
+type PriceRow = (Uuid, Uuid, Uuid, Uuid, i64, Uuid, DateTime<Utc>);
+
+fn wide(value: Decimal) -> Result<i128, RepositoryError> {
+    i128::try_from(value.trunc()).map_err(|error| RepositoryError::Unexpected(Box::new(error)))
+}
+
+fn mark_of(row: MarkRow) -> Result<ShareholderBillMark, RepositoryError> {
+    let (id, company_id, title_id, partner_id, marked_by, marked_at, by, at, reason) = row;
+    let unmarking = match (by, at, reason) {
+        (None, None, None) => None,
+        (Some(by), Some(at), Some(reason)) => Some(Unmarking { by, at, reason }),
+        _ => {
+            return Err(corrupt(DomainError::Invalid {
+                field: "unmarked_at",
+                message: "Marcação com o desmarcar incompleto.".to_string(),
+            }));
+        }
+    };
+    Ok(ShareholderBillMark::restore(ShareholderBillMarkRecord {
+        id,
+        company_id,
+        title_id,
+        partner_id,
+        marked_by,
+        marked_at,
+        unmarking,
+    }))
+}
+
+fn price_of(row: PriceRow) -> Result<ShareholderReferencePrice, RepositoryError> {
+    let (id, company_id, partner_id, product_id, price_per_sack, created_by, created_at) = row;
+    ShareholderReferencePrice::restore(ShareholderReferencePriceRecord {
+        id,
+        company_id,
+        partner_id,
+        product_id,
+        price_per_sack,
+        created_by,
+        created_at,
+    })
+    .map_err(corrupt)
+}
+
+fn title_line(row: TitleLineRow) -> Result<TitleLine, RepositoryError> {
+    let purchase = match (row.purchase_id, row.purchased_on) {
+        (Some(purchase_id), Some(occurred_on)) => Some(PurchaseBreakdown {
+            purchase_id,
+            occurred_on,
+            gross_value: row.gross_value.unwrap_or(0),
+            withheld: row.withheld.unwrap_or(0),
+        }),
+        _ => None,
+    };
+    Ok(TitleLine {
+        title_id: row.id,
+        partner_id: row.partner_id,
+        description: row.description,
+        origin: row.origin.parse::<TitleOriginKind>().map_err(corrupt)?,
+        category_name: row.category_name,
+        next_due_on: row.next_due_on,
+        amount: row.amount,
+        settled_amount: row.settled_amount,
+        open_amount: row.open_amount,
+        purchase,
+    })
+}
+
+pub struct PgShareholderRepository {
+    pool: PgPool,
+}
+
+impl PgShareholderRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+async fn title_lines(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+    limit: i64,
+) -> Result<Vec<TitleLineRow>, RepositoryError> {
+    let query = format!(
+        "{TITLE_LINES}, ranked AS (
+           SELECT lines.*, ROW_NUMBER() OVER (
+             PARTITION BY partner_id, kind ORDER BY next_due_on NULLS LAST, id) AS position
+           FROM lines
+         )
+         SELECT r.id, r.partner_id, r.kind, r.description, r.origin, r.category_name, r.amount,
+                r.settled_amount, r.open_amount, r.next_due_on,
+                p.id AS purchase_id, p.purchased_on,
+                (SELECT COALESCE(SUM(pi.value), 0)::bigint FROM finance.purchase_items pi
+                 WHERE pi.purchase_id = p.id) AS gross_value,
+                (SELECT COALESCE(SUM(pw.amount), 0)::bigint FROM finance.purchase_withholdings pw
+                 WHERE pw.purchase_id = p.id AND pw.status = 'withheld') AS withheld
+         FROM ranked r
+         LEFT JOIN finance.purchases p
+           ON r.origin = 'purchase' AND p.id = r.origin_id AND p.company_id = $1
+         WHERE r.position <= $3
+         ORDER BY r.partner_id, r.kind, r.position"
+    );
+    Ok(
+        sqlx::query_as::<_, TitleLineRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(partner_ids)
+            .bind(limit)
+            .fetch_all(&mut *conn)
+            .await?,
+    )
+}
+
+async fn title_totals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+) -> Result<Vec<TotalRow>, RepositoryError> {
+    let query = format!(
+        "{TITLE_LINES}
+         SELECT partner_id, kind, COUNT(*), COALESCE(SUM(open_amount), 0)::numeric
+         FROM lines GROUP BY partner_id, kind"
+    );
+    Ok(sqlx::query_as::<_, TotalRow>(sqlx::AssertSqlSafe(query))
+        .bind(company_id)
+        .bind(partner_ids)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
+async fn paid_bills(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+    limit: i64,
+) -> Result<Vec<PaidBillRow>, RepositoryError> {
+    let query = format!(
+        "{PAID_BILLS}, ranked AS (
+           SELECT bills.*, ROW_NUMBER() OVER (
+             PARTITION BY partner_id ORDER BY last_settled_on NULLS LAST, mark_id) AS position
+           FROM bills
+         )
+         SELECT mark_id, title_id, partner_id, payee_id, description, marked_by, marked_at,
+                last_settled_on, paid_amount
+         FROM ranked WHERE position <= $3
+         ORDER BY partner_id, position"
+    );
+    Ok(sqlx::query_as::<_, PaidBillRow>(sqlx::AssertSqlSafe(query))
+        .bind(company_id)
+        .bind(partner_ids)
+        .bind(limit)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
+async fn paid_totals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+) -> Result<Vec<(Uuid, i64, Decimal)>, RepositoryError> {
+    let query = format!(
+        "{PAID_BILLS}
+         SELECT partner_id, COUNT(*), COALESCE(SUM(paid_amount), 0)::numeric
+         FROM bills GROUP BY partner_id"
+    );
+    Ok(
+        sqlx::query_as::<_, (Uuid, i64, Decimal)>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(partner_ids)
+            .fetch_all(&mut *conn)
+            .await?,
+    )
+}
+
+fn lines_of_kind<'a>(lines: &'a mut PartnerLines, kind: &str) -> Option<&'a mut Lines<TitleLine>> {
+    match kind {
+        "payable" => Some(&mut lines.open_payables),
+        "receivable" => Some(&mut lines.open_receivables),
+        _ => None,
+    }
+}
+
+fn unknown_kind(kind: &str) -> RepositoryError {
+    corrupt(DomainError::Invalid {
+        field: "kind",
+        message: format!("Tipo de conta desconhecido: {kind}."),
+    })
+}
+
+#[async_trait]
+impl ShareholderRepository for PgShareholderRepository {
+    async fn position(
+        &self,
+        company_id: Uuid,
+        partner_id: Option<Uuid>,
+        limit: usize,
+    ) -> Result<PositionSnapshot, RepositoryError> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let shareholder_ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT partner_id FROM finance.settings_shareholders
+             WHERE company_id = $1 AND ($2::uuid IS NULL OR partner_id = $2)
+             ORDER BY partner_id",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut lines: HashMap<Uuid, PartnerLines> = shareholder_ids
+            .iter()
+            .map(|id| (*id, PartnerLines::default()))
+            .collect();
+        if shareholder_ids.is_empty() {
+            tx.commit().await?;
+            return Ok(PositionSnapshot::default());
+        }
+        for (partner, kind, count, total) in
+            title_totals(&mut tx, company_id, &shareholder_ids).await?
+        {
+            let entry = lines.entry(partner).or_default();
+            let target = lines_of_kind(entry, &kind).ok_or_else(|| unknown_kind(&kind))?;
+            target.count = count;
+            target.total = wide(total)?;
+        }
+        if limit > 0 {
+            for row in title_lines(&mut tx, company_id, &shareholder_ids, limit).await? {
+                let kind = row.kind.clone();
+                let line = title_line(row)?;
+                let entry = lines.entry(line.partner_id).or_default();
+                lines_of_kind(entry, &kind)
+                    .ok_or_else(|| unknown_kind(&kind))?
+                    .items
+                    .push(line);
+            }
+        }
+        for (partner, count, total) in paid_totals(&mut tx, company_id, &shareholder_ids).await? {
+            let bills = &mut lines.entry(partner).or_default().paid_bills;
+            bills.count = count;
+            bills.total = wide(total)?;
+        }
+        if limit > 0 {
+            for row in paid_bills(&mut tx, company_id, &shareholder_ids, limit).await? {
+                let line = PaidBillLine {
+                    mark_id: row.mark_id,
+                    title_id: row.title_id,
+                    partner_id: row.partner_id,
+                    payee_id: row.payee_id,
+                    description: row.description,
+                    last_settled_on: row.last_settled_on,
+                    paid_amount: wide(row.paid_amount)?,
+                    marked_by: row.marked_by,
+                    marked_at: row.marked_at,
+                };
+                lines
+                    .entry(line.partner_id)
+                    .or_default()
+                    .paid_bills
+                    .items
+                    .push(line);
+            }
+        }
+        let prices = sqlx::query_as::<_, PriceRow>(
+            "SELECT DISTINCT ON (partner_id, product_id) id, company_id, partner_id, product_id,
+                    price_per_sack, created_by, created_at
+             FROM finance.shareholder_reference_prices
+             WHERE company_id = $1 AND partner_id = ANY($2)
+             ORDER BY partner_id, product_id, created_at DESC, id DESC",
+        )
+        .bind(company_id)
+        .bind(&shareholder_ids)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(price_of)
+        .collect::<Result<Vec<_>, _>>()?;
+        tx.commit().await?;
+        Ok(PositionSnapshot {
+            shareholder_ids,
+            lines,
+            prices,
+        })
+    }
+
+    async fn current_price(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<Option<ShareholderReferencePrice>, RepositoryError> {
+        let query = format!(
+            "{SELECT_PRICES}
+             WHERE company_id = $1 AND partner_id = $2 AND product_id = $3
+             ORDER BY created_at DESC, id DESC LIMIT 1"
+        );
+        sqlx::query_as::<_, PriceRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(partner_id)
+            .bind(product_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(price_of)
+            .transpose()
+    }
+
+    async fn live_mark(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShareholderBillMark>, RepositoryError> {
+        let query =
+            format!("{SELECT_MARKS} WHERE company_id = $1 AND id = $2 AND unmarked_at IS NULL");
+        sqlx::query_as::<_, MarkRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(mark_of)
+            .transpose()
+    }
+
+    async fn live_mark_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Option<ShareholderBillMark>, RepositoryError> {
+        let query = format!(
+            "{SELECT_MARKS} WHERE company_id = $1 AND title_id = $2 AND unmarked_at IS NULL"
+        );
+        sqlx::query_as::<_, MarkRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(title_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(mark_of)
+            .transpose()
+    }
+}
+
+pub(super) async fn write_shareholder(
+    conn: &mut PgConnection,
+    changes: &ShareholderChanges,
+) -> Result<(), RepositoryError> {
+    for price in &changes.reference_prices {
+        sqlx::query(
+            "INSERT INTO finance.shareholder_reference_prices
+               (id, company_id, partner_id, product_id, price_per_sack, created_by, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(price.id())
+        .bind(price.company_id())
+        .bind(price.partner_id())
+        .bind(price.product_id())
+        .bind(price.price_per_sack())
+        .bind(price.created_by())
+        .bind(price.created_at())
+        .execute(&mut *conn)
+        .await?;
+    }
+    for change in &changes.bill_marks {
+        match change {
+            Stored::New(mark) => {
+                sqlx::query(
+                    "INSERT INTO finance.shareholder_bill_marks
+                       (id, company_id, title_id, partner_id, marked_by, marked_at)
+                     VALUES ($1, $2, $3, $4, $5, $6)",
+                )
+                .bind(mark.id())
+                .bind(mark.company_id())
+                .bind(mark.title_id())
+                .bind(mark.partner_id())
+                .bind(mark.marked_by())
+                .bind(mark.marked_at())
+                .execute(&mut *conn)
+                .await
+                .map_err(write_error)?;
+            }
+            Stored::Changed(mark) => {
+                let Some(unmarking) = mark.unmarking() else {
+                    return Err(conflict("shareholder_bill_marks"));
+                };
+                let updated = sqlx::query(
+                    "UPDATE finance.shareholder_bill_marks
+                     SET unmarked_by = $3, unmarked_at = $4, unmark_reason = $5
+                     WHERE company_id = $1 AND id = $2 AND unmarked_at IS NULL",
+                )
+                .bind(mark.company_id())
+                .bind(mark.id())
+                .bind(unmarking.by)
+                .bind(unmarking.at)
+                .bind(&unmarking.reason)
+                .execute(&mut *conn)
+                .await?;
+                if updated.rows_affected() != 1 {
+                    return Err(conflict("shareholder_bill_marks"));
+                }
+            }
+        }
+    }
+    Ok(())
+}

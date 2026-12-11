@@ -72,6 +72,7 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 | Removing an inter-company title | 422 `title_generated` |
 | Barter offset (`Offset::plan`) | inter-company titles are left out of the candidates by origin |
 | `POST /accounts/{id}/transfer`, `POST /settlements` with A's account in B | 404 (single-company lookup) |
+| `POST /shareholder-bill-marks` ("Pago em nome do sócio", ADR 0042 D8.4) on an inter-company title | 422 `shareholder_bill_not_payable` (an `intercompany_payable` by its origin; an `intercompany_receivable` is not a payable); see `docs/shareholder-position.md` |
 
 ## Reports (AC-18, AC-19)
 

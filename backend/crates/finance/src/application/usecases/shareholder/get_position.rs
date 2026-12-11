@@ -1,0 +1,435 @@
+use chrono::NaiveDate;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{LINE_LIMIT, PositionDetail, detail, load_names, require_read};
+use crate::application::usecases::{Ports, Repositories};
+use crate::enterprise::value_objects::calendar::today;
+
+pub struct GetShareholderPositionRequest {
+    pub partner_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareholderPosition {
+    pub partner_id: Uuid,
+    pub partner_name: String,
+    pub as_of: NaiveDate,
+    pub detail: PositionDetail,
+}
+
+pub struct GetShareholderPositionResponse {
+    pub data: ShareholderPosition,
+}
+
+pub struct GetShareholderPositionUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl GetShareholderPositionUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: GetShareholderPositionRequest,
+    ) -> Result<GetShareholderPositionResponse, UseCaseError> {
+        require_read(actor)?;
+        let company_id = actor.company_id();
+        let partner_id = request.partner_id;
+        let snapshot = self
+            .repositories
+            .shareholders
+            .position(company_id, Some(partner_id), LINE_LIMIT)
+            .await?;
+        if !snapshot.shareholder_ids.contains(&partner_id) {
+            return Err(UseCaseError::NotFound("partner"));
+        }
+        let partner_name = self
+            .ports
+            .partners
+            .names(company_id, &[partner_id])
+            .await?
+            .remove(&partner_id)
+            .ok_or(UseCaseError::NotFound("partner"))?;
+        let balances = self
+            .ports
+            .stock
+            .negative_grain_balances(company_id, &[partner_id])
+            .await?;
+        let lines = snapshot.lines_of(partner_id);
+        let names = load_names(&self.ports, company_id, &lines, &snapshot, &balances).await?;
+        Ok(GetShareholderPositionResponse {
+            data: ShareholderPosition {
+                partner_id,
+                partner_name,
+                as_of: today(),
+                detail: detail(&snapshot, partner_id, &balances, &names)?,
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::shareholder::fixtures::Shareholders;
+    use crate::enterprise::entities::settlement::Settlement;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
+
+    async fn position(
+        kit: &Shareholders,
+        partner_id: Uuid,
+    ) -> Result<ShareholderPosition, UseCaseError> {
+        position_as(
+            kit,
+            &kit.kit.member(&["shareholder_account:read"]),
+            partner_id,
+        )
+        .await
+    }
+
+    async fn position_as(
+        kit: &Shareholders,
+        actor: &Actor,
+        partner_id: Uuid,
+    ) -> Result<ShareholderPosition, UseCaseError> {
+        GetShareholderPositionUseCase::new(kit.kit.repositories.clone(), kit.kit.ports.clone())
+            .handle(actor, GetShareholderPositionRequest { partner_id })
+            .await
+            .map(|response| response.data)
+    }
+
+    #[tokio::test]
+    async fn the_example_of_ac_27_is_in_favour_of_the_company() {
+        let kit = Shareholders::new();
+        kit.open_payable(kit.marco, 15_000_000);
+        let bill = kit.paid_bill(4_000_000);
+        kit.mark(&bill, kit.marco);
+        kit.grain_debt(kit.marco, -180_379_800);
+        kit.price(kit.marco, 6_000);
+
+        let position = position(&kit, kit.marco).await.unwrap();
+        let detail = &position.detail;
+
+        assert_eq!(position.partner_name, "Marco Antônio Martins Ramos");
+        assert_eq!(detail.open_payables.total, 15_000_000);
+        assert_eq!(detail.paid_bills.total, 4_000_000);
+        assert_eq!(detail.grain_debts.total, 18_037_980);
+        assert_eq!(
+            detail.grain_debts.items[0].reference_value,
+            Some(18_037_980)
+        );
+        assert_eq!(detail.grain_debts.items[0].quantity_grams, 180_379_800);
+        assert_eq!(
+            detail.grain_debts.items[0].product_name.as_deref(),
+            Some("Milho")
+        );
+        assert_eq!(
+            detail.grain_debts.items[0].harvest_name.as_deref(),
+            Some("Milho 2026")
+        );
+        assert_eq!(
+            detail.grain_debts.items[0]
+                .reference_price
+                .as_ref()
+                .and_then(|price| price.set_by_name.as_deref()),
+            Some("Luan")
+        );
+        assert_eq!(detail.totals.company_owes, 15_000_000);
+        assert_eq!(detail.totals.shareholder_owes, 22_037_980);
+        assert_eq!(detail.totals.net, -7_037_980);
+        assert!(!detail.totals.grain_value_missing);
+    }
+
+    #[tokio::test]
+    async fn the_net_is_in_favour_of_the_shareholder_or_zero() {
+        let kit = Shareholders::new();
+        kit.open_payable(kit.marco, 5_000);
+        kit.open_receivable(kit.marco, 2_000);
+        kit.open_payable(kit.carlos, 3_000);
+        kit.open_receivable(kit.carlos, 3_000);
+
+        assert_eq!(
+            position(&kit, kit.marco).await.unwrap().detail.totals.net,
+            3_000
+        );
+        assert_eq!(
+            position(&kit, kit.carlos).await.unwrap().detail.totals.net,
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_price_the_grain_debt_has_no_value_and_the_net_says_so() {
+        let kit = Shareholders::new();
+        kit.grain_debt(kit.marco, -60_000);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(detail.grain_debts.items[0].quantity_grams, 60_000);
+        assert_eq!(detail.grain_debts.items[0].reference_price, None);
+        assert_eq!(detail.grain_debts.items[0].reference_value, None);
+        assert_eq!(detail.grain_debts.total, 0);
+        assert!(detail.totals.grain_value_missing);
+    }
+
+    #[tokio::test]
+    async fn the_latest_reference_price_wins() {
+        let kit = Shareholders::new();
+        kit.grain_debt(kit.marco, -60_000);
+        kit.price(kit.marco, 5_000);
+        kit.price(kit.marco, 6_000);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(detail.grain_debts.items[0].reference_value, Some(6_000));
+        assert_eq!(kit.kit.store.state().shareholder_prices.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn salaries_are_never_what_the_company_owes() {
+        let kit = Shareholders::new();
+        kit.title(
+            TitleKind::Payable,
+            Some(kit.marco),
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            9_000,
+        );
+        let manual = kit.open_payable(kit.marco, 1_000);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(
+            detail
+                .open_payables
+                .items
+                .iter()
+                .map(|line| line.title_id)
+                .collect::<Vec<_>>(),
+            [manual.id()]
+        );
+        assert_eq!(detail.open_payables.total, 1_000);
+    }
+
+    #[tokio::test]
+    async fn drying_cleaning_and_service_fees_are_left_out_and_a_manual_charge_counts() {
+        let kit = Shareholders::new();
+        for origin in [
+            TitleOrigin::Withdrawal(Uuid::now_v7()),
+            TitleOrigin::ServiceStatement(Uuid::now_v7()),
+            TitleOrigin::WaiverShortfallCharge(Uuid::now_v7()),
+        ] {
+            kit.title(TitleKind::Receivable, Some(kit.marco), origin, 7_000);
+        }
+        let quirera = kit.open_receivable(kit.marco, 2_500);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(
+            detail
+                .open_receivables
+                .items
+                .iter()
+                .map(|line| (line.title_id, line.origin))
+                .collect::<Vec<_>>(),
+            [(quirera.id(), TitleOriginKind::Manual)]
+        );
+        assert_eq!(detail.totals.shareholder_owes, 2_500);
+    }
+
+    #[tokio::test]
+    async fn a_payable_already_paid_to_him_is_left_out_and_a_partial_one_counts_its_open_part() {
+        let kit = Shareholders::new();
+        let paid = kit.open_payable(kit.marco, 4_000);
+        kit.settle(&paid, 4_000, 0, 0, "2026-10-01");
+        let partial = kit.open_payable(kit.marco, 10_000);
+        kit.settle(&partial, 3_000, 0, 0, "2026-10-01");
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(detail.open_payables.items.len(), 1);
+        let line = &detail.open_payables.items[0];
+        assert_eq!(line.title_id, partial.id());
+        assert_eq!(
+            (line.amount, line.settled_amount, line.open_amount),
+            (10_000, 3_000, 7_000)
+        );
+        assert_eq!(detail.totals.company_owes, 7_000);
+    }
+
+    #[tokio::test]
+    async fn a_marked_bill_counts_what_was_paid_with_interest_less_discount() {
+        let kit = Shareholders::new();
+        let bill = kit.title(TitleKind::Payable, None, TitleOrigin::Manual, 10_000);
+        kit.settle(&bill, 6_000, 500, 0, "2026-08-01");
+        kit.settle(&bill, 4_000, 0, 200, "2026-08-10");
+        kit.mark(&bill, kit.marco);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let line = &detail.paid_bills.items[0];
+
+        assert_eq!(line.paid_amount, 10_300);
+        assert_eq!(
+            line.line.last_settled_on,
+            Some(crate::application::usecases::fixtures::date("2026-08-10"))
+        );
+        assert_eq!(line.payee_name, None);
+        assert_eq!(line.marked_by_name.as_deref(), Some("Luan"));
+        assert_eq!(detail.totals.shareholder_owes, 10_300);
+    }
+
+    #[tokio::test]
+    async fn a_reversed_settlement_lowers_the_marked_bill() {
+        let kit = Shareholders::new();
+        let bill = kit.title(TitleKind::Payable, None, TitleOrigin::Manual, 10_000);
+        kit.settle(&bill, 6_000, 0, 0, "2026-08-01");
+        let reversed = kit.settle(&bill, 4_000, 0, 0, "2026-08-10");
+        kit.mark(&bill, kit.marco);
+        kit.kit.store.seed(|state| {
+            if let Some(settlement) = state
+                .settlements
+                .iter_mut()
+                .find(|settlement| settlement.id() == reversed.id())
+            {
+                settlement.remove();
+            }
+        });
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(detail.paid_bills.items[0].paid_amount, 6_000);
+        assert_eq!(detail.totals.shareholder_owes, 6_000);
+    }
+
+    #[tokio::test]
+    async fn a_barter_offset_on_a_marked_bill_is_not_what_the_company_paid() {
+        let kit = Shareholders::new();
+        let bill = kit.title(TitleKind::Payable, None, TitleOrigin::Manual, 10_000);
+        kit.settle(&bill, 6_000, 0, 0, "2026-08-01");
+        let offset = Settlement::offset(
+            kit.kit.company_id,
+            Uuid::now_v7(),
+            bill.id(),
+            1,
+            4_000,
+            crate::application::usecases::fixtures::date("2026-08-02"),
+        )
+        .unwrap();
+        kit.kit.store.seed(|state| state.settlements.push(offset));
+        kit.mark(&bill, kit.marco);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(detail.paid_bills.items[0].paid_amount, 6_000);
+    }
+
+    #[tokio::test]
+    async fn an_unmarked_bill_and_another_shareholders_bill_are_left_out() {
+        let kit = Shareholders::new();
+        let unmarked = kit.paid_bill(1_000);
+        let mut mark = kit.mark(&unmarked, kit.marco);
+        mark.unmark(kit.clerk, "Engano").unwrap();
+        kit.kit
+            .store
+            .seed(|state| state.shareholder_marks = vec![mark]);
+        let carlos_bill = kit.paid_bill(2_000);
+        kit.mark(&carlos_bill, kit.carlos);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert!(detail.paid_bills.items.is_empty());
+        assert_eq!(detail.totals.shareholder_owes, 0);
+    }
+
+    #[tokio::test]
+    async fn the_lists_stop_at_500_lines_and_the_totals_cover_every_line() {
+        let kit = Shareholders::new();
+        for _ in 0..501 {
+            kit.open_payable(kit.marco, 100);
+        }
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(detail.open_payables.items.len(), 500);
+        assert!(detail.open_payables.truncated);
+        assert_eq!(detail.open_payables.total, 50_100);
+        assert_eq!(detail.totals.company_owes, 50_100);
+        assert!(!detail.open_receivables.truncated);
+    }
+
+    #[tokio::test]
+    async fn a_sum_that_overflows_answers_invalid() {
+        let kit = Shareholders::new();
+        kit.grain_debt(kit.marco, i64::MIN + 1);
+        kit.price(kit.marco, 10_000_000_000_000);
+
+        assert!(matches!(
+            position(&kit, kit.marco).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "position",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_partner_who_is_not_a_current_shareholder_is_not_found() {
+        let kit = Shareholders::new();
+        let other = Shareholders::new();
+
+        for partner_id in [kit.kit.producer, other.marco, Uuid::now_v7()] {
+            assert!(matches!(
+                position(&kit, partner_id).await,
+                Err(UseCaseError::NotFound("partner"))
+            ));
+        }
+        kit.kit.partners.remove(kit.kit.company_id, kit.carlos);
+        assert!(matches!(
+            position(&kit, kit.carlos).await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn another_companys_titles_never_count() {
+        let kit = Shareholders::new();
+        kit.title_of(
+            Uuid::now_v7(),
+            TitleKind::Receivable,
+            Some(kit.marco),
+            TitleOrigin::Manual,
+            "2026-09-30",
+            9_000,
+        );
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert!(detail.open_receivables.items.is_empty());
+        assert_eq!(detail.totals.net, 0);
+    }
+
+    #[tokio::test]
+    async fn requires_shareholder_account_read_and_writes_nothing() {
+        let kit = Shareholders::new();
+
+        assert!(matches!(
+            position_as(&kit, &kit.kit.member(&["title:read"]), kit.marco).await,
+            Err(UseCaseError::Forbidden("shareholder_account:read"))
+        ));
+        position_as(&kit, &kit.kit.owner(), kit.marco)
+            .await
+            .unwrap();
+        assert_eq!(kit.kit.store.commits(), 0);
+        assert!(kit.kit.store.actions().is_empty());
+    }
+}

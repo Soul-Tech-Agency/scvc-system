@@ -2045,6 +2045,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
                 && !path.ends_with("/dismiss")
+                && !path.ends_with("/unmark")
             {
                 "201"
             } else if method == "delete"
@@ -2130,7 +2131,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 158);
+    assert_eq!(total, 163);
 }
 
 impl Api {

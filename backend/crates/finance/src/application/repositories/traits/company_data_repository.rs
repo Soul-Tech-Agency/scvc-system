@@ -55,6 +55,8 @@ pub struct CompanyFinanceCounts {
     pub withdrawal_waiver_allocations: i64,
     pub waiver_shortfall_charges: i64,
     pub waiver_shortfall_charge_reductions: i64,
+    pub shareholder_reference_prices: i64,
+    pub shareholder_bill_marks: i64,
 }
 
 impl CompanyFinanceCounts {

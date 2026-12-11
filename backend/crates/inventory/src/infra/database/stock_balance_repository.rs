@@ -149,7 +149,8 @@ mod tests {
     use crate::infra::database::movement_repository::PgMovementRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::queries::{
-        find_balances, find_grain_balances, find_harvests, find_products,
+        find_balances, find_grain_balances, find_harvests, find_negative_grain_balances,
+        find_products,
     };
     use crate::infra::database::testing::{action, migrate};
 
@@ -519,6 +520,86 @@ mod tests {
         expected.sort();
         assert_eq!(found, expected);
         assert!(all.iter().all(|balance| balance.product_id == soybean.id()));
+    }
+
+    async fn insert_balance(
+        pool: &PgPool,
+        company_id: Uuid,
+        product_id: Uuid,
+        owner_id: Uuid,
+        harvest_id: Option<Uuid>,
+        quantity: i64,
+    ) {
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, $4, $5, 0)",
+        )
+        .bind(company_id)
+        .bind(product_id)
+        .bind(owner_id)
+        .bind(harvest_id)
+        .bind(quantity)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn negative_grain_balances_are_only_the_asked_owners_grain_debts_in_the_company(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let products = PgProductRepository::new(pool.clone());
+        let soybean = soybean(company_id);
+        let diesel = diesel(company_id);
+        let other = crate::application::usecases::fixtures::soybean(Uuid::now_v7());
+        for product in [&soybean, &diesel, &other] {
+            products
+                .register(product, &action(product.id()))
+                .await
+                .unwrap();
+        }
+        let harvest = soybean_harvest(company_id);
+        PgHarvestRepository::new(pool.clone())
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        let (marco, carlos, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let current = Some(harvest.id());
+        insert_balance(&pool, company_id, soybean.id(), marco, current, -180_000).await;
+        insert_balance(&pool, company_id, soybean.id(), marco, None, -6_000).await;
+        insert_balance(&pool, company_id, soybean.id(), carlos, current, 60_000).await;
+        insert_balance(&pool, company_id, diesel.id(), marco, None, -1_000).await;
+        insert_balance(&pool, company_id, soybean.id(), joao, current, -9_000).await;
+        insert_balance(&pool, other.company_id(), other.id(), marco, None, -3_000).await;
+
+        let found = find_negative_grain_balances(&pool, company_id, &[marco, carlos])
+            .await
+            .unwrap();
+        let none = find_negative_grain_balances(&pool, company_id, &[])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            vec![
+                GrainBalanceSummary {
+                    product_id: soybean.id(),
+                    owner_id: Some(marco),
+                    harvest_id: current,
+                    quantity: -180_000,
+                },
+                GrainBalanceSummary {
+                    product_id: soybean.id(),
+                    owner_id: Some(marco),
+                    harvest_id: None,
+                    quantity: -6_000,
+                },
+            ]
+        );
+        assert!(none.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

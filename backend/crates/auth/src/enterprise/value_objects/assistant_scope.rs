@@ -77,6 +77,7 @@ pub const NEVER_GRANTED: &[&str] = &[
     "request_record:",
     "change_record:",
     "payroll:",
+    "shareholder_account:",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -293,6 +294,14 @@ mod tests {
 
         assert!(read.contains(&"service_contract:read"));
         assert!(read.contains(&"service_statement:read"));
+    }
+
+    #[test]
+    fn the_shareholder_account_is_never_granted_to_a_read_connection() {
+        assert!(NEVER_GRANTED.contains(&"shareholder_account:"));
+        let read = AssistantScope::Read.permissions();
+        assert!(!read.contains(&"shareholder_account:read"));
+        assert!(!read.contains(&"shareholder_account:post"));
     }
 
     #[test]

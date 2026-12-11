@@ -372,6 +372,20 @@ pub struct TitleWithPaymentAccountData {
     title: TitleDetailData,
     #[schema(required = true)]
     partner_payment_account: Option<TitlePaymentAccountData>,
+    #[schema(required = true)]
+    shareholder_mark: Option<TitleShareholderMarkData>,
+}
+
+/// "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
+/// `shareholder_account:read`; `null` otherwise.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = TitleShareholderMark)]
+pub struct TitleShareholderMarkData {
+    id: Uuid,
+    partner_id: Uuid,
+    #[schema(required = true, example = "Marco Antônio Martins Ramos")]
+    partner_name: Option<String>,
+    marked_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -560,7 +574,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The title's id")),
     responses(
-        (status = 200, description = "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable", body = TitleWithPaymentAccountBody),
+        (status = 200, description = "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable; and `shareholder_mark`: the live \"Pago em nome do sócio\" mark, `null` when there is none or the caller is neither an owner nor holds `shareholder_account:read`", body = TitleWithPaymentAccountBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
@@ -583,6 +597,14 @@ pub async fn get(
             partner_payment_account: response
                 .partner_payment_account
                 .map(TitlePaymentAccountData::from),
+            shareholder_mark: response
+                .shareholder_mark
+                .map(|named| TitleShareholderMarkData {
+                    id: named.mark.id(),
+                    partner_id: named.mark.partner_id(),
+                    partner_name: named.partner_name,
+                    marked_at: named.mark.marked_at(),
+                }),
         },
     }))
 }
