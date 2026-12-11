@@ -49715,6 +49715,534 @@
         ]
       }
     },
+    "/shareholder-bill-marks": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_bill_mark_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "Marks an existing company payable as paid on the sócio's behalf (\"Pago em nome do sócio\"). The title, its settlements and every report stay unchanged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillMarkInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The mark",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillMarkResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, or it was removed (`not_found`); or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The title is already marked for a sócio (`shareholder_bill_already_marked`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "In this order: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-bill-marks/{id}/unmark": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_bill_mark_unmark",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The mark's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Unmarks with a required reason (1 to 200 characters, no control character); the mark stays as history",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnmarkBillMarkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The mark, unmarked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillMarkResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live mark of the company (`not_found`), or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A missing or invalid reason (`invalid`, field `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-positions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_position_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One row per current sócio of the active company (Settings `shareholder_ids`, partner not removed), ordered by name; empty when there is none. Computed at the request; posts nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareholderPositionListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The active company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A sum passes the largest amount (`invalid`, field `position`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-positions/{partner_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_position_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "partner_id",
+            "in": "path",
+            "description": "The sócio's partner id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sócio's position, computed at the request; posts nothing. Each list answers at most 500 lines with a truncated flag; totals and net always cover every line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareholderPositionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a current sócio of the active company: a removed partner, a former sócio or another company's partner alike (`not_found`); or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A sum passes the largest amount (`invalid`, field `position`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-reference-prices": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_reference_price_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "A new reference price for the sócio and grain product (append-only; the latest is current). Shown only: posts nothing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencePriceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored price",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePriceResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The product doesn't exist in the company (`not_found`), or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/sharing-links": {
       "get": {
         "tags": [
@@ -55195,7 +55723,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable",
+            "description": "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable; and `shareholder_mark`: the live \"Pago em nome do sócio\" mark, `null` when there is none or the caller is neither an owner nor holds `shareholder_account:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -60094,6 +60622,100 @@
           }
         }
       },
+      "BillMark": {
+        "type": "object",
+        "required": [
+          "id",
+          "title_id",
+          "partner_id",
+          "partner_name",
+          "marked_by_name",
+          "marked_at",
+          "unmarked_by_name",
+          "unmarked_at",
+          "unmark_reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "marked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Luan"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unmark_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unmarked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "unmarked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BillMarkInput": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "partner_id"
+        ],
+        "properties": {
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BillMarkResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillMark"
+          }
+        }
+      },
       "BoardPriceBody": {
         "type": "object",
         "required": [
@@ -62283,6 +62905,41 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "CompanyOwesData": {
+        "type": "object",
+        "required": [
+          "total",
+          "ledger_balance",
+          "open_payables",
+          "open_payables_truncated"
+        ],
+        "properties": {
+          "ledger_balance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` until #128 S1"
+          },
+          "open_payables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayableLine"
+            },
+            "maxItems": 500
+          },
+          "open_payables_truncated": {
+            "type": "boolean",
+            "description": "True when the sócio has more than 500 open payables"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Over every line, not only the returned ones"
           }
         }
       },
@@ -66770,6 +67427,121 @@
           }
         }
       },
+      "GrainDebtLine": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "harvest_id",
+          "harvest_name",
+          "quantity_grams",
+          "reference_price",
+          "reference_value"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` = sem safra"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho safrinha 2026"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho"
+          },
+          "quantity_grams": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The debt, positive",
+            "example": 180379800
+          },
+          "reference_price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GrainReferencePriceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "quantity_grams × price_per_sack / 60000, half up",
+            "example": 18037980
+          }
+        }
+      },
+      "GrainDebtsData": {
+        "type": "object",
+        "required": [
+          "total_value",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainDebtLine"
+            },
+            "maxItems": 500
+          },
+          "total_value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of the non-null reference values, over every line"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GrainReferencePriceData": {
+        "type": "object",
+        "required": [
+          "price_per_sack",
+          "set_by_name",
+          "set_at"
+        ],
+        "properties": {
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "set_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "GuideBody": {
         "type": "object",
         "required": [
@@ -70335,6 +71107,50 @@
           }
         }
       },
+      "NotChargedLine": {
+        "type": "object",
+        "required": [
+          "kind",
+          "amount",
+          "quantity_grams",
+          "reason",
+          "decided_by_name",
+          "decided_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "example": "grain_debt"
+          },
+          "quantity_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "NotVisitedData": {
         "type": "object",
         "required": [
@@ -70596,6 +71412,30 @@
           "invoice_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "OpenReceivablesData": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TitleLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },
@@ -70884,6 +71724,88 @@
             "format": "int64",
             "description": "Cents: the sum of the non-null `missing_amount`.",
             "example": 40000
+          }
+        }
+      },
+      "PaidBillLine": {
+        "type": "object",
+        "required": [
+          "mark_id",
+          "title_id",
+          "payee_name",
+          "description",
+          "last_settled_on",
+          "paid_amount",
+          "marked_by_name",
+          "marked_at"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "example": "Energia fazenda"
+          },
+          "last_settled_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "mark_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "marked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Luan"
+          },
+          "paid_amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4000000
+          },
+          "payee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` = Sem favorecido",
+            "example": "Copel"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PaidBillsData": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaidBillLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },
@@ -72304,6 +73226,67 @@
         },
         "additionalProperties": false
       },
+      "PayableLine": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TitleLine"
+          },
+          {
+            "type": "object",
+            "required": [
+              "purchase"
+            ],
+            "properties": {
+              "purchase": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PayablePurchaseData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "PayablePurchaseData": {
+        "type": "object",
+        "description": "Only for origin `purchase` (AC-29): the gross value, the taxes withheld as registered, and the\nnet that counts.",
+        "required": [
+          "purchase_id",
+          "occurred_on",
+          "gross_value",
+          "withheld",
+          "net_value"
+        ],
+        "properties": {
+          "gross_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15248550
+          },
+          "net_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15000000
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "withheld": {
+            "type": "integer",
+            "format": "int64",
+            "example": 248550
+          }
+        }
+      },
       "PaymentAccountBody": {
         "type": "object",
         "required": [
@@ -73130,6 +74113,23 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PositionNetData": {
+        "type": "object",
+        "required": [
+          "amount",
+          "grain_value_missing"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": -7037980
+          },
+          "grain_value_missing": {
+            "type": "boolean"
           }
         }
       },
@@ -76173,6 +77173,84 @@
           "name": {
             "type": "string",
             "example": "Silos e Armazenagem"
+          }
+        }
+      },
+      "ReferencePrice": {
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "product_id",
+          "price_per_sack",
+          "set_by_name",
+          "set_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "set_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          }
+        }
+      },
+      "ReferencePriceInput": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "product_id",
+          "price_per_sack"
+        ],
+        "properties": {
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000,
+            "maximum": 10000000000000,
+            "minimum": 1
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferencePriceResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReferencePrice"
           }
         }
       },
@@ -82226,6 +83304,148 @@
           }
         }
       },
+      "ShareholderOwesData": {
+        "type": "object",
+        "required": [
+          "total",
+          "paid_bills",
+          "open_receivables",
+          "grain_debts"
+        ],
+        "properties": {
+          "grain_debts": {
+            "$ref": "#/components/schemas/GrainDebtsData"
+          },
+          "open_receivables": {
+            "$ref": "#/components/schemas/OpenReceivablesData"
+          },
+          "paid_bills": {
+            "$ref": "#/components/schemas/PaidBillsData"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShareholderPosition": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "as_of",
+          "company_owes",
+          "shareholder_owes",
+          "net",
+          "not_charged",
+          "not_charged_truncated"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "company_owes": {
+            "$ref": "#/components/schemas/CompanyOwesData"
+          },
+          "net": {
+            "$ref": "#/components/schemas/PositionNetData"
+          },
+          "not_charged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotChargedLine"
+            },
+            "description": "Empty until the waiver slices ship",
+            "maxItems": 500
+          },
+          "not_charged_truncated": {
+            "type": "boolean"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          },
+          "shareholder_owes": {
+            "$ref": "#/components/schemas/ShareholderOwesData"
+          }
+        }
+      },
+      "ShareholderPositionBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShareholderPosition"
+          }
+        }
+      },
+      "ShareholderPositionListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderPositionSummary"
+            }
+          }
+        }
+      },
+      "ShareholderPositionSummary": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "company_owes_total",
+          "shareholder_owes_total",
+          "net",
+          "grain_value_missing"
+        ],
+        "properties": {
+          "company_owes_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15000000
+          },
+          "grain_value_missing": {
+            "type": "boolean"
+          },
+          "net": {
+            "type": "integer",
+            "format": "int64",
+            "description": "> 0 a favor do sócio; < 0 a favor da empresa; 0 zerado",
+            "example": -7037980
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          },
+          "shareholder_owes_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 22037980
+          }
+        }
+      },
       "SharingLinkBody": {
         "type": "object",
         "required": [
@@ -85116,6 +86336,59 @@
           }
         }
       },
+      "TitleLine": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "description",
+          "origin",
+          "category_name",
+          "next_due_on",
+          "amount",
+          "settled_amount",
+          "open_amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Compra de grão"
+          },
+          "description": {
+            "type": "string",
+            "example": "Compra de milho 23/09/2026"
+          },
+          "next_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "origin": {
+            "type": "string",
+            "example": "manual"
+          },
+          "settled_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "TitleListBody": {
         "type": "object",
         "required": [
@@ -85303,6 +86576,37 @@
           }
         ]
       },
+      "TitleShareholderMark": {
+        "type": "object",
+        "description": "\"Pago em nome do sócio\" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with\n`shareholder_account:read`; `null` otherwise.",
+        "required": [
+          "id",
+          "partner_id",
+          "partner_name",
+          "marked_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          }
+        }
+      },
       "TitleSummaryData": {
         "type": "object",
         "required": [
@@ -85409,13 +86713,24 @@
           {
             "type": "object",
             "required": [
-              "partner_payment_account"
+              "partner_payment_account",
+              "shareholder_mark"
             ],
             "properties": {
               "partner_payment_account": {
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/TitlePaymentAccountData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "shareholder_mark": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TitleShareholderMark"
                   },
                   {
                     "type": "null"
@@ -86067,6 +87382,21 @@
             "example": "retained"
           }
         }
+      },
+      "UnmarkBillMarkBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Conta era da empresa, marcada por engano",
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
       },
       "UnmatchedTitleData": {
         "type": "object",

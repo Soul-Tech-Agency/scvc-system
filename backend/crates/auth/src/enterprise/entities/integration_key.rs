@@ -238,6 +238,8 @@ mod tests {
         "partner_payment_account:update",
         "partner_payment_account:delete",
         "shared_account:use",
+        "shareholder_account:read",
+        "shareholder_account:post",
         "camera:read",
         "camera:create",
         "camera:update",
@@ -362,6 +364,17 @@ mod tests {
                 "Chaves de integração não usam conta de outra companhia.".to_string()
             )
         );
+    }
+
+    #[test]
+    fn can_never_hold_the_shareholder_account() {
+        for code in ["shareholder_account:read", "shareholder_account:post"] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", code])).0,
+                "permissions",
+                "{code}"
+            );
+        }
     }
 
     #[test]

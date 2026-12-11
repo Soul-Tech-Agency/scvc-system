@@ -460,6 +460,20 @@ fn api_routes(
         ),
         finance::SERVICE_COMPANY_KINDS,
     ));
+    let routes = routes.merge(company_kind::serving(
+        finance::shareholder_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+            Arc::new(InventoryStockDirectory::new(pool.clone())),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            gateways.file_storage.clone(),
+        ),
+        finance::SHAREHOLDER_COMPANY_KINDS,
+    ));
 
     let routes = match &config.assistant {
         Some(settings) => routes
@@ -5342,6 +5356,66 @@ mod tests {
                 Some(json!({})),
             )
             .await;
+        assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn the_shareholder_position_exists_only_for_grain_merchants(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+
+        let (of_merchant, _, merchant_body) = api
+            .call(
+                "GET",
+                "/shareholder-positions",
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        let (of_farm, _, farm_body) = api
+            .call(
+                "GET",
+                "/shareholder-positions",
+                Some(&token),
+                Some(&farm),
+                None,
+            )
+            .await;
+        let (of_anonymous, _, _) = api
+            .call("GET", "/shareholder-positions", None, None, None)
+            .await;
+        let (write_of_farm, _, _) = api
+            .call(
+                "POST",
+                "/shareholder-reference-prices",
+                Some(&token),
+                Some(&farm),
+                Some(json!({})),
+            )
+            .await;
+
+        assert_eq!(of_merchant, StatusCode::OK, "{merchant_body}");
+        assert_eq!(merchant_body["data"], json!([]));
+        assert_eq!(of_farm, StatusCode::NOT_FOUND);
+        assert_eq!(farm_body["error"]["code"], "not_found");
+        assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED);
         assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
     }
 
