@@ -61,7 +61,7 @@ pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_compete
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
     ApiDoc, DocumentsApiDoc, attach_targets_router, documents_router, router,
-    service_contracts_router, sharing_router,
+    service_contracts_router, shareholder_router, sharing_router,
 };
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`
@@ -154,9 +154,11 @@ pub const PERMISSIONS: &[&str] = &[
     "service_statement:create",
     "service_statement:read",
     "service_statement:delete",
+    "shareholder_account:read",
+    "shareholder_account:post",
 ];
 
-/// ADR 0025 D1.2: only an owner grants these (party's member register and update; integration
+/// ADR 0025 D1.2, ADR 0042 D8.1: only an owner grants these (party's member register and update; integration
 /// keys never carry them).
 pub use shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS;
 
@@ -164,6 +166,9 @@ pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::Grai
 
 /// ADR 0034 D2: the service contracts' router serves grain merchants only.
 pub const SERVICE_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
+
+/// ADR 0042 D8.1: the sócio's position serves grain merchants only (#128 Q-8 default).
+pub const SHAREHOLDER_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -253,13 +258,22 @@ mod tests {
                 "service_statement:create",
                 "service_statement:read",
                 "service_statement:delete",
+                "shareholder_account:read",
+                "shareholder_account:post",
             ]
         );
     }
 
     #[test]
     fn the_owner_granted_permissions_are_this_modules() {
-        assert_eq!(OWNER_GRANTED_PERMISSIONS, ["shared_account:use"]);
+        assert_eq!(
+            OWNER_GRANTED_PERMISSIONS,
+            [
+                "shared_account:use",
+                "shareholder_account:read",
+                "shareholder_account:post"
+            ]
+        );
         for permission in OWNER_GRANTED_PERMISSIONS {
             assert!(PERMISSIONS.contains(permission), "{permission}");
         }
@@ -286,6 +300,11 @@ mod tests {
     #[test]
     fn the_service_contracts_serve_grain_merchants_only() {
         assert_eq!(SERVICE_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
+    }
+
+    #[test]
+    fn the_shareholder_position_serves_grain_merchants_only() {
+        assert_eq!(SHAREHOLDER_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

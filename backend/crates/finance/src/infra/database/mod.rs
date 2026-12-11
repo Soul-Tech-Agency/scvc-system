@@ -35,6 +35,7 @@ pub mod service_contract_attachment_repository;
 pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
+pub mod shareholder_repository;
 pub mod sharing_repository;
 pub mod shortfall_charges;
 pub mod title_repository;
@@ -130,6 +131,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
             pool.clone(),
         )),
         sharing: Arc::new(sharing_repository::PgSharingRepository::new(pool.clone())),
+        shareholders: Arc::new(shareholder_repository::PgShareholderRepository::new(
+            pool.clone(),
+        )),
         competence: Arc::new(competence::PgCompetence::new(pool.clone())),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
@@ -195,6 +199,8 @@ mod service_contract_tests;
 #[cfg(test)]
 mod shareholder_fee_tests;
 #[cfg(test)]
+mod shareholder_tests;
+#[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;
@@ -217,7 +223,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 6] = [
+    const LATEST: [(&str, &str, &str); 7] = [
         (
             "20261202100000",
             include_str!(
@@ -265,6 +271,11 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20261203100100_validate_shareholder_fee_exemption.down.sql"
             ),
+        ),
+        (
+            "20261211100000",
+            include_str!("../../../migrations/20261211100000_add_shareholder_position.up.sql"),
+            include_str!("../../../migrations/20261211100000_add_shareholder_position.down.sql"),
         ),
     ];
 

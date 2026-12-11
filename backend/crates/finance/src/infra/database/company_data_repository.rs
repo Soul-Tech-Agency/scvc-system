@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 64] = [
+const PURGE_ORDER: [&str; 66] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -55,6 +55,7 @@ const PURGE_ORDER: [&str; 64] = [
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
     // installments_title_company_fkey (composite, NO ACTION): children before the titles.
     "DELETE FROM finance.installments WHERE company_id = $1",
+    "DELETE FROM finance.shareholder_bill_marks WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
     // D4.3 step 3, after the settlements that reference the rows: a row whose other side is
     // already gone is deleted; the others lose this company's side and the link.
@@ -91,6 +92,7 @@ const PURGE_ORDER: [&str; 64] = [
     "DELETE FROM finance.employee_payments WHERE company_id = $1",
     "DELETE FROM finance.freights WHERE company_id = $1",
     "DELETE FROM finance.board_prices WHERE company_id = $1",
+    "DELETE FROM finance.shareholder_reference_prices WHERE company_id = $1",
     "DELETE FROM finance.quality_standard_items WHERE company_id = $1",
     "DELETE FROM finance.accounts WHERE company_id = $1",
     "DELETE FROM finance.categories WHERE company_id = $1",
@@ -209,6 +211,14 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let shareholder: (i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.shareholder_reference_prices WHERE company_id = $1),
+               (SELECT count(*) FROM finance.shareholder_bill_marks WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         let shared: (i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.sharing_links
@@ -223,6 +233,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .fetch_one(&self.pool)
         .await?;
         Ok(CompanyFinanceCounts {
+            shareholder_reference_prices: shareholder.0,
+            shareholder_bill_marks: shareholder.1,
             service_contracts: service.0,
             service_lines: service.1,
             service_ticket_links: service.2,
