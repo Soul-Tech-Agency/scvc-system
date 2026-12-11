@@ -102,7 +102,13 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 |---|---|---|---|---|
 | Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos" and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
 
-**The order inside Comercial** is: Contratos, Contratos de sócios, Lousa, Capacidade de recebimento, Compras, Vendas, Retiradas, Posição da safra, Padrões de classificação. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Resumo por categoria, Relatório de gastos, Configurações.
+Entry defined by the sócio position spec (#128 S0, `screens/finance/shareholder-position.md`); **`grain_merchant` only**, after "Relatório de gastos" and before "Configurações". The detail `/financeiro/posicao-de-socios/{partner_id}` keeps it active (`alsoActiveFor`):
+
+| Group | Label | Route | Icon | Visible when | Kinds |
+|---|---|---|---|---|---|
+| Financeiro | Posição dos sócios | `/financeiro/posicao-de-socios` | `Handshake` | `shareholder_account:read` (owner-granted; the owner always) | `grain_merchant` only |
+
+**The order inside Comercial** is: Contratos, Contratos de sócios, Lousa, Capacidade de recebimento, Compras, Vendas, Retiradas, Posição da safra, Padrões de classificação. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Resumo por categoria, Relatório de gastos, Posição dos sócios (cerealista only), Configurações.
 
 **The entry Contratos has two tabs on a cerealista** (backlog #84, `screens/finance/service-contracts.md`; designed 2026-11-24, **provisional until the user approves**, Q157). The Comercial entry "Contratos" holds two lists as two tabs, with no new group, drawn with `SectionNav` under the `PageHeader` of each page (the same pattern as Compras, below; `Tabs` is for panels of one page, 5.1):
 
