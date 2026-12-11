@@ -23,6 +23,7 @@ pub struct SaleSummaryFreight {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaleSummary {
     pub id: Uuid,
+    pub version: i64,
     pub buyer_id: Option<Uuid>,
     pub product_id: Uuid,
     pub quantity: i64,

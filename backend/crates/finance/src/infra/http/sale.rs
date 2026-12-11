@@ -71,6 +71,102 @@ impl SaleItemData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct SaleAllocationData {
+    id: Uuid,
+    contract_id: Uuid,
+    #[schema(required = true, example = "007/2026")]
+    contract_number: Option<String>,
+    #[schema(required = true, example = "Cerealista Boa Safra")]
+    contract_partner_name: Option<String>,
+    #[schema(required = true, example = "fixed")]
+    contract_pricing: Option<String>,
+    #[schema(required = true, example = 13_000)]
+    contract_price_per_sack: Option<i64>,
+    #[schema(required = true, example = "open")]
+    contract_status: Option<String>,
+    over_contract: bool,
+    #[schema(example = 19_819_800)]
+    quantity: i64,
+    #[schema(example = 1)]
+    position: i16,
+    #[schema(required = true)]
+    value: Option<i64>,
+    unpriced_quantity: i64,
+    #[serde(flatten)]
+    title: TitleSummaryData,
+    #[schema(required = true)]
+    commission: Option<DeliveryCommissionData>,
+}
+
+impl SaleAllocationData {
+    fn all(sale: &Sale, labels: &Labels) -> Vec<Self> {
+        sale.allocations()
+            .active()
+            .iter()
+            .map(|allocation| {
+                let contract = labels.contract(allocation.target_id());
+                let items = sale.allocation_items(allocation.id());
+                let whole = sale
+                    .whole_allocation()
+                    .is_some_and(|whole| whole.id() == allocation.id());
+                Self {
+                    id: allocation.id(),
+                    contract_id: allocation.target_id(),
+                    contract_number: contract
+                        .and_then(|contract| contract.number())
+                        .map(|number| number.as_str().to_string()),
+                    contract_partner_name: contract
+                        .and_then(|contract| labels.partner(contract.partner_id()))
+                        .map(str::to_string),
+                    contract_pricing: contract
+                        .map(|contract| contract.pricing().as_str().to_string()),
+                    contract_price_per_sack: contract
+                        .and_then(|contract| contract.pricing().price_per_sack()),
+                    contract_status: contract.map(|contract| {
+                        if contract.closed_at().is_some() {
+                            "closed".to_string()
+                        } else {
+                            "open".to_string()
+                        }
+                    }),
+                    over_contract: labels
+                        .contract_over_delivered(allocation.target_id())
+                        .unwrap_or(false),
+                    quantity: allocation.quantity(),
+                    position: allocation.position(),
+                    value: (!items.is_empty() && items.iter().all(SaleItem::is_priced))
+                        .then(|| {
+                            items
+                                .iter()
+                                .filter_map(SaleItem::value)
+                                .map(i128::from)
+                                .sum::<i128>()
+                        })
+                        .and_then(|value| i64::try_from(value).ok()),
+                    unpriced_quantity: if items.is_empty() {
+                        allocation.quantity()
+                    } else {
+                        items
+                            .iter()
+                            .filter(|item| !item.is_priced())
+                            .map(SaleItem::quantity)
+                            .sum()
+                    },
+                    title: if whole {
+                        TitleSummaryData::from_labels(labels, sale.id())
+                    } else {
+                        TitleSummaryData::of(None)
+                    },
+                    commission: whole
+                        .then(|| DeliveryCommissionData::of(labels, sale.id()))
+                        .flatten(),
+                }
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SaleData {
     id: Uuid,
     movement_id: Uuid,
@@ -99,6 +195,8 @@ pub struct SaleData {
     price_per_sack: Option<i64>,
     #[serde(flatten)]
     contract: ContractSummaryData,
+    allocations: Vec<SaleAllocationData>,
+    unallocated_quantity: i64,
     items: Vec<SaleItemData>,
     unpriced_quantity: i64,
     #[schema(required = true)]
@@ -139,7 +237,12 @@ impl SaleData {
             sold_on: sale.sold_on(),
             status: sale.status().as_str().to_string(),
             price_per_sack: sale.price_per_sack(),
-            contract: ContractSummaryData::of(sale.contract_id(), labels),
+            contract: ContractSummaryData::of(
+                sale.whole_allocation().map(|whole| whole.target_id()),
+                labels,
+            ),
+            allocations: SaleAllocationData::all(sale, labels),
+            unallocated_quantity: sale.unallocated_quantity(),
             items: sale
                 .items()
                 .iter()
@@ -194,7 +297,7 @@ pub struct SaleListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(SaleListQuery),
     responses(
-        (status = 200, description = "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`", body = SaleListBody),
+        (status = 200, description = "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`", body = SaleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `sale:read` (`forbidden`)", body = ErrorBody),
@@ -243,7 +346,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The sale's id")),
     responses(
-        (status = 200, description = "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`", body = SaleBody),
+        (status = 200, description = "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`. `allocations` lists its active shares by contract, in `position` order (contract number, buyer, pricing, `contract_price_per_sack` (the `fixed` price, `null` a fixar), `contract_status` (`open` or `closed`), `over_contract` (the contract's `delivered` passes its quantity, \"Acima do contrato\"), quantity, `position`, value, unpriced quantity, receivable, and commission, `null` without `commission:read`), and `unallocated_quantity` what no contract takes; the flat `contract_*` fields are filled only when one allocation takes the whole quantity", body = SaleBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `sale:read` (`forbidden`)", body = ErrorBody),
@@ -337,4 +440,166 @@ pub async fn cancel(
     Ok(Json(SaleBody {
         data: SaleData::new(&response.data, &Labels::default()),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use shared_kernel::value_objects::MovementKind;
+    use uuid::Uuid;
+
+    use super::SaleData;
+    use crate::application::usecases::Labels;
+    use crate::enterprise::entities::sale::{Sale, SaleDraft, SaleItem, SaleRecord};
+    use crate::enterprise::value_objects::allocation::Allocation;
+    use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+
+    fn draft() -> SaleDraft {
+        SaleDraft {
+            company_id: Uuid::now_v7(),
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: None,
+            buyer_id: Some(Uuid::now_v7()),
+            product_id: Uuid::now_v7(),
+            quantity: 78_720_000,
+            occurred_at: Utc::now(),
+            harvest_id: None,
+        }
+    }
+
+    #[test]
+    fn a_whole_allocation_is_answered_with_the_flat_contract_and_its_figures() {
+        let mut sale = Sale::new(draft()).unwrap();
+        let contract_id = Uuid::now_v7();
+        sale.price_by_fixed_contract(contract_id, 13_000, None)
+            .unwrap();
+
+        let data = serde_json::to_value(SaleData::new(&sale, &Labels::default())).unwrap();
+
+        assert_eq!(data["contract_id"], contract_id.to_string());
+        assert_eq!(data["unallocated_quantity"], 0);
+        let allocations = data["allocations"].as_array().unwrap();
+        assert_eq!(allocations.len(), 1);
+        assert_eq!(allocations[0]["contract_id"], contract_id.to_string());
+        assert_eq!(allocations[0]["quantity"], 78_720_000);
+        assert_eq!(allocations[0]["position"], 1);
+        assert_eq!(allocations[0]["value"], sale.value().unwrap());
+        assert_eq!(allocations[0]["unpriced_quantity"], 0);
+        assert!(allocations[0]["commission"].is_null());
+        assert!(allocations[0]["title_id"].is_null());
+        assert!(allocations[0]["contract_status"].is_null());
+        assert_eq!(allocations[0]["over_contract"], false);
+    }
+
+    #[tokio::test]
+    async fn each_share_carries_its_contracts_price_status_and_over_contract_flag() {
+        use crate::application::usecases::fixtures::Kit;
+        use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let fixed = kit.contract(
+            ContractKind::Sale,
+            100,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let to_be_fixed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let mut over = kit.sale(kit.buyer, 150, "2026-03-10T15:00:00Z");
+        over.price_by_fixed_contract(fixed.id(), 6_500, None)
+            .unwrap();
+        kit.store_sale(&over);
+        let mut short = kit.sale(kit.buyer, 10, "2026-03-10T15:00:00Z");
+        short.allocate_to_be_fixed(to_be_fixed.id(), None).unwrap();
+        kit.store_sale(&short);
+        let usecase = GetSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let answer = |id| {
+            let usecase = &usecase;
+            let owner = kit.owner();
+            async move {
+                let response = usecase.handle(&owner, GetSaleRequest { id }).await.unwrap();
+                serde_json::to_value(SaleData::new(&response.data, &response.labels)).unwrap()
+            }
+        };
+
+        let over_data = answer(over.id()).await;
+        let short_data = answer(short.id()).await;
+
+        let share = &over_data["allocations"][0];
+        assert_eq!(share["position"], 1);
+        assert_eq!(share["contract_price_per_sack"], 6_500);
+        assert_eq!(share["contract_status"], "open");
+        assert_eq!(share["contract_pricing"], "fixed");
+        assert_eq!(share["over_contract"], true);
+        let share = &short_data["allocations"][0];
+        assert!(share["contract_price_per_sack"].is_null());
+        assert_eq!(share["contract_status"], "open");
+        assert_eq!(share["over_contract"], false);
+        assert_eq!(share["unpriced_quantity"], 600_000);
+    }
+
+    #[test]
+    fn a_split_sale_answers_each_share_and_its_remainder_without_a_flat_contract() {
+        let first = Uuid::now_v7();
+        let second = Uuid::now_v7();
+        let share = |target_id, quantity, position| {
+            Allocation::restore(
+                Uuid::now_v7(),
+                target_id,
+                quantity,
+                position,
+                Utc::now(),
+                None,
+            )
+        };
+        let base = draft();
+        let sale = Sale::restore(SaleRecord {
+            id: Uuid::now_v7(),
+            company_id: base.company_id,
+            movement_id: base.movement_id,
+            movement_kind: base.movement_kind,
+            ticket_id: None,
+            buyer_id: base.buyer_id,
+            product_id: base.product_id,
+            quantity: base.quantity,
+            sold_on: "2026-03-10".parse().unwrap(),
+            occurred_at: base.occurred_at,
+            harvest_id: None,
+            price_per_sack: None,
+            contract_id: None,
+            allocations: vec![share(second, 58_900_200, 2), share(first, 19_000_000, 1)],
+            items: vec![SaleItem::restore(base.quantity, None, None, None, None).unwrap()],
+            status: CommercialStatus::Pending,
+            version: 3,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+
+        let data = serde_json::to_value(SaleData::new(&sale, &Labels::default())).unwrap();
+
+        assert!(data["contract_id"].is_null());
+        assert_eq!(
+            data["unallocated_quantity"],
+            78_720_000 - 19_000_000 - 58_900_200
+        );
+        let allocations = data["allocations"].as_array().unwrap();
+        assert_eq!(allocations.len(), 2);
+        assert_eq!(allocations[0]["contract_id"], first.to_string());
+        assert_eq!(allocations[0]["quantity"], 19_000_000);
+        assert_eq!(allocations[1]["contract_id"], second.to_string());
+        assert_eq!(allocations[1]["quantity"], 58_900_200);
+        assert!(allocations[1]["value"].is_null());
+    }
 }

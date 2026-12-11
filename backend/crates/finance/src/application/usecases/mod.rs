@@ -411,6 +411,7 @@ pub struct Labels {
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
+    delivered: HashMap<Uuid, i64>,
     fixations: HashMap<Uuid, Fixation>,
     board_prices: HashMap<Uuid, BoardPrice>,
     titles: HashMap<Uuid, Title>,
@@ -471,6 +472,12 @@ impl Labels {
         self.contracts.get(&id)
     }
 
+    pub fn contract_over_delivered(&self, id: Uuid) -> Option<bool> {
+        let contract = self.contracts.get(&id)?;
+        let delivered = self.delivered.get(&id)?;
+        Some(*delivered > contract.quantity())
+    }
+
     pub fn fixation(&self, id: Uuid) -> Option<&Fixation> {
         self.fixations.get(&id)
     }
@@ -524,6 +531,7 @@ pub struct LabelIds {
     pub categories: Vec<Uuid>,
     pub tickets: Vec<Uuid>,
     pub contracts: Vec<Uuid>,
+    pub contract_deliveries: Vec<Uuid>,
     pub fixations: Vec<Uuid>,
     pub board_prices: Vec<Uuid>,
     pub titles: Vec<TitleOrigin>,
@@ -572,6 +580,16 @@ pub async fn load_labels(
             harvests.push(contract.harvest_id());
             labels.contracts.insert(contract.id(), contract);
         }
+    }
+    let delivery_ids = unique(ids.contract_deliveries);
+    if !delivery_ids.is_empty() {
+        labels.delivered = repositories
+            .contracts
+            .totals(company_id, &delivery_ids)
+            .await?
+            .into_iter()
+            .map(|(id, totals)| (id, totals.delivered))
+            .collect();
     }
     let partner_contract_ids = unique(ids.partner_contracts);
     if !partner_contract_ids.is_empty() {

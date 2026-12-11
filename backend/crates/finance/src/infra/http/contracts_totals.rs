@@ -31,6 +31,8 @@ pub struct ContractsTotalsQuery {
     broker_id: Option<Uuid>,
     #[param(example = "false")]
     signed: Option<String>,
+    #[param(example = "false")]
+    complete: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -198,7 +200,7 @@ pub fn active_company_kind(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A `harvest_id`, `product_id`, `partner_id` or `broker_id` that is not the company's (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Invalid kind, modality, status or signed (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid kind, modality, status, signed or complete (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -224,6 +226,7 @@ pub async fn totals(
                     number: query.number,
                     broker_id: query.broker_id,
                     signed: query.signed,
+                    complete: query.complete,
                 },
             },
         )

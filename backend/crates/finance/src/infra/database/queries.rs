@@ -15,6 +15,7 @@ use crate::application::queries::sale::{
 };
 use crate::application::queries::scheduled_salary::{SalaryPayment, ScheduledSalaryPayment};
 use crate::application::queries::settings::SettingsSummary;
+use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
 pub async fn find_sales(
@@ -41,12 +42,15 @@ pub async fn find_sales(
     let sales = assemble(&mut conn, rows).await?;
 
     let installment_rows: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
-        "SELECT t.origin_id, i.due_on, i.amount
+        "SELECT COALESCE(a.sale_id, t.origin_id), i.due_on, i.amount
          FROM finance.titles t
          JOIN finance.installments i ON i.title_id = t.id
-         WHERE t.company_id = $1 AND t.origin = 'sale' AND t.origin_id = ANY($2)
-           AND t.deleted_at IS NULL
-         ORDER BY t.origin_id, i.number",
+         LEFT JOIN finance.sale_allocations a
+           ON t.origin = 'sale_allocation' AND a.id = t.origin_id AND a.company_id = t.company_id
+         WHERE t.company_id = $1 AND t.deleted_at IS NULL
+           AND ((t.origin = 'sale' AND t.origin_id = ANY($2))
+             OR (t.origin = 'sale_allocation' AND a.sale_id = ANY($2) AND a.ended_at IS NULL))
+         ORDER BY COALESCE(a.sale_id, t.origin_id), a.position NULLS FIRST, t.origin_id, i.number",
     )
     .bind(company_id)
     .bind(ids)
@@ -103,7 +107,10 @@ pub async fn find_sales(
             .collect()
     };
 
-    let contract_ids: Vec<Uuid> = sales.iter().filter_map(|sale| sale.contract_id()).collect();
+    let contract_ids: Vec<Uuid> = sales
+        .iter()
+        .flat_map(|sale| sale.allocated_contract_ids())
+        .collect();
     let contract_buyers: HashMap<Uuid, Vec<Uuid>> = if contract_ids.is_empty() {
         HashMap::new()
     } else {
@@ -149,8 +156,11 @@ pub async fn find_sales(
                     })
                 })
                 .collect();
+            let mut installments_of = installments.remove(&sale.id()).unwrap_or_default();
+            installments_of.extend(fixation_installments);
             SaleSummary {
                 id: sale.id(),
+                version: sale.version(),
                 buyer_id: sale.buyer_id(),
                 product_id: sale.product_id(),
                 quantity: sale.quantity(),
@@ -160,21 +170,29 @@ pub async fn find_sales(
                 fully_priced: sale.is_fully_priced(),
                 value: items.iter().map(|item| item.value).sum(),
                 items,
-                installments: if sale.is_priced_by_fixations() {
-                    fixation_installments
-                } else {
-                    installments.remove(&sale.id()).unwrap_or_default()
-                },
+                installments: installments_of,
                 freight: sale
                     .ticket_id()
                     .and_then(|ticket_id| freights.get(&ticket_id).cloned()),
-                contract_buyer_ids: sale
-                    .contract_id()
-                    .and_then(|id| contract_buyers.get(&id).cloned())
-                    .unwrap_or_default(),
+                contract_buyer_ids: common_buyers(&sale, &contract_buyers),
             }
         })
         .collect())
+}
+
+fn common_buyers(sale: &Sale, contract_buyers: &HashMap<Uuid, Vec<Uuid>>) -> Vec<Uuid> {
+    let mut lists = sale
+        .allocated_contract_ids()
+        .map(|id| contract_buyers.get(&id).cloned().unwrap_or_default());
+    let Some(first) = lists.next() else {
+        return Vec::new();
+    };
+    lists.fold(first, |common, buyers| {
+        common
+            .into_iter()
+            .filter(|buyer| buyers.contains(buyer))
+            .collect()
+    })
 }
 
 pub async fn find_operation_ids(

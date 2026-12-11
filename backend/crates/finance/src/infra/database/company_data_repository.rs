@@ -178,7 +178,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let service: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        let service: (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.service_contracts WHERE company_id = $1),
                (SELECT count(*) FROM finance.service_lines WHERE company_id = $1),
@@ -189,7 +189,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM finance.withdrawal_waiver_allocations WHERE company_id = $1),
                (SELECT count(*) FROM finance.waiver_shortfall_charges WHERE company_id = $1),
                (SELECT count(*) FROM finance.waiver_shortfall_charge_reductions
-                WHERE company_id = $1)",
+                WHERE company_id = $1),
+               (SELECT count(*) FROM finance.sale_allocations WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -230,6 +231,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             service_statement_items: service.4,
             service_contract_attachments: service.5,
             withdrawal_waiver_allocations: service.6,
+            sale_allocations: service.9,
             waiver_shortfall_charges: service.7,
             waiver_shortfall_charge_reductions: service.8,
             sharing_links: shared.0,

@@ -95,6 +95,14 @@ impl CompanyDataRepository for FakeFinance {
                     (withdrawal.waiver().active().len() + withdrawal.waiver().ended().len()) as i64
                 })
                 .sum(),
+            sale_allocations: state
+                .sales
+                .iter()
+                .filter(|sale| sale.company_id() == company_id)
+                .map(|sale| {
+                    (sale.allocations().active().len() + sale.allocations().ended().len()) as i64
+                })
+                .sum(),
             waiver_shortfall_charges: count!(state.shortfall_charges, company_id),
             waiver_shortfall_charge_reductions: state
                 .shortfall_reductions

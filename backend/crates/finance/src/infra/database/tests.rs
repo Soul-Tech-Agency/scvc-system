@@ -8267,6 +8267,7 @@ mod contracts_totals {
             number: None,
             broker_id: None,
             signed: None,
+            complete: None,
         }
     }
 

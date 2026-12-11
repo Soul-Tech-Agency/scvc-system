@@ -18,6 +18,7 @@ pub struct ListContractsRequest {
     pub number: Option<String>,
     pub broker_id: Option<Uuid>,
     pub signed: Option<String>,
+    pub complete: Option<String>,
 }
 
 pub struct ListContractsResponse {
@@ -55,6 +56,18 @@ fn signed_filter(signed: Option<&str>) -> Result<Option<bool>, DomainError> {
     }
 }
 
+fn complete_filter(complete: Option<&str>) -> Result<Option<bool>, DomainError> {
+    match complete.filter(|complete| !complete.is_empty()) {
+        None => Ok(None),
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        Some(_) => Err(DomainError::Invalid {
+            field: "complete",
+            message: "Filtro de contrato completo inválido: use true ou false.".to_string(),
+        }),
+    }
+}
+
 pub struct ContractFilterInput {
     pub kind: Option<String>,
     pub partner_id: Option<Uuid>,
@@ -65,6 +78,7 @@ pub struct ContractFilterInput {
     pub number: Option<String>,
     pub broker_id: Option<Uuid>,
     pub signed: Option<String>,
+    pub complete: Option<String>,
 }
 
 impl ContractFilterInput {
@@ -84,6 +98,7 @@ impl ContractFilterInput {
                 .map(str::to_string),
             broker_id: self.broker_id,
             signed: signed_filter(self.signed.as_deref())?,
+            complete: complete_filter(self.complete.as_deref())?,
         })
     }
 }
@@ -113,6 +128,7 @@ impl ListContractsUseCase {
             number: request.number,
             broker_id: request.broker_id,
             signed: request.signed,
+            complete: request.complete,
         }
         .into_filter()?;
 
@@ -142,10 +158,12 @@ impl ListContractsUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::application::usecases::quality_standard::testing::{
         maximum, seed_contract_items, soybean_standard,
     };
+    use crate::enterprise::entities::contract::Contract;
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
@@ -163,6 +181,7 @@ mod tests {
             number: None,
             broker_id: None,
             signed: None,
+            complete: None,
         }
     }
 
@@ -394,6 +413,139 @@ mod tests {
         assert_eq!(names_of(other_sale.id()), ["Umidade"]);
         assert!(names_of(bare_sale.id()).is_empty());
         assert!(names_of(purchase.id()).is_empty());
+    }
+
+    fn fixed(kit: &Kit, kind: ContractKind, price: i64) -> Contract {
+        kit.contract(
+            kind,
+            100,
+            Pricing::Fixed(price),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        )
+    }
+
+    fn deliver(kit: &Kit, contract_id: Uuid, sacks_count: i64) {
+        let mut sale = kit.sale(kit.buyer, sacks_count, "2026-03-10T15:00:00Z");
+        sale.price_by_fixed_contract(contract_id, 6_500, None)
+            .unwrap();
+        kit.store_sale(&sale);
+    }
+
+    fn buy(kit: &Kit, contract_id: Uuid, sacks_count: i64) {
+        let mut purchase = Purchase::new(PurchaseDraft {
+            company_id: kit.company_id,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(sacks_count),
+            purchased_on: date("2026-03-10"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        purchase
+            .price_by_contract(contract_id, 6_000, None)
+            .unwrap();
+        kit.store.seed(|state| state.purchases.push(purchase));
+    }
+
+    fn sorted(mut ids: Vec<Uuid>) -> Vec<Uuid> {
+        ids.sort();
+        ids
+    }
+
+    #[tokio::test]
+    async fn the_complete_filter_and_flags_follow_delivered_on_both_kinds() {
+        let kit = Kit::new();
+        let full = fixed(&kit, ContractKind::Sale, 6_500);
+        deliver(&kit, full.id(), 100);
+        let over = fixed(&kit, ContractKind::Sale, 6_500);
+        deliver(&kit, over.id(), 60);
+        deliver(&kit, over.id(), 50);
+        let short = fixed(&kit, ContractKind::Sale, 6_500);
+        deliver(&kit, short.id(), 99);
+        let canceled = fixed(&kit, ContractKind::Sale, 6_500);
+        let mut undone = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        undone.allocate_to_be_fixed(canceled.id(), None).unwrap();
+        undone.cancel().unwrap();
+        kit.store_sale(&undone);
+        let bought = fixed(&kit, ContractKind::Purchase, 6_000);
+        buy(&kit, bought.id(), 100);
+        let open_purchase = fixed(&kit, ContractKind::Purchase, 6_000);
+        buy(&kit, open_purchase.id(), 40);
+        let usecase = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let listed = |complete: Option<&str>| ListContractsRequest {
+            complete: complete.map(str::to_string),
+            per_page: Some(100),
+            ..request()
+        };
+
+        let all = usecase.handle(&kit.owner(), listed(None)).await.unwrap();
+        let complete = usecase
+            .handle(&kit.owner(), listed(Some("true")))
+            .await
+            .unwrap();
+        let incomplete = usecase
+            .handle(&kit.owner(), listed(Some("false")))
+            .await
+            .unwrap();
+
+        let flags = |id: Uuid| {
+            let view = all
+                .data
+                .iter()
+                .find(|view| view.contract.id() == id)
+                .unwrap();
+            (view.figures.complete, view.figures.over_delivered)
+        };
+        assert_eq!(flags(full.id()), (true, false));
+        assert_eq!(flags(over.id()), (true, true));
+        assert_eq!(flags(short.id()), (false, false));
+        assert_eq!(flags(canceled.id()), (false, false));
+        assert_eq!(flags(bought.id()), (true, false));
+        assert_eq!(flags(open_purchase.id()), (false, false));
+        let ids = |response: &ListContractsResponse| {
+            sorted(
+                response
+                    .data
+                    .iter()
+                    .map(|view| view.contract.id())
+                    .collect(),
+            )
+        };
+        assert_eq!(
+            ids(&complete),
+            sorted(vec![full.id(), over.id(), bought.id()])
+        );
+        assert_eq!(complete.meta.total, 3);
+        assert_eq!(
+            ids(&incomplete),
+            sorted(vec![short.id(), canceled.id(), open_purchase.id()])
+        );
+        assert_eq!(incomplete.meta.total, 3);
+    }
+
+    #[tokio::test]
+    async fn rejects_an_unknown_complete_filter() {
+        let kit = Kit::new();
+
+        let refused = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListContractsRequest {
+                    complete: Some("yes".to_string()),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "complete",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]

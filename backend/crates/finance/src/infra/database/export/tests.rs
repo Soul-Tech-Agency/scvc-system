@@ -106,6 +106,7 @@ struct Ids {
     canceled_purchase: Uuid,
     pending_purchase: Uuid,
     contract_sale: Uuid,
+    sale_allocation: Uuid,
     producer_sale: Uuid,
     canceled_sale: Uuid,
     charged: Uuid,
@@ -191,6 +192,7 @@ impl Ids {
             canceled_purchase: id(),
             pending_purchase: id(),
             contract_sale: id(),
+            sale_allocation: id(),
             producer_sale: id(),
             canceled_sale: id(),
             charged: id(),
@@ -255,6 +257,7 @@ impl Ids {
             self.canceled_purchase,
             self.pending_purchase,
             self.contract_sale,
+            self.sale_allocation,
             self.producer_sale,
             self.canceled_sale,
             self.charged,
@@ -988,6 +991,20 @@ async fn sales(pool: &PgPool, s: &Ids) {
         )
         .await;
     }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.sale_allocations
+               (id, company_id, sale_id, contract_id, quantity, position, created_at)
+             VALUES ($1, $2, $3, $4, 6000000, 1, $5)",
+        )
+        .bind(s.sale_allocation)
+        .bind(s.company)
+        .bind(s.contract_sale)
+        .bind(s.sale_contract)
+        .bind(at("2026-03-11T22:32:00Z")),
+    )
+    .await;
     for (sale_id, line, quantity, price, fixation_id, board_price_id, value) in [
         (
             s.contract_sale,
@@ -1013,8 +1030,9 @@ async fn sales(pool: &PgPool, s: &Ids) {
             pool,
             sqlx::query(
                 "INSERT INTO finance.sale_items
-                   (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                   (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value,
+                    allocation_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(sale_id)
             .bind(line)
@@ -1022,7 +1040,8 @@ async fn sales(pool: &PgPool, s: &Ids) {
             .bind(price)
             .bind(fixation_id)
             .bind(board_price_id)
-            .bind(value),
+            .bind(value)
+            .bind((sale_id == s.contract_sale).then_some(s.sale_allocation)),
         )
         .await;
     }
@@ -1719,8 +1738,11 @@ const PURCHASE_ITEMS_HEADER: &str =
 const SALES_HEADER: &str = "Id;Id do movimento;Tipo do movimento;Id do ticket;Id do comprador;\
                             Id do produto;Quantidade (kg);Data da venda;Aconteceu em;\
                             Id da safra;Preço por saca;Id do contrato;Situação;Criada em";
-const SALE_ITEMS_HEADER: &str =
-    "Id da venda;Linha;Quantidade (kg);Preço por saca;Id da fixação;Id da lousa;Valor";
+const SALE_ITEMS_HEADER: &str = "Id da venda;Linha;Quantidade (kg);Preço por saca;Id da fixação;\
+                                 Id da lousa;Valor;Id da alocação";
+const SALE_ALLOCATIONS_HEADER: &str = "Id;Id da venda;Id do contrato;Quantidade (kg);Posição;\
+                                       Criada em;Criada por;Encerrada em;Encerrada por;\
+                                       Motivo do encerramento;Nota da correção";
 const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor;\
                                   Id do produto;Quantidade (kg);Data da retirada;Id da safra;\
                                   Taxa por saca;Valor da taxa;Situação;Criada em;\
@@ -1821,7 +1843,7 @@ const DOCUMENTS_HEADER: &str = "Id;Tipo;Nome do arquivo;Nome original;Foto tirad
 const DOCUMENT_LINKS_HEADER: &str = "Id;Id do documento;Destino;Id da conta;Id da baixa;Baixa estornada;Vinculado por;Vinculado em;Desvinculado por;Desvinculado em";
 const DOCUMENT_VERSIONS_HEADER: &str = "Id;Id do documento;Número;Atual;Tipo de arquivo;Formato;Tamanho em bytes;SHA-256;Nome original;Foto tirada em;Enviado por;Enviado em;Substituído em;Eliminado em;Caminho no arquivo";
 
-fn headers() -> [(&'static str, &'static str); 50] {
+fn headers() -> [(&'static str, &'static str); 51] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1836,6 +1858,10 @@ fn headers() -> [(&'static str, &'static str); 50] {
         ("financeiro/itens_das_compras.csv", PURCHASE_ITEMS_HEADER),
         ("financeiro/vendas.csv", SALES_HEADER),
         ("financeiro/itens_das_vendas.csv", SALE_ITEMS_HEADER),
+        (
+            "financeiro/alocacoes_das_vendas.csv",
+            SALE_ALLOCATIONS_HEADER,
+        ),
         ("financeiro/retiradas.csv", WITHDRAWALS_HEADER),
         ("financeiro/compras_de_insumos.csv", INPUT_PURCHASES_HEADER),
         (
@@ -1949,7 +1975,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 50] = [
+    let rows: [Vec<String>; 51] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2116,13 +2142,20 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             ),
         ],
         vec![
-            format!("{};1;3000;140,00;{};;7000,00", s.contract_sale, s.fixation),
-            format!("{};2;3000;;;;", s.contract_sale),
             format!(
-                "{};1;600;141,00;;{};1410,00",
+                "{};1;3000;140,00;{};;7000,00;{}",
+                s.contract_sale, s.fixation, s.sale_allocation
+            ),
+            format!("{};2;3000;;;;;{}", s.contract_sale, s.sale_allocation),
+            format!(
+                "{};1;600;141,00;;{};1410,00;",
                 s.producer_sale, s.later_lousa
             ),
         ],
+        vec![format!(
+            "{};{};{};6000;1;11/03/2026 19:32;;;;;",
+            s.sale_allocation, s.contract_sale, s.sale_contract
+        )],
         vec![
             format!(
                 "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000;Sócio",

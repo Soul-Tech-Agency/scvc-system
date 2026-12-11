@@ -899,6 +899,7 @@ pub struct DocumentsApiDoc;
         purchase::PurchaseListBody,
         sale::UpdateSaleBody,
         sale::SaleItemData,
+        sale::SaleAllocationData,
         sale::SaleData,
         sale::SaleBody,
         sale::SaleListBody,

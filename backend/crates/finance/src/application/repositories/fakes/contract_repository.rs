@@ -9,6 +9,7 @@ use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
 };
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::sale::SaleItem;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -107,23 +108,12 @@ impl ContractRepository for FakeFinance {
                     }
                 }
                 ContractKind::Sale => {
-                    let sales: Vec<_> = state
-                        .sales
-                        .iter()
-                        .filter(|sale| {
-                            sale.contract_id() == Some(contract.id())
-                                && sale.status() != CommercialStatus::Canceled
-                        })
-                        .collect();
-                    let delivered = sales.iter().map(|sale| sale.quantity()).sum();
-                    let (priced_quantity, average_price) = average(
-                        sales
-                            .iter()
-                            .flat_map(|sale| sale.items())
-                            .filter_map(|item| {
-                                item.price_per_sack().map(|price| (item.quantity(), price))
-                            }),
-                    );
+                    let items: Vec<_> = allocated_items(&state, contract.id()).collect();
+                    let delivered = delivered(&state, contract);
+                    let (priced_quantity, average_price) =
+                        average(items.iter().filter_map(|item| {
+                            item.price_per_sack().map(|price| (item.quantity(), price))
+                        }));
                     let (fixed, fixation_average_price) = average(
                         state
                             .fixations
@@ -137,7 +127,11 @@ impl ContractRepository for FakeFinance {
                         average_price,
                         fixed,
                         fixation_average_price,
-                        unpriced_delivered: sales.iter().map(|sale| sale.unpriced_quantity()).sum(),
+                        unpriced_delivered: items
+                            .iter()
+                            .filter(|item| !item.is_priced())
+                            .map(|item| item.quantity())
+                            .sum(),
                         covered,
                     }
                 }
@@ -167,14 +161,7 @@ impl ContractRepository for FakeFinance {
             let quantity = i128::from(contract.quantity());
             let is_sale = contract.kind() == ContractKind::Sale;
             let allocated: Vec<(i128, Option<i128>)> = if is_sale {
-                state
-                    .sales
-                    .iter()
-                    .filter(|sale| {
-                        sale.contract_id() == Some(id)
-                            && sale.status() != CommercialStatus::Canceled
-                    })
-                    .flat_map(|sale| sale.items())
+                allocated_items(&state, id)
                     .map(|item| {
                         (
                             i128::from(item.quantity()),
@@ -198,7 +185,7 @@ impl ContractRepository for FakeFinance {
                     })
                     .collect()
             };
-            let delivered: i128 = allocated.iter().map(|(q, _)| q).sum();
+            let delivered = i128::from(delivered(&state, contract));
             let priced_quantity: i128 = allocated
                 .iter()
                 .filter(|(_, p)| p.is_some())
@@ -289,7 +276,7 @@ impl ContractRepository for FakeFinance {
                 && purchase.status() != CommercialStatus::Canceled
         }) || state.sales.iter().any(|sale| {
             sale.company_id() == company_id
-                && sale.contract_id() == Some(id)
+                && sale.is_allocated_to(id)
                 && sale.status() != CommercialStatus::Canceled
         }) || state
             .fixations
@@ -304,7 +291,7 @@ impl ContractRepository for FakeFinance {
             .iter()
             .filter(|sale| {
                 sale.company_id() == company_id
-                    && sale.contract_id() == Some(id)
+                    && sale.is_allocated_to(id)
                     && sale.status() != CommercialStatus::Canceled
             })
             .filter_map(|sale| sale.buyer_id())
@@ -376,6 +363,47 @@ fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
             state.contract_attachments.iter().any(|attachment| {
                 attachment.contract_id() == contract.id() && !attachment.is_removed()
             }) == signed
+        })
+        && filter
+            .complete
+            .is_none_or(|complete| (delivered(state, contract) >= contract.quantity()) == complete)
+}
+
+fn delivered(state: &State, contract: &Contract) -> i64 {
+    match contract.kind() {
+        ContractKind::Purchase => state
+            .purchases
+            .iter()
+            .filter(|purchase| {
+                purchase.company_id() == contract.company_id()
+                    && purchase.contract_id() == Some(contract.id())
+                    && purchase.status() != CommercialStatus::Canceled
+            })
+            .map(|purchase| purchase.quantity())
+            .sum(),
+        ContractKind::Sale => state
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.company_id() == contract.company_id()
+                    && sale.status() != CommercialStatus::Canceled
+            })
+            .map(|sale| sale.allocated_quantity_of(contract.id()))
+            .sum(),
+    }
+}
+
+fn allocated_items(state: &State, contract_id: Uuid) -> impl Iterator<Item = &SaleItem> {
+    state
+        .sales
+        .iter()
+        .filter(|sale| sale.status() != CommercialStatus::Canceled)
+        .flat_map(move |sale| {
+            sale.allocations()
+                .active()
+                .iter()
+                .filter(move |allocation| allocation.target_id() == contract_id)
+                .flat_map(move |allocation| sale.allocation_items(allocation.id()))
         })
 }
 

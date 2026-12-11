@@ -1149,6 +1149,7 @@ mod tests {
                     number: None,
                     broker_id: None,
                     signed: None,
+                    complete: None,
                 },
             )
             .await

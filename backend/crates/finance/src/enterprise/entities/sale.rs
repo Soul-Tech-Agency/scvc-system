@@ -311,6 +311,49 @@ impl Sale {
         }
     }
 
+    pub fn whole_allocation(&self) -> Option<&SaleAllocation> {
+        match self.allocations.active() {
+            [only] if only.quantity() == self.quantity => Some(only),
+            _ => None,
+        }
+    }
+
+    pub fn allocation_items(&self, allocation_id: Uuid) -> &[SaleItem] {
+        match self.whole_allocation() {
+            Some(whole) if whole.id() == allocation_id => &self.items,
+            _ => &[],
+        }
+    }
+
+    pub fn allocated_contract_ids(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.allocations.active().iter().map(Allocation::target_id)
+    }
+
+    #[cfg(test)]
+    pub fn is_allocated_to(&self, contract_id: Uuid) -> bool {
+        self.allocated_contract_ids().any(|id| id == contract_id)
+    }
+
+    #[cfg(test)]
+    pub fn allocated_quantity_of(&self, contract_id: Uuid) -> i64 {
+        self.allocations
+            .active()
+            .iter()
+            .filter(|allocation| allocation.target_id() == contract_id)
+            .map(Allocation::quantity)
+            .sum()
+    }
+
+    pub fn unallocated_quantity(&self) -> i64 {
+        self.quantity
+            - self
+                .allocations
+                .active()
+                .iter()
+                .map(Allocation::quantity)
+                .sum::<i64>()
+    }
+
     pub fn items(&self) -> &[SaleItem] {
         &self.items
     }
@@ -372,7 +415,7 @@ impl Sale {
         self.status == CommercialStatus::Pending
             && self.movement_kind == MovementKind::Transfer
             && self.price_per_sack.is_none()
-            && self.contract_id.is_none()
+            && self.allocations.active().is_empty()
     }
 
     pub fn is_undone(&self) -> bool {
@@ -646,6 +689,60 @@ mod tests {
         assert_eq!(sale.value(), Some(13_000));
         assert_eq!(sale.status(), CommercialStatus::Priced);
         assert!(!sale.is_waiting_for_board_price());
+    }
+
+    #[test]
+    fn a_whole_allocation_holds_every_item_and_leaves_nothing_unallocated() {
+        let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        assert_eq!(sale.unallocated_quantity(), 90_000_000);
+        assert!(sale.whole_allocation().is_none());
+        let contract_id = Uuid::now_v7();
+
+        sale.price_by_fixed_contract(contract_id, 13_000, None)
+            .unwrap();
+
+        let whole = sale.whole_allocation().unwrap().clone();
+        assert_eq!(whole.target_id(), contract_id);
+        assert_eq!(sale.unallocated_quantity(), 0);
+        assert_eq!(sale.allocation_items(whole.id()), sale.items());
+        assert!(sale.allocation_items(Uuid::now_v7()).is_empty());
+        assert!(sale.is_allocated_to(contract_id));
+        assert_eq!(sale.allocated_quantity_of(contract_id), 90_000_000);
+        assert_eq!(sale.allocated_quantity_of(Uuid::now_v7()), 0);
+    }
+
+    #[test]
+    fn a_partial_allocation_answers_its_remainder_and_is_not_whole() {
+        let contract_id = Uuid::now_v7();
+        let allocation =
+            Allocation::restore(Uuid::now_v7(), contract_id, 30_000_000, 1, Utc::now(), None);
+        let allocation_id = allocation.id();
+        let sale = Sale::restore(SaleRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: None,
+            buyer_id: None,
+            product_id: Uuid::now_v7(),
+            quantity: 90_000_000,
+            sold_on: "2026-03-10".parse().unwrap(),
+            occurred_at: Utc::now(),
+            harvest_id: None,
+            price_per_sack: None,
+            contract_id: None,
+            allocations: vec![allocation],
+            items: vec![SaleItem::unpriced(90_000_000)],
+            status: CommercialStatus::Pending,
+            version: 0,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+
+        assert!(sale.whole_allocation().is_none());
+        assert_eq!(sale.unallocated_quantity(), 60_000_000);
+        assert_eq!(sale.allocated_quantity_of(contract_id), 30_000_000);
+        assert!(sale.allocation_items(allocation_id).is_empty());
     }
 
     #[test]
