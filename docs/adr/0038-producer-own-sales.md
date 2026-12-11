@@ -160,6 +160,7 @@ Answered 2026-12-01 18:20 (13-18): Q-1 reclassify, approved for production, don'
 **Open (2026-12-11):**
 
 - **Q-9 What to do with contract 006/2026 (Cevamix, CTR2610) in production?** It is still a company sale contract (open, 0 delivered, 1,800 sc) for a deal that is Marco Filho's own; it inflates the company's `to_deliver`, `uncovered` and receiving capacity by 1,800 sc of Milho safrinha 2026. Options:
+  - **Decided (user, 2026-12-11): option (a).** Contract 006 gets the same treatment as 015: register Marco Filho's partner contract, link his withdrawals to it, and after release reclassify 006 into it (audited, reversible; the signed copy is kept). This restores answer 13 for 006; section 5 step 3 applies to both contracts (6,800 sc).
   - **(a) The same treatment as 015:** register Marco Filho's partner contract (section 2), link his withdrawals to it, and, once B1 is released, reclassify 006 into it (section 1: kept as history, reversible, audited, signed copy kept). **Recommended:** the facts now match 015, it reuses what is decided and built, and it keeps the trace from Cevamix's loads to Marco Filho's sale.
   - **(b) Reclassify only, without the partner contract:** not possible as designed (section 1 requires a target partner contract); it would need a change to section 1.
   - **(c) Close 006:** still counts as a company contract on the closed side and in the lists (rejected R-a for 015); the user said on 2026-12-01 not to close them.
