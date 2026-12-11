@@ -56214,7 +56214,7 @@
             }
           },
           "422": {
-            "description": "A generated title (`title_generated`), or one with settlements (`title_has_settlements`)",
+            "description": "A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`)",
             "content": {
               "application/json": {
                 "schema": {
