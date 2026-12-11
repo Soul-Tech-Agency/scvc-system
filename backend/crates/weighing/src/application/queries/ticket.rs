@@ -79,3 +79,5 @@ pub struct ServiceTicketSearch {
 }
 
 pub const MAX_SERVICE_TICKET_PAGE: u8 = 200;
+
+pub const MAX_PRODUCER_PURCHASE_TICKETS: u8 = 100;
