@@ -399,7 +399,7 @@ jobs:
     needs: [release, license-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Same environment as `release`: its required reviewers already approved this run (ADR 0010 Amendment 2).
+    # Same environment as `release`: after `release` finishes, this job asks for its own approval (ADR 0010 Amendment 2).
     environment: scale-release
     permissions:
       contents: write

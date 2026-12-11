@@ -10,6 +10,10 @@ set -euo pipefail
 
 : "${GH_TOKEN:?GH_TOKEN is not set: pass the GITHUB_TOKEN of the workflow}"
 : "${GITHUB_REPOSITORY:?}" "${VERSION:?}" "${BASE_URL:?}" "${DIST:?}"
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "::error::VERSION '$VERSION' is not X.Y.Z (digits only): the tag must be scale-app-vX.Y.Z."
+  exit 1
+fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tag="scale-app-v${VERSION}"
@@ -30,7 +34,7 @@ fi
 installer="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["file"])' "$folder/download.json")"
 
 # 1. assets are never replaced: stop if a release (even a draft) already exists for the tag.
-if [ -n "$(gh api --paginate "repos/$repo/releases" --jq ".[] | select(.tag_name == \"$tag\") | .id")" ]; then
+if [ -n "$(TAG="$tag" gh api --paginate "repos/$repo/releases" --jq '.[] | select(.tag_name == env.TAG) | .id')" ]; then
   echo "::error::A release for $tag already exists in $repo (a draft from an earlier failed run?). Delete that draft by hand, then run the job again. A fix is a higher version."
   exit 1
 fi
@@ -46,7 +50,7 @@ for file in "$installer" "$installer.sig" SHA256SUMS download.json latest.json; 
 done
 
 # 4. read the draft's assets back with the token and compare with the build's files.
-id="$(gh api --paginate "repos/$repo/releases" --jq ".[] | select(.tag_name == \"$tag\" and .draft) | .id")"
+id="$(TAG="$tag" gh api --paginate "repos/$repo/releases" --jq '.[] | select(.tag_name == env.TAG and .draft) | .id')"
 [ -n "$id" ] && [ "$(printf '%s\n' "$id" | wc -l)" -eq 1 ] || { echo "::error::Expected exactly one draft for $tag, got: '$id'"; exit 1; }
 verify="$(mktemp -d)"
 mkdir "$verify/$tag"

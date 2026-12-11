@@ -149,7 +149,7 @@ A `publish` job in the private repository's workflow, after `release`, same envi
 
 ### A2.2 Publishing
 
-- The `publish` job uses the workflow's built-in **`GITHUB_TOKEN`** (`GH_TOKEN: ${{ github.token }}`) with **`permissions: contents: write` on that job only**; the workflow's default stays `contents: read`. It keeps the environment `scale-release`, so it runs only after the environment's required reviewers approved the run. The secret `SCALE_RELEASES_TOKEN` and the repository `LvDias/scvc-balanca-releases` are retired; no personal token is used.
+- The `publish` job uses the workflow's built-in **`GITHUB_TOKEN`** (`GH_TOKEN: ${{ github.token }}`) with **`permissions: contents: write` on that job only**; the workflow's default stays `contents: read`. It keeps the environment `scale-release`, so after `release` finishes it asks for its own approval, and the reviewer approves it again; before approving either job, the reviewer confirms that the tag's commit is on `main`. The secret `SCALE_RELEASES_TOKEN` and the repository `LvDias/scvc-balanca-releases` are retired; no personal token is used.
 - Steps (replacing A1.4 steps 1–2; steps 3–6 unchanged):
   1. stop if `SCALE_UPDATE_BASE_URL` names a repository other than the one running the workflow;
   2. stop if a release (even a draft) for `scale-app-vX.Y.Z` already exists (assets are never replaced; a fix is a higher version). The tag itself exists already, since it started the run, so it is no longer a reason to stop;
@@ -163,6 +163,7 @@ The API and the updater read `<B>/latest/download/…`, so **only the scale app'
 ### A2.4 Consequences
 
 - Trust: whoever can write releases in this repository can publish an installer used for a first install (updates stay protected by the updater signature). The write token exists only inside the `publish` job, after the reviewers' approval, and expires with the job; no long-lived credential to renew or leak.
+- Required: release immutability on in this repository (Settings → General → Releases) before the first release. Recommended: a tag ruleset for `scale-app-v*` (creation limited to admins, update and deletion blocked) and "Prevent self-review" on environment `scale-release` when it has more than one reviewer.
 - The user changes `SCALE_UPDATE_BASE_URL` (and later the API's `SCALE_APP_DOWNLOAD_BASE_URL`) to `<B>` and deletes the secret `SCALE_RELEASES_TOKEN`.
 
 ## Consequences

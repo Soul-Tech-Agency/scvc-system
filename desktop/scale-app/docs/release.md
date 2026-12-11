@@ -16,7 +16,7 @@ User decisions this follows: Tauri 2 with a Rust core; automatic daily signed up
 
 Until `desktop/scale-app/Cargo.toml` (and, for Windows, `app/src-tauri/tauri.conf.json`) exists, each job passes with a notice and does nothing, so the workflow can land before D1 and D3.
 
-Only `publish` writes outside the CI run, only on a `scale-app-v*` tag, and only after the environment's reviewer approved the run. Nothing is published by a push to a branch or a pull request. Every other job keeps the workflow's `permissions: contents: read`.
+Only `publish` writes outside the CI run, only on a `scale-app-v*` tag, and only after a reviewer of the environment approved the `publish` job itself (it asks for its own approval after `release`). Nothing is published by a push to a branch or a pull request. Every other job keeps the workflow's `permissions: contents: read`.
 
 **Latest rule.** Only the scale app's releases (`scale-app-vX.Y.Z`) may be marked "latest" in this repository, because the API and the updater read `<B>/latest/download/…`. Any other release in this repository must be created with `--latest=false` (and never be edited to latest); otherwise the scales screen answers `502` and the updater finds no `latest.json`.
 
@@ -63,7 +63,9 @@ The public half of the key is not a secret. `tauri.conf.json` keeps the literal 
 
 1. D3's owner bumps the version in `tauri.conf.json` (and the crate versions) in a PR; CI is green.
 2. After merge, tag the merge commit: `git tag scale-app-vX.Y.Z && git push origin scale-app-vX.Y.Z` (push needs the user's authorization, as for any push).
-3. The `release` job waits for the environment's reviewer, then builds. It stops if the tag and `tauri.conf.json` disagree or the key or the base URL is missing or malformed (the write permission is used only by `publish`). The `publish` job runs in the same environment, so the same approval covers it.
+3. The `release` job waits for the environment's reviewer, then builds. It stops if the tag and `tauri.conf.json` disagree or the key or the base URL is missing or malformed (the write permission is used only by `publish`). After `release` finishes, the `publish` job asks for its own approval of the environment `scale-release`, and the reviewer approves it again.
+
+   **Reviewer checklist, before approving either job:** confirm that the tag's commit is on `main` (`git fetch origin && git merge-base --is-ancestor scale-app-vX.Y.Z origin/main && echo on-main`, or the commit page on GitHub shows `main`). If it is not, reject the run.
 4. The `scale-app-release-X.Y.Z` artifact (90 days) holds one folder, `scale-app-vX.Y.Z/`: `*-setup.exe`, `*-setup.exe.sig`, `SHA256SUMS`, `download.json`, `latest.json`. These are exactly the assets of the GitHub release. NSIS names the installer after `productName` (`SCVC Balança_X.Y.Z_x64-setup.exe`, with a space and a `ç`); `write` copies it, and its `.sig`, to the fixed ASCII name `scvc-balanca_X.Y.Z_x64-setup.exe`, because GitHub rewrites such names and the read-back would fail. The `.sig` signs the content, not the name, so it stays valid; `download.json`, `latest.json`, and `SHA256SUMS` use the new name. The check requires `^[A-Za-z0-9._-]+-setup\.exe$`.
 5. The job checks the files before publishing and `publish` checks them again; to check the artifact by hand (any machine with Python 3): `python .github/scripts/scale_release.py check --dist <artifact folder> --version X.Y.Z --base-url https://github.com/Soul-Tech-Agency/scvc-system/releases`. It must print `ok`. It checks:
    - the folder holds exactly those five files;
@@ -77,7 +79,7 @@ The public half of the key is not a secret. `tauri.conf.json` keeps the literal 
    4. downloads the draft's assets with the token, compares them byte by byte with the build's files, and runs the check above on them;
    5. only then `gh release edit scale-app-vX.Y.Z --draft=false --latest`: nothing is visible before this, so no reader sees a manifest without its installer;
    6. without the token, reads `<base>/latest/download/download.json` and checks its `version` (retries for about a minute). A mismatch fails the job; the release stays published and the owner investigates.
-   The releases are never marked prerelease, so `latest` resolves to them (see the latest rule above). Recommended: turn on the repository's release immutability setting if the repository has it, so a published release's assets cannot change even with a write token.
+   The releases are never marked prerelease, so `latest` resolves to them (see the latest rule above). Required: the repository's release immutability setting is on (Settings → General → Releases), so a published release's assets cannot change even with a write token.
 7. QA [Desktop Applications] installs N-1 and confirms it updates to N, and that a tampered package is refused (ADR 0006 Decision 12, desktop QA).
 
 The first installer for a new computer is the `*-setup.exe` of the latest release, downloaded from the host with its SHA-256 shown next to it (ADR Decision 11).
@@ -95,7 +97,7 @@ User decision 2026-12-11: the host is the GitHub Releases of this repository, `S
 
 - The release's tag is the tag that started the run, `scale-app-vX.Y.Z`. GitHub decides the cache headers; the CDN serves only the per-tag files.
 - GitHub answers an asset with a `302` to its CDN. The updater (reqwest's default policy) and the browser follow it; the API follows it under the host allowlist of the ADR. Step 7 above (N-1 updates to N) is the check against GitHub.
-- Whoever can write releases in this repository can publish an installer that a person downloads for a first install; updates stay protected by the updater signature (a compromised repository can withhold updates but cannot push one). The workflow's write token exists only in the `publish` job, which runs only after the environment's required reviewers approved the run, and expires with the job; there is no personal token to renew.
+- Whoever can write releases in this repository can publish an installer that a person downloads for a first install; updates stay protected by the updater signature (a compromised repository can withhold updates but cannot push one). The workflow's write token exists only in the `publish` job, which runs only after a reviewer of the environment approved that job, and expires with the job; there is no personal token to renew.
 
 ## Passo a passo para o dono (pt-BR)
 
@@ -108,22 +110,24 @@ A chave foi gerada, e a chave privada e a senha foram cadastradas no environment
 ### 2. Releases neste repositório `Soul-Tech-Agency/scvc-system`
 
 1. ✅ O repositório é público.
-2. Se a opção existir em **Settings → General**, ligue a **imutabilidade de releases** (release immutability), para que os arquivos de uma release publicada não possam mudar.
-3. Não crie releases do programa da balança à mão: o job cria o rascunho e publica.
-4. Só as releases do programa da balança (`scale-app-vX.Y.Z`) podem ser marcadas como "Latest". Qualquer outra release neste repositório é criada com `--latest=false` (na tela: desmarque **Set as the latest release**).
+2. **Obrigatório:** em **Settings → General → Releases**, ligue a **imutabilidade de releases** (release immutability), para que os arquivos de uma release publicada não possam mudar. Faça isso antes da primeira release.
+3. Recomendado: em **Settings → Rules → Rulesets**, crie um ruleset de tag para `scale-app-v*`: só administradores podem criar essas tags (bypass só para admins, com **Restrict creations**), e **Restrict updates** e **Restrict deletions** ligados.
+4. Não crie releases do programa da balança à mão: o job cria o rascunho e publica.
+5. Só as releases do programa da balança (`scale-app-vX.Y.Z`) podem ser marcadas como "Latest". Qualquer outra release neste repositório é criada com `--latest=false` (na tela: desmarque **Set as the latest release**).
 
 ### 3. Permissão do job de publicação (sem token pessoal)
 
 1. O job `publish` usa o `GITHUB_TOKEN` do próprio workflow, com `contents: write` só nele. Em **Settings → Actions → General → Workflow permissions**, qualquer opção serve: o workflow pede a permissão que precisa. Se uma regra da organização impedir, o job falha dizendo que falta `contents: write`.
-2. **Falta:** o token pessoal e o repositório separado de antes foram aposentados (ADR 0010 Amendment 2). Apague o secret desse token do environment `scale-release` e revogue o token no GitHub (**Settings → Developer settings → Personal access tokens**).
+2. **Falta:** o token pessoal e o repositório separado de antes foram aposentados (ADR 0010 Amendment 2). Apague o secret `SCALE_RELEASES_TOKEN` do environment `scale-release` e revogue o token pessoal no GitHub (**Settings → Developer settings → Personal access tokens**).
 
 ### 4. ✅ Environment `scale-release` no GitHub (feito)
 
 O environment foi criado com os secrets `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` e as variáveis `SCALE_UPDATER_PUBKEY` e `SCALE_UPDATE_BASE_URL`. **Confira só:**
 
-1. **Required reviewers** marcado (pelo menos você), que aprova cada release.
-2. Em **Deployment branches and tags**, **Selected branches and tags** com a regra de tag `scale-app-v*`.
-3. **Falta:** trocar o valor de `SCALE_UPDATE_BASE_URL` para `https://github.com/Soul-Tech-Agency/scvc-system/releases`, sem barra no final. Com outro valor, o job de release falha logo no começo, dizendo o motivo.
+1. **Required reviewers** marcado (pelo menos você), que aprova cada release. Cada release pede duas aprovações: uma para o job `release` e, depois que ele termina, outra para o job `publish`. Antes de aprovar qualquer uma, confira que o commit da tag está na `main` (veja "Reviewer checklist" em "Releasing a version"); se não estiver, rejeite.
+2. Com mais de um revisor, marque também **Prevent self-review**, para que quem disparou a release não a aprove sozinho.
+3. Em **Deployment branches and tags**, **Selected branches and tags** com a regra de tag `scale-app-v*`.
+4. **Falta:** trocar o valor de `SCALE_UPDATE_BASE_URL` para `https://github.com/Soul-Tech-Agency/scvc-system/releases`, sem barra no final. Com outro valor, o job de release falha logo no começo, dizendo o motivo.
 
 ### 5. Endereço do programa da balança na API (EasyPanel)
 
@@ -137,7 +141,7 @@ A tela de balanças do sistema mostra o botão de baixar o programa da balança,
 
 ### 6. Conferência
 
-- Avise o Maestro quando os passos 3, 4 e 5 estiverem prontos. A primeira release de teste é uma tag `scale-app-vX.Y.Z` depois que o app (D3) existir; o job espera sua aprovação no environment antes de usar a chave, e publica sozinho nas Releases deste repositório (não há envio manual).
+- Avise o Maestro quando os passos 3, 4 e 5 estiverem prontos. A primeira release de teste é uma tag `scale-app-vX.Y.Z` depois que o app (D3) existir; o job `release` espera sua aprovação no environment antes de usar a chave, o job `publish` pede uma segunda aprovação depois dele, e então publica sozinho nas Releases deste repositório (não há envio manual).
 - Depois da primeira release, abra `https://github.com/Soul-Tech-Agency/scvc-system/releases/latest/download/download.json` no navegador: deve mostrar a versão e o SHA-256 do instalador.
 
 ## Rollback and recovery
