@@ -2067,4 +2067,177 @@ mod service_ticket_tests {
                 .is_empty()
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_keeps_third_party_outbound_tickets_without_links_or_movement(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let own_stock = c.producer(None, true).await;
+        let product = c.product(None).await;
+        let id = c
+            .ticket(Weighing {
+                direction: "outbound",
+                third_party: true,
+                stock_status: "awaiting_links",
+                ..posted("2026-03-01T12:00:00-03:00", own_stock, product)
+            })
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[id]).await.unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].direction, "outbound");
+        assert!(found[0].third_party);
+        assert_eq!(found[0].owner_id, None);
+        assert_eq!(found[0].product_id, None);
+        assert_eq!(found[0].stock_status, "awaiting_links");
+        assert_eq!(found[0].stock_movement_id, None);
+        assert!(!found[0].removed);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_keeps_tickets_without_producer_or_product_participant(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let id = c
+            .ticket(Weighing {
+                producer_alias: None,
+                product_alias: None,
+                stock_status: "skipped",
+                ..posted("2026-03-01T12:00:00-03:00", Uuid::nil(), Uuid::nil())
+            })
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[id]).await.unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].owner_id, None);
+        assert_eq!(found[0].product_id, None);
+        assert_eq!(found[0].stock_movement_id, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_reports_movement_only_while_posted_or_reversal_requested(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let mut expected = Vec::new();
+        for (status, has_movement) in [
+            ("skipped", false),
+            ("awaiting_links", false),
+            ("requested", false),
+            ("posted", true),
+            ("rejected", false),
+            ("reversal_requested", true),
+            ("reverted", false),
+        ] {
+            let id = c
+                .ticket(Weighing {
+                    stock_status: status,
+                    ..posted("2026-03-01T12:00:00-03:00", producer, product)
+                })
+                .await;
+            expected.push((id, status, has_movement));
+        }
+        let ids: Vec<Uuid> = expected.iter().map(|(id, _, _)| *id).collect();
+
+        let found = find_purchase_tickets(&pool, c.id, &ids).await.unwrap();
+
+        assert_eq!(found.len(), 7);
+        for (id, status, has_movement) in expected {
+            let ticket = found.iter().find(|ticket| ticket.id == id).unwrap();
+            assert_eq!(ticket.stock_status, status);
+            assert_eq!(ticket.stock_movement_id.is_some(), has_movement);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_marks_a_reverted_ticket_that_is_not_removed_as_not_removed(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let reverted = c
+            .ticket(Weighing {
+                stock_status: "reverted",
+                ..posted("2026-03-01T12:00:00-03:00", producer, product)
+            })
+            .await;
+        let removed_posted = c
+            .ticket(Weighing {
+                removed: true,
+                ..posted("2026-03-02T12:00:00-03:00", producer, product)
+            })
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[reverted, removed_posted])
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 2);
+        assert!(!found[0].removed);
+        assert_eq!(found[0].stock_status, "reverted");
+        assert!(found[1].removed);
+        assert_eq!(found[1].stock_status, "posted");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_returns_each_ticket_once_for_duplicate_ids(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let id = c
+            .ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[id, id, id])
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_handles_a_large_id_list(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let id = c
+            .ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+        let mut ids: Vec<Uuid> = (0..70_000).map(|_| Uuid::now_v7()).collect();
+        ids.push(id);
+
+        let found = find_purchase_tickets(&pool, c.id, &ids).await.unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_does_not_change_any_row(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let id = c
+            .ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+        let snapshot = "SELECT (SELECT count(*) FROM weighing.tickets)::text
+                        || (SELECT count(*) FROM weighing.ticket_stock)::text
+                        || (SELECT stock_status FROM weighing.ticket_stock LIMIT 1)";
+        let before: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+
+        find_purchase_tickets(&pool, c.id, &[id]).await.unwrap();
+
+        let after: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+        assert_eq!(before, after);
+    }
 }
