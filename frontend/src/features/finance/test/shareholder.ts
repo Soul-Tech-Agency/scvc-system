@@ -1,6 +1,4 @@
-import { createOpenApiHttp } from "openapi-msw";
-
-import { API_URL } from "@/test/msw/http";
+import { http } from "@/test/msw/http";
 
 import type {
   ShareholderGrainDebtLine,
@@ -9,9 +7,8 @@ import type {
   ShareholderPosition,
   ShareholderPositionSummary,
 } from "../api/shareholder-positions";
-import type { paths } from "../api/shareholder-schema";
 
-export const shareholderHttp = createOpenApiHttp<paths>({ baseUrl: API_URL });
+export const shareholderHttp = http;
 
 export const PARTNER_ID = "0c000000-0000-4000-8000-000000000001";
 export const PARTNER_NAME = "Marco Antônio Martins Ramos";

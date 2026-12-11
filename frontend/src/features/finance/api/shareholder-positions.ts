@@ -2,11 +2,11 @@ import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient }
 
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 import { SHAREHOLDER_ACCOUNT_POST, SHAREHOLDER_ACCOUNT_READ } from "@/lib/permissions";
 
 import { FINANCE_SCOPE, titleKeys } from "./keys";
-import type { components, paths } from "./shareholder-schema";
 import type { TitleWithPaymentAccount } from "./titles";
 
 type Schemas = components["schemas"];
@@ -22,9 +22,7 @@ export type ReferencePriceInput = Schemas["ReferencePriceInput"];
 export type ReferencePrice = Schemas["ReferencePrice"];
 export type BillMarkInput = Schemas["BillMarkInput"];
 export type BillMark = Schemas["BillMark"];
-export type TitleShareholderMark = NonNullable<Schemas["TitleShareholderMark"]>;
-
-export const shareholderApi = createApiClient<paths>(API_BASE_URL);
+export type TitleShareholderMark = Schemas["TitleShareholderMark"];
 
 export const shareholderKeys = {
   all: [FINANCE_SCOPE, "shareholder-positions"] as const,
@@ -33,12 +31,12 @@ export const shareholderKeys = {
 };
 
 export async function fetchShareholderPositions(signal?: AbortSignal): Promise<ShareholderPositionSummary[]> {
-  return dataOf(await shareholderApi.GET("/shareholder-positions", { signal })).data;
+  return dataOf(await api.GET("/shareholder-positions", { signal })).data;
 }
 
 export async function fetchShareholderPosition(partnerId: string, signal?: AbortSignal): Promise<ShareholderPosition> {
   return dataOf(
-    await shareholderApi.GET("/shareholder-positions/{partner_id}", {
+    await api.GET("/shareholder-positions/{partner_id}", {
       params: { path: { partner_id: partnerId } },
       signal,
     }),
@@ -46,16 +44,16 @@ export async function fetchShareholderPosition(partnerId: string, signal?: Abort
 }
 
 export async function setReferencePrice(body: ReferencePriceInput): Promise<ReferencePrice> {
-  return dataOf(await shareholderApi.POST("/shareholder-reference-prices", { body })).data;
+  return dataOf(await api.POST("/shareholder-reference-prices", { body })).data;
 }
 
 export async function markBill(body: BillMarkInput): Promise<BillMark> {
-  return dataOf(await shareholderApi.POST("/shareholder-bill-marks", { body })).data;
+  return dataOf(await api.POST("/shareholder-bill-marks", { body })).data;
 }
 
 export async function unmarkBill(id: string, reason: string): Promise<BillMark> {
   return dataOf(
-    await shareholderApi.POST("/shareholder-bill-marks/{id}/unmark", {
+    await api.POST("/shareholder-bill-marks/{id}/unmark", {
       params: { path: { id } },
       body: { reason },
     }),
@@ -119,9 +117,7 @@ export function useUnmarkBill() {
 }
 
 export function shareholderMarkOf(title: TitleWithPaymentAccount): TitleShareholderMark | null {
-  const candidate: unknown = (title as { shareholder_mark?: unknown }).shareholder_mark;
-  if (typeof candidate !== "object" || candidate === null) return null;
-  return candidate as TitleShareholderMark;
+  return title.shareholder_mark ?? null;
 }
 
 export function useShareholderAccess() {
