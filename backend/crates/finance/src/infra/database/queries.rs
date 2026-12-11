@@ -453,6 +453,22 @@ pub async fn find_title_partner_id(
     .await?)
 }
 
+/// The title a settlement of the company belongs to, removed settlements included, for the
+/// assistant's employee check (#111, AC-8c).
+pub async fn find_settlement_title_id(
+    pool: &PgPool,
+    company_id: Uuid,
+    settlement_id: Uuid,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT title_id FROM finance.settlements WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company_id)
+    .bind(settlement_id)
+    .fetch_optional(pool)
+    .await?)
+}
+
 /// ADR 0016 Amendment 4 `DocumentDirectory::by_access_key`: the finance nota fiscal holding a
 /// key, for fiscal's import ("Já anexada"); `restricted` follows Decision 9.
 #[derive(Debug, Clone)]
@@ -1209,6 +1225,71 @@ mod tests {
         );
         assert_eq!(
             find_title_partner_id(&pool, company_id, Uuid::now_v7())
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_settlement_title_id_answers_only_the_company_s_settlement(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let category_id = category(&pool, company_id, "Energia", "expense").await;
+        payable(
+            &pool,
+            company_id,
+            category_id,
+            &[("2026-11-05", 100)],
+            false,
+        )
+        .await;
+        let title_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.titles")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let account_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+             VALUES ($1, $2, 'Caixa', 'cash', 0, '2026-01-01', $3)",
+        )
+        .bind(account_id)
+        .bind(company_id)
+        .bind(Utc::now())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let settlement_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.settlements
+               (id, company_id, title_id, installment_number, account_id, amount, interest,
+                discount, settled_on, created_at, deleted_at)
+             VALUES ($1, $2, $3, 1, $4, 100, 0, 0, '2026-11-05', $5, $5)",
+        )
+        .bind(settlement_id)
+        .bind(company_id)
+        .bind(title_id)
+        .bind(account_id)
+        .bind(Utc::now())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            find_settlement_title_id(&pool, company_id, settlement_id)
+                .await
+                .unwrap(),
+            Some(title_id)
+        );
+        assert_eq!(
+            find_settlement_title_id(&pool, Uuid::now_v7(), settlement_id)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            find_settlement_title_id(&pool, company_id, Uuid::now_v7())
                 .await
                 .unwrap(),
             None

@@ -57,6 +57,10 @@ async fn refused(
             Uuid::parse_str(id).ok()
         }
         ["settlements"] => id_of(&body["title_id"]),
+        ["settlements", id] => match Uuid::parse_str(id) {
+            Ok(id) => finance::find_settlement_title_id(pool, actor.company_id(), id).await?,
+            Err(_) => None,
+        },
         ["partners", id] => {
             targets.extend(Uuid::parse_str(id).ok());
             None

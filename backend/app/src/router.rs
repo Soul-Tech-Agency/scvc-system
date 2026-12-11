@@ -7113,6 +7113,125 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_full_assistant_never_corrects_or_reverses_a_settlement_of_an_employee_or_payroll_title(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let call = |method: &'static str, path: String, body: Value| {
+            let (api, session, company) = (&api, &session, &company);
+            async move {
+                let (status, _, answer) = api
+                    .call(method, &path, Some(session), Some(company), Some(body))
+                    .await;
+                assert!(status.is_success(), "{path} {answer}");
+                answer
+            }
+        };
+        let account = call(
+            "POST",
+            "/accounts".to_string(),
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+        let employee = call(
+            "POST",
+            "/partners".to_string(),
+            json!({
+                "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                "document": "111.444.777-35", "types": ["employee"]
+            }),
+        )
+        .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category_named = |name: &str| {
+            categories["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|category| category["name"] == name)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (energy, salaries) = (category_named("Energia"), category_named("Salários"));
+        call(
+            "PATCH",
+            format!("/categories/{salaries}"),
+            json!({ "is_payroll": true }),
+        )
+        .await;
+        let mut settlements = Vec::new();
+        for (partner, description, category) in [
+            (Some(employee_id.as_str()), "Adiantamento", &energy),
+            (None, "INSS da folha", &salaries),
+            (None, "Conta de luz", &energy),
+        ] {
+            let title = call(
+                "POST",
+                "/titles".to_string(),
+                json!({
+                    "kind": "payable", "partner_id": partner, "description": description,
+                    "category_id": category, "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+                }),
+            )
+            .await;
+            let settlement = call(
+                "POST",
+                "/settlements".to_string(),
+                json!({
+                    "title_id": title["data"]["id"], "installment_number": 1,
+                    "account_id": account["data"]["id"], "amount": 100, "settled_on": "2026-11-05"
+                }),
+            )
+            .await;
+            settlements.push(settlement["data"]["id"].as_str().unwrap().to_string());
+        }
+        let correction = json!({ "settled_on": "2026-11-06" });
+
+        for settlement in &settlements[..2] {
+            let path = format!("/settlements/{settlement}");
+            for (method, body) in [("PATCH", correction.clone()), ("DELETE", Value::Null)] {
+                let (status, answer) =
+                    confirmed_send(&api, &access, method, &path, body.clone()).await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
+                assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
+            }
+        }
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/settlements/{}", settlements[2]),
+            correction,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let untouched: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.settlements
+             WHERE settled_on = '2026-11-05' AND deleted_at IS NULL",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(untouched, 2);
+    }
+
+    #[sqlx::test]
     async fn the_assistant_never_edits_a_former_employee_s_title_in_any_spelling(pool: PgPool) {
         let Connected {
             api,
