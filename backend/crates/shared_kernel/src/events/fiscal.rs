@@ -24,13 +24,23 @@ pub struct FiscalNoteChanged {
     pub issued_on: Option<NaiveDate>,
     #[serde(default)]
     pub replay: bool,
+    #[serde(default)]
+    pub sale_basis: Option<String>,
+    #[serde(default)]
+    pub sale_part_contract_id: Option<Uuid>,
 }
 
 impl FiscalNoteChanged {
     pub const DIRECTIONS: &'static [&'static str] = &["issued", "received"];
     pub const STATUSES: &'static [&'static str] = &["active", "inactive", "purged"];
-    pub const OPERATIONS: &'static [&'static str] =
-        &["sale", "purchase", "freight", "input_purchase", "title"];
+    pub const OPERATIONS: &'static [&'static str] = &[
+        "sale",
+        "purchase",
+        "freight",
+        "input_purchase",
+        "title",
+        "purchase_ticket",
+    ];
 }
 
 impl_event!(CertificateExpiryDetected, FiscalNoteChanged);
@@ -63,6 +73,22 @@ mod tests {
             version: 3,
             issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
             replay: true,
+            sale_basis: None,
+            sale_part_contract_id: None,
+        });
+        assert_round_trip(FiscalNoteChanged {
+            company_id: Uuid::now_v7(),
+            invoice_id: Uuid::now_v7(),
+            access_key: None,
+            direction: "issued".to_string(),
+            status: "active".to_string(),
+            operation: Some("sale".to_string()),
+            operation_id: Some(Uuid::now_v7()),
+            version: 2,
+            issued_on: NaiveDate::from_ymd_opt(2026, 12, 11),
+            replay: false,
+            sale_basis: Some("sacas".to_string()),
+            sale_part_contract_id: Some(Uuid::now_v7()),
         });
         assert_round_trip(FiscalNoteChanged {
             company_id: Uuid::now_v7(),
@@ -75,6 +101,8 @@ mod tests {
             version: 1,
             issued_on: None,
             replay: false,
+            sale_basis: None,
+            sale_part_contract_id: None,
         });
     }
 
@@ -93,6 +121,8 @@ mod tests {
             version: 7,
             issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
             replay: true,
+            sale_basis: Some("ticket".to_string()),
+            sale_part_contract_id: None,
         };
 
         assert_eq!(FiscalNoteChanged::TYPE, "FiscalNoteChanged");
@@ -109,12 +139,15 @@ mod tests {
                 "operation_id": null,
                 "version": 7,
                 "issued_on": "2026-05-14",
-                "replay": true
+                "replay": true,
+                "sale_basis": "ticket",
+                "sale_part_contract_id": null
             })
         );
         assert!(FiscalNoteChanged::STATUSES.contains(&event.status.as_str()));
         assert!(FiscalNoteChanged::DIRECTIONS.contains(&event.direction.as_str()));
         assert!(FiscalNoteChanged::OPERATIONS.contains(&"title"));
+        assert!(FiscalNoteChanged::OPERATIONS.contains(&"purchase_ticket"));
     }
 
     #[test]
@@ -135,6 +168,28 @@ mod tests {
         assert_eq!(event.issued_on, None);
         assert!(!event.replay);
         assert_eq!(event.version, 4);
+    }
+
+    #[test]
+    fn an_old_fiscal_note_changed_without_a_sale_basis_nor_part_decodes_with_none() {
+        let payload = serde_json::json!({
+            "company_id": Uuid::nil(),
+            "invoice_id": Uuid::nil(),
+            "access_key": null,
+            "direction": "issued",
+            "status": "active",
+            "operation": "sale",
+            "operation_id": Uuid::nil(),
+            "version": 3,
+            "issued_on": "2026-11-30",
+            "replay": true
+        });
+
+        let event: FiscalNoteChanged = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.sale_basis, None);
+        assert_eq!(event.sale_part_contract_id, None);
+        assert!(event.replay);
     }
 
     #[test]
