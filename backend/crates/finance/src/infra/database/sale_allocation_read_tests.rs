@@ -26,6 +26,8 @@ const UP: &str =
     include_str!("../../../migrations/20261211120000_add_offsets_sale_company_fkey.up.sql");
 const DOWN: &str =
     include_str!("../../../migrations/20261211120000_add_offsets_sale_company_fkey.down.sql");
+const VALIDATE: &str =
+    include_str!("../../../migrations/20261211120100_validate_offsets_sale_company_fkey.up.sql");
 
 struct Pg {
     pool: PgPool,
@@ -689,7 +691,9 @@ async fn the_foreign_key_migration_skips_offsets_without_a_sale_and_runs_again(p
     offset(&pool, pg.company(), contract.id(), None).await;
 
     run(&pool, UP).await.unwrap();
+    assert_eq!(foreign_key(&pool).await, Some(false));
     run(&pool, UP).await.unwrap();
+    run(&pool, VALIDATE).await.unwrap();
 
     assert_eq!(foreign_key(&pool).await, Some(true));
     let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.offsets")
@@ -697,4 +701,435 @@ async fn the_foreign_key_migration_skips_offsets_without_a_sale_and_runs_again(p
         .await
         .unwrap();
     assert_eq!(kept, 2);
+}
+
+impl Pg {
+    fn another_company(&self) -> Self {
+        Self {
+            pool: self.pool.clone(),
+            kit: Kit::new(),
+            repositories: self.repositories.clone(),
+        }
+    }
+
+    async fn page_of(&self, complete: &str, page: u32, per_page: u32) -> ListContractsResponse {
+        ListContractsUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.owner(),
+                ListContractsRequest {
+                    page: Some(page),
+                    per_page: Some(per_page),
+                    kind: None,
+                    partner_id: None,
+                    product_id: None,
+                    harvest_id: None,
+                    payment_modality: None,
+                    status: None,
+                    number: None,
+                    broker_id: None,
+                    signed: None,
+                    complete: Some(complete.to_string()),
+                },
+            )
+            .await
+            .unwrap()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_complete_filter_cuts_before_the_page_and_never_counts_another_company(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let other = pg.another_company();
+    for _ in 0..3 {
+        let contract = pg.sale_contract(10).await;
+        pg.whole(contract.id(), &[(sacks(10), None)], "pending")
+            .await;
+    }
+    let open = pg.sale_contract(10).await;
+    pg.whole(open.id(), &[(sacks(9), None)], "pending").await;
+    let foreign = other.sale_contract(10).await;
+    sqlx::query(
+        "INSERT INTO finance.sales
+           (id, company_id, movement_id, movement_kind, buyer_id, product_id, quantity,
+            sold_on, occurred_at, harvest_id, contract_id, status, created_at)
+         VALUES ($1, $2, $3, 'exit', $4, $5, $6, '2026-03-20', now(), $7, $8, 'pending', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(other.company())
+    .bind(Uuid::now_v7())
+    .bind(other.kit.buyer)
+    .bind(other.kit.soybean.id)
+    .bind(sacks(10))
+    .bind(other.kit.harvest.id)
+    .bind(foreign.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let first = pg.page_of("true", 1, 2).await;
+    let second = pg.page_of("true", 2, 2).await;
+    let incomplete = pg.page_of("false", 1, 10).await;
+
+    assert_eq!(first.meta.total, 3);
+    assert_eq!(first.data.len(), 2);
+    assert_eq!(second.meta.total, 3);
+    assert_eq!(second.data.len(), 1);
+    assert!(first.data.iter().all(|view| view.figures.complete));
+    assert_eq!(incomplete.meta.total, 1);
+    assert_eq!(incomplete.data[0].contract.id(), open.id());
+    let totals = pg
+        .repositories
+        .contracts
+        .totals(pg.company(), &[foreign.id()])
+        .await
+        .unwrap();
+    assert!(totals.is_empty());
+    assert!(
+        !pg.repositories
+            .contracts
+            .in_use(pg.company(), foreign.id())
+            .await
+            .unwrap()
+    );
+    assert!(
+        pg.repositories
+            .contracts
+            .sale_buyers(pg.company(), foreign.id())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_is_complete_at_its_quantity_and_over_delivered_only_above_it(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let below = pg.sale_contract(100).await;
+    pg.whole(below.id(), &[(sacks(99), None)], "pending").await;
+    let exact = pg.sale_contract(100).await;
+    pg.whole(exact.id(), &[(sacks(100), None)], "pending").await;
+    let above = pg.sale_contract(100).await;
+    pg.whole(above.id(), &[(sacks(101), None)], "pending").await;
+    let empty = pg.sale_contract(100).await;
+
+    let all = pg.list(None).await;
+
+    let flags = |id: Uuid| {
+        let view = all
+            .data
+            .iter()
+            .find(|view| view.contract.id() == id)
+            .unwrap();
+        (view.figures.complete, view.figures.over_delivered)
+    };
+    assert_eq!(flags(empty.id()), (false, false));
+    assert_eq!(flags(below.id()), (false, false));
+    assert_eq!(flags(exact.id()), (true, false));
+    assert_eq!(flags(above.id()), (true, true));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_canceled_sale_or_an_ended_allocation_does_not_use_the_contract(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.sale_contract(100).await;
+    pg.whole(contract.id(), &[(sacks(10), None)], "canceled")
+        .await;
+    let moved = pg.sale(sacks(10), None, "pending").await;
+    pg.allocation(moved, contract.id(), sacks(10), 1, true)
+        .await;
+    pg.item(moved, 1, sacks(10), None, None).await;
+
+    let contracts = &pg.repositories.contracts;
+    let sales = &pg.repositories.sales;
+
+    assert!(!contracts.in_use(pg.company(), contract.id()).await.unwrap());
+    assert!(
+        contracts
+            .sale_buyers(pg.company(), contract.id())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        sales
+            .of_contract(pg.company(), contract.id())
+            .await
+            .unwrap()
+            .iter()
+            .all(|sale| sale.id() != moved)
+    );
+    assert!(
+        sales
+            .awaiting_fixation(pg.company(), contract.id())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let listed = sales
+        .list(
+            pg.company(),
+            &SaleFilter {
+                contract_id: Some(contract.id()),
+                ..SaleFilter::default()
+            },
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.total, 1);
+    assert_eq!(
+        contracts
+            .totals(pg.company(), &[contract.id()])
+            .await
+            .unwrap()
+            .get(&contract.id())
+            .map_or(0, |totals| totals.delivered),
+        0
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_transfer_waits_for_a_board_price_only_while_it_has_no_active_allocation(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.sale_contract(100).await;
+    let free = pg.sale(sacks(10), None, "pending").await;
+    pg.item(free, 1, sacks(10), None, None).await;
+    let ended = pg.sale(sacks(10), None, "pending").await;
+    pg.allocation(ended, contract.id(), sacks(10), 1, true)
+        .await;
+    pg.item(ended, 1, sacks(10), None, None).await;
+    let taken = pg.sale(sacks(10), None, "pending").await;
+    let share = pg
+        .allocation(taken, contract.id(), sacks(10), 1, false)
+        .await;
+    pg.item(taken, 1, sacks(10), None, Some(share)).await;
+    sqlx::query("UPDATE finance.sales SET movement_kind = 'transfer' WHERE company_id = $1")
+        .bind(pg.company())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let waiting = pg
+        .repositories
+        .sales
+        .awaiting_board_price(
+            pg.company(),
+            pg.kit.soybean.id,
+            "2000-01-01T00:00:00Z".parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        sorted(waiting.iter().map(|sale| sale.id()).collect()),
+        sorted(vec![free, ended])
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn find_sales_lists_the_sale_title_and_each_active_allocation_title_in_position_order(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    sqlx::raw_sql(
+        "ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check;
+         ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (origin IN
+           ('manual', 'purchase', 'sale', 'fixation', 'withdrawal', 'freight', 'input_purchase',
+            'brokerage', 'monthly_withholding', 'employee_payment', 'intercompany_receivable',
+            'intercompany_payable', 'service_statement', 'sale_allocation'))",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let category = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+         VALUES ($1, $2, 'Vendas', 'income', now())",
+    )
+    .bind(category)
+    .bind(pg.company())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let first = pg.sale_contract(1_000).await;
+    let second = pg.sale_contract(1_000).await;
+    let gone = pg.sale_contract(1_000).await;
+    let split = pg.sale(sacks(100), None, "pending").await;
+    let to_second = pg.allocation(split, second.id(), sacks(60), 2, false).await;
+    let to_first = pg.allocation(split, first.id(), sacks(40), 1, false).await;
+    let ended = pg.allocation(split, gone.id(), sacks(5), 3, true).await;
+    pg.item(split, 1, sacks(40), None, Some(to_first)).await;
+    pg.item(split, 2, sacks(60), None, Some(to_second)).await;
+    let whole = pg
+        .whole(first.id(), &[(sacks(10), Some(13_000))], "priced")
+        .await;
+    for (origin, origin_id, due_on, amount) in [
+        ("sale_allocation", to_second, "2026-05-10", 200),
+        ("sale_allocation", to_first, "2026-04-10", 100),
+        ("sale_allocation", ended, "2026-03-10", 999),
+        ("sale", whole, "2026-06-10", 300),
+    ] {
+        let title = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES ($1, $2, 'receivable', $3, 'Venda', $4, $5, $6, now())",
+        )
+        .bind(title)
+        .bind(pg.company())
+        .bind(pg.kit.buyer)
+        .bind(category)
+        .bind(origin)
+        .bind(origin_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+             VALUES ($1, $2, 1, $3::date, $4, 0)",
+        )
+        .bind(title)
+        .bind(pg.company())
+        .bind(due_on)
+        .bind(amount)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let summaries = find_sales(&pool, pg.company(), &[split, whole])
+        .await
+        .unwrap();
+
+    let amounts = |id: Uuid| -> Vec<i64> {
+        summaries
+            .iter()
+            .find(|summary| summary.id == id)
+            .unwrap()
+            .installments
+            .iter()
+            .map(|installment| installment.amount)
+            .collect()
+    };
+    assert_eq!(amounts(split), vec![100, 200]);
+    assert_eq!(amounts(whole), vec![300]);
+    let foreign = find_sales(&pool, Uuid::now_v7(), &[split, whole])
+        .await
+        .unwrap();
+    assert!(foreign.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_lists_every_allocation_of_the_company_ended_ones_in_portuguese(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let other = pg.another_company();
+    let contract = pg.sale_contract(100).await;
+    let sale = pg.sale(sacks(10), None, "pending").await;
+    let live = pg.allocation(sale, contract.id(), sacks(4), 1, false).await;
+    let replaced = pg.allocation(sale, contract.id(), sacks(3), 2, true).await;
+    let corrected = pg.allocation(sale, contract.id(), sacks(2), 3, true).await;
+    sqlx::query(
+        "UPDATE finance.sale_allocations SET end_reason = 'corrected', correction_note = 'Peso'
+         WHERE id = $1",
+    )
+    .bind(corrected)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let foreign_contract = other.sale_contract(100).await;
+    let foreign_sale = other.sale(sacks(10), None, "pending").await;
+    sqlx::query(
+        "INSERT INTO finance.sale_allocations
+           (id, company_id, sale_id, contract_id, quantity, position, created_at)
+         VALUES ($1, $2, $3, $4, 1000, 1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(other.company())
+    .bind(foreign_sale)
+    .bind(foreign_contract.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let files = super::export::export_company(&pool, pg.company())
+        .await
+        .unwrap();
+
+    let entry = files
+        .iter()
+        .find(|entry| entry.path() == "financeiro/alocacoes_das_vendas.csv")
+        .unwrap();
+    let text = std::str::from_utf8(entry.bytes()).unwrap();
+    let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
+    assert_eq!(lines.len(), 4, "{text}");
+    for id in [live, replaced, corrected] {
+        assert!(lines.iter().any(|line| line.starts_with(&id.to_string())));
+    }
+    assert!(!text.contains(&foreign_sale.to_string()));
+    let line_of = |id: Uuid| {
+        lines
+            .iter()
+            .find(|line| line.starts_with(&id.to_string()))
+            .unwrap()
+    };
+    assert!(line_of(replaced).contains("Substituída"));
+    assert!(line_of(corrected).contains("Corrigida;Peso"));
+    assert!(!line_of(live).contains("Substituída"));
+}
+
+mod purge {
+    use super::Kit;
+    use crate::application::usecases::company::purge::{
+        PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+    };
+    use crate::application::usecases::fixtures::inbox;
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
+
+    #[tokio::test]
+    async fn counts_the_sale_allocations_of_the_company_in_the_result_and_the_audit() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        for (kit, sales) in [(&kit, 2), (&other, 1)] {
+            for _ in 0..sales {
+                let contract = kit.contract(
+                    ContractKind::Sale,
+                    100,
+                    Pricing::Fixed(6_500),
+                    PaymentModality::OnDelivery,
+                    None,
+                    None,
+                );
+                let mut sale = kit.sale(kit.buyer, 10, "2026-03-10T15:00:00Z");
+                sale.price_by_fixed_contract(contract.id(), 6_500, None)
+                    .unwrap();
+                kit.store_sale(&sale);
+            }
+        }
+
+        let counts = PurgeCompanyFinanceUseCase::new(
+            kit.store.clone(),
+            kit.store.clone(),
+            kit.storage.clone(),
+        )
+        .handle(
+            &kit.system(),
+            PurgeCompanyFinanceRequest {
+                inbox: inbox("finance.CompanyPurged"),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .unwrap();
+
+        assert_eq!(counts.sale_allocations, 2);
+        assert_eq!(
+            kit.store.state().actions[0].after.as_ref().unwrap()["sale_allocations"],
+            2
+        );
+        assert_eq!(other.store.state().sales.len(), 1);
+    }
 }

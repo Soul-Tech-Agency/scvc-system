@@ -24,5 +24,3 @@ BEGIN
     RAISE EXCEPTION 'finance.offsets_sale_company_fkey exists with another definition: %', def;
   END IF;
 END $$;
-
-ALTER TABLE finance.offsets VALIDATE CONSTRAINT offsets_sale_company_fkey;

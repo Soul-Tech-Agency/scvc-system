@@ -300,15 +300,9 @@ impl Sale {
     }
 
     pub fn whole_allocation_id(&self) -> Option<Uuid> {
-        match self.allocations.active() {
-            [only]
-                if only.quantity() == self.quantity
-                    && Some(only.target_id()) == self.contract_id =>
-            {
-                Some(only.id())
-            }
-            _ => None,
-        }
+        self.whole_allocation()
+            .filter(|whole| Some(whole.target_id()) == self.contract_id)
+            .map(Allocation::id)
     }
 
     pub fn whole_allocation(&self) -> Option<&SaleAllocation> {

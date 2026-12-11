@@ -42,15 +42,23 @@ pub async fn find_sales(
     let sales = assemble(&mut conn, rows).await?;
 
     let installment_rows: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
-        "SELECT COALESCE(a.sale_id, t.origin_id), i.due_on, i.amount
-         FROM finance.titles t
-         JOIN finance.installments i ON i.title_id = t.id
-         LEFT JOIN finance.sale_allocations a
-           ON t.origin = 'sale_allocation' AND a.id = t.origin_id AND a.company_id = t.company_id
-         WHERE t.company_id = $1 AND t.deleted_at IS NULL
-           AND ((t.origin = 'sale' AND t.origin_id = ANY($2))
-             OR (t.origin = 'sale_allocation' AND a.sale_id = ANY($2) AND a.ended_at IS NULL))
-         ORDER BY COALESCE(a.sale_id, t.origin_id), a.position NULLS FIRST, t.origin_id, i.number",
+        "SELECT sale_id, due_on, amount FROM (
+           SELECT t.origin_id AS sale_id, 0::smallint AS position, t.origin_id AS title_origin,
+                  i.number, i.due_on, i.amount
+           FROM finance.titles t
+           JOIN finance.installments i ON i.title_id = t.id
+           WHERE t.company_id = $1 AND t.origin = 'sale' AND t.origin_id = ANY($2)
+             AND t.deleted_at IS NULL
+           UNION ALL
+           SELECT a.sale_id, a.position, t.origin_id, i.number, i.due_on, i.amount
+           FROM finance.sale_allocations a
+           JOIN finance.titles t
+             ON t.origin = 'sale_allocation' AND t.origin_id = a.id AND t.company_id = a.company_id
+           JOIN finance.installments i ON i.title_id = t.id
+           WHERE a.company_id = $1 AND a.sale_id = ANY($2) AND a.ended_at IS NULL
+             AND t.deleted_at IS NULL
+         ) parts
+         ORDER BY sale_id, position, title_origin, number",
     )
     .bind(company_id)
     .bind(ids)

@@ -219,7 +219,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 7] = [
+    const LATEST: [(&str, &str, &str); 8] = [
         (
             "20261202100000",
             include_str!(
@@ -273,6 +273,15 @@ pub(crate) mod testing {
             include_str!("../../../migrations/20261211120000_add_offsets_sale_company_fkey.up.sql"),
             include_str!(
                 "../../../migrations/20261211120000_add_offsets_sale_company_fkey.down.sql"
+            ),
+        ),
+        (
+            "20261211120100",
+            include_str!(
+                "../../../migrations/20261211120100_validate_offsets_sale_company_fkey.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261211120100_validate_offsets_sale_company_fkey.down.sql"
             ),
         ),
     ];
