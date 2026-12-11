@@ -1,10 +1,10 @@
 # ADR 0010: Where the web reads the scale program's download
 
-**Status:** accepted (2026-10-31, Maestro); amended 2026-10-31 (Amendment 1: GitHub Releases host, user decision), not built · **Author:** Software Architect · **Backlog:** #62 (download slice) · **Inputs:** design spec `frontend/docs/design/screens/weighing/scale-program-download.md` (`build/scale-download-design` @ 2887a57, open points 1, 2, 4), product spec `docs/product/features/scale-app-download.md` (`build/scale-download-spec` @ 7a58900), `desktop/scale-app/docs/release.md` and ADR 0006 Decision 11 (`build/scale-app`), user decision 2026-10-28 in [decisions](../delivery/decisions.md) (bucket `scvc-downloads`, public prefix `scale-app/`, `downloads.<domain>` via EasyPanel)
+**Status:** accepted (2026-10-31, Maestro); amended 2026-10-31 (Amendment 1: GitHub Releases host, user decision); amended 2026-12-11 (Amendment 2: releases of this repository with `GITHUB_TOKEN`, user decision), not built · **Author:** Software Architect · **Backlog:** #62 (download slice) · **Inputs:** design spec `frontend/docs/design/screens/weighing/scale-program-download.md` (`build/scale-download-design` @ 2887a57, open points 1, 2, 4), product spec `docs/product/features/scale-app-download.md` (`build/scale-download-spec` @ 7a58900), `desktop/scale-app/docs/release.md` and ADR 0006 Decision 11 (`build/scale-app`), user decision 2026-10-28 in [decisions](../delivery/decisions.md) (bucket `scvc-downloads`, public prefix `scale-app/`, `downloads.<domain>` via EasyPanel)
 
 ## Context
 
-The scales screen offers the Windows installer of the scale app with its version and SHA-256 (ADR 0006 Decision 11: downloaded from our domain over HTTPS, SHA-256 next to it). The host was public object storage behind EasyPanel; since Amendment 1 it is the public repository `LvDias/scvc-balanca-releases` (GitHub Releases). The release produces `latest.json` (the Tauri updater manifest: `version`, `platforms.<key>.{url,signature}`) and, per version, the installer, its `.sig`, and `SHA256SUMS`. Three gaps:
+The scales screen offers the Windows installer of the scale app with its version and SHA-256 (ADR 0006 Decision 11: downloaded from our domain over HTTPS, SHA-256 next to it). The host was public object storage behind EasyPanel; since Amendment 1 it is the public repository `LvDias/scvc-balanca-releases` (GitHub Releases), and since Amendment 2 the GitHub Releases of this repository, `Soul-Tech-Agency/scvc-system`. The release produces `latest.json` (the Tauri updater manifest: `version`, `platforms.<key>.{url,signature}`) and, per version, the installer, its `.sig`, and `SHA256SUMS`. Three gaps:
 
 1. The browser can read those files only if the host sends `Access-Control-Allow-Origin` for the web's origin; `release.md` sets no CORS, and the bucket's CORS sits on infrastructure the user configures by hand.
 2. The web has no runtime configuration: `NEXT_PUBLIC_*` values are baked at `docker build` (`frontend/Dockerfile`), so an address there needs a rebuild per change and per environment.
@@ -136,6 +136,34 @@ A `publish` job in the private repository's workflow, after `release`, same envi
 - Changes: DevOps (`release.md`, the workflow's `release` endpoint value and the new `publish` job, the README commit, the token instructions for the user); Backend (the gateway's redirect rule and tests, the `url` prefix check). The web, the endpoint's contract and its `status` values do not change.
 - ADR 0006 Decision 11 says "downloaded only from our domain"; by the user's decision the domain is now our public GitHub repository (HTTPS, SHA-256 next to the file). The text of ADR 0006 (on `build/scale-app`) is updated by its owner when that branch lands.
 - Unauthenticated `github.com` downloads have no API rate limit of ours to manage at this volume (one API read per screen open, `staleTime` 5 min); revisit only with evidence.
+
+## Amendment 2 (2026-12-11): releases of this repository, with `GITHUB_TOKEN`
+
+**Context.** User decision 2026-12-11 ([decisions](../delivery/decisions.md)): the first publish failed with HTTP 403 because the personal token lacked write access to `LvDias/scvc-balanca-releases`. The code repository `Soul-Tech-Agency/scvc-system` is now public on purpose (code, history, and docs visible is intentional), so a separate binaries-only repository is unnecessary. Rejected: keeping the separate repository and renewing the personal token. No release was ever published in the old repository, so no installed client depends on its URL.
+
+**Supersedes** in Amendment 1: the base URL of A1.1 and A1.3, the "public tag equals the private tag" line of A1.1, and the token, target repository, and steps 1–2 of A1.4. A1.2 (redirect rule), the rest of A1.4, and A1.5 stand; the web, the endpoint's contract, and the Tauri updater do not change, only the host.
+
+### A2.1 Base URL
+
+`<B>` = `https://github.com/Soul-Tech-Agency/scvc-system/releases`, the value of both `SCALE_UPDATE_BASE_URL` (environment `scale-release`) and the API's `SCALE_APP_DOWNLOAD_BASE_URL`. The URL table of A1.1 holds with this `<B>`. The backend needs no change: it reads `<B>/latest/download/download.json` and checks `url` against the configured base, and the redirect allowlist of A1.2 is already GitHub's.
+
+### A2.2 Publishing
+
+- The `publish` job uses the workflow's built-in **`GITHUB_TOKEN`** (`GH_TOKEN: ${{ github.token }}`) with **`permissions: contents: write` on that job only**; the workflow's default stays `contents: read`. It keeps the environment `scale-release`, so it runs only after the environment's required reviewers approved the run. The secret `SCALE_RELEASES_TOKEN` and the repository `LvDias/scvc-balanca-releases` are retired; no personal token is used.
+- Steps (replacing A1.4 steps 1–2; steps 3–6 unchanged):
+  1. stop if `SCALE_UPDATE_BASE_URL` names a repository other than the one running the workflow;
+  2. stop if a release (even a draft) for `scale-app-vX.Y.Z` already exists (assets are never replaced; a fix is a higher version). The tag itself exists already, since it started the run, so it is no longer a reason to stop;
+  3. create the **draft** release on the existing tag (`--verify-tag`, no `--target`, `--latest=false`); if the job lacks `contents: write`, the job fails here with a message saying so.
+- A draft left by a failed run is deleted by hand; the tag is kept.
+
+### A2.3 Latest rule
+
+The API and the updater read `<B>/latest/download/…`, so **only the scale app's releases (`scale-app-vX.Y.Z`) may be marked "latest" in this repository**. Any other release in this repository must be created with `--latest=false` and never edited to latest; otherwise the scales screen answers `502` and installed apps find no `latest.json`. No other workflow creates a release today.
+
+### A2.4 Consequences
+
+- Trust: whoever can write releases in this repository can publish an installer used for a first install (updates stay protected by the updater signature). The write token exists only inside the `publish` job, after the reviewers' approval, and expires with the job; no long-lived credential to renew or leak.
+- The user changes `SCALE_UPDATE_BASE_URL` (and later the API's `SCALE_APP_DOWNLOAD_BASE_URL`) to `<B>` and deletes the secret `SCALE_RELEASES_TOKEN`.
 
 ## Consequences
 
