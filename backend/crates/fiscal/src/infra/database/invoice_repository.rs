@@ -2720,4 +2720,165 @@ mod tests {
         assert_eq!(notes[0].status, "processing");
         assert!(other_company.is_empty());
     }
+    async fn second_company(pool: &PgPool) -> Setup {
+        let company_id = Uuid::now_v7();
+        PgFiscalProfileRepository::new(pool.clone())
+            .save(&ready_profile(company_id), &action(company_id))
+            .await
+            .unwrap();
+        let profile = tax_profile(company_id, "Produtor");
+        PgCustomerTaxProfileRepository::new(pool.clone())
+            .register(&profile, &action(profile.id()))
+            .await
+            .unwrap();
+        let rule = tax_rule(company_id, profile.id(), Destination::InState, None, "5101");
+        PgTaxRuleRepository::new(pool.clone())
+            .register(&rule, &action(rule.id()))
+            .await
+            .unwrap();
+        Setup {
+            company_id,
+            rule_id: rule.id(),
+            repository: PgInvoiceRepository::new(pool.clone()),
+        }
+    }
+
+    async fn next_of(pool: &PgPool, company_id: Uuid) -> i64 {
+        PgFiscalProfileRepository::new(pool.clone())
+            .find(company_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .next_number()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_interim_refusal_of_a_second_part_takes_no_number_and_stores_nothing(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let sale_id = Uuid::now_v7();
+        let first = on_basis(
+            &setup,
+            1,
+            sale_id,
+            NoteBasis::Sacas {
+                contract_id: Some(Uuid::now_v7()),
+            },
+        );
+        setup
+            .repository
+            .register_issued(&first, 1, &action(first.id()), &Unchanged)
+            .await
+            .unwrap();
+        let other_part = on_basis(&setup, 2, sale_id, NoteBasis::Sacas { contract_id: None });
+
+        let refused = setup
+            .repository
+            .register_issued(&other_part, 2, &action(other_part.id()), &Unchanged)
+            .await;
+
+        assert!(
+            matches!(&refused, Err(UseCaseError::Repository(RepositoryError::Conflict(name))) if name == ACTIVE_SALE_CONFLICT),
+            "{refused:?}"
+        );
+        assert_eq!(next_of(&pool, setup.company_id).await, 2);
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM fiscal.invoices WHERE company_id = $1 AND direction = 'issued'",
+        )
+        .bind(setup.company_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, 1);
+        assert!(key_is_free(&pool, setup.company_id, sale_id).await);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_key_held_for_one_company_never_blocks_the_same_sale_id_of_another(pool: PgPool) {
+        let first = setup(&pool).await;
+        let second = second_company(&pool).await;
+        let sale_id = Uuid::now_v7();
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(locks::sale_notes(first.company_id, sale_id))
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let other = on_basis(&second, 1, sale_id, NoteBasis::Sacas { contract_id: None });
+
+        let registered = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            second
+                .repository
+                .register_issued(&other, 1, &action(other.id()), &Unchanged),
+        )
+        .await;
+        holder.rollback().await.unwrap();
+
+        assert!(matches!(registered, Ok(Ok(()))), "{registered:?}");
+        let seen =
+            super::super::public_queries::find_sale_notes(&pool, second.company_id, &[sale_id])
+                .await
+                .unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].invoice_id, other.id());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn parts_of_one_sale_registered_at_the_same_time_let_exactly_one_through(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let sale_id = Uuid::now_v7();
+        let mut tasks = Vec::new();
+        for index in 0..6 {
+            let pool = pool.clone();
+            let (company_id, rule_id) = (setup.company_id, setup.rule_id);
+            tasks.push(tokio::spawn(async move {
+                let repository = PgInvoiceRepository::new(pool);
+                let contract_id = (index % 2 == 0).then(Uuid::now_v7);
+                let invoice = Invoice::issued_on_basis(
+                    IssuedDraft {
+                        company_id,
+                        number: 1,
+                        series: 1,
+                        issuer_document: document(COMPANY_CNPJ),
+                        issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+                        recipient_document: document(FARMER_CPF),
+                        issued_on: date("2026-10-15"),
+                        total: 100,
+                        sale_id,
+                        environment: NfeEnvironment::Homologation,
+                        tax_rule_id: rule_id,
+                        additional_info: None,
+                    },
+                    NoteBasis::Sacas { contract_id },
+                )
+                .unwrap();
+                match repository
+                    .register_issued(&invoice, 1, &action(invoice.id()), &Unchanged)
+                    .await
+                {
+                    Ok(()) => (true, None),
+                    Err(UseCaseError::Repository(RepositoryError::Conflict(name))) => {
+                        (false, Some(name))
+                    }
+                    Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                        code, ..
+                    })) => (false, Some(code.to_string())),
+                    Err(other) => panic!("unexpected {other:?}"),
+                }
+            }));
+        }
+        let mut winners = 0;
+        for task in tasks {
+            let (won, _) = tokio::time::timeout(std::time::Duration::from_secs(20), task)
+                .await
+                .expect("no deadlock")
+                .unwrap();
+            if won {
+                winners += 1;
+            }
+        }
+
+        assert_eq!(winners, 1);
+        assert_eq!(next_of(&pool, setup.company_id).await, 2);
+    }
 }

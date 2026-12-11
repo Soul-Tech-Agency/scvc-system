@@ -591,3 +591,42 @@ async fn rejects_an_unknown_basis_and_a_part_by_ticket() {
         }))
     ));
 }
+
+#[tokio::test]
+async fn the_processing_check_signs_a_sacas_note_again_from_its_own_part() {
+    use crate::application::usecases::fixtures::system;
+    use crate::application::usecases::invoice::check_processing::{
+        CheckProcessingInvoicesRequest, CheckProcessingInvoicesUseCase,
+    };
+    let Split {
+        world, contract, ..
+    } = split(|options| {
+        options.gateway = FakeNfeGateway::authorizing().failing_signature();
+    });
+    assert!(issue_on(&world, sacas(Some(contract))).await.is_err());
+    let stored = world.invoices.all();
+    assert_eq!(stored[0].status(), Some(IssueStatus::Processing));
+    assert_eq!(
+        stored[0].basis(),
+        Some(NoteBasis::Sacas {
+            contract_id: Some(contract)
+        })
+    );
+
+    let checked = CheckProcessingInvoicesUseCase::new(world.deps.clone())
+        .handle(
+            &system(world.company_id),
+            CheckProcessingInvoicesRequest {
+                now: chrono::Utc::now() + chrono::TimeDelta::minutes(4),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(checked.failed, 1);
+    let signed = world.gateway.documents();
+    let last = signed.last().unwrap();
+    assert_eq!(last.total, 2_600_000);
+    assert_eq!(last.installments.len(), 1);
+    assert_eq!(last.installments[0].amount, 2_600_000);
+}
