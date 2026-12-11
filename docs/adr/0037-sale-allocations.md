@@ -482,7 +482,7 @@ ADR 0041 A2: `complete` and `over_delivered` answered by every contract (both ki
 
 ADR 0041 A3 and A3.1. A sale's parts are its active allocations (keyed by **contract**) and its priced remainder (no contract). "Por ticket" is D10 as written (one note, whole sale fully priced, recipient a buyer of every allocated contract). "Por sacas" is one note per part: the part fully priced, the recipient a buyer of that part's contract (the sale's buyer for the remainder), items and duplicatas of that part only (`FinanceDirectory.sale_part`). One basis per sale, set by the first live note, free when none is live. D7.d's "a ticket with an unpriced part cannot be invoiced" holds for "Por ticket" only. D7.g (ADR 0012 slice 2): a "Por sacas" note's recipient re-points only that part's receivable.
 
-The sale answer adds, per allocation and for the remainder, `note: { invoice_id, number, basis, status } | null`, read through the port of §7.4; the contract screen's deliveries carry the same per allocation.
+The sale answer adds, per allocation and for the remainder, `note: { invoice_id, number, basis, status } | null`, read through the port of §7.4; the contract screen's deliveries carry the same per allocation. Revision 4 (ADR 0041 §6a): the cover is answered with `sale:read` alone (number and basis only, nothing else of the note); each allocation also answers `locked: null | { reason: "settlement" | "note", title_id?, invoice_id? }` by §7.4's rule, and `sale_invoiced_value_change` carries `details.contract_id`.
 
 ### 7.4 Locks per part (AC-21c; spec F-2) — replaces D11's port and refines D7.f
 
@@ -505,12 +505,12 @@ The sale answer adds, per allocation and for the remainder, `note: { invoice_id,
 | B2 | `backend-dev` Owns: finance | as section 3, **+ `complete`, `over_delivered`, `complete` filter in SQL (§7.2, ADR 0041 A2)**; **the offsets FK `DO` skips `sale_id` NULL (§7.8)** | B1; **before ADR 0042 M1** |
 | B3 | same | as section 3, **+ `missing_invoice` for `sale_allocation` titles (§7.5)** | B2 |
 | B4 | same | as section 3, **+ `fill_in_order` and `GET /sales/{id}/allocation-suggestion` (§7.1)** | B3 |
-| B5a | same | D7.f locks and correction **per part (§7.4)**, **the shared `sale_notes` key first in the PUT**, `FiscalNoteReader.sale_notes` (trait + fake), the allocations' `note`, **M-P2** (ADR 0041), `missing_invoice` per part, errors, audit | B4, ADR 0041 I-0 |
-| FX1 | `backend-dev` Owns: fiscal | **M-F1, `basis`/`part` on issue, preview, retry, recipient per part, the shared `sale_notes` key held from the version re-read through the `processing` commit, `sale_changed` (D11), the interim `sale_already_invoiced` mapping, `FinanceDirectory.sale_part`, the event's fields, public query `sale_notes`** (ADR 0041 A3.1) | ADR 0041 I-0; runs in parallel with B2 to B5a |
+| B5a | same | D7.f locks and correction **per part (§7.4)**, **the shared `sale_notes` key first in the PUT**, `FiscalNoteReader.sale_notes` (trait + fake), the allocations' `note` (with `sale:read`) **and `locked` (`settlement` / `note`), `details.contract_id` on `sale_invoiced_value_change` (ADR 0041 §6a)**, **M-P2** (ADR 0041), `missing_invoice` per part, errors, audit | B4, ADR 0041 I-0 |
+| FX1 | `backend-dev` Owns: fiscal | **errors `sale_note_basis_conflict`, `sale_part_already_invoiced` (texts by the PO), M-F1, `basis`/`part` on issue, preview, retry, recipient per part, the shared `sale_notes` key held from the version re-read through the `processing` commit, `sale_changed` (D11), the interim `sale_already_invoiced` mapping, `FinanceDirectory.sale_part`, the event's fields, public query `sale_notes`** (ADR 0041 A3.1) | ADR 0041 I-0; runs in parallel with B2 to B5a |
 | FX3 | same | **the index swap (A-1, approved by the user 2026-12-11), the release after FX1** | FX1 in production |
 | B6 | `backend-dev` Integration | as section 3, **+ app adapters for `sale_notes` and `sale_part`** | B5a, FX1 |
 | F1 | `frontend-dev` Owns: finance | as section 3, **+ prefill from the suggestion, "Contrato completo" in the contract list, "Passar o excedente para o próximo contrato"** | B4 (MSW), ADR 0041 D-1 |
-| F2 | same | as section 3, **+ suggestion on "Dividir ticket"**; contract badges | F1 |
+| F2 | same | as section 3, **+ "Dividir ticket" from a contract: the saved lines plus this contract's line, no automatic suggestion for other contracts, a "Sugerir o resto" button (ADR 0041 §6a)**; contract badges | F1 |
 | F3 | same | as section 3, **+ the note per part on the sale and contract screens** | B5a, F2 |
 | FF1 | `frontend-dev` Owns: fiscal | **the issue dialog: basis and part, which parts are priced and which have notes** | FX1 (MSW), D-1 |
 
