@@ -20,6 +20,9 @@ const OPEN_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e5";
 const OPEN_SETTLEMENT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e6";
 const ENERGY_CATEGORY: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
 const SCOPES: [&str; 3] = [TOKEN, WRITER, FULL];
+const PLANTING: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e8";
+const PAYROLL_INVOICE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ea";
+const OPEN_INVOICE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000eb";
 
 fn employees(payroll: bool) -> Router {
     let (records, categories) = if payroll {
@@ -125,6 +128,30 @@ fn finance(resource: String, payroll: bool) -> Router {
             "/change-records/{id}",
             get(|Path(id): Path<String>| async move {
                 Json(json!({ "data": { "id": id, "action": "finance.title.update", "entity_id": PAYROLL_TITLE } }))
+            }),
+        )
+        .route(
+            "/plantings/{id}/costs",
+            get(|Path(id): Path<String>| async move {
+                Json(json!({ "data": {
+                    "planting": { "id": id, "name": "Talhão A" },
+                    "applications": [],
+                    "expenses": [
+                        { "id": PAYROLL_TITLE, "description": "Salário tratorista", "category_name": "Salários", "amount": 300_000 },
+                        { "id": OPEN_TITLE, "description": "Diesel", "category_name": "Combustível", "amount": 50_000 },
+                    ],
+                    "applications_total": 0, "expenses_total": 350_000,
+                } }))
+            }),
+        )
+        .route(
+            "/invoices/{id}",
+            get(|Path(id): Path<String>| async move {
+                let title = if id == PAYROLL_INVOICE { PAYROLL_TITLE } else { OPEN_TITLE };
+                Json(json!({ "data": {
+                    "id": id, "number": 12, "status": "authorized",
+                    "title": { "id": title, "status": "open" },
+                } }))
             }),
         )
         .fallback_service(fake_api(resource))
@@ -282,5 +309,54 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
             .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
             .await;
         assert!(!text.contains(UNAVAILABLE), "{item} {text}");
+    }
+}
+
+#[tokio::test]
+async fn a_planting_s_costs_lose_their_payroll_expenses_in_every_scope() {
+    let server = server_with(|resource| finance(resource, true)).await;
+    for token in SCOPES {
+        let (error, answer) = read(
+            &server,
+            token,
+            json!({ "operation_id": "farming_planting_costs", "path": { "id": PLANTING } }),
+        )
+        .await;
+        assert!(!error, "{token} {answer}");
+        let expenses: Vec<&str> = answer["data"]["expenses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|expense| expense["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(expenses, vec![OPEN_TITLE], "{token}");
+        assert!(
+            !answer.to_string().contains("Salário tratorista"),
+            "{answer}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_fiscal_invoice_whose_title_is_a_payroll_one_is_refused_in_every_scope() {
+    let server = server_with(|resource| finance(resource, true)).await;
+    for token in SCOPES {
+        let (error, answer) = read(
+            &server,
+            token,
+            json!({ "operation_id": "fiscal_invoice_get", "path": { "id": PAYROLL_INVOICE } }),
+        )
+        .await;
+        assert!(error, "{token} {answer}");
+        assert_eq!(answer, Value::String(UNAVAILABLE.to_owned()));
+
+        let (error, answer) = read(
+            &server,
+            token,
+            json!({ "operation_id": "fiscal_invoice_get", "path": { "id": OPEN_INVOICE } }),
+        )
+        .await;
+        assert!(!error, "{token} {answer}");
+        assert_eq!(answer["data"]["title"]["id"], OPEN_TITLE);
     }
 }

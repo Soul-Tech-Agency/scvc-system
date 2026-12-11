@@ -109,6 +109,21 @@ impl Employees {
         }
     }
 
+    /// Drops, at any depth, every array item that names a payroll title or one of its
+    /// settlements (a planting's expenses, a list's records), after pruning its own arrays.
+    fn drop_payroll(&self, value: &mut Value) {
+        match value {
+            Value::Array(items) => {
+                items.iter_mut().for_each(|item| self.drop_payroll(item));
+                items.retain(|item| !self.names_payroll(item));
+            }
+            Value::Object(fields) => fields
+                .values_mut()
+                .for_each(|field| self.drop_payroll(field)),
+            _ => {}
+        }
+    }
+
     /// A write that touches the payroll (AC-8c): one naming a payroll title or settlement in
     /// its path or body, one that sets a category's `is_payroll`, or a title in a payroll
     /// category.
@@ -264,12 +279,11 @@ pub fn filter_employees(
         return Err(UNAVAILABLE);
     }
     if operation_id.starts_with("finance_") {
-        let data = &body["data"];
-        if is_payroll_record(data) || (data.is_object() && employees.names_payroll(data)) {
+        if is_payroll_record(&body["data"]) {
             return Err(UNAVAILABLE);
         }
         if let Some(items) = body["data"].as_array_mut() {
-            items.retain(|record| !is_payroll_record(record) && !employees.names_payroll(record));
+            items.retain(|record| !is_payroll_record(record));
         }
         if operation_id == "finance_title_list"
             && !employees.payroll.is_empty()
@@ -290,6 +304,10 @@ pub fn filter_employees(
                 !is_employee_record(record, employees) && !employees.names_payroll(record)
             });
         }
+    }
+    employees.drop_payroll(body);
+    if employees.names_payroll(body) {
+        return Err(UNAVAILABLE);
     }
     if operation_id == "tasks_task_people" {
         drop_employee_items(body);
