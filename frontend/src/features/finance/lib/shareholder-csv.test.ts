@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+
+import { aGrainLine, aPaidBill, aPosition } from "../test/shareholder";
+import { csvMoney, csvSacks, csvText, positionCsv, positionCsvFileName } from "./shareholder-csv";
+
+describe("the position CSV (AC-29a)", () => {
+  it("starts with a BOM, uses ; and CRLF, and the agreed header", () => {
+    const text = positionCsv(aPosition());
+    expect(text.startsWith("﻿")).toBe(true);
+    const lines = text.slice(1).split("\r\n");
+    expect(lines[0]).toBe("Bloco;Linha;Detalhe;Data;Quantidade (sc);Valor (R$)");
+    expect(lines.at(-1)).toBe("");
+    expect(text.slice(1).replaceAll("\r\n", "")).not.toContain("\n");
+  });
+
+  it("writes numbers with a decimal comma, no thousands separator and no R$", () => {
+    expect(csvMoney(15248550)).toBe("152485,50");
+    expect(csvMoney(5)).toBe("0,05");
+    expect(csvMoney(null)).toBe("");
+    expect(csvSacks(180379800)).toBe("3006,33");
+  });
+
+  it("protects text cells against formula injection and quotes separators", () => {
+    expect(csvText("=SUM(A1)")).toBe("'=SUM(A1)");
+    expect(csvText("+1")).toBe("'+1");
+    expect(csvText("-1")).toBe("'-1");
+    expect(csvText("@x")).toBe("'@x");
+    expect(csvText("\tx")).toBe("'\tx");
+    expect(csvText('a;b "c"')).toBe('"a;b ""c"""');
+    const text = positionCsv(aPosition({
+      shareholder_owes: {
+        ...aPosition().shareholder_owes,
+        paid_bills: { total: 1, truncated: false, items: [aPaidBill({ description: "=HYPERLINK(\"x\")" })] },
+      },
+    }));
+    expect(text).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+
+  it("lists every block in order, the purchase split, the grain and the net in words", () => {
+    const lines = positionCsv(aPosition()).slice(1).split("\r\n");
+    expect(lines[1]).toBe("Posição do sócio;Marco Antônio Martins Ramos;;11/12/2026;;");
+    expect(lines[2]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Compra de grão;30/09/2026;;150000,00");
+    expect(lines[3]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Bruto;23/09/2026;;152485,50");
+    expect(lines[4]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Retido;23/09/2026;;2485,50");
+    expect(lines[5]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Líquido;23/09/2026;;150000,00");
+    expect(lines[6]).toBe("Contas pagas pela Cerealista em nome do sócio;Energia fazenda;Copel;10/08/2026;;40000,00");
+    expect(lines[7]).toContain("Grão devido;Milho safrinha 2026;Valor de referência (R$");
+    expect(lines[7]).toMatch(/;3006,33;180379,80$/);
+    expect(lines[8]).toBe("A Cerealista deve ao sócio;Total;;;;150000,00");
+    expect(lines[9]).toBe("O sócio deve à Cerealista;Total;;;;220379,80");
+    expect(lines[10]).toBe("Saldo após o encontro;A favor da empresa;;;;70379,80");
+    expect(lines[11]).toBe("Posição para conferência: nada foi lançado.;;;;;");
+  });
+
+  it("says when a grain line has no price and when a list was cut", () => {
+    const base = aPosition();
+    const text = positionCsv(
+      aPosition({
+        company_owes: { ...base.company_owes, open_payables_truncated: true },
+        shareholder_owes: {
+          ...base.shareholder_owes,
+          grain_debts: {
+            total_value: 0,
+            truncated: false,
+            items: [aGrainLine({ reference_price: null, reference_value: null })],
+          },
+        },
+        net: { amount: 7037980, grain_value_missing: true },
+      }),
+    );
+    expect(text).toContain("Grão devido;Milho safrinha 2026;Sem preço de referência;;3006,33;");
+    expect(text).toContain('A Cerealista deve ao sócio;"Lista cortada em 500 linhas; os totais contam todas."');
+    expect(text).toContain("Saldo sem o valor do grão;A favor de Marco Antônio Martins Ramos;;;;70379,80");
+  });
+
+  it("names the file after the sócio and the date", () => {
+    expect(positionCsvFileName(aPosition())).toBe("posicao-marco-antonio-martins-ramos-2026-12-11.csv");
+  });
+});

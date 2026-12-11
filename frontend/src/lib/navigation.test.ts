@@ -75,6 +75,7 @@ describe("visibleNavigation", () => {
       "Categorias",
       "Resumo por categoria",
       "Relatório de gastos",
+      "Posição dos sócios",
       "Configurações",
     ],
   ];
@@ -149,6 +150,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/categorias", "category:read"],
       ["/financeiro/resumo-por-categoria", "finance_report:read"],
       ["/financeiro/relatorio-de-gastos", "finance_report:read"],
+      ["/financeiro/posicao-de-socios", "shareholder_account:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
       ["/fiscal/notas", "invoice:read"],
       ["/fiscal/regras", "tax_rule:read"],

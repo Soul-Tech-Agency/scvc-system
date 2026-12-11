@@ -34,7 +34,12 @@ import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
 import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
-import { SHARED_ACCOUNT_USE, hasPermission, permissionLines } from "@/lib/permissions";
+import {
+  SHARED_ACCOUNT_USE,
+  SHAREHOLDER_PERMISSIONS,
+  hasPermission,
+  permissionLines,
+} from "@/lib/permissions";
 
 import {
   memberKeys,
@@ -54,6 +59,7 @@ import {
 } from "../schemas/member-schema";
 import { MEMBERS_PATH } from "./member-labels";
 import { NoEmail } from "./no-email";
+import { OwnerGrantedField } from "./owner-granted-field";
 import { RadioChoice } from "./radio-choice";
 
 export const ADD_MEMBER_TITLE = "Adicionar membro";
@@ -133,8 +139,10 @@ function IdentityRows({ member }: { member: Member }) {
 function MemberForm({ member }: { member: Member | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const membership = useActiveCompany()?.membership;
+  const active = useActiveCompany();
+  const membership = active?.membership;
   const isOwner = membership?.role === "owner";
+  const isGrainMerchant = active?.company.kind === "grain_merchant";
   const catalog = usePermissionCatalog();
   const register = useRegisterMember();
   const update = useUpdateMember(member?.id ?? "");
@@ -148,6 +156,11 @@ function MemberForm({ member }: { member: Member | null }) {
   });
   const role = useWatch({ control: form.control, name: "role" });
   const permissionCatalog = catalog.data?.data;
+  const shareholderPermissions =
+    isGrainMerchant && permissionCatalog
+      ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
+      : [];
+  const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
   const links = useSharingLinks({ enabled: isOwner && Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE)) });
 
   const reload = async () => {
@@ -293,19 +306,38 @@ function MemberForm({ member }: { member: Member | null }) {
               grantable={isOwner ? "all" : (membership?.effective_permissions ?? membership?.permissions ?? [])}
               error={fieldState.error?.message}
               footer={
-                permissionCatalog.includes(SHARED_ACCOUNT_USE) ? (
-                  <SharedAccountUseField
-                    checked={field.value.includes(SHARED_ACCOUNT_USE)}
-                    canGrant={isOwner}
-                    noLink={isOwner && links.isSuccess && links.data.length === 0}
-                    onChange={(checked) =>
-                      field.onChange(
-                        checked
-                          ? [...field.value, SHARED_ACCOUNT_USE]
-                          : field.value.filter((code) => code !== SHARED_ACCOUNT_USE),
-                      )
-                    }
-                  />
+                hasSharedAccount || shareholderPermissions.length > 0 ? (
+                  <>
+                    {hasSharedAccount ? (
+                      <SharedAccountUseField
+                        checked={field.value.includes(SHARED_ACCOUNT_USE)}
+                        canGrant={isOwner}
+                        noLink={isOwner && links.isSuccess && links.data.length === 0}
+                        onChange={(checked) =>
+                          field.onChange(
+                            checked
+                              ? [...field.value, SHARED_ACCOUNT_USE]
+                              : field.value.filter((code) => code !== SHARED_ACCOUNT_USE),
+                          )
+                        }
+                      />
+                    ) : null}
+                    {shareholderPermissions.map((permission) => (
+                      <OwnerGrantedField
+                        key={permission.code}
+                        permission={permission}
+                        checked={field.value.includes(permission.code)}
+                        canGrant={isOwner}
+                        onChange={(checked) =>
+                          field.onChange(
+                            checked
+                              ? [...field.value, permission.code]
+                              : field.value.filter((code) => code !== permission.code),
+                          )
+                        }
+                      />
+                    ))}
+                  </>
                 ) : null
               }
             />

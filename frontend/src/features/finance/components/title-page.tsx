@@ -77,6 +77,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { TitleOrigin, useOriginHref } from "./title-origin";
+import { useTitleShareholderMark } from "./title-shareholder-mark";
 import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
 
 export const TITLE_PAGE_TEXTS = {
@@ -672,6 +673,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
   const lastEdited = useRef<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const listPath = titleListPath(kind);
+  const shareholderMark = useTitleShareholderMark(title);
 
   const removeHint =
     title.origin !== "manual"
@@ -681,6 +683,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         : null;
 
   const menu: RowAction[] = [
+    ...(shareholderMark.action ? [shareholderMark.action] : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
       : []),
@@ -762,6 +765,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
               value={<PlantingValue id={title.planting_id} name={title.planting_name} />}
             />
           ) : null}
+          {shareholderMark.row}
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
@@ -841,6 +845,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           settlementsHeading.current?.focus();
         }}
       />
+      {shareholderMark.dialogs}
       <RemoveTitleDialog
         target={title}
         open={removing}
