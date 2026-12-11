@@ -36,7 +36,7 @@ Tickets are sent by a local automation running next to each scale, through this 
 
 - **`X-Scale-Catch-Up` header** (ADR 0009): the scale app marks the sends of a catch-up on old tickets with `X-Scale-Catch-Up: <episode id>` (1 to 64 characters of `[A-Za-z0-9-]`; the app sends a lowercase hyphenated UUID). It is read only when the caller is an integration key (from a user's session it is ignored), any other value answers 400 `bad_request` and saves nothing, and it is never stored, never in the audit, and never in the answer. It is only a grouping hint for the alert of a ticket this request puts in `AwaitingLinks` (see `docs/stock.md`, Alerts): it never decides authorization, never changes or skips ticket data, and never lifts the ceiling of 20 messages per hour.
 
-## Tickets deleted at the scale (decided 2026-12-03, not built)
+## Tickets deleted at the scale (decided 2026-12-03; B1 built, see `docs/scale-removals.md`)
 
 User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system only showed an alert and changed nothing). Mechanism: `docs/adr/0008-ticket-removed-at-scale.md` at the repository root, **Delta 1**, approved by the user 2026-12-03 ~10:50 with four adjustments (below). Later the same day the user added the deletion reason and every change at the scale, and answered the 17 consolidated questions (`docs/delivery/decisions.md`). Spec: `docs/product/features/scale-app.md`, slice 3, AC-58 to AC-79 and AC-85 to AC-90, and slice 4 (transport data), AC-80 to AC-84; changed tickets: `docs/product/features/ticket-correction.md`, AC-16 to AC-30.
 
@@ -60,6 +60,7 @@ User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system 
 | Transport fill-in | the scale app sends the driver and carrier (`Pessoas` via `MotoristaId`, `TransportadoraId`) as the existing participants, never a CPF; after the fix it resends imported tickets to fill transport in: transport fields only, the history line "Transporte completado pela balança", no correction and no "Corrigido" mark |
 | Deleted and redone | the new ticket is linked to the old one: automatically on a strong match (setting the system-only reason code `redone`, shown as "Refeito no ticket {código}", not one a person picks; ADR 0008 §R10), suggested otherwise; the old ticket's links are re-attached by a person |
 | Past tickets | a read-only comparison lists them first; nothing is reversed in production without the user's OK, and then all go to review |
+
 ## Usecases
 
 ### Scale

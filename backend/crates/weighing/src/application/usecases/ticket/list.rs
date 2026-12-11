@@ -12,6 +12,7 @@ use crate::application::repositories::traits::ticket_repository::{
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::period::Period;
+use crate::enterprise::value_objects::scale_review::ScaleReview;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::text::{SCALE_CODE, SEARCH};
 
@@ -34,6 +35,10 @@ pub struct ListTicketsRequest {
     pub partner_type: Option<String>,
     pub search: Option<String>,
     pub negative_balance: Option<bool>,
+    pub removed_at_scale: Option<bool>,
+    pub scale_review: Option<String>,
+    pub scale_kept: Option<bool>,
+    pub scale_redo_target: Option<bool>,
 }
 
 pub struct ListTicketsResponse {
@@ -90,6 +95,14 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
             .optional(request.search.as_deref())?
             .map(|text| TicketSearch::new(&text)),
         negative_balance: request.negative_balance,
+        removed_at_scale: request.removed_at_scale,
+        scale_review: request
+            .scale_review
+            .as_deref()
+            .map(str::parse::<ScaleReview>)
+            .transpose()?,
+        scale_kept: request.scale_kept,
+        scale_redo_target: request.scale_redo_target,
     })
 }
 

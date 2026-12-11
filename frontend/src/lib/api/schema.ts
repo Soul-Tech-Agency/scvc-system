@@ -4438,6 +4438,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scale-reviews/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_scale_review_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scales": {
         parameters: {
             query?: never;
@@ -4480,6 +4496,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["weighing_scale_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scales/{scale_id}/tickets/{external_id}/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["weighing_ticket_report_presence"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5170,6 +5202,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["weighing_ticket_revert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-removal/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_scale_removal_keep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-removal/reason": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["weighing_ticket_scale_removal_reason_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-removal/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_scale_removal_revert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7494,6 +7574,8 @@ export interface components {
              */
             version?: number | null;
         };
+        /** @enum {string} */
+        DeletionReasonData: "duplicate" | "wrong_producer" | "wrong_product" | "wrong_weight_redone" | "truck_cancelled" | "test" | "redone" | "other";
         DeliveryCommissionData: {
             /** Format: uuid */
             id: string;
@@ -8048,6 +8130,8 @@ export interface components {
             message: string;
             reason?: string | null;
         };
+        /** @enum {string} */
+        EventActorKindData: "user" | "system" | "integration";
         ExistingDocumentBody: {
             error: components["schemas"]["ErrorDetail"];
             existing_document: components["schemas"]["ExistingDocumentData"] | null;
@@ -10345,6 +10429,17 @@ export interface components {
             error: components["schemas"]["ErrorDetail"];
             restricted_count: number;
         };
+        PresenceBody: {
+            backlog?: boolean | null;
+            /** @example 2026-10-29T14:20:05-03:00 */
+            observed_at?: string | null;
+            /** @example false */
+            present?: boolean | null;
+            /** @example 2026-10-29T14:18:40-03:00 */
+            removed_at_scale_at?: string | null;
+            /** @example log */
+            source?: string | null;
+        };
         PreviewBalanceData: {
             /** @description Whether the movement needs `confirm_negative_balance`, which it did not carry. */
             confirmation_required: boolean;
@@ -12251,6 +12346,25 @@ export interface components {
             data: components["schemas"]["PurchaseData"];
             negative_balances: components["schemas"]["PurchaseNegativeBalanceData"][];
         };
+        RemovalActorData: {
+            kind: components["schemas"]["EventActorKindData"];
+            /** @example Ana Souza */
+            name: string | null;
+            /** Format: uuid */
+            user_id: string | null;
+        };
+        /** @enum {string} */
+        RemovalEventKindData: "detected" | "to_review" | "reversal_requested" | "reversed" | "excluded" | "kept" | "returned" | "reposted" | "reason_set" | "reason_changed";
+        /** @enum {string} */
+        RemovalOriginData: "app_report" | "reconciliation";
+        /** @enum {string} */
+        RemovalOutcomeData: "pending" | "reversed_by_system" | "reversed_in_review" | "not_in_stock" | "already_reversed" | "kept" | "returned" | "returned_reposted";
+        RemovalPersonData: {
+            /** @example Ana Souza */
+            name: string | null;
+            /** Format: uuid */
+            user_id: string;
+        };
         RemovedContractLinkBody: {
             data: components["schemas"]["RemovedContractLinkData"];
         };
@@ -12963,6 +13077,77 @@ export interface components {
         };
         /** @enum {string} */
         ScaleProgramStatusData: "not_configured" | "not_published" | "available";
+        ScaleRemovalData: {
+            automatic: boolean;
+            /** Format: date-time */
+            detected_at: string;
+            events?: components["schemas"]["ScaleRemovalEventData"][] | null;
+            /** Format: uuid */
+            id: string;
+            origin: components["schemas"]["RemovalOriginData"];
+            outcome: components["schemas"]["RemovalOutcomeData"];
+            reason: components["schemas"]["DeletionReasonData"] | null;
+            /** @example Pesagem de calibração da balança */
+            reason_note: string | null;
+            /** Format: date-time */
+            reason_set_at: string | null;
+            reason_set_by: components["schemas"]["RemovalActorData"] | null;
+            reasons: components["schemas"]["ScaleReviewReasonData"][];
+            /** Format: date-time */
+            removed_at_scale_at: string | null;
+            removed_by_scale_user: string | null;
+            /** Format: date-time */
+            reposted_at: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            resolved_by: components["schemas"]["RemovalPersonData"] | null;
+            /** Format: date-time */
+            returned_at: string | null;
+            /** Format: date-time */
+            reversed_at: string | null;
+            status: components["schemas"]["ScaleRemovalStatusData"];
+        };
+        ScaleRemovalEventData: {
+            actor: components["schemas"]["RemovalActorData"];
+            /** Format: date-time */
+            at: string;
+            before_note?: string | null;
+            before_reason?: components["schemas"]["DeletionReasonData"] | null;
+            kind: components["schemas"]["RemovalEventKindData"];
+            reason?: components["schemas"]["DeletionReasonData"] | null;
+            reason_note?: string | null;
+        };
+        ScaleRemovalReasonBody: {
+            /** @example Pesagem de calibração da balança */
+            note?: string | null;
+            /** @example duplicate */
+            reason?: string | null;
+        };
+        /** @enum {string} */
+        ScaleRemovalStatusData: "open" | "reverting" | "in_review" | "excluded" | "kept" | "returned";
+        /** @enum {string} */
+        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected";
+        ScaleReviewSummaryBody: {
+            data: components["schemas"]["ScaleReviewSummaryData"];
+        };
+        ScaleReviewSummaryData: {
+            can_decide: boolean;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            changes: number;
+            /**
+             * Format: int64
+             * @example 5
+             */
+            reasons_pending: number;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            removals: number;
+        };
         SectorBody: {
             data: components["schemas"]["SectorData"];
         };
@@ -14052,6 +14237,8 @@ export interface components {
             scale_id: string;
             /** @example Balança da matriz */
             scale_name: string | null;
+            scale_removal: components["schemas"]["ScaleRemovalData"] | null;
+            scale_removals?: components["schemas"]["ScaleRemovalData"][];
             /** @example Ana Souza */
             scale_responsible_name: string | null;
             /** Format: uuid */
@@ -48939,6 +49126,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_scale_review_summary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScaleReviewSummaryBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_scale_list: {
         parameters: {
             query?: {
@@ -49414,6 +49661,110 @@ export interface operations {
             };
             /** @description The scale has tickets, removed or not (`scale_has_tickets`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_report_presence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The scale's id */
+                scale_id: string;
+                /** @description The scale's ticket id, as sent in `POST /tickets`, percent-encoded as one path segment (`/`, `%`, `.` and spaces too). It is decoded once; 1 to 200 characters, no control character */
+                external_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. `source` (optional: `log`, `absence` or `reconciliation`) tells how the app found it; `reconciliation` gives the episode the origin `reconciliation`, anything else `app_report`. `backlog: true` marks a notice of the app's first reconciliation (it goes to review). Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresenceBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed request or path (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 reports a minute for the key (`too_many_requests`, with `Retry-After`), or a 6th episode for the ticket in 24 hours (`scale_removal_limit`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -54656,6 +55007,11 @@ export interface operations {
                 /** @example ABC1D23 */
                 search?: string;
                 negative_balance?: boolean;
+                removed_at_scale?: boolean;
+                /** @example removal */
+                scale_review?: string;
+                scale_kept?: boolean;
+                scale_redo_target?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -55337,7 +55693,292 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `posted` (`ticket_not_posted`) */
+            /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_removal_keep: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleRemovalReasonBody"];
+            };
+        };
+        responses: {
+            /** @description "Manter no sistema": the episode is `kept` (who and when); the ticket stays as it is (an excluded ticket stays `reverted` for a person to repost) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `in_review` or `excluded` (`scale_removal_not_in_review`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_removal_reason_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of 10 to 500 characters); `note` only with `other`. `redone` is set only by the system */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleRemovalReasonBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket with its deletion reason set or changed (who and when in `scale_removal`); the same reason again changes nothing. Allowed in every state but `returned` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); or the ticket has no deletion episode not returned (`scale_removal_not_open`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_removal_revert: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleRemovalReasonBody"];
+            };
+        };
+        responses: {
+            /** @description "Estornar do estoque": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with the reason `insufficient_stock` or `stock_rejected` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`) */
             422: {
                 headers: {
                     [name: string]: unknown;

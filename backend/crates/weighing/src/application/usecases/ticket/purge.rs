@@ -42,7 +42,7 @@ impl PurgeTicketUseCase {
             .find_any(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
-        ticket.ensure_removable()?;
+        ticket.ensure_purgeable()?;
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
@@ -202,5 +202,30 @@ mod tests {
         assert!(matches!(by_key, Err(UseCaseError::Forbidden("owner"))));
         assert!(by_owner.is_ok());
         assert!(world.store.ticket(ticket.id()).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_ticket_with_scale_history_is_never_purged() {
+        let world = World::new();
+        let ticket = world.import(&owner(world.company_id)).await;
+        world.detect_removal(ticket.id());
+        world
+            .store
+            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    PurgeTicketRequest { id: ticket.id() }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "ticket_has_scale_history",
+                ..
+            }))
+        ));
+        assert!(world.store.ticket(ticket.id()).is_some());
+        assert!(world.store.actions().is_empty());
     }
 }

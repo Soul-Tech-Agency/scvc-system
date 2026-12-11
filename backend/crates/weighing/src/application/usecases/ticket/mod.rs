@@ -3,22 +3,28 @@ pub mod apply_stock_result;
 pub mod awaiting_alert;
 pub mod dispatch_awaiting_alerts;
 pub mod get;
+pub mod keep_scale_removal;
 pub mod list;
 pub mod purge;
 pub mod register;
 pub mod remove;
+pub mod report_presence;
 pub mod repost;
 pub mod repost_due;
 pub mod repost_surplus;
 pub mod request_stock;
 pub mod revert;
+pub mod revert_scale_removal;
+pub mod scale_review_summary;
+pub mod set_scale_removal_reason;
 pub mod update;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use shared_kernel::events::{EventEnvelope, TicketStockRequested};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -37,7 +43,9 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
-use crate::enterprise::entities::ticket::{StockRequest, Ticket, TicketLinks};
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
+use crate::enterprise::entities::ticket::{RemovalChange, StockRequest, Ticket, TicketLinks};
+use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 
@@ -254,6 +262,22 @@ impl TicketLabels {
                         .iter()
                         .filter_map(|correction| correction.user_id())
                 })
+                .chain(tickets.iter().flat_map(|ticket| {
+                    ticket.scale_removals().iter().flat_map(|removal| {
+                        [
+                            removal.resolved_by_user_id(),
+                            removal.reason_set_by_user_id(),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .chain(
+                            removal
+                                .events()
+                                .iter()
+                                .filter_map(|event| event.actor().user_id),
+                        )
+                    })
+                }))
                 .chain(scales.values().map(Scale::responsible_user_id)),
         );
 
@@ -361,6 +385,84 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
         "created_at": ticket.created_at(),
         "deleted_at": ticket.deleted_at(),
     })
+}
+
+pub fn scale_removal_json(removal: &ScaleRemoval) -> Value {
+    json!({
+        "id": removal.id(),
+        "status": removal.status().as_str(),
+        "origin": removal.origin().as_str(),
+        "outcome": removal.outcome().as_str(),
+        "reasons": removal.reasons().iter().map(|reason| reason.as_str()).collect::<Vec<_>>(),
+        "automatic": removal.automatic(),
+        "detected_at": removal.detected_at(),
+        "removed_at_scale_at": removal.removed_at_scale_at(),
+        "kept_at": removal.kept_at(),
+        "kept_by_user_id": removal.kept_by_user_id(),
+        "resolved_at": removal.resolved_at(),
+        "resolved_by_user_id": removal.resolved_by_user_id(),
+        "reversed_at": removal.reversed_at(),
+        "returned_at": removal.returned_at(),
+        "reason": removal.reason().map(|reason| reason.code().as_str()),
+        "reason_note": removal.reason().and_then(DeletionReason::note),
+        "reason_set_at": removal.reason_set_at(),
+        "reason_set_by_user_id": removal.reason_set_by_user_id(),
+        "created_at": removal.created_at(),
+    })
+}
+
+pub const SCALE_REMOVAL_PERSONAL_FIELDS: [&str; 1] = ["/reason_note"];
+
+pub fn scale_removal_action(
+    actor: &Actor,
+    name: &str,
+    ticket: &Ticket,
+    change: &RemovalChange,
+    aliases: &TicketAliasMap,
+) -> ActionPerformed {
+    ActionPerformed::new(actor, name, "ticket", ticket.id())
+        .before(scale_removal_json(&change.before))
+        .after(scale_removal_json(&change.after))
+        .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS)
+        .subject_ids(aliases.partner_ids(ticket))
+}
+
+pub fn chosen_reason(
+    reason: Option<&str>,
+    note: Option<&str>,
+) -> Result<Option<DeletionReason>, UseCaseError> {
+    match reason {
+        Some(reason) => Ok(Some(DeletionReason::chosen(reason, note)?)),
+        None if note.is_some() => Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+            field: "reason",
+            message: "Informe o motivo da exclusão.".to_string(),
+        })),
+        None => Ok(None),
+    }
+}
+
+pub fn set_chosen_reason(
+    actor: &Actor,
+    ticket: &mut Ticket,
+    reason: Option<DeletionReason>,
+    user_id: Uuid,
+    at: DateTime<Utc>,
+    aliases: &TicketAliasMap,
+) -> Result<Option<ActionPerformed>, UseCaseError> {
+    let Some(reason) = reason else {
+        return Ok(None);
+    };
+    Ok(ticket
+        .set_scale_removal_reason(reason, user_id, at)?
+        .map(|change| {
+            scale_removal_action(
+                actor,
+                "weighing.ticket.scale_removal_reason_set",
+                ticket,
+                &change,
+                aliases,
+            )
+        }))
 }
 
 pub fn sees_balance_quantity(actor: &Actor) -> bool {
