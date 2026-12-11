@@ -41,6 +41,7 @@ impl FiscalNoteChanged {
         "title",
         "purchase_ticket",
     ];
+    pub const SALE_BASES: &'static [&'static str] = &["ticket", "sacas"];
 }
 
 impl_event!(CertificateExpiryDetected, FiscalNoteChanged);
@@ -148,6 +149,11 @@ mod tests {
         assert!(FiscalNoteChanged::DIRECTIONS.contains(&event.direction.as_str()));
         assert!(FiscalNoteChanged::OPERATIONS.contains(&"title"));
         assert!(FiscalNoteChanged::OPERATIONS.contains(&"purchase_ticket"));
+    }
+
+    #[test]
+    fn sale_bases_are_ticket_and_sacas() {
+        assert_eq!(FiscalNoteChanged::SALE_BASES, &["ticket", "sacas"]);
     }
 
     #[test]

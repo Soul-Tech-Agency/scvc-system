@@ -65959,6 +65959,14 @@
           "code": {
             "type": "string"
           },
+          "contract_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ADR 0041 §6c: the part's contract of `sale_invoiced_value_change` and `title_has_settlements`; omitted otherwise."
+          },
           "field": {
             "type": [
               "string",
@@ -65983,11 +65991,54 @@
           "message": {
             "type": "string"
           },
+          "over_contract": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ErrorOverContract"
+            },
+            "description": "ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract` and `purchase_over_contract`; omitted otherwise."
+          },
           "reason": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ADR 0041 §6c: the receivable that blocks `title_has_settlements`; omitted otherwise."
+          }
+        }
+      },
+      "ErrorOverContract": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "number",
+          "excess"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "excess": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The quantity past the contract's, in grams (> 0).",
+            "example": 1500000,
+            "minimum": 1
+          },
+          "number": {
+            "type": "string",
+            "example": "015"
           }
         }
       },

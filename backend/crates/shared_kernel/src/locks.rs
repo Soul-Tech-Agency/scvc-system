@@ -1,3 +1,11 @@
+//! Advisory lock keys shared by two modules (ADR 0041 A3.1, A3.2; ADR 0037 Delta 7 §7.4), each taken with
+//! `pg_advisory_xact_lock(hashtextextended($1, 0))` and held to the commit.
+//!
+//! Keys: `sale-notes:{company_id}:{sale_id}`, `purchase-ticket-notes:{company_id}:{ticket_id}`,
+//! `purchase-notes:{company_id}:{purchase_id}`.
+//!
+//! Order, so two writers never deadlock: ticket keys by id, then purchase keys by id, then the rows.
+
 use uuid::Uuid;
 
 pub fn sale_notes(company_id: Uuid, sale_id: Uuid) -> String {

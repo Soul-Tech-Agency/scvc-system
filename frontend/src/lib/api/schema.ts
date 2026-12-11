@@ -8037,6 +8037,11 @@ export interface components {
         ErrorDetail: {
             balance?: components["schemas"]["ErrorBalance"] | null;
             code: string;
+            /**
+             * Format: uuid
+             * @description ADR 0041 §6c: the part's contract of `sale_invoiced_value_change` and `title_has_settlements`; omitted otherwise.
+             */
+            contract_id?: string | null;
             field?: string | null;
             /**
              * Format: uuid
@@ -8046,7 +8051,26 @@ export interface components {
             harvest_id?: string | null;
             index?: number | null;
             message: string;
+            /** @description ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract` and `purchase_over_contract`; omitted otherwise. */
+            over_contract?: components["schemas"]["ErrorOverContract"][] | null;
             reason?: string | null;
+            /**
+             * Format: uuid
+             * @description ADR 0041 §6c: the receivable that blocks `title_has_settlements`; omitted otherwise.
+             */
+            title_id?: string | null;
+        };
+        ErrorOverContract: {
+            /** Format: uuid */
+            contract_id: string;
+            /**
+             * Format: int64
+             * @description The quantity past the contract's, in grams (> 0).
+             * @example 1500000
+             */
+            excess: number;
+            /** @example 015 */
+            number: string;
         };
         ExistingDocumentBody: {
             error: components["schemas"]["ErrorDetail"];

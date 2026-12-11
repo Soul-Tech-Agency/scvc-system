@@ -48,10 +48,13 @@ pub struct ErrorDetail {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harvest_id: Option<uuid::Uuid>,
+    /// ADR 0041 §6c: the receivable that blocks `title_has_settlements`; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_id: Option<uuid::Uuid>,
+    /// ADR 0041 §6c: the part's contract of `sale_invoiced_value_change` and `title_has_settlements`; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract_id: Option<uuid::Uuid>,
+    /// ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract` and `purchase_over_contract`; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub over_contract: Option<Vec<ErrorOverContract>>,
 }
