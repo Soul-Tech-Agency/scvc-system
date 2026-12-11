@@ -2240,4 +2240,99 @@ mod service_ticket_tests {
         let after: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
         assert_eq!(before, after);
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn producer_tickets_never_match_through_another_company_s_aliases(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let other = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let foreign_producer = other.producer(Some(partner), false).await;
+        let foreign_product = other.product(Some(soy)).await;
+        c.ticket(posted(
+            "2026-03-01T12:00:00-03:00",
+            foreign_producer,
+            foreign_product,
+        ))
+        .await;
+
+        let found = find_producer_purchase_tickets(&pool, c.id, partner, soy, None, 100)
+            .await
+            .unwrap();
+
+        assert!(found.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn producer_tickets_leave_out_own_stock_and_unlinked_producers(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let own_stock = c.producer(None, true).await;
+        let unlinked = c.producer(None, false).await;
+        let product = c.product(Some(soy)).await;
+        let at = "2026-03-01T12:00:00-03:00";
+        c.ticket(posted(at, own_stock, product)).await;
+        c.ticket(posted(at, unlinked, product)).await;
+
+        let found = find_producer_purchase_tickets(&pool, c.id, partner, soy, None, 100)
+            .await
+            .unwrap();
+
+        assert!(found.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn producer_tickets_match_backslash_and_case_literally_and_empty_prefix_lists_all(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let producer = c.producer(Some(partner), false).await;
+        let product = c.product(Some(soy)).await;
+        let at = "2026-03-01T12:00:00-03:00";
+        let backslash = c.ticket(posted(at, producer, product)).await;
+        let upper = c.ticket(posted(at, producer, product)).await;
+        set_scale_code(&pool, backslash, "a\\b").await;
+        set_scale_code(&pool, upper, "AB1").await;
+
+        let by_backslash =
+            find_producer_purchase_tickets(&pool, c.id, partner, soy, Some("a\\"), 100)
+                .await
+                .unwrap();
+        let by_lower = find_producer_purchase_tickets(&pool, c.id, partner, soy, Some("ab"), 100)
+            .await
+            .unwrap();
+        let by_empty = find_producer_purchase_tickets(&pool, c.id, partner, soy, Some(""), 100)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            by_backslash.iter().map(|t| t.id).collect::<Vec<_>>(),
+            [backslash]
+        );
+        assert!(by_lower.is_empty());
+        assert_eq!(by_empty.len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn producer_tickets_limit_one_returns_the_newest(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let producer = c.producer(Some(partner), false).await;
+        let product = c.product(Some(soy)).await;
+        c.ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+        let newest = c
+            .ticket(posted("2026-03-05T12:00:00-03:00", producer, product))
+            .await;
+
+        let found = find_producer_purchase_tickets(&pool, c.id, partner, soy, None, 1)
+            .await
+            .unwrap();
+
+        assert_eq!(found.iter().map(|t| t.id).collect::<Vec<_>>(), [newest]);
+    }
 }
