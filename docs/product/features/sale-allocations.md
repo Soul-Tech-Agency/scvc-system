@@ -211,5 +211,6 @@ As in ADR 0037, section 3 (B1 to B6 backend, F1 to F3 frontend, R3 only with the
 
 - **Q-1 (rest)** Decided 2026-12-01 18:20 (Decisions, AC-34); the design and its slices are ADR 0038's.
 - ~~The accountant's answer on one NF-e per ticket~~: the user decided both bases on 2026-12-11 (AC-21 to AC-21c); the CFOP and taxes stay the accountant's.
+- **NF design approved as designed (user, 2026-12-11):** per sacas or per ticket, never mixed in one ticket; every part shows its NF or "Sem nota" (AC-21b); a sale without a split keeps one NF, as today. F-1 (`fiscal` issuing per allocation) stays with the Architect.
 - ~~**Q-17** "Oldest first" by what?~~ Decided 2026-12-11: the delivery start date (`delivery_from`), ties by registration (`created_at`) (AC-27a). Rejected: the number.
 - ~~**Q-18** A contract the split fills to its quantity~~ Decided 2026-12-11: only flagged "Contrato completo", closed by the user; never suggested again; it takes an excess only by the user's choice under AC-11 (AC-27b). Rejected: closed automatically.
