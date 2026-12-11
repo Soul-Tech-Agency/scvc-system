@@ -1,6 +1,6 @@
 # Conta corrente de sócio (sócio current account)
 
-**Status:** specified: the model decided by the user on 2026-12-10 (Decisions below); slices S1 to S3 wait for Q-1 to Q-9, S4 for Q-10 to Q-12, S5 for P-1 and P-2 (the user's OK and the accountant) · **Backlog:** number to be given by the Maestro · **Track:** Full (money, bank movements, permissions, personal data, a new aggregate and tables) · **Not before:** the finance module is free (after #123 is in production; user, 2026-12-10) · **Modules:** `finance` (new aggregate, settings sócios, titles, settlements, transactions, purchases, reports, export, audit), `inventory` (the grain debt, spec in parallel), `fiscal` (only if P-1 needs an NF), `mcp` (assistant), frontend · **Company kinds:** SCVC Cerealista (`GrainMerchant`); the farm is Q-8 · **Architect:** one model with #126 (encontro de contas, non-sócio partners) and the related features (see Relations)
+**Status:** specified: the model decided by the user on 2026-12-10, the Dr. Marco facts and the priority on 2026-12-11 (Decisions below); S0 (the read-only position, the user's goal of 2026-12-11) waits for Q-16 to Q-18 only; slices S1 to S3 wait for Q-1 to Q-9, S4 for Q-10 to Q-12, S5 for P-1 and P-2 (the user's OK and the accountant) · **Backlog:** number to be given by the Maestro · **Track:** Full (money, bank movements, permissions, personal data, a new aggregate and tables) · **Not before:** the finance module is free (after #123 is in production; user, 2026-12-10) · **Modules:** `finance` (new aggregate, settings sócios, titles, settlements, transactions, purchases, reports, export, audit), `inventory` (the grain debt, spec in parallel), `fiscal` (only if P-1 needs an NF), `mcp` (assistant), frontend · **Company kinds:** SCVC Cerealista (`GrainMerchant`); the farm is Q-8 · **Architect:** one model with #126 (encontro de contas, non-sócio partners) and the related features (see Relations)
 
 The rules will live in a new finance topic file (proposed `backend/crates/finance/docs/shareholder-accounts.md`), written by the PO once the questions are answered; until then this spec holds the decisions. Existing rules it builds on: [Settings, sócios](../../../backend/crates/finance/docs/board-price-and-settings.md#settings), [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [withholdings](../../../backend/crates/finance/docs/withholdings.md), [categories and report](../../../backend/crates/finance/docs/categories-and-report.md), [expense report](../../../backend/crates/finance/docs/expense-report.md), [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md), [company kinds](../../../backend/crates/finance/docs/company-kinds.md), [negative producer balance](negative-producer-balance.md).
 
@@ -38,6 +38,21 @@ The sócios of SCVC Cerealista (today Marco, Marco Filho and Carlos in Settings)
 | D-9 | Track Full. No code until the finance module is free (after #123 is in production). |
 | D-10 | Hard rules: no change to existing production data without the user's explicit OK; history migrations only by reversal plus new entry, never delete; audit on everything; the assistant writes only through preview and confirm. |
 
+## Decisions (user, 2026-12-11)
+
+Priority of the day: get the Cerealista's stock and finances right. Goal: one screen or report with Dr. Marco's position: R$ owed, sacas owed, and the net after the offset (S0).
+
+| # | Decision | Effect here |
+|---|---|---|
+| E-1 | Dr. Marco owes the Cerealista corn in sacas; that debt is priced at R$ 60,00 per saca so it can be shown in R$. | D-8 confirmed; S0 shows the sacas and their value (AC-25). Whether showing it also posts the conversion now is Q-16. |
+| E-2 | His corn sale to the Cerealista on 23/09/2026 was not paid in cash: it is settled against his debt (offset). | P-2 and Q-13 narrowed: that sale's value is a credit against his debt, never a cash payment to him (AC-26). In the ledger the netting stays implicit (D-6). |
+| E-3 | His retiradas de sócio are disregarded for now (still unclear what they were). | Past retiradas enter neither S0 nor the ledger history (S5); the "Retirada de sócio" kind of D-4 is unchanged; A-1's retirada part waits. |
+| E-4 | Carlos's R$ 50.000,00 aporte is a debt the Cerealista owes Carlos. | A credit in Carlos's ledger (D-3), "A favor de Carlos"; A-1's aporte part answered by the user (a loan, not capital); whether it is in production and how stays in P-2. |
+| E-5 | Sócios are not charged the Cerealista's fees (armazenagem, limpeza, secagem, quirera). | No fee is a debit in a sócio's ledger or a line of S0. Drying and cleaning on withdrawals: #123 ([Sócios fee-free](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md#withdrawal)); storage: not defined yet ([inventory Pending](../../../backend/crates/inventory/CLAUDE.md), item 1); quirera: Q-19; existing fee receivables of sócios: Q-20. |
+| E-6 | Salaries and Marco Filho's stored corn (already paid) do not enter the sócio settlement. | Out of the ledger and of S0 (AC-26); Q-13 narrowed. |
+| E-7 | The Hiperagro deal was Marco's own direct sale; the Cevamix CTR2610 deal belongs to Marco Filho, not the Cerealista. | Neither deal credits or debits a ledger; they stay partner contracts ([sale-allocations](sale-allocations.md) AC-34, ADR 0038). Marco's withdrawals for Hiperagro stay in his grain balance, so they count in his sacas owed. See C-7. |
+| E-8 | Producers with negative grain balances (named by the user) are fine and not charged yet; a "Deixar de cobrar" option is included. | Rule of #127 (inventory-reality rule 2, AC-12, its Q-4 and Q-5), not of this feature; whether it also applies to a sócio's grain debt is Q-21. |
+
 ## User stories
 
 - **US-1** As the owner, I want one ledger per sócio with its running balance, so that I know at any moment who owes whom and how much.
@@ -48,10 +63,19 @@ The sócios of SCVC Cerealista (today Marco, Marco Filho and Carlos in Settings)
 - **US-6** As the finance clerk, I want the grain a sócio sells to the company to credit his ledger, so that no payable to him is paid in cash for it.
 - **US-7** As the owner, I want to correct an entry only by reversing it and posting a new one, so that the history the accountant read never changes.
 - **US-8** As the owner and the accountant, I want the statement of a period on screen and exported, so that it can be checked and booked.
+- **US-9** (E-1, E-2) As the owner, I want one screen with a sócio's position (the R$ he owes or is owed, the sacas he owes, and the net after the offset), so that I can settle with Dr. Marco now, before the ledger and the accountant's answers.
 
 ## Acceptance criteria
 
 Texts users read are pt-BR. Money in cents in the API, R$ on screen; quantities in grams in the API, sacas of 60 kg on screen. Every AC whose rule is new points to the topic file to be written (`shareholder-accounts.md`, "SA" below) and to the decision it comes from.
+
+**The sócio's position, read only (S0; E-1, E-2; waits for Q-16 to Q-18)**
+
+- **AC-25** (E-1; [stock balances, Negative balances](../../../backend/crates/inventory/docs/stock-balances.md#negative-balances)) Given Dr. Marco with a negative corn balance, when a member with the read permission (Q-6) opens his "Posição do sócio", then each negative balance is a line "Grão devido: {produto} {safra}: {sc} sc", valued at the reference price of E-1 (`quantity_grams × price_per_sack / 60_000`, half up to the cent) as "Valor de referência: R$ {valor} (R$ 60,00/sc)"; at the illustration of AC-17, 3.006,33 sc give R$ 180.379,80. The sacas are the system's balance at that moment, never typed (how much of it is missing history is #127 Q-23).
+- **AC-26** (E-2, E-5, E-6) Given his open titles with the company, then the screen lists, line by line, what the company owes him (the 23/09/2026 corn purchase's payable, at its open amount) and what he owes the company, leaving out salaries (titles of origin `EmployeePayment`), fee receivables (E-5, Q-20) and anything already paid; once S1 exists, the ledger's balance is one more line.
+- **AC-27** (E-1, E-2; AC-2 texts) Given those lines, then "Saldo após o encontro" = what the company owes him − what he owes − the grain debt's reference value, shown "A favor de {sócio}: R$ x", "A favor da empresa: R$ x" or "Zerado".
+- **AC-28** (D-10) Given the screen, then nothing is written: no title is settled, no grain debt is charged, no ledger entry is posted; it carries "Posição para conferência: nada foi lançado." Posting follows S1 to S5 (and Q-16).
+- **AC-29** (A-2) Given the 23/09/2026 purchase, then its line shows the gross value, the taxes withheld as registered, and the net that counts in the net, until the accountant answers A-2; a different answer changes the purchase's withholdings by its own rules ([withholdings](../../../backend/crates/finance/docs/withholdings.md)), never this screen.
 
 **The ledger (S1)**
 
@@ -99,6 +123,7 @@ Texts users read are pt-BR. Money in cents in the API, R$ on screen; quantities 
 
 | # | Slice | Contents | State |
 |---|---|---|---|
+| S0 | Sócio's position, read only (Dr. Marco first) | AC-25 to AC-29 | waits for Q-16 to Q-18; needs no accountant answer, no ledger and no write; first to build when the finance module is free |
 | S1 | The ledger with cash entries | AC-1 to AC-11, AC-21 to AC-23: aporte, retirada de sócio, acerto em dinheiro, reversal, statement and export | specified; waits for Q-1, Q-3 to Q-8 and the Architect; no code before #123 is in production |
 | S2 | Pagamento por conta do sócio | AC-12 to AC-14 | waits for Q-2, Q-9 |
 | S3 | Grain debt into R$ | AC-15 to AC-19 | waits for the inventory grain debt spec, Q-1 and P-1 for production |
@@ -112,10 +137,13 @@ Texts users read are pt-BR. Money in cents in the API, R$ on screen; quantities 
 - The sócio's own sales of his grain to third parties (partner contracts, ADR 0019): unchanged.
 - Issuing any NF (only if P-1 requires it, in `fiscal`, as its own feature).
 - Changing any past record (S5 only on the user's OK).
+- (2026-12-11) Past retiradas de sócio (E-3); salaries and Marco Filho's stored corn already paid (E-6); the Hiperagro and Cevamix CTR2610 deals (E-7); any fee charged to a sócio (E-5).
+- Charging or waiving the grain debts of producers who are not sócios: #127 (E-8).
 
 ## Relations and dependencies
 
-- **#126 encontro de contas** (spec on `agent/po-offset`): offsets for non-sócios; a sócio never needs it (D-6). The Architect defines one model for both.
+- **#126 encontro de contas** (spec on `agent/po-offset`): offsets for non-sócios; a sócio never needs it (D-6). The Architect defines one model for both. Still needed on its own (2026-12-11): it serves every producer who is not a sócio, both company kinds, e.g. a charged grain debt (#127 AC-8) netted against his next purchase; settling the 23/09/2026 payable against Dr. Marco's ledger (Q-13) needs the same "settlement without an account".
+- **#127 inventory reality** (spec on `agent/po-inventory`): the grain debt, its charge and "Deixar de cobrar" (E-8). Its Q-7 (a sócio's debt as an ordinary receivable) is superseded by D-7 here (C-6); its Q-6 (refuse a charge above the company's own stock) would refuse Dr. Marco's conversion (about 3.006 sc against about 1.329 sc of own corn), and its Q-23 (how much of his balance is missing history) changes his sacas owed; neither blocks S0.
 - **#108 Retirada de sócio** (backlog idea, 2026-11-26): overlaps this feature and conflicts with D-3/D-6 (C-1).
 - **#71** as named in the task is, in the backlog, "Sale contract with several buyer CNPJs" (C-5).
 - **Inventory grain debt** (spec in parallel) and **#72** negative producer balance: the grain debt and its `charged` status come from there.
@@ -137,17 +165,37 @@ Texts users read are pt-BR. Money in cents in the API, R$ on screen; quantities 
 - **Q-10: How is the grain a sócio sells to the company valued?** | Recommended: by the purchase's own price as today (lousa in effect plus premium, or his purchase contract), so the harvest position and the ledger agree | Options: the purchase's price / always the lousa / a price typed for the sócio.
 - **Q-11: When is that credit posted: at the ticket or when the purchase is priced?** | Recommended: when priced (an unpriced purchase has no value) | Options: at pricing / at the ticket with a provisional value.
 - **Q-12: Funrural on a sócio's grain sale: is the credit the gross or the net of the withheld taxes, and are they withheld at all?** | Recommended: the net, with the taxes withheld as for any producer per his withholding setting, until the accountant says otherwise (A-2) | Options: net with withholding / gross without withholding / the accountant decides per sócio.
-- **Q-13: Titles the company already has with a sócio as partner (a receivable for grain sold to him, a payable for his grain): settled against his ledger, or left as titles paid in cash?** | Recommended: a settlement "contra a conta corrente" moves them into the ledger, by hand, one at a time; the Architect checks it is the same mechanism as S2 and S4 | Options: settle against the ledger / keep them as titles / move them all automatically (needs P-2).
+- **Q-13: Titles the company already has with a sócio as partner (a receivable for grain sold to him, a payable for his grain): settled against his ledger, or left as titles paid in cash?** Narrowed 2026-12-11: the 23/09/2026 purchase of Dr. Marco's corn is settled against his debt (E-2); salaries and Marco Filho's stored corn already paid stay out (E-6); open is the mechanism and the other titles. | Recommended: a settlement "contra a conta corrente" moves them into the ledger, by hand, one at a time; the Architect checks it is the same mechanism as S2 and S4 | Options: settle against the ledger / keep them as titles / move them all automatically (needs P-2).
 - **Q-14: Naming: "Retirada de sócio" (money) next to "Retirada" (grain withdrawal) on the same screens.** | Recommended: always the full "Retirada de sócio" for money and never "Retirada" alone in this feature | Options: "Retirada de sócio" / "Distribuição ao sócio" / the accountant's term.
-- **Q-15: Is an aporte always through an account, and is it told apart from a cash settlement?** | Recommended: yes to both: kind "Aporte" vs "Acerto em dinheiro", both through an account, because the accountant books capital and loan repayment differently (A-1) | Options: two kinds / one kind "Entrada do sócio".
+- **Q-15: Is an aporte always through an account, and is it told apart from a cash settlement?** | Recommended: yes to both: kind "Aporte" vs "Acerto em dinheiro", both through an account, because the accountant books capital and loan repayment differently (A-1) | Options: two kinds / one kind "Entrada do sócio". Note 2026-12-11: Carlos's aporte is a loan the company owes him (E-4), so both kinds may be booked the same way; the two kinds still tell the history apart.
+- **Q-16: Does the R$ 60,00 per saca only show Dr. Marco's corn debt in R$ (S0), or also post the conversion into his ledger now?** | Recommended: show only, as "Valor de referência", until P-1 is answered and S3 exists (posting is a sale of corn to him in practice, P-1; and #127 Q-6 would refuse it today) | Options: show only / post now (needs P-1 and #127 Q-6 (b)).
+- **Q-17: Where is the reference price kept?** | Recommended: typed by the owner on the sócio's position, per product, stored with who and when, audited; never in code or seed | Options: typed and stored / typed each time, not stored.
+- **Q-18: What is "R$ owed" by Dr. Marco on S0: only the corn debt and the 23/09/2026 sale, or also the bills the Cerealista paid on his behalf (today company expenses, P-2)?** | Recommended: S0 shows his open titles and the grain debt (AC-26); past bills enter only through S5, one by one, after the user's OK, so S0 never guesses which expense was his | Options: titles and grain debt only / also a list of bills the user marks now.
+- **Q-19: "Quirera" in E-5: is it the impurity discount taken at intake from the sócio's grain, the cleaning residue, or a fee?** | Recommended: the user says which; if it is the impurity discount, see C-8 | Options: the discount is not applied to sócios' tickets / the residue stays the company's (#127 rule 3) and no fee is charged / other.
+- **Q-20: Fee receivables already charged to sócios in production (drying and cleaning on withdrawals): canceled, or kept?** | Recommended: kept as they are and listed by the #123 filter for the office to cancel one by one with the user's OK (#123's decision for existing withdrawals; a change to production data needs the user's OK); S0 leaves them out (AC-26) | Options: the office cancels them one by one / all canceled after a dry run and the user's OK / kept and charged.
+- **Q-21: Does "Deixar de cobrar" (E-8, #127 AC-12) also apply to a sócio's grain debt?** | Recommended: yes, the same rule (owner only, reason required, the company's loss), so a sócio's debt can be closed without a conversion | Options: yes / no, a sócio's debt is only converted (D-7).
 
 **Pending, with the user and the accountant (not decided; recorded as asked)**
 
 - **P-1: Valuing the company's corn delivered to a sócio is in practice a sale of corn from the company to him: does it need an NF, and how is it taxed, before anything is posted?** The accountant must confirm. Blocks AC-19 in production.
-- **P-2: History.** Dr. Marco's corn sale of 23/09/2026 was settled against his debt; past bills paid on his behalf would move from company expense to his ledger by reversal plus new entry, never delete. Needs the user's OK and the accountant's view first (Lucro Real), and must run before the affected months are closed (period-close). Also whether Carlos's R$ 50.000,00 aporte is already in production and how.
+- **P-2: History.** Decided 2026-12-11: Dr. Marco's corn sale of 23/09/2026 is settled against his debt (E-2); his past retiradas stay out (E-3); salaries and Marco Filho's stored corn stay out (E-6); Carlos's aporte is a debt owed to him (E-4). Still open: which past bills paid on Dr. Marco's behalf move from company expense to his ledger (by reversal plus new entry, never delete), with the user's OK and the accountant's view (Lucro Real), before the affected months are closed (period-close); how the 23/09/2026 sale and Carlos's aporte are recorded in production today (a read-only check before S5).
 
 **For the accountant (through the user)**
 
-- **A-1:** an aporte: capital increase (alteração contratual) or a loan from the sócio (mútuo/AFAC)? Retirada de sócio: distribution of profit, pró-labore, or loan to the sócio?
+- **A-1:** the aporte is a loan from the sócio (user, E-4): which form and booking (mútuo; not AFAC, which is future capital)? Retirada de sócio: distribution of profit, pró-labore, or loan to the sócio (waits, E-3)?
+
+None of A-1 to A-3 or P-1 blocks S0: it writes nothing and shows the purchase as registered (AC-28, AC-29).
+
+## Contradictions
+
+C-1 to C-5 were reported on 2026-12-10 (see Relations). New on 2026-12-11, not settled here:
+
+| # | Between | What |
+|---|---|---|
+| C-6 | #127 Q-7 and AC-8, AC-15 vs D-7 | #127 still treats a sócio's grain debt as an ordinary receivable (a `Sale` transfer from the company's own stock); D-7 (user, 2026-12-10) converts it into a ledger debit. #127 Q-7 should read as answered by D-7, and its charge mechanism and this conversion must be one (the Architect). |
+| C-7 | E-7 vs [sale-allocations](sale-allocations.md) AC-34 and ADR 0038 §3 | AC-34 says contract 006 (Cevamix) was sold in Marco Filho's name "with the company's money" and keeps a settlement title between Marco Filho and the Cerealista; E-7 says the deal belongs to Marco Filho, not the Cerealista. Whether CTR2610 is contract 006 and whether that settlement title is still due needs the user. #127 AC-25 also uses CTR2610 (122%) as a company contract's over-delivery. |
+| C-8 | E-5 "quirera" vs [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#stock) and #127 rule 3 | the stock takes the ticket's final weight (net minus the scale's discounts) for every owner; if "not charged quirera" means no impurity discount for sócios, it changes that rule (Q-19). |
+| C-9 | E-5 vs #123 | #123 waives a sócio's drying and cleaning only while the per-company switch `shareholder_withdrawals_fee_free` is on (off by default) and only for withdrawals created after; existing fee receivables stay (Q-20). The switch must be on at SCVC Cerealista for E-5 to hold. |
+| C-10 | #127 privacy note vs this spec | #127 names natural persons only by labels in the repository; this spec names the sócios. The non-sócio producers of E-8 are not named here. |
 - **A-2:** Funrural and the producer's NF on a sócio's grain sale to the company (Q-12).
 - **A-3:** IOF or interest on a debit balance of a sócio (a loan from the company to a natural person) under Lucro Real (Q-4).
