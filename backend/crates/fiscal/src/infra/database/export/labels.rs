@@ -4,6 +4,7 @@ use crate::enterprise::value_objects::invoice::{
     InvoiceDirection, InvoiceKind, IssueStatus, OperationKind, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::note_basis::NoteBasis;
 use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
@@ -13,6 +14,13 @@ pub fn tax_regime(regime: TaxRegime) -> &'static str {
         TaxRegime::SimplesExcess => "Simples Nacional, excesso de sublimite",
         TaxRegime::Normal => "Regime normal",
         TaxRegime::Mei => "MEI",
+    }
+}
+
+pub fn basis(basis: NoteBasis) -> &'static str {
+    match basis {
+        NoteBasis::Ticket => "Por ticket",
+        NoteBasis::Sacas { .. } => "Por sacas",
     }
 }
 

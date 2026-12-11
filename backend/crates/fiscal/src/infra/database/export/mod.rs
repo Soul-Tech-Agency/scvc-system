@@ -15,6 +15,7 @@ use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceKind, IssueStatus, OperationKind, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::note_basis::NoteBasis;
 use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 use crate::infra::gateways::danfe;
@@ -373,6 +374,8 @@ struct InvoiceRow {
     canceled_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    basis: Option<String>,
+    part_contract_id: Option<Uuid>,
 }
 
 async fn invoices(
@@ -402,6 +405,8 @@ async fn invoices(
         "Cancelada em",
         "Criada em",
         "Removida em",
+        "Base da nota",
+        "Contrato da parte",
     ]);
     let mut after: Option<(DateTime<Utc>, Uuid)> = None;
     loop {
@@ -410,7 +415,7 @@ async fn invoices(
                     i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
                     o.operation, o.operation_id, s.status, s.environment, s.tax_rule_id,
                     s.additional_info, c.reason, c.protocol, c.canceled_at, i.created_at,
-                    i.deleted_at
+                    i.deleted_at, s.basis, s.part_contract_id
              FROM fiscal.invoices i
              LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
              LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
@@ -438,7 +443,7 @@ async fn invoices(
     csv.finish(INVOICES).map_err(corrupt)
 }
 
-fn invoice_row(csv: &mut CsvWriter<22>, row: InvoiceRow) -> Result<(), RepositoryError> {
+fn invoice_row(csv: &mut CsvWriter<24>, row: InvoiceRow) -> Result<(), RepositoryError> {
     let direction: InvoiceDirection = row.direction.parse().map_err(corrupt)?;
     let kind: InvoiceKind = row.kind.parse().map_err(corrupt)?;
     let operation = row
@@ -457,6 +462,12 @@ fn invoice_row(csv: &mut CsvWriter<22>, row: InvoiceRow) -> Result<(), Repositor
         .environment
         .as_deref()
         .map(str::parse::<NfeEnvironment>)
+        .transpose()
+        .map_err(corrupt)?;
+    let basis = row
+        .basis
+        .as_deref()
+        .map(|basis| NoteBasis::restore(basis, row.part_contract_id))
         .transpose()
         .map_err(corrupt)?;
     csv.row([
@@ -490,6 +501,13 @@ fn invoice_row(csv: &mut CsvWriter<22>, row: InvoiceRow) -> Result<(), Repositor
         row.canceled_at.map(CsvField::date_time).unwrap_or_default(),
         CsvField::date_time(row.created_at),
         row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+        basis
+            .map(|basis| CsvField::text(labels::basis(basis)))
+            .unwrap_or_default(),
+        basis
+            .and_then(|basis| basis.part_contract_id())
+            .map(CsvField::uuid)
+            .unwrap_or_default(),
     ]);
     Ok(())
 }
@@ -1208,7 +1226,7 @@ mod tests {
                 "Id do parceiro;Id do perfil fiscal",
                 "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id do produto;NCM;Unidade",
-                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em",
+                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em;Base da nota;Contrato da parte",
                 "Id da nota;Respondida em;Etapa;Resultado;Código;Mensagem;Referência",
             ]
         );
@@ -1261,14 +1279,14 @@ mod tests {
         assert_eq!(
             notes[1],
             format!(
-                "{};Emitida;NF-e (modelo 55);{};1;1;11222333000181;Cerealista Boa Safra Ltda;52998224725;15/10/2026;65000,00;Venda;{};Cancelada;Homologação;{};Pedido 123;Venda desfeita a pedido do comprador;141260000000002;15/10/2026 12:00;15/10/2026 10:30;",
+                "{};Emitida;NF-e (modelo 55);{};1;1;11222333000181;Cerealista Boa Safra Ltda;52998224725;15/10/2026;65000,00;Venda;{};Cancelada;Homologação;{};Pedido 123;Venda desfeita a pedido do comprador;141260000000002;15/10/2026 12:00;15/10/2026 10:30;;Por ticket;",
                 company.issued_id, company.issued_key, company.sale_id, company.rule_id
             )
         );
         assert_eq!(
             notes[2],
             format!(
-                "{};Recebida;NF-e (modelo 55);{};77;;52998224725;João da Silva;;01/10/2026;21960,50;;;;;;;;;;15/10/2026 11:00;",
+                "{};Recebida;NF-e (modelo 55);{};77;;52998224725;João da Silva;;01/10/2026;21960,50;;;;;;;;;;15/10/2026 11:00;;;",
                 company.received_id, company.received_key
             )
         );
@@ -1286,6 +1304,33 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_by_sacas_carries_its_basis_and_its_parts_contract(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = company(&seed, 250).await;
+        let contract = Uuid::now_v7();
+        sqlx::query(
+            "UPDATE fiscal.issued_invoices SET basis = 'sacas', part_contract_id = $2
+             WHERE invoice_id = $1",
+        )
+        .bind(company.issued_id)
+        .bind(contract)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (files, _) = page(&pool, company.id, 1).await;
+
+        let notes = lines(&files, TABLES[5]);
+        assert!(
+            notes[1].ends_with(&format!(";Por sacas;{contract}")),
+            "{}",
+            notes[1]
+        );
+        assert!(notes[2].ends_with(";;"), "{}", notes[2]);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1526,7 +1571,7 @@ mod tests {
             lines(&exported, TABLES[5])
                 .iter()
                 .any(|line| line.starts_with(&removed_note.to_string())
-                    && line.ends_with("02/10/2026 11:00"))
+                    && line.ends_with("02/10/2026 11:00;;"))
         );
         assert_eq!(
             text(
@@ -1595,7 +1640,7 @@ mod tests {
         assert_eq!(
             lines(&files, TABLES[5])[1],
             format!(
-                "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;"
+                "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;;;"
             )
         );
     }
