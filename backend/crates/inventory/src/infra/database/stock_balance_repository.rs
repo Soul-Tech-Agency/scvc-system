@@ -848,4 +848,48 @@ mod tests {
             vec![(outside, None)]
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_entry_line_answers_once_even_with_a_second_line_and_repeated_ids(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        PgProductRepository::new(pool.clone())
+            .register(&soybean, &action(soybean.id()))
+            .await
+            .unwrap();
+        let harvest = soybean_harvest(company_id);
+        PgHarvestRepository::new(pool.clone())
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        let entry = post_entry(&pool, &soybean, None, "2026-01-10T12:00:00Z").await;
+        sqlx::query(
+            "INSERT INTO inventory.movement_lines
+             (movement_id, line, company_id, product_id, harvest_id, quantity, cost)
+             VALUES ($1, 2, $2, $3, $4, 1, 0)",
+        )
+        .bind(entry)
+        .bind(company_id)
+        .bind(soybean.id())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let before: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.movement_lines")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        let answered = find_movement_harvests(&pool, company_id, &[entry, entry])
+            .await
+            .unwrap();
+
+        assert_eq!(answered, vec![(entry, Some(harvest.id()))]);
+        let after: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.movement_lines")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after);
+    }
 }
