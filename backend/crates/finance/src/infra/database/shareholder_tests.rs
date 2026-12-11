@@ -768,7 +768,7 @@ async fn a_mark_that_loses_to_a_committed_purge_is_refused_by_the_foreign_key(po
     migrate(&pool).await;
     let kit = Shareholders::new();
     let title = kit.open_payable(kit.kit.supplier, 1_000);
-    let repositories = mirror(&pool, &kit).await;
+    mirror(&pool, &kit).await;
     let mut purging = pool.begin().await.unwrap();
     sqlx::query("SELECT id FROM finance.titles WHERE id = $1 FOR UPDATE")
         .bind(title.id())
