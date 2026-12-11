@@ -71,6 +71,8 @@ export function purchaseSplitFieldsOf(purchase: object): PurchaseSplitFields {
     awaiting_fixation: record.awaiting_fixation === true,
     fixed_on: stringOrNull(record.fixed_on),
     negotiated_difference: typeof record.negotiated_difference === "number" ? record.negotiated_difference : null,
+    fixation_board_price: typeof record.fixation_board_price === "number" ? record.fixation_board_price : null,
+    fixation_premium: typeof record.fixation_premium === "number" ? record.fixation_premium : null,
     price_note: stringOrNull(record.price_note),
     note: noteOf(record.note),
   };

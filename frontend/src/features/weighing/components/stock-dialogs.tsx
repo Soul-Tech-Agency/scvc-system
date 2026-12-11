@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { formatWeightKg } from "@/lib/units";
@@ -44,7 +46,8 @@ export function RevertTicketDialog({
   onRefresh,
   onReverted,
   onCloseAutoFocus,
-}: DialogProps & { onReverted?: (ticket: Ticket) => void }) {
+  inboundFinance,
+}: DialogProps & { onReverted?: (ticket: Ticket) => void; inboundFinance?: ReactNode }) {
   const revert = useRevertTicket();
   const refresh = () => {
     onOpenChange(false);
@@ -64,7 +67,7 @@ export function RevertTicketDialog({
             <span className="mt-3 block">{`Ao relançar, o ticket entra pelo peso final (${kilos(ticket.final_weight_kg)}), não pelo líquido de antes.`}</span>
           ) : null}
           <span className="mt-3 block">
-            {ticket.direction === "outbound" ? OUTBOUND_FINANCE : INBOUND_FINANCE}
+            {ticket.direction === "outbound" ? OUTBOUND_FINANCE : (inboundFinance ?? INBOUND_FINANCE)}
           </span>
           <span className="mt-3 block">Se o grão já saiu do estoque, o estoque pode recusar.</span>
         </>

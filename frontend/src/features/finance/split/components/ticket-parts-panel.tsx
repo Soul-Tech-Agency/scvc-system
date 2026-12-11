@@ -64,6 +64,8 @@ export const PANEL_TEXTS = {
   saleCaption: "Venda do ticket",
 };
 
+export const TICKET_SALES_PAGE = 20;
+
 export type PanelTicket = {
   id: string;
   direction: string;
@@ -405,7 +407,7 @@ function SalePanel({ ticket }: { ticket: PanelTicket }) {
   const headingId = useId();
   const canUpdate = useCan("sale:update");
   const [defining, setDefining] = useState(false);
-  const sales = useSales({ ticket_id: ticket.id, per_page: 1, page: 1 });
+  const sales = useSales({ ticket_id: ticket.id, per_page: TICKET_SALES_PAGE, page: 1 });
   if (sales.isPending) return <PanelSkeleton title={PANEL_TEXTS.sale} />;
   if (sales.isError) {
     return (

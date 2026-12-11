@@ -300,13 +300,13 @@ describe("QA: dividir a venda, accessibility", () => {
   });
 });
 
-describe("QA: known defects (it.fails: the test passes while the defect exists and fails once it is fixed)", () => {
+describe("QA: defects fixed in the first round", () => {
   beforeEach(() => {
     vi.spyOn(notify, "success").mockImplementation(() => "");
     vi.spyOn(notify, "error").mockImplementation(() => "");
   });
 
-  it.fails("offers «Refazer a sugestão» on a sale that already has allocations and unallocated weight (sale-split.md, On opening)", async () => {
+  it("offers «Refazer a sugestão» on a sale that already has allocations and unallocated weight (sale-split.md, On opening)", async () => {
     serveSale(() =>
       aSplitSale({ allocations: [anAllocation({ contract_id: CONTRACT_A, quantity: sc(100) })], unallocated_quantity: sc(300) }),
     );

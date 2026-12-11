@@ -219,8 +219,8 @@ describe("QA: fixação dialog and ticket panel", () => {
   });
 });
 
-describe("QA: known defects (it.fails: the test passes while the defect exists and fails once it is fixed)", () => {
-  it.fails("asks for more than one sale of an outbound ticket, so a canceled first row doesn't hide the live sale (ticket.md, Venda deste ticket)", async () => {
+describe("QA: defects fixed in the first round", () => {
+  it("asks for more than one sale of an outbound ticket, so a canceled first row doesn't hide the live sale (ticket.md, Venda deste ticket)", async () => {
     const read = serveSales(() => [aSplitSale({ status: "canceled" }), aSplitSale({ id: "s2", status: "pending" })]);
     renderPage(
       <TicketPartsPanel ticket={{ id: TICKET_ID, direction: "outbound", stock_status: "posted", participants: [] }} />,

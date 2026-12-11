@@ -95,6 +95,8 @@ export type PurchaseSplitFields = {
   awaiting_fixation: boolean;
   fixed_on: string | null;
   negotiated_difference?: number | null;
+  fixation_board_price?: number | null;
+  fixation_premium?: number | null;
   price_note?: string | null;
   note: NoteCoverData | null;
 };
@@ -135,6 +137,7 @@ export type PurchaseSplitView = {
   purchases: TicketPurchase[];
   purchased_quantity: number;
   in_deposit_quantity: number;
+  active_purchase_count?: number;
   candidates: SplitCandidate[];
   suggestion: { lines: SplitSuggestionLine[] };
 };
@@ -179,6 +182,7 @@ export type FixPurchaseBody = {
   price_per_sack?: number | null;
   price_note?: string | null;
   withholding_tax_ids?: string[] | null;
+  installments?: { due_on: string; amount: number }[] | null;
 };
 
 export type LinkPurchaseBody = { ticket_id: string | null };

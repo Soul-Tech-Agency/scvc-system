@@ -82,6 +82,7 @@ import { SPLIT_TEXTS } from "../split/lib/texts";
 
 export const PURCHASE_SPLIT_LABELS = {
   toFix: "A fixar",
+  toFixOrigin: "A fixar: o preço vem na fixação.",
   registerFixation: "Registrar fixação",
   toFixMissing: "A fixação do produtor: a data e a lousa do dia.",
   toFixFix:
@@ -359,6 +360,39 @@ function ContractValue({ purchase }: { purchase: Purchase }) {
   );
 }
 
+export function negotiatedOriginText(fixedOn: string, price: number): string {
+  return `Fixação de ${formatCalendarDate(fixedOn)}: preço combinado de ${formatMoney(price)}`;
+}
+
+export function negotiatedReferenceText(board: number, premium: number, difference: number): string {
+  const word = difference > 0 ? "acima" : "abaixo";
+  return `Lousa de ${formatMoney(board)} mais adicional do contrato de ${formatMoney(premium)} = ${formatMoney(board + premium)}. ${formatMoney(Math.abs(difference))} ${word} da lousa.`;
+}
+
+function SplitPriceOrigin({ purchase, origin }: { purchase: Purchase; origin: string | null }) {
+  const split = purchaseSplitFieldsOf(purchase);
+  if (purchase.status === "pending" && split.awaiting_fixation) return <>{PURCHASE_SPLIT_LABELS.toFixOrigin}</>;
+  const price = purchasePrice(purchase);
+  const difference = split.negotiated_difference ?? 0;
+  if (split.fixed_on && difference !== 0 && price !== null) {
+    return (
+      <span className="flex flex-col gap-1">
+        <span>{negotiatedOriginText(split.fixed_on, price)}</span>
+        {split.fixation_board_price !== null && split.fixation_board_price !== undefined ? (
+          <span className="text-sm text-muted-foreground">
+            {negotiatedReferenceText(split.fixation_board_price, split.fixation_premium ?? 0, difference)}
+          </span>
+        ) : null}
+        {split.price_note ? <span className="text-sm text-muted-foreground">{`Observação: ${split.price_note}`}</span> : null}
+      </span>
+    );
+  }
+  if (split.fixed_on && origin) {
+    return <>{`Fixação de ${formatCalendarDate(split.fixed_on)}: ${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}</>;
+  }
+  return origin ? <>{origin}</> : <EmptyValue />;
+}
+
 function ValuesSection({ purchase }: { purchase: Purchase }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const item = purchase.items[0];
@@ -366,7 +400,7 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
   const origin = purchasePriceOrigin(purchase);
   const quantity = item?.quantity ?? purchase.quantity;
   const value = item?.value ?? purchase.value;
-  const originCell = origin ?? <EmptyValue />;
+  const originCell = <SplitPriceOrigin purchase={purchase} origin={origin} />;
   return (
     <DetailSection id="valores" title={PURCHASE_TEXTS.values}>
       {isDesktop ? (

@@ -11,6 +11,7 @@ import { PurchasesPage } from "../../components/purchases-page";
 import { BOARD_PRICE_ID, PURCHASE_ID, PRODUCER_ID, SOY_ID, TICKET_ID, aBoardPrice } from "../../test/factories";
 import { renderPage, serveBoardPrices, serveContract, serveNoInvoices, servePurchase, servePurchases } from "../../test/helpers";
 import { aNote, aSplitPurchase, sc } from "../test/factories";
+import { FUNRURAL_ID, aProducerTax, producerWithholdings, serveProducerWithholdings } from "../../test/withholdings";
 import { serveFixPurchase, serveLinkPurchase, servePurchaseTickets } from "../test/serve";
 import { PurchaseFixationDialog } from "./purchase-fixation-dialog";
 import { LinkTicketDialog } from "./purchase-ticket-dialogs";
@@ -63,6 +64,9 @@ describe("Registrar fixação of a part a fixar (#130 AC-3a)", () => {
     expect(plain(dialog)).toContain("Adicional do contrato: R$ 1,00 / sc");
     expect(within(dialog).queryByRole("textbox", { name: /Preço combinado/ })).not.toBeInTheDocument();
     expect(await within(dialog).findByText(/Preço R\$\s126,00 \/ sc · Valor R\$\s37\.800,00/)).toBeVisible();
+    expect(within(dialog).getByText(/Preço por saca: R\$\s126,00 \(lousa mais adicional do contrato\)/)).toBeVisible();
+    expect(within(dialog).getByText("Para fixar por outro preço, peça a quem pode negociar preço.")).toBeVisible();
+    expect(within(dialog).getByText(/Os impostos do produtor serão retidos como o cadastro dele manda/)).toBeVisible();
     await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
     await waitFor(() => expect(fix.bodies).toHaveLength(1));
     expect(fix.bodies[0]).toEqual({ fixed_on: todayInBrasilia(), board_price_id: BOARD_PRICE_ID });
@@ -81,13 +85,78 @@ describe("Registrar fixação of a part a fixar (#130 AC-3a)", () => {
       membership: restrictedTo("purchase:update", "price:negotiate", "board_price:read"),
     });
     const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Preço combinado/ }), "13000");
+    const agreed = within(dialog).getByRole("textbox", { name: /Preço combinado/ });
+    await waitFor(() => expect(agreed).toHaveValue("126,00"));
+    await userEvent.clear(agreed);
+    await userEvent.type(agreed, "13000");
     expect(await within(dialog).findByText(/Preço R\$\s130,00 \/ sc/)).toBeVisible();
+    expect(within(dialog).getByText(/R\$\s4,00 acima da lousa/)).toBeVisible();
+    expect(within(dialog).getByText(/Lousa R\$\s125,00 \+ adicional R\$\s1,00 = R\$\s126,00/)).toBeVisible();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Observação do preço/ }), "Combinado por telefone");
     await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
     await waitFor(() => expect(fix.bodies).toHaveLength(1));
-    expect(fix.bodies[0]).toMatchObject({ price_per_sack: 13_000 });
+    expect(fix.bodies[0]).toMatchObject({ price_per_sack: 13_000, price_note: "Combinado por telefone" });
     expect(await within(dialog).findByText("Esta compra não está esperando fixação.")).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Registrar fixação" })).toBeDisabled();
+  });
+
+  it("restores the lousa price and drops the note when the price goes back to the reference", async () => {
+    serveTodayBoardPrice();
+    serveContract(() => null);
+    const fix = serveFixPurchase(() => aSplitPurchase());
+    renderPage(<PurchaseFixationDialog open onOpenChange={() => undefined} purchase={toFix} />, {
+      membership: restrictedTo("purchase:update", "price:negotiate", "board_price:read"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    const agreed = within(dialog).getByRole("textbox", { name: /Preço combinado/ });
+    await waitFor(() => expect(agreed).toHaveValue("126,00"));
+    await userEvent.clear(agreed);
+    await userEvent.type(agreed, "12250");
+    expect(await within(dialog).findByText(/R\$\s3,50 abaixo da lousa/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Usar o preço da lousa" }));
+    expect(within(dialog).queryByRole("textbox", { name: /Observação do preço/ })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
+    await waitFor(() => expect(fix.bodies).toHaveLength(1));
+    expect(fix.bodies[0]).toEqual({ fixed_on: todayInBrasilia(), board_price_id: BOARD_PRICE_ID });
+  });
+
+  it("goes back to the lousa price, read-only, when a typed price is forbidden", async () => {
+    serveTodayBoardPrice();
+    serveContract(() => null);
+    serveFixPurchase(() => ({ status: 403, code: "forbidden", message: "Sem permissão." }));
+    renderPage(<PurchaseFixationDialog open onOpenChange={() => undefined} purchase={toFix} />, {
+      membership: restrictedTo("purchase:update", "price:negotiate", "board_price:read"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    const agreed = within(dialog).getByRole("textbox", { name: /Preço combinado/ });
+    await waitFor(() => expect(agreed).toHaveValue("126,00"));
+    await userEvent.clear(agreed);
+    await userEvent.type(agreed, "13000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
+    expect(
+      await within(dialog).findByText("Você não tem permissão para negociar o preço. Use o preço da lousa ou peça a quem pode."),
+    ).toBeVisible();
+    expect(within(dialog).queryByRole("textbox", { name: /Preço combinado/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Preço por saca: R\$\s126,00/)).toBeVisible();
+  });
+
+  it("withholds the producer's taxes, shows the net payable and splits it in installments", async () => {
+    serveTodayBoardPrice();
+    serveContract(() => null);
+    serveProducerWithholdings(() => producerWithholdings([aProducerTax()]));
+    const fix = serveFixPurchase(() => aSplitPurchase());
+    renderPage(<PurchaseFixationDialog open onOpenChange={() => undefined} purchase={toFix} />, {
+      membership: restrictedTo("purchase:update", "board_price:read", "withholding_tax:read"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    expect(await within(dialog).findByText(/Impostos retidos R\$\s616,14 · A pagar a Produtor A R\$\s37\.183,86/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Parcelar" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
+    await waitFor(() => expect(fix.bodies).toHaveLength(1));
+    expect(fix.bodies[0]).toMatchObject({
+      withholding_tax_ids: [FUNRURAL_ID],
+      installments: [{ due_on: todayInBrasilia(), amount: 3_718_386 }],
+    });
   });
 
   it("refuses a date before the purchase", async () => {

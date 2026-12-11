@@ -30,6 +30,7 @@ import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { LinkAliasDialog, type LinkCode } from "./link-alias-dialog";
 import { DirectionBadge, SituationBadge, TicketMarks } from "./ticket-badges";
+import { INBOUND_FINANCE } from "./stock-dialogs";
 import { TicketDialogs, thirdPartyLabel, type TicketDialog } from "./ticket-dialogs";
 import {
   CorrectionsSection,
@@ -114,9 +115,10 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, section }: {
+function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, section, revertFinance }: {
   extra?: ReactNode;
   section?: ReactNode;
+  revertFinance?: ReactNode;
   ticket: Ticket;
   timedOut: boolean;
   refreshing: boolean;
@@ -207,6 +209,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, se
         onGone={onGone}
         onChanged={() => setUrgent(true)}
         onCloseAutoFocus={returnFocus}
+        revertInboundFinance={revertFinance}
       />
       {linking ? (
         <LinkAliasDialog
@@ -225,10 +228,12 @@ function TicketDetail({
   id,
   renderExtra,
   renderSection,
+  renderRevertFinance,
 }: {
   id: string;
   renderExtra?: (ticket: Ticket) => ReactNode;
   renderSection?: (ticket: Ticket) => ReactNode;
+  renderRevertFinance?: (ticket: Ticket, fallback: string) => ReactNode;
 }) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const [seen, setSeen] = useState<StockStatus | null>(null);
@@ -277,6 +282,7 @@ function TicketDetail({
         onGone={refresh}
         extra={renderExtra?.(data)}
         section={renderSection?.(data)}
+        revertFinance={renderRevertFinance?.(data, INBOUND_FINANCE)}
       />
     </>
   );
@@ -286,11 +292,13 @@ export function TicketPage({
   id,
   renderExtra,
   renderSection,
+  renderRevertFinance,
 }: {
   id: string;
   renderExtra?: (ticket: Ticket) => ReactNode;
   renderSection?: (ticket: Ticket) => ReactNode;
+  renderRevertFinance?: (ticket: Ticket, fallback: string) => ReactNode;
 }) {
   const canRead = useCan("ticket:read");
-  return canRead ? <TicketDetail id={id} renderExtra={renderExtra} renderSection={renderSection} /> : <ForbiddenState />;
+  return canRead ? <TicketDetail id={id} renderExtra={renderExtra} renderSection={renderSection} renderRevertFinance={renderRevertFinance} /> : <ForbiddenState />;
 }

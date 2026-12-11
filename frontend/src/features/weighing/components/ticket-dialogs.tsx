@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { useCan } from "@/lib/account/active-company-context";
 
 import type { Ticket } from "../api/tickets";
@@ -75,6 +77,7 @@ export function TicketDialogs({
   onGone,
   onChanged,
   onCloseAutoFocus,
+  revertInboundFinance,
 }: {
   ticket: Ticket;
   dialog: TicketDialog | null;
@@ -84,6 +87,7 @@ export function TicketDialogs({
   onGone: () => void;
   onChanged?: (ticket: Ticket) => void;
   onCloseAutoFocus?: (event: Event) => void;
+  revertInboundFinance?: ReactNode;
 }) {
   const changeOpen = (open: boolean) => {
     if (!open) onClose();
@@ -97,6 +101,7 @@ export function TicketDialogs({
         onRefresh={onRefresh}
         onReverted={onChanged}
         onCloseAutoFocus={onCloseAutoFocus}
+        inboundFinance={revertInboundFinance}
       />
       <RepostTicketDialog
         ticket={ticket}

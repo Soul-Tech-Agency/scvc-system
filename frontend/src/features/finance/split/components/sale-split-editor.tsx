@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Lock, Plus, Trash2 } from "lucide-react";
+import { Lock, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { FormProvider, useFieldArray, useForm, useWatch } from "react-hook-form";
@@ -478,8 +478,32 @@ export function SaleSplitEditor({
           </div>
         </fieldset>
         <SplitSummary id={summaryId} ticketGrams={sale.quantity} lineGrams={lines.map((line) => line.grams)} side="sale" />
-        {barState === "hidden" && !fromContract && state === "under" && allocated > 0 ? (
-          <p className="text-sm text-muted-foreground">{missingText(unallocated)}</p>
+        {barState === "hidden" && !fromContract ? (
+          <div className="flex flex-col items-start gap-2 md:flex-row md:items-center md:justify-between">
+            {state === "under" && allocated > 0 ? (
+              <p className="text-sm text-muted-foreground">{missingText(unallocated)}</p>
+            ) : (
+              <span />
+            )}
+            <div className="flex flex-col items-start gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled || lockedByEditor}
+                aria-describedby={lockedByEditor ? `${summaryId}-redo` : undefined}
+                onClick={() => setConfirmRedo(true)}
+              >
+                <RotateCcw aria-hidden="true" />
+                {SPLIT_TEXTS.redo}
+              </Button>
+              {lockedByEditor ? (
+                <p id={`${summaryId}-redo`} className="text-xs text-muted-foreground">
+                  {SPLIT_TEXTS.redoLocked}
+                </p>
+              ) : null}
+            </div>
+          </div>
         ) : null}
         {state === "under" ? (
           <section aria-labelledby={`${summaryId}-rest`} className="flex flex-col gap-2">
