@@ -283,6 +283,7 @@ mod presence {
                 a(429, Some("too_many_requests")),
                 PresenceOutcome::RouteLimited(Duration::from_secs(60)),
             ),
+            (a(404, Some("route_not_found")), PresenceOutcome::NoRoute),
             (a(404, None), PresenceOutcome::NoRoute),
             (a(405, None), PresenceOutcome::NoRoute),
             (a(405, Some("method_not_allowed")), PresenceOutcome::NoRoute),

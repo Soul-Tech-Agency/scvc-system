@@ -12,6 +12,7 @@ pub struct Settings {
     buyer_payment_business_days: Option<i32>,
     producer_payment_business_days: Option<i32>,
     shortfall_charge_term_business_days: Option<i32>,
+    shareholder_withdrawals_fee_free: bool,
 }
 
 fn check(field: &'static str, value: i64) -> Result<(), DomainError> {
@@ -44,6 +45,7 @@ impl Settings {
             buyer_payment_business_days: None,
             producer_payment_business_days: None,
             shortfall_charge_term_business_days: None,
+            shareholder_withdrawals_fee_free: false,
         }
     }
 
@@ -86,6 +88,18 @@ impl Settings {
 
     pub fn shortfall_charge_term_business_days(&self) -> Option<i32> {
         self.shortfall_charge_term_business_days
+    }
+
+    pub fn shareholder_withdrawals_fee_free(&self) -> bool {
+        self.shareholder_withdrawals_fee_free
+    }
+
+    pub fn exempts_shareholder(&self, partner_id: Uuid) -> bool {
+        self.shareholder_withdrawals_fee_free && self.shareholder_ids.contains(&partner_id)
+    }
+
+    pub fn set_shareholder_withdrawals_fee_free(&mut self, on: bool) {
+        self.shareholder_withdrawals_fee_free = on;
     }
 
     pub fn is_house(&self, owner_id: Option<Uuid>) -> bool {
@@ -192,6 +206,21 @@ mod tests {
         assert!(settings.is_house(Some(marco)));
         assert!(settings.is_house(Some(carlito)));
         assert!(!settings.is_house(Some(joao)));
+    }
+
+    #[test]
+    fn only_a_shareholder_is_exempt_and_only_while_the_switch_is_on() {
+        let mut settings = Settings::defaults(Uuid::now_v7());
+        let (marco, joao) = (Uuid::now_v7(), Uuid::now_v7());
+        settings.set_shareholders(vec![marco]);
+
+        assert!(!settings.shareholder_withdrawals_fee_free());
+        assert!(!settings.exempts_shareholder(marco));
+        settings.set_shareholder_withdrawals_fee_free(true);
+        assert!(settings.exempts_shareholder(marco));
+        assert!(!settings.exempts_shareholder(joao));
+        settings.set_shareholder_withdrawals_fee_free(false);
+        assert!(!settings.exempts_shareholder(marco));
     }
 
     #[test]

@@ -17840,7 +17840,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, and no shortfall charge term); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id",
+            "description": "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, no shortfall charge term, and `shareholder_withdrawals_fee_free` off); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id",
             "content": {
               "application/json": {
                 "schema": {
@@ -17913,7 +17913,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge)",
+          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` (\"Retiradas de sócios sem taxa\") turns on or off the sócio exemption for the withdrawals created afterwards, `null` or absent leaves it unchanged, and it changes no existing withdrawal",
           "content": {
             "application/json": {
               "schema": {
@@ -17935,7 +17935,7 @@
             }
           },
           "400": {
-            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request, an unknown field, or a `shareholder_withdrawals_fee_free` that isn't a boolean (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -57666,6 +57666,24 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "fee_exemption",
+            "in": "query",
+            "description": "Only the withdrawals created fee-free as a sócio's; any other value answers 400",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FeeExemptionData"
+            }
+          },
+          {
+            "name": "shareholder_with_fee",
+            "in": "query",
+            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no\nfilter; a value other than `true` or `false` answers 400",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -57680,7 +57698,7 @@
             }
           },
           "400": {
-            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed query, including a `fee_exemption` other than `shareholder` or a `shareholder_with_fee` other than `true`/`false` (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66942,6 +66960,13 @@
             }
           }
         }
+      },
+      "FeeExemptionData": {
+        "type": "string",
+        "description": "Why a withdrawal was created without the fee: `shareholder`, a sócio's while Settings\n`shareholder_withdrawals_fee_free` was on (ADR 0039)",
+        "enum": [
+          "shareholder"
+        ]
       },
       "FieldBody": {
         "type": "object",
@@ -82828,7 +82853,8 @@
           "shareholders",
           "buyer_payment_business_days",
           "producer_payment_business_days",
-          "shortfall_charge_term_business_days"
+          "shortfall_charge_term_business_days",
+          "shareholder_withdrawals_fee_free"
         ],
         "properties": {
           "buyer_payment_business_days": {
@@ -82854,6 +82880,10 @@
             ],
             "format": "int32",
             "example": 3
+          },
+          "shareholder_withdrawals_fee_free": {
+            "type": "boolean",
+            "example": false
           },
           "shareholders": {
             "type": "array",
@@ -88876,6 +88906,13 @@
               "format": "uuid"
             }
           },
+          "shareholder_withdrawals_fee_free": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": true
+          },
           "shortfall_charge_term_business_days": {
             "type": [
               "integer",
@@ -89883,6 +89920,7 @@
               "waived_quantity",
               "charged_quantity",
               "waiver_allocations",
+              "fee_exemption",
               "created_at"
             ],
             "properties": {
@@ -89904,6 +89942,17 @@
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "fee_exemption": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FeeExemptionData",
+                    "description": "`shareholder` when it was created fee-free as a sócio's (ADR 0039); `null` otherwise. It\nnever changes: with a `charge.fee_per_sack` above 0 the fee was set by hand afterwards"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "harvest_id": {
                 "type": [

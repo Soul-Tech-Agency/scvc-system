@@ -4037,7 +4037,7 @@ dependencies = [
 
 [[package]]
 name = "scale-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "auto-launch",
  "chrono",
@@ -4061,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "scale-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4088,7 +4088,7 @@ dependencies = [
 
 [[package]]
 name = "scale-secrets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "keyring-core",
  "thiserror 2.0.21",
@@ -4098,7 +4098,7 @@ dependencies = [
 
 [[package]]
 name = "scale-shell"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -4120,7 +4120,7 @@ dependencies = [
 
 [[package]]
 name = "scale-source-bj"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",

@@ -27,6 +27,7 @@ const SHORTFALL_CHARGE_DECIDED: &str = "Esta cobrança de isenção já foi deci
 pub const SHORTFALL_REASON_GIVEN: &str =
     "Motivo da dispensa: informado (o texto não aparece na prévia)";
 const GRAMS_PER_SACA: u64 = 60_000;
+const SETTINGS_UPDATE: &str = "finance_settings_update";
 
 pub const ENRICHED: [&str; 18] = [
     SETTLEMENT_REGISTER,
@@ -36,7 +37,7 @@ pub const ENRICHED: [&str; 18] = [
     ACCOUNT_TRANSFER,
     "party_company_update",
     COMPANY_REMOVE,
-    "finance_settings_update",
+    SETTINGS_UPDATE,
     "procurement_settings_update",
     "fiscal_profile_update",
     "fiscal_profile_set_environment",
@@ -600,6 +601,18 @@ pub fn shortfall_charge(operation_id: &str, charge: Option<&Value>, body: &Value
     }
 }
 
+/// ADR 0039 D7: the sócio switch of a Settings update, in words; `null` or
+/// absent leaves it unchanged and shows nothing.
+pub fn settings_lines(body: &Value) -> Vec<String> {
+    match body["shareholder_withdrawals_fee_free"].as_bool() {
+        Some(on) => vec![format!(
+            "Retiradas de sócios sem taxa: {}",
+            if on { "Ligado" } else { "Desligado" }
+        )],
+        None => Vec::new(),
+    }
+}
+
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
         MOVEMENT_REVERSE => Some("Desfaz o movimento no estoque (lança o movimento inverso)"),
@@ -822,6 +835,10 @@ impl Assistant {
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
                 Ok(shortfall_charge(&operation.id, before, body))
             }
+            SETTINGS_UPDATE => Ok(Enriched {
+                lines: settings_lines(body),
+                ..Enriched::default()
+            }),
             _ => Ok(Enriched::default()),
         }
     }
@@ -1195,6 +1212,20 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shareholder_switch_is_shown_in_words_only_when_sent() {
+        assert_eq!(
+            settings_lines(&json!({ "shareholder_withdrawals_fee_free": true })),
+            ["Retiradas de sócios sem taxa: Ligado"]
+        );
+        assert_eq!(
+            settings_lines(&json!({ "shareholder_withdrawals_fee_free": false })),
+            ["Retiradas de sócios sem taxa: Desligado"]
+        );
+        assert!(settings_lines(&json!({ "shareholder_withdrawals_fee_free": null })).is_empty());
+        assert!(settings_lines(&json!({ "drying_cleaning_fee_per_sack": 150 })).is_empty());
+    }
 
     #[test]
     fn formats_money_in_reais() {

@@ -314,7 +314,7 @@ function OtherSections({ settings, isOwner }: { settings: FinanceSettings; isOwn
       {isOwner ? (
         <ShareholdersSection key={shareholdersKey} settings={settings} grainMerchant={grainMerchant} />
       ) : (
-        <ShareholdersReadOnly settings={settings} />
+        <ShareholdersReadOnly settings={settings} grainMerchant={grainMerchant} />
       )}
       {grainMerchant ? (
         <>

@@ -207,6 +207,7 @@ export function aReportLine(overrides: Partial<CategoryReportLineData> = {}): Ca
 
 export function someSettings(overrides: Partial<SettingsData> = {}): SettingsData {
   return {
+    shareholder_withdrawals_fee_free: false,
     drying_cleaning_fee_per_sack: 300,
     withdrawal_markup_per_sack: 1_000,
     shareholders: [],
@@ -706,6 +707,7 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
 export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): WithdrawalData {
   return {
     ...NO_TITLE,
+    fee_exemption: null,
     id: WITHDRAWAL_ID,
     movement_id: MOVEMENT_ID,
     ticket_id: TICKET_ID,

@@ -31,6 +31,9 @@ pub struct UpdateSettingsBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i32>, example = 5)]
     shortfall_charge_term_business_days: Option<Option<i32>>,
+    #[serde(default)]
+    #[schema(example = true)]
+    shareholder_withdrawals_fee_free: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -62,6 +65,8 @@ pub struct SettingsData {
     producer_payment_business_days: Option<i32>,
     #[schema(required = true, example = 5)]
     shortfall_charge_term_business_days: Option<i32>,
+    #[schema(example = false)]
+    shareholder_withdrawals_fee_free: bool,
 }
 
 impl SettingsData {
@@ -73,6 +78,7 @@ impl SettingsData {
             buyer_payment_business_days: settings.buyer_payment_business_days(),
             producer_payment_business_days: settings.producer_payment_business_days(),
             shortfall_charge_term_business_days: settings.shortfall_charge_term_business_days(),
+            shareholder_withdrawals_fee_free: settings.shareholder_withdrawals_fee_free(),
         }
     }
 }
@@ -89,7 +95,7 @@ pub struct SettingsBody {
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, and no shortfall charge term); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id", body = SettingsBody),
+        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, no shortfall charge term, and `shareholder_withdrawals_fee_free` off); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id", body = SettingsBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member of the company (`forbidden`)", body = ErrorBody),
@@ -116,11 +122,11 @@ pub async fn get(
     security(("session" = [])),
     request_body(
         content = UpdateSettingsBody,
-        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge)"
+        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` (\"Retiradas de sócios sem taxa\") turns on or off the sócio exemption for the withdrawals created afterwards, `null` or absent leaves it unchanged, and it changes no existing withdrawal"
     ),
     responses(
         (status = 200, description = "The settings with the changes", body = SettingsBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request, an unknown field, or a `shareholder_withdrawals_fee_free` that isn't a boolean (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A sócio that isn't a partner of the company (`not_found`)", body = ErrorBody),
@@ -144,6 +150,7 @@ pub async fn update(
                 buyer_payment_business_days: body.buyer_payment_business_days,
                 producer_payment_business_days: body.producer_payment_business_days,
                 shortfall_charge_term_business_days: body.shortfall_charge_term_business_days,
+                shareholder_withdrawals_fee_free: body.shareholder_withdrawals_fee_free,
             },
         )
         .await?;
