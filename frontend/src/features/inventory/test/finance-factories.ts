@@ -174,6 +174,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
 
 export function financeSettings(overrides: Partial<SettingsData> = {}): SettingsData {
   return {
+    shareholder_withdrawals_fee_free: false,
     drying_cleaning_fee_per_sack: null,
     withdrawal_markup_per_sack: 1_000,
     shareholders: [],

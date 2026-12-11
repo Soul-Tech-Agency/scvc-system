@@ -456,7 +456,8 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
     .to_string();
     let header = withdrawals.lines().next().unwrap();
     assert!(header.ends_with(
-        "Isenta pelo contrato de serviço;Quantidade isenta (kg);Quantidade cobrada (kg)"
+        "Isenta pelo contrato de serviço;Quantidade isenta (kg);Quantidade cobrada (kg);\
+         Isenção da taxa"
     ));
     assert!(withdrawals.contains(&contract.id().to_string()));
 

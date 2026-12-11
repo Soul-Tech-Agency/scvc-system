@@ -36,6 +36,7 @@ pub fn withdrawal_json(withdrawal: &Withdrawal) -> serde_json::Value {
             "quantity": share.quantity(),
             "position": share.position(),
         })).collect::<Vec<_>>(),
+        "fee_exemption": withdrawal.fee_exemption().map(|exemption| exemption.as_str()),
     })
 }
 
