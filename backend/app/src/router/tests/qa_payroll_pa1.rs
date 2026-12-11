@@ -1710,7 +1710,7 @@ async fn qa_pa1_folha_export_and_company_purge_leave_nothing_and_are_idempotent(
 
 // ---------------------------------------------------------------- the assistant
 
-const PAYROLL_MESSAGE: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+const EMPLOYEE_DATA_MESSAGE: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
 
 fn assistant_classes() -> std::collections::BTreeMap<String, String> {
     include_str!("../../../../assistant-operations.txt")
@@ -1745,7 +1745,9 @@ async fn through_assistant(api: &Running, access: &str, request: &Call) -> (Stat
 /// directly and when asked for a confirmation; nothing is stored. Only the charge profiles and
 /// the cost centers, which name no employee, stay `read` and pass the gate.
 #[sqlx::test]
-async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_folha_message(pool: PgPool) {
+async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_employee_data_message(
+    pool: PgPool,
+) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
     let classes = assistant_classes();
     assert_eq!(classes.len(), 45);
@@ -1757,7 +1759,8 @@ async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_folha_messa
         let (status, answer) = through_assistant(&api, &access, &request).await;
         match class {
             "closed" => {
-                if status != StatusCode::FORBIDDEN || answer["error"]["message"] != PAYROLL_MESSAGE
+                if status != StatusCode::FORBIDDEN
+                    || answer["error"]["message"] != EMPLOYEE_DATA_MESSAGE
                 {
                     mismatches.push(format!("{name} direct: {status} {answer}"));
                 }
@@ -1767,7 +1770,7 @@ async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_folha_messa
                     let item = json!({ "method": method, "path": path, "body": body.clone().unwrap_or(Value::Null) });
                     let (status, answer) = register_items(&api, &access, json!([item])).await;
                     if status != StatusCode::FORBIDDEN
-                        || answer["error"]["message"] != PAYROLL_MESSAGE
+                        || answer["error"]["message"] != EMPLOYEE_DATA_MESSAGE
                     {
                         mismatches.push(format!("{name} preview: {status} {answer}"));
                     }

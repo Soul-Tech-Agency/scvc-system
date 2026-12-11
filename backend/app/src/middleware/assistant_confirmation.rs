@@ -28,9 +28,12 @@ pub async fn employee_partner_ids(
     party::find_employee_partners(pool, company_id, &former_ids).await
 }
 
+/// A write the assistant never runs: one about an employee or a payroll title in every scope
+/// (#111, AC-8c), and one on a title made elsewhere when the scope doesn't follow the member.
 async fn refused(
     pool: &PgPool,
     actor: &Actor,
+    scope: Scope,
     path: &str,
     body: &Value,
 ) -> Result<bool, RepositoryError> {
@@ -41,23 +44,39 @@ async fn refused(
         return Ok(true);
     }
     let segments: Vec<&str> = path.split('/').skip(1).collect();
-    let body_partner = body["partner_id"]
-        .as_str()
-        .and_then(|id| Uuid::parse_str(id).ok());
+    let id_of = |value: &Value| value.as_str().and_then(|id| Uuid::parse_str(id).ok());
+    let body_partner = id_of(&body["partner_id"]);
     let mut targets: Vec<Uuid> = Vec::new();
-    match segments.as_slice() {
-        ["titles"] => targets.extend(body_partner),
+    let title_id = match segments.as_slice() {
+        ["titles"] => {
+            targets.extend(body_partner);
+            None
+        }
         ["titles", id] => {
             targets.extend(body_partner);
-            if let Ok(id) = Uuid::parse_str(id) {
-                match finance::find_title_partner_id(pool, actor.company_id(), id).await? {
-                    Some((_, origin)) if origin != "manual" => return Ok(true),
-                    title => targets.extend(title.and_then(|(partner_id, _)| partner_id)),
-                }
-            }
+            Uuid::parse_str(id).ok()
         }
-        ["partners", id] => targets.extend(Uuid::parse_str(id).ok()),
-        _ => {}
+        ["settlements"] => id_of(&body["title_id"]),
+        ["partners", id] => {
+            targets.extend(Uuid::parse_str(id).ok());
+            None
+        }
+        _ => None,
+    };
+    if let Some(title_id) = title_id {
+        if !finance::find_payroll_title_ids(pool, actor.company_id(), &[title_id])
+            .await?
+            .is_empty()
+        {
+            return Ok(true);
+        }
+        match finance::find_title_partner_id(pool, actor.company_id(), title_id).await? {
+            Some((_, origin)) if origin == "employee_payment" => return Ok(true),
+            Some((_, origin)) if origin != "manual" && !scope.follows_the_member() => {
+                return Ok(true);
+            }
+            title => targets.extend(title.and_then(|(partner_id, _)| partner_id)),
+        }
     }
     if targets.is_empty() {
         return Ok(false);
@@ -265,12 +284,10 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         Ok(true) => return Refusal::EmployeeSalary.into_response(),
         Err(error) => return UseCaseError::Repository(error).into_response(),
     }
-    if !call.scope.follows_the_member() {
-        match refused(&gate.pool, &actor, parts.uri.path(), &json).await {
-            Ok(false) => {}
-            Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
-            Err(error) => return UseCaseError::Repository(error).into_response(),
-        }
+    match refused(&gate.pool, &actor, call.scope, parts.uri.path(), &json).await {
+        Ok(false) => {}
+        Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
+        Err(error) => return UseCaseError::Repository(error).into_response(),
     }
     let pool = &gate.pool;
     let header = parts

@@ -6975,6 +6975,144 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_full_assistant_never_writes_an_employee_or_a_payroll_title_or_settles_one(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let call = |method: &'static str, path: String, body: Value| {
+            let (api, session, company) = (&api, &session, &company);
+            async move {
+                let (status, _, answer) = api
+                    .call(method, &path, Some(session), Some(company), Some(body))
+                    .await;
+                assert!(status.is_success(), "{path} {answer}");
+                answer
+            }
+        };
+        let employee = call(
+            "POST",
+            "/partners".to_string(),
+            json!({
+                "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                "document": "111.444.777-35", "types": ["employee"]
+            }),
+        )
+        .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category_named = |name: &str| {
+            categories["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|category| category["name"] == name)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (energy, salaries) = (category_named("Energia"), category_named("Salários"));
+        call(
+            "PATCH",
+            format!("/categories/{salaries}"),
+            json!({ "is_payroll": true }),
+        )
+        .await;
+        let title = |partner: Option<&str>, description: &str, category: &str| {
+            json!({
+                "kind": "payable", "partner_id": partner, "description": description,
+                "category_id": category, "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+            })
+        };
+        let employee_title = call(
+            "POST",
+            "/titles".to_string(),
+            title(Some(&employee_id), "Adiantamento", &energy),
+        )
+        .await;
+        let payroll_title = call(
+            "POST",
+            "/titles".to_string(),
+            title(None, "INSS da folha", &salaries),
+        )
+        .await;
+        let energy_title = call(
+            "POST",
+            "/titles".to_string(),
+            title(None, "Conta de luz", &energy),
+        )
+        .await;
+        let settle = |title: &Value| {
+            json!({
+                "title_id": title["data"]["id"], "version": title["data"]["version"],
+                "installment_number": 1, "account_id": Uuid::now_v7(), "amount": 100,
+                "settled_on": "2026-11-05"
+            })
+        };
+        let edit = |title: &Value| json!({ "description": "Mudado pelo assistente", "version": title["data"]["version"] });
+        let path_of = |title: &Value| format!("/titles/{}", title["data"]["id"].as_str().unwrap());
+        let cases = [
+            (
+                "PATCH",
+                format!("/partners/{employee_id}"),
+                json!({ "phone": "(14) 97777-6666" }),
+            ),
+            (
+                "POST",
+                "/titles".to_string(),
+                title(Some(&employee_id), "Salário", &energy),
+            ),
+            ("PATCH", path_of(&employee_title), edit(&employee_title)),
+            ("PATCH", path_of(&payroll_title), edit(&payroll_title)),
+            ("POST", "/settlements".to_string(), settle(&employee_title)),
+            ("POST", "/settlements".to_string(), settle(&payroll_title)),
+        ];
+
+        for (method, path, body) in cases {
+            let (status, answer) = confirmed_send(&api, &access, method, &path, body.clone()).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{method} {path} {body} {answer}"
+            );
+        }
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &path_of(&energy_title),
+            edit(&energy_title),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let changed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.titles WHERE description = 'Mudado pelo assistente'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(changed, 1);
+        let settlements: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.settlements")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(settlements, 0);
+    }
+
+    #[sqlx::test]
     async fn the_assistant_never_edits_a_former_employee_s_title_in_any_spelling(pool: PgPool) {
         let Connected {
             api,
