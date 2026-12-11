@@ -323,6 +323,52 @@ async fn sales_with_one_whole_allocation_give_todays_contract_figures(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_totals_take_the_complete_filter_in_sql_and_never_another_companys_contracts(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let other = pg.another_company();
+    let full = pg.sale_contract(100).await;
+    pg.whole(full.id(), &[(sacks(100), Some(13_000))], "priced")
+        .await;
+    let short = pg.sale_contract(100).await;
+    pg.whole(short.id(), &[(sacks(40), None)], "pending").await;
+    let foreign = other.sale_contract(100).await;
+    other
+        .whole(foreign.id(), &[(sacks(100), Some(13_000))], "priced")
+        .await;
+    let aggregate = |complete: Option<bool>| {
+        let contracts = pg.repositories.contracts.clone();
+        let company = pg.company();
+        async move {
+            contracts
+                .aggregate(
+                    company,
+                    &ContractFilter {
+                        complete,
+                        ..ContractFilter::default()
+                    },
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let all = aggregate(None).await;
+    let complete = aggregate(Some(true)).await;
+    let incomplete = aggregate(Some(false)).await;
+
+    assert_eq!(all[0].contracted.quantity, sacks(200));
+    assert_eq!(all[0].to_move.quantity, sacks(60));
+    assert_eq!(complete.len(), 1);
+    assert_eq!(complete[0].contracted.quantity, sacks(100));
+    assert_eq!(complete[0].to_move.quantity, 0);
+    assert_eq!(incomplete.len(), 1);
+    assert_eq!(incomplete[0].contracted.quantity, sacks(100));
+    assert_eq!(incomplete[0].to_move.quantity, sacks(60));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_split_sale_delivers_each_share_to_its_own_contract(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let seven = pg.sale_contract(1_000).await;
