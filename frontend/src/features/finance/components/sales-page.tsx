@@ -38,6 +38,9 @@ import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operati
 import { RowActions, type RowAction } from "./row-actions";
 import { SalePriceDialog } from "./sale-price-dialog";
 import { TextLink } from "@/components/shared/text-link";
+import { saleSplitFieldsOf } from "../split/api/readers";
+import { SaleAllocationCell, SaleNoteCell } from "../split/components/sale-list-cells";
+import { canSplitSale, saleSplitPath } from "../split/components/sale-contracts-section";
 
 export const SALES_TEXTS = {
   title: "Vendas",
@@ -59,6 +62,14 @@ export const SALES_TEXTS = {
   transfer: "Transferência",
   manual: "Saída manual",
 };
+
+export function unallocatedCountText(count: number): string {
+  return count === 1 ? "1 venda com peso fora de contrato" : `${formatCount(count)} vendas com peso fora de contrato`;
+}
+
+function withSplit(sale: Sale) {
+  return { ...sale, ...saleSplitFieldsOf(sale) };
+}
 
 export function pendingSalesLine(count: number): string {
   return count === 1
@@ -84,6 +95,9 @@ function useSaleActions() {
       { kind: "link", label: "Ver venda", href: salePath(sale.id) },
       ...(canUpdate && pending
         ? [{ kind: "select" as const, label: "Definir comprador e preço", onSelect: handlers.define }]
+        : []),
+      ...(canUpdate && canSplitSale(sale)
+        ? [{ kind: "link" as const, label: "Dividir entre contratos", href: saleSplitPath(sale.id) }]
         : []),
       ...(canSeeTitles && titleTarget ? [{ kind: "link" as const, label: "Ver conta a receber", href: titleTarget }] : []),
       ...(canOpenTickets && sale.ticket_id
@@ -217,6 +231,12 @@ function SalesList() {
           <span className="text-sm lg:hidden">
             <OriginCell sale={info.row.original} />
           </span>
+          <span className="text-sm xl:hidden">
+            <SaleAllocationCell sale={withSplit(info.row.original)} />
+          </span>
+          <span className="text-sm xl:hidden">
+            <SaleNoteCell sale={withSplit(info.row.original)} />
+          </span>
         </span>
       ),
     }),
@@ -250,6 +270,18 @@ function SalesList() {
       header: "Valor",
       meta: { align: "right", className: "max-lg:hidden" },
       cell: (info) => <ValueCell sale={info.row.original} />,
+    }),
+    helper.display({
+      id: "contract",
+      header: "Contrato",
+      meta: { className: "whitespace-normal max-xl:hidden" },
+      cell: (info) => <SaleAllocationCell sale={withSplit(info.row.original)} />,
+    }),
+    helper.display({
+      id: "note",
+      header: "Nota",
+      meta: { className: "whitespace-normal max-xl:hidden" },
+      cell: (info) => <SaleNoteCell sale={withSplit(info.row.original)} />,
     }),
     helper.display({
       id: "origin",
@@ -302,7 +334,9 @@ function SalesList() {
     <div className="flex min-w-0 flex-col">
       <PageHeader
         title={SALES_TEXTS.title}
-        count={<ListCount text={total === undefined ? null : saleCountText(total)} />}
+        count={
+          <ListCount text={total === undefined ? null : list.flag ? unallocatedCountText(total) : saleCountText(total)} />
+        }
         description={SALES_TEXTS.description}
       />
       <AttentionStrip title={SALES_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
@@ -352,6 +386,12 @@ function SalesList() {
             </span>
             <span className="text-sm">
               <OriginCell sale={sale} />
+            </span>
+            <span className="text-sm">
+              <SaleAllocationCell sale={withSplit(sale)} />
+            </span>
+            <span className="text-sm">
+              <SaleNoteCell sale={withSplit(sale)} />
             </span>
           </div>
         )}

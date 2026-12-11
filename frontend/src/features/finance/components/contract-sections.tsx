@@ -33,6 +33,10 @@ import {
 } from "./finance-badges";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
+import { saleSplitFieldsOf } from "../split/api/readers";
+import { kgText } from "../split/lib/split-lines";
+import { NoteCover } from "../split/components/note-cover";
+import { OverContractBadge } from "../split/components/split-badges";
 
 export const SECTION_TEXTS = {
   fixations: "Fixações",
@@ -367,6 +371,40 @@ function salePrice(sale: Sale): number | null {
   return prices.length === 1 ? (prices[0] ?? null) : null;
 }
 
+function salePartOf(sale: Sale, contractId: string) {
+  return saleSplitFieldsOf(sale).allocations.find((allocation) => allocation.contract_id === contractId) ?? null;
+}
+
+function SalePartQuantity({ sale, contractId }: { sale: Sale; contractId: string }) {
+  const part = salePartOf(sale, contractId);
+  const grams = part?.quantity ?? sale.quantity;
+  return (
+    <span className="inline-flex flex-col items-end">
+      <span>{`${sacks(grams)} (${kgText(grams)})`}</span>
+      {part && part.quantity !== sale.quantity ? (
+        <TextLink href={salePath(sale.id)} className="text-xs font-normal text-muted-foreground">
+          {`de ${kgText(sale.quantity)} do ticket ${sale.ticket_scale_code ?? ""}`.trim()}
+        </TextLink>
+      ) : null}
+    </span>
+  );
+}
+
+function SalePartStatus({ sale, contractId }: { sale: Sale; contractId: string }) {
+  const part = salePartOf(sale, contractId);
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      <CommercialStatusBadge status={sale.status} record="sale" />
+      {part?.over_contract ? <OverContractBadge /> : null}
+    </span>
+  );
+}
+
+function salePartValue(sale: Sale, contractId: string): number | null {
+  const part = salePartOf(sale, contractId);
+  return part ? part.value : sale.value;
+}
+
 function DeliveryLink({ href, date }: { href: string; date: string }) {
   return (
     <TextLink href={href}>
@@ -381,12 +419,14 @@ export function DeliveriesSection({
   sales,
   canRead,
   canRegister,
+  saleAction = null,
 }: {
   contract: Contract;
   purchases: ListState<Purchase> & { total: number | undefined };
   sales: ListState<Sale> & { total: number | undefined };
   canRead: boolean;
   canRegister: boolean;
+  saleAction?: ReactNode;
 }) {
   const kind = kindOfContract(contract.kind);
   const texts = CONTRACT_KIND_TEXTS[kind];
@@ -432,10 +472,11 @@ export function DeliveriesSection({
   ];
   const saleColumns: Column<Sale>[] = [
     { header: "Data", cell: (row) => <DeliveryLink href={salePath(row.id)} date={row.sold_on} /> },
-    { header: "Quantidade", align: "right", cell: (row) => sacks(row.quantity) },
+    { header: "Quantidade", align: "right", cell: (row) => <SalePartQuantity sale={row} contractId={contract.id} /> },
     { header: "Preço", align: "right", cell: (row) => <Money value={salePrice(row)} per="sc" /> },
-    { header: "Valor", align: "right", cell: (row) => <Money value={row.value} /> },
-    { header: "Situação", cell: (row) => <CommercialStatusBadge status={row.status} record="sale" /> },
+    { header: "Valor", align: "right", cell: (row) => <Money value={salePartValue(row, contract.id)} /> },
+    { header: "Situação", cell: (row) => <SalePartStatus sale={row} contractId={contract.id} /> },
+    { header: "Nota", wrap: true, cell: (row) => <NoteCover note={salePartOf(row, contract.id)?.note ?? null} /> },
   ];
 
   let body: ReactNode;
@@ -485,12 +526,13 @@ export function DeliveriesSection({
             </h3>
             <Pairs
               items={[
-                { label: "Quantidade", value: sacks(row.quantity) },
+                { label: "Quantidade", value: <SalePartQuantity sale={row} contractId={contract.id} /> },
                 { label: "Preço", value: <Money value={salePrice(row)} per="sc" /> },
-                { label: "Valor", value: <Money value={row.value} /> },
+                { label: "Valor", value: <Money value={salePartValue(row, contract.id)} /> },
+                { label: "Nota", value: <NoteCover note={salePartOf(row, contract.id)?.note ?? null} /> },
               ]}
             />
-            <CommercialStatusBadge status={row.status} record="sale" />
+            <SalePartStatus sale={row} contractId={contract.id} />
           </>
         )}
       />
@@ -498,7 +540,11 @@ export function DeliveriesSection({
   }
 
   return (
-    <Section id={purchaseFixations ? "fixacoes" : "entregas"} title={title} action={canRead ? registerLink : null}>
+    <Section
+      id={purchaseFixations ? "fixacoes" : "entregas"}
+      title={title}
+      action={canRead ? (kind === "sale" ? saleAction : registerLink) : null}
+    >
       {body}
       {seeAll}
     </Section>

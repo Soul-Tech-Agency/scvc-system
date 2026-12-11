@@ -116,6 +116,7 @@ describe("SalesPage", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver venda",
       "Definir comprador e preço",
+      "Dividir entre contratos",
       "Ver movimento",
       "Ver histórico",
       "Cancelar venda",

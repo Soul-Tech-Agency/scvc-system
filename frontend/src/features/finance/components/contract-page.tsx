@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, Info, TriangleAlert } from "lucide-react";
+import { CircleCheck, Info, Split, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
@@ -69,6 +69,9 @@ import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
 import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
+import { contractFlagsOf } from "../split/api/readers";
+import { ContractFlagBadges } from "../split/components/split-badges";
+import { SPLIT_TICKET_TEXTS, SplitTicketDialog } from "../split/components/split-ticket-dialog";
 import { FixationDialog } from "./fixation-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -115,14 +118,48 @@ function NamedLink({ name, href, canOpen }: { name: string | null; href: string;
   );
 }
 
+export const COMPLETE_SALE_LINE =
+  "Para mandar mais sacas para ele, abra a venda e escolha este contrato: ele fica acima do contrato.";
+export const COMPLETE_PURCHASE_LINE =
+  "Para mandar mais sacas para ele, use «Dividir entre contratos» no ticket e escolha este contrato: ele fica acima do contrato.";
+
+export function completeNoticeText(quantity: number): string {
+  return `Este contrato já recebeu toda a quantidade (${sacks(quantity)}). Ele continua aberto até você encerrar e não entra mais nas sugestões de divisão de ticket.`;
+}
+
 function dueWordOf(contract: Contract): string {
   const kind = kindOfContract(contract.kind);
   if (kind === "sale" && contract.pricing === "to_be_fixed") return "fixação";
   return CONTRACT_KIND_TEXTS[kind].word;
 }
 
-function Notices({ contract, today }: { contract: Contract; today: string }) {
+function Notices({
+  contract,
+  today,
+  onClose,
+}: {
+  contract: Contract;
+  today: string;
+  onClose: (() => void) | null;
+}) {
   const notices: ReactNode[] = [];
+  const flags = contractFlagsOf(contract);
+  if (contract.status === "open" && flags.complete && !flags.over_delivered) {
+    notices.push(
+      <Alert key="complete" variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-2">
+          <p>{completeNoticeText(contract.quantity)}</p>
+          <p>{kindOfContract(contract.kind) === "sale" ? COMPLETE_SALE_LINE : COMPLETE_PURCHASE_LINE}</p>
+          {onClose ? (
+            <Button type="button" variant="outline" size="sm" className="text-foreground" onClick={onClose}>
+              Encerrar contrato
+            </Button>
+          ) : null}
+        </AlertDescription>
+      </Alert>,
+    );
+  }
   if (contract.status === "closed" && contract.closed_at) {
     notices.push(
       <Alert key="closed" variant="info" role="status">
@@ -527,7 +564,10 @@ function ContractView({ contract }: { contract: Contract }) {
     remove: useCan("contract:delete"),
     history: useCan("change_record:read"),
     commissions: useCan("commission:read"),
+    splitSale: useCan("sale:update"),
   };
+  const flags = contractFlagsOf(contract);
+  const [splitting, setSplitting] = useState(false);
   const queryClient = useQueryClient();
   const fixations = useContractFixations(contract.id, { enabled: saleToBeFixed && can.readFixations });
   const links = useContractLinks(contract, { enabled: can.readLinks && !isFarm });
@@ -670,6 +710,14 @@ function ContractView({ contract }: { contract: Contract }) {
       }}
       canRead={canReadDeliveries}
       canRegister={open && kind === "purchase" && can.buy}
+      saleAction={
+        kind === "sale" && open && !flags.complete && can.splitSale && can.readSales ? (
+          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setSplitting(true)}>
+            <Split aria-hidden="true" />
+            {SPLIT_TICKET_TEXTS.title}
+          </Button>
+        ) : null
+      }
     />
   );
   const removingLink = opened?.kind === "remove-link" ? opened.link : null;
@@ -685,6 +733,7 @@ function ContractView({ contract }: { contract: Contract }) {
           <>
             <ContractKindBadge kind={contract.kind} />
             <ContractStatusBadge status={contract.status} />
+            <ContractFlagBadges complete={flags.complete} overDelivered={flags.over_delivered} />
             <SignedBadgeLink signed={isSigned(contract)} onGo={goToCopies} />
           </>
         }
@@ -705,7 +754,7 @@ function ContractView({ contract }: { contract: Contract }) {
           </div>
         }
       />
-      <Notices contract={contract} today={today} />
+      <Notices contract={contract} today={today} onClose={open && can.update ? () => show({ kind: "close" }) : null} />
       <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} onBuyers={() => show({ kind: "buyers" })} buyersButton={buyersButton} />
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
@@ -744,6 +793,7 @@ function ContractView({ contract }: { contract: Contract }) {
           {CONTRACT_PAGE_TEXTS.history}
         </TextLink>
       ) : null}
+      {splitting ? <SplitTicketDialog open={splitting} onOpenChange={setSplitting} contract={contract} /> : null}
       <FixationDialog
         open={visible && opened?.kind === "fix"}
         onOpenChange={changeVisible}

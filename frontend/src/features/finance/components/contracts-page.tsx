@@ -74,10 +74,17 @@ import { ContractCoverage } from "./contract-coverage";
 import { ContractKindBadge, ContractStatusBadge } from "./finance-badges";
 import { isSigned, signedQuery } from "../api/contract-attachments-contract";
 import { SignedBadge } from "./signed-badge";
+import { contractFlagsOf } from "../split/api/readers";
+import { ContractFlagBadges } from "../split/components/split-badges";
 import { FixationDialog } from "./fixation-dialog";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
+
+function flagsOf(contract: object): { complete: boolean; overDelivered: boolean } {
+  const flags = contractFlagsOf(contract);
+  return { complete: flags.complete, overDelivered: flags.over_delivered };
+}
 
 export const CONTRACTS_TEXTS = {
   title: "Contratos",
@@ -107,6 +114,11 @@ export function numberNotFoundText(number: string): string {
 const SITUATIONS = ["closed", "todos"] as const;
 const KINDS = ["purchase", "sale"] as const;
 const SIGNED_FILTERS = ["sim", "nao"] as const;
+const COMPLETE_FILTERS = ["sim", "nao"] as const;
+const COMPLETE_OPTIONS = [
+  { value: "sim", label: "Contrato completo" },
+  { value: "nao", label: "Com saldo a entregar" },
+];
 
 const contractFilters = {
   numero: parseAsString,
@@ -118,6 +130,7 @@ const contractFilters = {
   parceiro: parseAsString,
   corretor: parseAsString,
   pagamento: parseAsStringLiteral(PAYMENT_MODALITIES),
+  completo: parseAsStringLiteral(COMPLETE_FILTERS),
 };
 
 type FilterValues = {
@@ -130,6 +143,7 @@ type FilterValues = {
   parceiro: string | null;
   corretor: string | null;
   pagamento: (typeof PAYMENT_MODALITIES)[number] | null;
+  completo: (typeof COMPLETE_FILTERS)[number] | null;
 };
 
 function NumberSearch({ value, onSearch }: { value: string; onSearch: (value: string) => void }) {
@@ -368,6 +382,7 @@ function ContractsList() {
     ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
     ...(filters.corretor ? { broker_id: filters.corretor } : {}),
     ...(filters.pagamento ? { payment_modality: filters.pagamento } : {}),
+    ...(filters.completo ? { complete: filters.completo === "sim" } : {}),
   };
   const params: ContractListParams = { ...pagination.apiParams, ...filterParams };
   const contracts = useContracts(params);
@@ -436,6 +451,7 @@ function ContractsList() {
             {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
             <span className="flex flex-wrap items-center gap-1.5 xl:hidden">
               <ContractStatusBadge status={info.row.original.status} />
+              <ContractFlagBadges {...flagsOf(info.row.original)} />
               <SignedBadge signed={isSigned(info.row.original)} />
             </span>
             <span className="wrap-anywhere">{productLine(info.row.original)}</span>
@@ -495,6 +511,7 @@ function ContractsList() {
       cell: (info) => (
         <span className="flex flex-col items-start gap-1">
           <ContractStatusBadge status={info.row.original.status} />
+              <ContractFlagBadges {...flagsOf(info.row.original)} />
           <SignedBadge signed={isSigned(info.row.original)} />
         </span>
       ),
@@ -559,6 +576,7 @@ function ContractsList() {
     parceiro: filters.parceiro,
     corretor: filters.corretor,
     pagamento: filters.pagamento,
+    completo: filters.completo,
   };
 
   const kindLabel = KIND_OPTIONS.find((option) => option.value === filters.tipo)?.label ?? null;
@@ -583,9 +601,15 @@ function ContractsList() {
         onRemove: () => setFilters({ corretor: null }),
       },
       { key: "pagamento", label: "Pagamento", value: modalityLabel, onRemove: () => setFilters({ pagamento: null }) },
+      {
+        key: "completo",
+        label: "Quantidade",
+        value: COMPLETE_OPTIONS.find((option) => option.value === filters.completo)?.label ?? null,
+        onRemove: () => setFilters({ completo: null }),
+      },
     ]),
   ];
-  const moreActiveCount = (["tipo", "produto", "parceiro", "corretor", "pagamento"] as const).filter((key) =>
+  const moreActiveCount = (["tipo", "produto", "parceiro", "corretor", "pagamento", "completo"] as const).filter((key) =>
     activeKeys.includes(key),
   ).length;
   const sheetActiveCount = moreActiveCount + (harvestId !== null ? 1 : 0);
@@ -691,11 +715,20 @@ function ContractsList() {
                 }
               />
             </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Quantidade"
+                allLabel="Todas"
+                options={COMPLETE_OPTIONS}
+                value={draft.completo}
+                onChange={(next) => change({ completo: COMPLETE_FILTERS.find((each) => each === next) ?? null })}
+              />
+            </FilterField>
           </>
         )}
         moreActiveCount={moreActiveCount}
         chips={filterChips}
-        filterCount={isFarm ? 7 : 8}
+        filterCount={isFarm ? 8 : 9}
         activeCount={activeKeys.filter((key) => key !== "numero").length}
         sheetActiveCount={sheetActiveCount}
         isFiltered={isFiltered}
@@ -762,6 +795,7 @@ function ContractsList() {
             <span className="flex flex-wrap gap-1">
               {isFarm ? null : <ContractKindBadge kind={contract.kind} />}
               <ContractStatusBadge status={contract.status} />
+              <ContractFlagBadges {...flagsOf(contract)} />
               <SignedBadge signed={isSigned(contract)} />
             </span>
             <span className="text-sm text-muted-foreground wrap-anywhere">

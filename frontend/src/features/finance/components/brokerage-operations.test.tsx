@@ -9,7 +9,6 @@ import {
   CONTRACT_ID,
   EXPENSE_ID,
   PURCHASE_ID,
-  SALE_CONTRACT_ID,
   SALE_ID,
   TITLE_ID,
   aCategory,
@@ -79,10 +78,7 @@ describe("a purchase and a sale of a contract with a broker", () => {
     serveSale(() => aSale({ contract_number: "004/2026", commission: { id: "c2", value: null, status: "pending" } }));
     renderPage(<SalePage id={SALE_ID} />);
     await screen.findByRole("heading", { level: 1, name: /^Venda de Soja/ });
-    expect(screen.getByRole("link", { name: /^Contrato de venda 004\/2026 · Empresa B/ })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${SALE_CONTRACT_ID}`,
-    );
+    expect(screen.getByRole("heading", { level: 2, name: "Contratos" })).toBeVisible();
     expect(plain(screen.getByText("Comissão do corretor").parentElement)).toContain("Aguardando o preço");
   });
 

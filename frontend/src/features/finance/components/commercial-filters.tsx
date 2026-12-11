@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { FilterBar } from "@/components/shared/filter-bar";
 import type { FilterChip } from "@/components/shared/filter-chips";
@@ -12,6 +12,8 @@ import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
@@ -45,6 +47,14 @@ const SHAREHOLDER_OPTIONS: readonly { value: ShareholderFilter; label: string }[
   { value: "com-taxa", label: "Sócios com taxa" },
 ];
 
+const FLAG_VALUES = ["1"] as const;
+
+type FlagKey = "nao_alocado" | "a_fixar";
+
+type FlagConfig = { key: FlagKey; label: string; description?: string; chip: string };
+
+const FLAG_KEYS: readonly FlagKey[] = ["nao_alocado", "a_fixar"];
+
 const WORKLIST_STATUSES: readonly CommercialStatus[] = ["pending", "priced"];
 
 const filterParsers = {
@@ -57,6 +67,8 @@ const filterParsers = {
   ticket: parseAsString,
   movimento: parseAsString,
   socio: parseAsStringLiteral(SHAREHOLDER_FILTERS),
+  nao_alocado: parseAsStringLiteral(FLAG_VALUES),
+  a_fixar: parseAsStringLiteral(FLAG_VALUES),
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -72,6 +84,7 @@ type RecordConfig = {
   chips: readonly CommercialChip[];
   statuses: readonly { value: CommercialStatus; label: string }[];
   shareholder: boolean;
+  flag?: FlagConfig;
 };
 
 const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
@@ -79,8 +92,9 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     partnerKey: "produtor",
     partnerLabel: "Produtor",
     partnerAll: "Todos os produtores",
-    chips: ["contrato"],
+    chips: ["contrato", "ticket"],
     shareholder: false,
+    flag: { key: "a_fixar", label: "Só partes a fixar", chip: "A fixar" },
     statuses: [
       { value: "pending", label: "Sem preço" },
       { value: "priced", label: "Precificadas" },
@@ -94,6 +108,12 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     partnerAll: "Todos os compradores",
     chips: ["contrato", "ticket", "movimento"],
     shareholder: false,
+    flag: {
+      key: "nao_alocado",
+      label: "Só com peso fora de contrato",
+      description: "Vendas em que parte do ticket ainda não está em nenhum contrato.",
+      chip: "Com saldo não alocado",
+    },
     statuses: [
       { value: "pending", label: "Pendentes" },
       { value: "priced", label: "Precificadas" },
@@ -123,6 +143,7 @@ type FilterValues = {
   safra: string | null;
   situacao: CommercialStatus | null;
   socio: ShareholderFilter | null;
+  flag: boolean;
 };
 
 export type CommercialListParams = {
@@ -139,6 +160,8 @@ export type CommercialListParams = {
   movement_id?: string;
   fee_exemption?: "shareholder";
   shareholder_with_fee?: boolean;
+  unallocated?: boolean;
+  awaiting_fixation?: boolean;
 };
 
 export type ChipLabels = { contract?: string | null; ticket?: string | null };
@@ -148,6 +171,8 @@ export type CommercialFilters = {
   pagination: PaginationParams;
   status: CommercialStatus | null;
   shareholder: ShareholderFilter | null;
+  flag: boolean;
+  setFlag: (on: boolean) => void;
   isFiltered: boolean;
   clearAll: () => void;
   showPending: () => void;
@@ -165,6 +190,34 @@ function openPeriodIn(
     area.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
   button?.focus();
   button?.click();
+}
+
+function FlagCheckbox({ flag, checked, onChange }: { flag: FlagConfig; checked: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  const descriptionId = useId();
+  return (
+    <div className="flex min-h-11 items-start gap-2 md:min-h-9 md:items-center">
+      <Checkbox
+        id={id}
+        checked={checked}
+        aria-describedby={flag.description ? descriptionId : undefined}
+        onCheckedChange={(next) => onChange(next === true)}
+      />
+      <div className="flex flex-col">
+        <Label htmlFor={id}>{flag.label}</Label>
+        {flag.description ? (
+          <span id={descriptionId} className="text-xs text-muted-foreground">
+            {flag.description}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function flagPatch(key: FlagKey, on: boolean) {
+  const value = on ? ("1" as const) : null;
+  return key === "nao_alocado" ? { nao_alocado: value } : { a_fixar: value };
 }
 
 function partnerPatch(key: PartnerKey, value: string | null) {
@@ -209,12 +262,16 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     worklist && filters.situacao !== null && !WORKLIST_STATUSES.includes(filters.situacao);
   const situacao = situacaoDropped ? null : filters.situacao;
   const otherPartnerKey: PartnerKey = config.partnerKey === "produtor" ? "comprador" : "produtor";
+  const flagConfig = config.flag ?? null;
+  const flag = flagConfig !== null && filters[flagConfig.key] === "1";
+  const isFlag = (key: string) => FLAG_KEYS.some((each) => each === key);
   const isChip = (key: string): key is CommercialChip => CHIP_KEYS.some((chip) => chip === key);
   const known = harvest.activeKeys(rawKeys).filter(
     (key) =>
       key !== otherPartnerKey &&
       (!isChip(key) || config.chips.includes(key)) &&
       (key !== "socio" || config.shareholder) &&
+      (!isFlag(key) || key === flagConfig?.key) &&
       (key !== "situacao" || situacao !== null),
   );
   const periodChanged = periodValue.preset !== DEFAULT_COMMERCIAL_PERIOD;
@@ -232,6 +289,14 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     ...(contract ? { contract_id: contract } : {}),
     ...(ticket ? { ticket_id: ticket } : {}),
     ...(movement ? { movement_id: movement } : {}),
+    ...(flag && flagConfig?.key === "nao_alocado" ? { unallocated: true } : {}),
+    ...(flag && flagConfig?.key === "a_fixar" ? { awaiting_fixation: true } : {}),
+  };
+
+  const setFlag = (on: boolean) => {
+    if (!flagConfig) return;
+    setFilters(flagPatch(flagConfig.key, on));
+    if (on) period.setValue({ preset: "todos", from: null, to: null });
   };
 
   const clearAll = () => {
@@ -259,15 +324,21 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     safra: filters.safra,
     situacao,
     socio,
+    flag,
   };
 
-  const apply = ({ period: nextPeriod, partner: nextPartner, ...rest }: FilterValues) => {
+  const apply = ({ period: nextPeriod, partner: nextPartner, flag: nextFlag, ...rest }: FilterValues) => {
     const toWorklist = rest.socio === "com-taxa" && socio !== "com-taxa";
     const nextSituacao =
       rest.socio === "com-taxa" && rest.situacao !== null && !WORKLIST_STATUSES.includes(rest.situacao)
         ? null
         : rest.situacao;
-    setFilters({ ...rest, situacao: nextSituacao, ...partnerPatch(config.partnerKey, nextPartner) });
+    setFilters({
+      ...rest,
+      situacao: nextSituacao,
+      ...partnerPatch(config.partnerKey, nextPartner),
+      ...(flagConfig ? flagPatch(flagConfig.key, nextFlag) : {}),
+    });
     if (toWorklist) period.setValue({ preset: "todos", from: null, to: null });
     else if (nextPeriod !== periodValue) period.setValue(nextPeriod);
   };
@@ -277,7 +348,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const harvestChipName = useHarvestChipName(harvestId);
 
   const otherCount = known.filter((key) => key !== "situacao" && key !== "socio" && !isChip(key)).length;
-  const moreActiveCount = (filters.produto ? 1 : 0) + (harvestId ? 1 : 0);
+  const moreActiveCount = (filters.produto ? 1 : 0) + (harvestId ? 1 : 0) + (flag ? 1 : 0);
   const statusLabel = config.statuses.find((status) => status.value === situacao)?.label ?? null;
   const shareholderLabel = SHAREHOLDER_OPTIONS.find((option) => option.value === socio)?.label ?? null;
 
@@ -322,6 +393,9 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     harvestChipName,
     { safra: harvest.clearedParam },
   );
+  if (flag && flagConfig) {
+    filterChips.push({ key: flagConfig.key, label: flagConfig.chip, onRemove: () => setFilters(flagPatch(flagConfig.key, false)) });
+  }
 
   const linkChips = (labels: ChipLabels): FilterChip[] => [
     ...(contract
@@ -425,6 +499,11 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
                 onChange={(next) => change({ safra: harvest.toParam(next) })}
               />
             </FilterField>
+            {flagConfig ? (
+              <FilterField kind="switch">
+                <FlagCheckbox flag={flagConfig} checked={draft.flag} onChange={(on) => change({ flag: on })} />
+              </FilterField>
+            ) : null}
           </>
         )}
         moreActiveCount={moreActiveCount}
@@ -442,6 +521,8 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     pagination,
     status: situacao,
     shareholder: socio,
+    flag,
+    setFlag,
     isFiltered,
     clearAll,
     showPending,

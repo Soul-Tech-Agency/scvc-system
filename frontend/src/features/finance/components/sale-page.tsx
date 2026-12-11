@@ -78,6 +78,8 @@ import {
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { RowActions, type RowAction } from "./row-actions";
 import { SalePriceDialog } from "./sale-price-dialog";
+import { splitSaleOf } from "../split/api/readers";
+import { SaleContractsSection } from "../split/components/sale-contracts-section";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -178,18 +180,6 @@ function OriginValue({ sale }: { sale: Sale }) {
     return canOpen ? <TextLink href={ticketPath(sale.ticket_id)}>{text}</TextLink> : <>{text}</>;
   }
   return <>{origin === "transfer" ? SALE_TEXTS.transferOrigin : SALE_TEXTS.manualOrigin}</>;
-}
-
-function ContractValue({ sale }: { sale: Sale }) {
-  const canRead = useCan("contract:read");
-  const text = saleContractText(sale);
-  if (!text || !sale.contract_id) return null;
-  if (!canRead) return <span className="wrap-anywhere">{text}</span>;
-  return (
-    <TextLink href={contractPath(sale.contract_id)} className="wrap-anywhere">
-      {text}
-    </TextLink>
-  );
 }
 
 function receivableLinks(sale: Sale, canSeeTitles: boolean): { href: string; label: string }[] {
@@ -676,7 +666,6 @@ function SaleView({
           <LabeledValue label="Safra" value={<HarvestValue id={sale.harvest_id} name={sale.harvest_name} />} />
           <LabeledValue label="Quantidade" value={<SackQuantity value={sale.quantity} abbr />} />
           <LabeledValue label="Data" value={<DateTime value={sale.sold_on} format="date" />} />
-          {sale.contract_id ? <LabeledValue label="Contrato" value={<ContractValue sale={sale} />} /> : null}
           {sale.commission ? (
             <LabeledValue
               label={DELIVERY_COMMISSION_LABEL}
@@ -686,6 +675,7 @@ function SaleView({
           <LabeledValue label="Origem" value={<OriginValue sale={sale} />} />
         </LabeledValueList>
       </DetailSection>
+      <SaleContractsSection sale={splitSaleOf(sale)} />
       <ValuesSection sale={sale} />
       <MoneyAndStock sale={sale} />
       <OperationInvoices
