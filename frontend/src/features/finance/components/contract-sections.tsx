@@ -36,7 +36,9 @@ import { TextLink } from "@/components/shared/text-link";
 import { saleSplitFieldsOf } from "../split/api/readers";
 import { kgText } from "../split/lib/split-lines";
 import { NoteCover } from "../split/components/note-cover";
-import { OverContractBadge } from "../split/components/split-badges";
+import { AwaitingFixationBadge, OverContractBadge, TicketRevertedBadge } from "../split/components/split-badges";
+import { purchaseSplitFieldsOf } from "../split/api/readers";
+import { SPLIT_TEXTS } from "../split/lib/texts";
 
 export const SECTION_TEXTS = {
   fixations: "Fixações",
@@ -371,6 +373,57 @@ function salePrice(sale: Sale): number | null {
   return prices.length === 1 ? (prices[0] ?? null) : null;
 }
 
+function PurchasePartStatus({ purchase }: { purchase: Purchase }) {
+  const split = purchaseSplitFieldsOf(purchase);
+  return split.awaiting_fixation && purchase.status === "pending" ? (
+    <AwaitingFixationBadge />
+  ) : (
+    <CommercialStatusBadge status={purchase.status} record="purchase" />
+  );
+}
+
+function PurchaseTicket({ purchase }: { purchase: Purchase }) {
+  const canOpen = useCan("ticket:read");
+  const split = purchaseSplitFieldsOf(purchase);
+  if (!split.ticket_id) return <span className="text-muted-foreground">Sem ticket</span>;
+  const text = `Ticket ${split.ticket_scale_code ?? ""}`;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1" title={split.ticket_alert ? SPLIT_TEXTS.ticketRevertedLine : undefined}>
+      {canOpen ? <TextLink href={`/balanca/tickets/${split.ticket_id}`}>{text}</TextLink> : <span>{text}</span>}
+      {split.ticket_alert ? (
+        <>
+          <TicketRevertedBadge />
+          <span className="sr-only">{SPLIT_TEXTS.ticketRevertedLine}</span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function FixPartButton({ purchase, onFix }: { purchase: Purchase; onFix: (purchase: Purchase) => void }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-label={`Fixar esta parte: compra de ${sacks(purchase.quantity)} de ${formatCalendarDate(purchase.purchased_on)}`}
+      onClick={() => onFix(purchase)}
+      className="max-sm:h-11"
+    >
+      Fixar esta parte
+    </Button>
+  );
+}
+
+function isToFix(purchase: Purchase): boolean {
+  return purchase.status === "pending" && purchaseSplitFieldsOf(purchase).awaiting_fixation;
+}
+
+function PurchasePartPrice({ purchase }: { purchase: Purchase }) {
+  if (isToFix(purchase)) return <span>A fixar</span>;
+  return <Money value={purchase.items[0]?.price_per_sack ?? null} per="sc" />;
+}
+
 function salePartOf(sale: Sale, contractId: string) {
   return saleSplitFieldsOf(sale).allocations.find((allocation) => allocation.contract_id === contractId) ?? null;
 }
@@ -420,6 +473,7 @@ export function DeliveriesSection({
   canRead,
   canRegister,
   saleAction = null,
+  onFixPart = null,
 }: {
   contract: Contract;
   purchases: ListState<Purchase> & { total: number | undefined };
@@ -427,6 +481,7 @@ export function DeliveriesSection({
   canRead: boolean;
   canRegister: boolean;
   saleAction?: ReactNode;
+  onFixPart?: ((purchase: Purchase) => void) | null;
 }) {
   const kind = kindOfContract(contract.kind);
   const texts = CONTRACT_KIND_TEXTS[kind];
@@ -466,9 +521,22 @@ export function DeliveriesSection({
           },
         ]
       : []),
-    { header: "Preço", align: "right", cell: (row) => <Money value={row.items[0]?.price_per_sack ?? null} per="sc" /> },
+    { header: "Preço", align: "right", cell: (row) => <PurchasePartPrice purchase={row} /> },
     { header: "Valor", align: "right", cell: (row) => <Money value={row.value} /> },
-    { header: "Situação", cell: (row) => <CommercialStatusBadge status={row.status} record="purchase" /> },
+    { header: "Situação", cell: (row) => <PurchasePartStatus purchase={row} /> },
+    { header: "Ticket", wrap: true, cell: (row) => <PurchaseTicket purchase={row} /> },
+    { header: "Nota", wrap: true, cell: (row) => <NoteCover note={purchaseSplitFieldsOf(row).note} /> },
+    ...(onFixPart
+      ? [
+          {
+            header: "Ações",
+            align: "right" as const,
+            hidden: true,
+            cell: (row: Purchase) =>
+              isToFix(row) ? <FixPartButton purchase={row} onFix={onFixPart} /> : null,
+          },
+        ]
+      : []),
   ];
   const saleColumns: Column<Sale>[] = [
     { header: "Data", cell: (row) => <DeliveryLink href={salePath(row.id)} date={row.sold_on} /> },
@@ -503,11 +571,14 @@ export function DeliveriesSection({
                       { label: "Adicional", value: <Money value={purchasePremium(row)} per="sc" /> },
                     ]
                   : []),
-                { label: "Preço", value: <Money value={row.items[0]?.price_per_sack ?? null} per="sc" /> },
+                { label: "Preço", value: <PurchasePartPrice purchase={row} /> },
                 { label: "Valor", value: <Money value={row.value} /> },
+                { label: "Ticket", value: <PurchaseTicket purchase={row} /> },
+                { label: "Nota", value: <NoteCover note={purchaseSplitFieldsOf(row).note} /> },
               ]}
             />
-            <CommercialStatusBadge status={row.status} record="purchase" />
+            <PurchasePartStatus purchase={row} />
+            {onFixPart && isToFix(row) ? <FixPartButton purchase={row} onFix={onFixPart} /> : null}
           </>
         )}
       />

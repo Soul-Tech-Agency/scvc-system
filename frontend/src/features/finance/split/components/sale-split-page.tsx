@@ -116,9 +116,10 @@ function Loaded({ sale, contractId, back }: { sale: SplitSale; contractId: strin
   const settled = sale.allocations.some((allocation) => lockOf(allocation) === "settlement");
 
   const reload = () => {
-    void queryClient.invalidateQueries({ queryKey: saleKeys.detail(sale.id) });
-    void queryClient.invalidateQueries({ queryKey: splitKeys.suggestion(sale.id) });
-    setReloads((count) => count + 1);
+    void Promise.all([
+      queryClient.refetchQueries({ queryKey: saleKeys.detail(sale.id) }),
+      queryClient.refetchQueries({ queryKey: splitKeys.suggestion(sale.id) }),
+    ]).then(() => setReloads((count) => count + 1));
   };
 
   const backLink = (

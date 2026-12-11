@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, CircleCheck, Clock, TriangleAlert, Undo2 } from "lucide-react";
+import { Ban, CircleCheck, CircleHelp, Clock, TriangleAlert, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -50,6 +50,7 @@ import {
   newPurchasePath,
   purchasePath,
   purchaseWithholdingsEditPath,
+  ticketPath,
   titleHref,
 } from "../lib/paths";
 import { WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
@@ -70,6 +71,66 @@ import { PurchasePriceDialog } from "./purchase-price-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
+import { useTicketLinks } from "./commercial-filters";
+import { purchaseSplitFieldsOf } from "../split/api/readers";
+import { NoteCover } from "../split/components/note-cover";
+import { PurchaseFixationDialog } from "../split/components/purchase-fixation-dialog";
+import { LinkTicketDialog, UnlinkTicketDialog } from "../split/components/purchase-ticket-dialogs";
+import { AwaitingFixationBadge, TicketRevertedBadge } from "../split/components/split-badges";
+import { exceedText } from "../split/components/purchase-split-page";
+import { SPLIT_TEXTS } from "../split/lib/texts";
+
+export const PURCHASE_SPLIT_LABELS = {
+  toFix: "A fixar",
+  registerFixation: "Registrar fixação",
+  toFixMissing: "A fixação do produtor: a data e a lousa do dia.",
+  toFixFix:
+    "Registre a fixação quando o produtor fixar: o preço, a conta a pagar e os impostos nascem nela. A fixação vale para a parte inteira. Se a compra foi registrada por engano, estorne: a parte volta para o peso livre do ticket.",
+  seeTicket: "Ver o ticket",
+  link: "Ligar a um ticket",
+  unlink: "Desligar do ticket",
+  noTicket: "Sem ticket",
+};
+
+export function toFixText(number: string | null): string {
+  return `Esta parte entrou a fixar no contrato ${number ?? ""}: o preço vem na fixação. Sem preço, ela ainda não gerou conta a pagar.`;
+}
+
+function TicketValue({ purchase, onLink }: { purchase: Purchase; onLink: (() => void) | null }) {
+  const canOpen = useTicketLinks();
+  const split = purchaseSplitFieldsOf(purchase);
+  if (!split.ticket_id) {
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground">{PURCHASE_SPLIT_LABELS.noTicket}</span>
+        {onLink ? (
+          <Button type="button" variant="link" className="h-auto p-0" onClick={onLink}>
+            {PURCHASE_SPLIT_LABELS.link}
+          </Button>
+        ) : null}
+      </span>
+    );
+  }
+  const text = `Ticket ${split.ticket_scale_code ?? ""}`;
+  return canOpen ? <TextLink href={ticketPath(split.ticket_id)}>{text}</TextLink> : <span>{text}</span>;
+}
+
+function TicketAlertNotice({ purchase }: { purchase: Purchase }) {
+  const canOpen = useTicketLinks();
+  const split = purchaseSplitFieldsOf(purchase);
+  if (!split.ticket_alert || !split.ticket_id) return null;
+  const text =
+    split.ticket_alert === "ticket_reverted" ? SPLIT_TEXTS.ticketRevertedLine : exceedText(split.ticket_excess ?? 0);
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1">
+        <p>{text}</p>
+        {canOpen ? <TextLink href={ticketPath(split.ticket_id)}>{PURCHASE_SPLIT_LABELS.seeTicket}</TextLink> : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 export const PURCHASE_TEXTS = {
   list: "Compras de grão",
@@ -180,6 +241,7 @@ function PurchaseStatus({
   refusedHere,
   onRefresh,
   onDefinePrice,
+  onFix,
   headingRef,
 }: {
   purchase: Purchase;
@@ -187,6 +249,7 @@ function PurchaseStatus({
   refusedHere: boolean;
   onRefresh: () => void;
   onDefinePrice: () => void;
+  onFix: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const canUpdate = useCan("purchase:update");
@@ -198,6 +261,23 @@ function PurchaseStatus({
       : [];
   const waiting = isWaiting(purchase) ? <WaitingLine timedOut={timedOut} onRefresh={onRefresh} /> : null;
 
+  if (purchase.status === "pending" && purchaseSplitFieldsOf(purchase).awaiting_fixation) {
+    return (
+      <StatusBlock variant="info" icon={CircleHelp} title={PURCHASE_SPLIT_LABELS.toFix} headingRef={headingRef}>
+        <p>{toFixText(purchase.contract_number)}</p>
+        <p>{PURCHASE_TEXTS.missing}</p>
+        <ul className="list-disc pl-5">
+          <li>{PURCHASE_SPLIT_LABELS.toFixMissing}</li>
+        </ul>
+        {waiting}
+        {canUpdate ? (
+          <Button type="button" onClick={onFix} className="max-sm:h-11 max-sm:w-full">
+            {PURCHASE_SPLIT_LABELS.registerFixation}
+          </Button>
+        ) : null}
+      </StatusBlock>
+    );
+  }
   if (purchase.status === "pending") {
     return (
       <StatusBlock variant="warning" icon={Clock} title={commercialStatusLabel("pending", "purchase")} headingRef={headingRef}>
@@ -474,6 +554,9 @@ function MoneyAndStock({ purchase }: { purchase: Purchase }) {
       <LabeledValueList>
         <LabeledValue label="Conta a pagar" value={title} />
         {purchase.stock_movement_id && !canSeeMovements ? null : <LabeledValue label="Movimento" value={movement} />}
+        {purchase.status === "canceled" ? null : (
+          <LabeledValue label="Nota" value={<NoteCover note={purchaseSplitFieldsOf(purchase).note} />} />
+        )}
       </LabeledValueList>
     </DetailSection>
   );
@@ -483,10 +566,12 @@ function FixSection({
   purchase,
   onDefinePrice,
   onReverse,
+  onFix,
 }: {
   purchase: Purchase;
   onDefinePrice: () => void;
   onReverse: () => void;
+  onFix: () => void;
 }) {
   const canUpdate = useCan("purchase:update");
   const canCreate = useCan("purchase:create");
@@ -504,7 +589,21 @@ function FixSection({
       </Button>
     ) : null;
   let body: ReactNode;
-  if (purchase.status === "pending") {
+  if (purchase.status === "pending" && purchaseSplitFieldsOf(purchase).awaiting_fixation) {
+    body = (
+      <>
+        <p className="max-w-prose text-sm">{PURCHASE_SPLIT_LABELS.toFixFix}</p>
+        <div className="flex flex-wrap gap-3">
+          {canUpdate ? (
+            <Button type="button" variant="outline" onClick={onFix} className="max-sm:h-11 max-sm:w-full">
+              {PURCHASE_SPLIT_LABELS.registerFixation}
+            </Button>
+          ) : null}
+          {reverseButton}
+        </div>
+      </>
+    );
+  } else if (purchase.status === "pending") {
     body = (
       <>
         <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPending}</p>
@@ -596,10 +695,22 @@ function PurchaseView({
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [pricing, setPricing] = useState(false);
+  const [splitDialog, setSplitDialog] = useState<"fix" | "link" | "unlink" | null>(null);
+  const canOpenTickets = useTicketLinks();
+  const split = purchaseSplitFieldsOf(purchase);
+  const toFix = purchase.status === "pending" && split.awaiting_fixation;
+  const linkable = canUpdate && purchase.status !== "canceled";
+  const fixable = { ...purchase, ticket_scale_code: split.ticket_scale_code };
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const title = operationTitle("Compra", purchase.product_name);
-  const description = `${purchase.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(purchase.purchased_on)}`;
-  const pending = purchase.status === "pending";
+  const description = [
+    purchase.producer_name ?? REMOVED_PRODUCER_LABEL,
+    formatCalendarDate(purchase.purchased_on),
+    split.ticket_scale_code ? `Ticket ${split.ticket_scale_code}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const pending = purchase.status === "pending" && !toFix;
   const reversible = canReverseMovements && canReverse(purchase);
 
   useEffect(() => {
@@ -609,6 +720,18 @@ function PurchaseView({
   const openReverse = () => setReversing(reverseTargetOf("purchase", purchase, purchase.stock_movement_id));
 
   const menu: RowAction[] = [
+    ...(toFix && canUpdate
+      ? [{ kind: "select" as const, label: PURCHASE_SPLIT_LABELS.registerFixation, onSelect: () => setSplitDialog("fix") }]
+      : []),
+    ...(canOpenTickets && split.ticket_id
+      ? [{ kind: "link" as const, label: PURCHASE_SPLIT_LABELS.seeTicket, href: ticketPath(split.ticket_id) }]
+      : []),
+    ...(linkable && !split.ticket_id
+      ? [{ kind: "select" as const, label: PURCHASE_SPLIT_LABELS.link, onSelect: () => setSplitDialog("link") }]
+      : []),
+    ...(linkable && split.ticket_id
+      ? [{ kind: "select" as const, label: PURCHASE_SPLIT_LABELS.unlink, onSelect: () => setSplitDialog("unlink") }]
+      : []),
     ...(canSeeMovements && purchase.stock_movement_id
       ? [{ kind: "link" as const, label: PURCHASE_TEXTS.seeMovement, href: movementPath(purchase.stock_movement_id) }]
       : []),
@@ -640,7 +763,12 @@ function PurchaseView({
       <PageHeader
         className="pb-0"
         title={title}
-        badges={<CommercialStatusBadge status={purchase.status} record="purchase" />}
+        badges={
+          <>
+            {toFix ? <AwaitingFixationBadge /> : <CommercialStatusBadge status={purchase.status} record="purchase" />}
+            {split.ticket_alert ? <TicketRevertedBadge /> : null}
+          </>
+        }
         description={<span className="wrap-anywhere">{description}</span>}
         breadcrumb={
           <PageBreadcrumb trail={[{ label: PURCHASE_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]} current={title} />
@@ -650,6 +778,11 @@ function PurchaseView({
             {pending && canUpdate ? (
               <Button type="button" onClick={() => setPricing(true)} className="max-sm:h-11 md:hidden">
                 {PURCHASE_TEXTS.definePrice}
+              </Button>
+            ) : null}
+            {toFix && canUpdate ? (
+              <Button type="button" onClick={() => setSplitDialog("fix")} className="max-sm:h-11 md:hidden">
+                {PURCHASE_SPLIT_LABELS.registerFixation}
               </Button>
             ) : null}
             <RowActions label={PURCHASE_TEXTS.more} actions={menu} visibleLabel />
@@ -662,8 +795,10 @@ function PurchaseView({
         refusedHere={refusedHere}
         onRefresh={onRefresh}
         onDefinePrice={() => setPricing(true)}
+        onFix={() => setSplitDialog("fix")}
         headingRef={statusHeading}
       />
+      <TicketAlertNotice purchase={purchase} />
       <DetailSection id="a-compra" title={PURCHASE_TEXTS.about}>
         <LabeledValueList>
           <LabeledValue
@@ -675,6 +810,10 @@ function PurchaseView({
           <LabeledValue label="Quantidade" value={<SackQuantity value={purchase.quantity} abbr />} />
           <LabeledValue label="Data" value={<DateTime value={purchase.purchased_on} format="date" />} />
           {purchase.contract_id ? <LabeledValue label="Contrato" value={<ContractValue purchase={purchase} />} /> : null}
+          <LabeledValue
+            label="Ticket"
+            value={<TicketValue purchase={purchase} onLink={linkable ? () => setSplitDialog("link") : null} />}
+          />
           {purchase.commission ? (
             <LabeledValue
               label={DELIVERY_COMMISSION_LABEL}
@@ -687,7 +826,28 @@ function PurchaseView({
       <WithholdingsSection purchase={purchase} />
       <MoneyAndStock purchase={purchase} />
       <OperationInvoices operation="purchase" operationId={purchase.id} />
-      <FixSection purchase={purchase} onDefinePrice={() => setPricing(true)} onReverse={openReverse} />
+      <FixSection
+        purchase={purchase}
+        onDefinePrice={() => setPricing(true)}
+        onReverse={openReverse}
+        onFix={() => setSplitDialog("fix")}
+      />
+      <PurchaseFixationDialog
+        open={splitDialog === "fix"}
+        onOpenChange={(next) => setSplitDialog(next ? "fix" : null)}
+        purchase={toFix ? fixable : null}
+        onCloseAutoFocus={focusStatus}
+      />
+      <LinkTicketDialog
+        open={splitDialog === "link"}
+        onOpenChange={(next) => setSplitDialog(next ? "link" : null)}
+        purchase={fixable}
+      />
+      <UnlinkTicketDialog
+        open={splitDialog === "unlink"}
+        onOpenChange={(next) => setSplitDialog(next ? "unlink" : null)}
+        purchase={fixable}
+      />
       {canSeeHistory ? (
         <TextLink href={historyPath("purchase", purchase.id)} className="self-start">
           {PURCHASE_TEXTS.history}

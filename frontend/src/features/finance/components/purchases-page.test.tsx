@@ -135,6 +135,7 @@ describe("PurchasesPage", () => {
     let menu = await screen.findByRole("menu");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver compra",
+      "Ligar a um ticket",
       "Ver conta a pagar",
       "Ver movimento",
       "Estornar compra",

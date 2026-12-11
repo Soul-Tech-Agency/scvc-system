@@ -30,7 +30,29 @@ export type UpdatePurchaseBody = components["schemas"]["UpdatePurchaseBody"];
 
 export const LATEST_DELIVERIES = 10;
 
-export const PENDING_PURCHASES_PARAMS: PurchaseListParams = { status: "pending", page: 1, per_page: 1 };
+const PENDING_WITHOUT_PARTS: PurchaseListParams & { awaiting_fixation: boolean } = {
+  status: "pending",
+  awaiting_fixation: false,
+  page: 1,
+  per_page: 1,
+};
+
+export const PENDING_PURCHASES_PARAMS: PurchaseListParams = PENDING_WITHOUT_PARTS;
+
+const TO_FIX_PARAMS: PurchaseListParams & { awaiting_fixation: boolean } = {
+  status: "pending",
+  awaiting_fixation: true,
+  page: 1,
+  per_page: 1,
+};
+
+export function useToFixPurchaseCount({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: [...purchaseKeys.list(TO_FIX_PARAMS), "count"] as const,
+    queryFn: async ({ signal }) => (await fetchPurchases(TO_FIX_PARAMS, signal)).meta.total,
+    enabled,
+  });
+}
 
 export async function fetchPurchases(params: PurchaseListParams, signal?: AbortSignal): Promise<PurchasePage> {
   return dataOf(await api.GET("/purchases", { params: { query: params }, signal }));

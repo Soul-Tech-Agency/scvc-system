@@ -72,6 +72,7 @@ describe("PurchasePage: taxes withheld", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Ligar a um ticket",
       "Ver o movimento",
       "Ver conta a pagar",
       "Mudar os impostos retidos",

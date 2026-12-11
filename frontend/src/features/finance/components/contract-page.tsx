@@ -31,7 +31,7 @@ import { useContractLinks, type ContractLink } from "../api/contract-links";
 import { useContract, type Barter, type BarterPurchase, type Contract } from "../api/contracts";
 import { useContractFixations, type Fixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
-import { LATEST_DELIVERIES, usePurchases } from "../api/purchases";
+import { LATEST_DELIVERIES, usePurchases, type Purchase } from "../api/purchases";
 import { useSales } from "../api/sales";
 import {
   CONTRACT_HAS_DELIVERIES,
@@ -69,7 +69,8 @@ import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
 import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
-import { contractFlagsOf } from "../split/api/readers";
+import { contractFlagsOf, purchaseSplitFieldsOf } from "../split/api/readers";
+import { PurchaseFixationDialog } from "../split/components/purchase-fixation-dialog";
 import { ContractFlagBadges } from "../split/components/split-badges";
 import { SPLIT_TICKET_TEXTS, SplitTicketDialog } from "../split/components/split-ticket-dialog";
 import { FixationDialog } from "./fixation-dialog";
@@ -565,9 +566,11 @@ function ContractView({ contract }: { contract: Contract }) {
     history: useCan("change_record:read"),
     commissions: useCan("commission:read"),
     splitSale: useCan("sale:update"),
+    updatePurchase: useCan("purchase:update"),
   };
   const flags = contractFlagsOf(contract);
   const [splitting, setSplitting] = useState(false);
+  const [fixingPart, setFixingPart] = useState<Purchase | null>(null);
   const queryClient = useQueryClient();
   const fixations = useContractFixations(contract.id, { enabled: saleToBeFixed && can.readFixations });
   const links = useContractLinks(contract, { enabled: can.readLinks && !isFarm });
@@ -710,6 +713,7 @@ function ContractView({ contract }: { contract: Contract }) {
       }}
       canRead={canReadDeliveries}
       canRegister={open && kind === "purchase" && can.buy}
+      onFixPart={kind === "purchase" && toBeFixed && can.updatePurchase ? setFixingPart : null}
       saleAction={
         kind === "sale" && open && !flags.complete && can.splitSale && can.readSales ? (
           <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setSplitting(true)}>
@@ -793,6 +797,13 @@ function ContractView({ contract }: { contract: Contract }) {
           {CONTRACT_PAGE_TEXTS.history}
         </TextLink>
       ) : null}
+      <PurchaseFixationDialog
+        open={fixingPart !== null}
+        onOpenChange={(next) => {
+          if (!next) setFixingPart(null);
+        }}
+        purchase={fixingPart ? { ...fixingPart, ticket_scale_code: purchaseSplitFieldsOf(fixingPart).ticket_scale_code } : null}
+      />
       {splitting ? <SplitTicketDialog open={splitting} onOpenChange={setSplitting} contract={contract} /> : null}
       <FixationDialog
         open={visible && opened?.kind === "fix"}
