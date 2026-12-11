@@ -218,7 +218,7 @@ describe("Posição do sócio: states and texts", () => {
     expect(plain(screen.getByRole("region", { name: "Saldo após o encontro" }))).toContain("Zerado");
   });
 
-  it.fails("DEFECT: does not claim the position was updated when the refresh fails", async () => {
+  it("does not claim the position was updated when the refresh fails", async () => {
     let fail = false;
     serve(() => (fail ? failure(500, "internal", "Erro interno.") : aPosition()));
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
@@ -230,7 +230,7 @@ describe("Posição do sócio: states and texts", () => {
     expect(screen.queryByText("Posição atualizada.")).not.toBeInTheDocument();
   });
 
-  it.fails("DEFECT: keeps the numbers on screen and tells the user when the refresh fails", async () => {
+  it("keeps the numbers on screen and tells the user when the refresh fails", async () => {
     let fail = false;
     serve(() => (fail ? failure(500, "internal", "Erro interno.") : aPosition()));
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);

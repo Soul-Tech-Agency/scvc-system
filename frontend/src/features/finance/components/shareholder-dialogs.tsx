@@ -347,6 +347,10 @@ function MarkBillForm({
     defaultValues: { partner: partners.length === 1 ? partners[0].partner_id : null },
   });
 
+  useEffect(() => {
+    form.setFocus("partner");
+  }, [form]);
+
   const onSubmit = async (values: MarkBillFormValues) => {
     try {
       await mark.mutateAsync({ title_id: titleId, partner_id: values.partner_id });
@@ -426,7 +430,6 @@ function MarkBillBody({
   }
   return (
     <MarkBillForm
-      key={partners.dataUpdatedAt}
       mark={mark}
       titleId={titleId}
       partners={partners.data}

@@ -172,11 +172,13 @@ function RefreshButton({ fetching, onRefresh }: { fetching: boolean; onRefresh: 
 function PositionView({
   position,
   fetching,
+  error,
   onRefresh,
 }: {
   position: ShareholderPosition;
   fetching: boolean;
-  onRefresh: () => Promise<unknown>;
+  error: unknown;
+  onRefresh: () => Promise<{ isError: boolean; error: unknown }>;
 }) {
   const access = useShareholderAccess();
   const companyName = useActiveCompany()?.company.name ?? "";
@@ -192,8 +194,8 @@ function PositionView({
 
   const refresh = async () => {
     setRefreshStatus("");
-    await onRefresh();
-    setRefreshStatus(t.refreshed);
+    const result = await onRefresh();
+    setRefreshStatus(result.isError ? "" : t.refreshed);
   };
 
   const focusFirstMissing = () => {
@@ -237,6 +239,9 @@ function PositionView({
       <p role="status" className="sr-only">
         {refreshStatus}
       </p>
+      {error && !fetching ? (
+        <ErrorAlert message={errorMessage(error)} onRetry={() => void refresh()} className="print:hidden" />
+      ) : null}
       <Alert variant="info" className="print:hidden">
         <Info aria-hidden="true" />
         <AlertDescription>{t.notice}</AlertDescription>
@@ -396,7 +401,14 @@ function PositionLoader({ partnerId }: { partnerId: string }) {
     );
   }
   if (query.data) {
-    return <PositionView position={query.data} fetching={query.isFetching} onRefresh={() => query.refetch()} />;
+    return (
+      <PositionView
+        position={query.data}
+        fetching={query.isFetching}
+        error={query.error}
+        onRefresh={() => query.refetch()}
+      />
+    );
   }
   return (
     <>

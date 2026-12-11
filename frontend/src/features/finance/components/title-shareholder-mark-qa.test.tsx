@@ -69,7 +69,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it.fails("DEFECT: keeps the not_a_shareholder alert in the dialog after the sócio list is read again", async () => {
+  it("keeps the not_a_shareholder alert in the dialog after the sócio list is read again", async () => {
     const message = "Só um sócio cadastrado nas configurações tem conta corrente.";
     let lists = 0;
     serveTitle(() => paidTitle());
@@ -163,7 +163,7 @@ describe("Pago em nome do sócio: keyboard, focus and accessibility", () => {
     expect(screen.getByRole("button", { name: "Mais ações" })).toHaveFocus();
   });
 
-  it.fails("DEFECT: puts focus on the Sócio select once the sócios are loaded (spec 9, dialogs)", async () => {
+  it("puts focus on the Sócio select once the sócios are loaded (spec 9, dialogs)", async () => {
     serveMarkable(() => failure(500, "internal", "x"));
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });
     const dialog = await openMarkDialog();
