@@ -135,3 +135,22 @@ pub async fn find_grain_balances(
         )
         .collect())
 }
+
+pub async fn find_movement_harvests(
+    pool: &PgPool,
+    company_id: Uuid,
+    movement_ids: &[Uuid],
+) -> Result<Vec<(Uuid, Option<Uuid>)>, RepositoryError> {
+    if movement_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "SELECT movement_id, harvest_id FROM inventory.movement_lines
+         WHERE movement_id = ANY($2) AND line = 1 AND company_id = $1
+         ORDER BY movement_id",
+    )
+    .bind(company_id)
+    .bind(movement_ids)
+    .fetch_all(pool)
+    .await?)
+}

@@ -149,7 +149,7 @@ mod tests {
     use crate::infra::database::movement_repository::PgMovementRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::queries::{
-        find_balances, find_grain_balances, find_harvests, find_products,
+        find_balances, find_grain_balances, find_harvests, find_movement_harvests, find_products,
     };
     use crate::infra::database::testing::{action, migrate};
 
@@ -716,6 +716,111 @@ mod tests {
             ids,
             stocked.iter().map(Product::id).collect::<Vec<_>>(),
             "ordered by product name, the removed one in its place"
+        );
+    }
+    async fn post_entry(
+        pool: &PgPool,
+        product: &Product,
+        harvest_id: Option<Uuid>,
+        occurred_at: &str,
+    ) -> Uuid {
+        use std::sync::Arc;
+
+        use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+        use crate::application::usecases::fixtures::{inbox, system};
+        use crate::application::usecases::movement::Outcome;
+        use crate::application::usecases::movement::post_ticket_stock::{
+            PostTicketStockRequest, PostTicketStockUseCase,
+        };
+
+        let usecase = PostTicketStockUseCase::new(
+            Arc::new(PgMovementRepository::new(pool.clone())),
+            Arc::new(PgProductRepository::new(pool.clone())),
+            Arc::new(PgHarvestRepository::new(pool.clone())),
+            Arc::new(PgStockBalanceRepository::new(pool.clone())),
+            Arc::new(FakePartnerDirectory::default()),
+        );
+        let outcome = usecase
+            .handle(
+                &system(product.company_id()),
+                PostTicketStockRequest {
+                    ticket_id: Uuid::now_v7(),
+                    kind: shared_kernel::value_objects::TicketStockKind::Entry,
+                    product_id: product.id(),
+                    owner_id: None,
+                    counterparty_id: None,
+                    harvest_id,
+                    quantity_grams: 60_000,
+                    occurred_at: occurred_at.parse().unwrap(),
+                    inbox: inbox("inventory.test"),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        match outcome {
+            Outcome::Registered(movements) => movements[0].id(),
+            other => panic!("expected a movement, got {other:?}"),
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn movement_harvests_answer_the_harvest_each_entry_was_posted_to(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let other = crate::application::usecases::fixtures::soybean(Uuid::now_v7());
+        let products = PgProductRepository::new(pool.clone());
+        for product in [&soybean, &other] {
+            products
+                .register(product, &action(product.id()))
+                .await
+                .unwrap();
+        }
+        let harvests = PgHarvestRepository::new(pool.clone());
+        let current = soybean_harvest(company_id);
+        let previous = crate::application::usecases::fixtures::harvest(
+            company_id,
+            "Soja 2024/25",
+            crate::enterprise::value_objects::crop::Crop::Soybean,
+            "2024-09-01",
+            "2025-04-30",
+        );
+        let elsewhere = soybean_harvest(other.company_id());
+        for harvest in [&current, &previous, &elsewhere] {
+            harvests
+                .register(harvest, &action(harvest.id()))
+                .await
+                .unwrap();
+        }
+
+        let chosen = post_entry(&pool, &soybean, Some(previous.id()), "2026-01-10T12:00:00Z").await;
+        let by_date = post_entry(&pool, &soybean, None, "2026-01-10T12:00:00Z").await;
+        let foreign = post_entry(&pool, &other, None, "2026-01-10T12:00:00Z").await;
+
+        let mut expected = vec![(chosen, Some(previous.id())), (by_date, Some(current.id()))];
+        expected.sort();
+        assert_eq!(
+            find_movement_harvests(
+                &pool,
+                company_id,
+                &[chosen, by_date, foreign, Uuid::now_v7()]
+            )
+            .await
+            .unwrap(),
+            expected
+        );
+        assert_eq!(
+            find_movement_harvests(&pool, other.company_id(), &[foreign])
+                .await
+                .unwrap(),
+            vec![(foreign, Some(elsewhere.id()))]
+        );
+        assert!(
+            find_movement_harvests(&pool, company_id, &[])
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 }
