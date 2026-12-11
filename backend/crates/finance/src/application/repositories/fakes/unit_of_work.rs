@@ -13,7 +13,7 @@ use crate::application::repositories::traits::service_contract_repository::{
     WAIVER_LEVELING_CHANGED,
 };
 use crate::application::repositories::traits::shareholder_repository::{
-    LIVE_MARK_KEY, ShareholderChanges,
+    LIVE_MARK_KEY, ShareholderChanges, TITLE_HAS_SHAREHOLDER_MARK,
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
@@ -462,6 +462,30 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
                     return Err(conflict("service_statements"));
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for title in &changes.purged_titles {
+        let marks: Vec<_> = state
+            .shareholder_marks
+            .iter()
+            .filter(|mark| mark.title_id() == title.id() && mark.company_id() == title.company_id())
+            .collect();
+        if marks.iter().any(|mark| mark.is_live()) {
+            return Err(RepositoryError::Conflict(
+                TITLE_HAS_SHAREHOLDER_MARK.to_string(),
+            ));
+        }
+        if marks
+            .iter()
+            .any(|mark| !changes.purged_title_marks.contains(&mark.id()))
+        {
+            return Err(RepositoryError::Conflict(
+                "finance.shareholder_bill_marks".to_string(),
+            ));
         }
     }
     Ok(())
@@ -953,6 +977,7 @@ impl UnitOfWork for FakeFinance {
         }
         check(&state, &changes)?;
         check_shareholder(&state, &changes.shareholder)?;
+        check_purged_marks(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
@@ -1018,6 +1043,7 @@ impl UnitOfWork for FakeFinance {
             titles,
             purged_titles,
             purged_title_links: _,
+            purged_title_marks,
             settlements,
             offsets,
             board_prices,
@@ -1163,6 +1189,9 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|purged| purged.id() == stored.id())
         });
+        state
+            .shareholder_marks
+            .retain(|mark| !purged_title_marks.contains(&mark.id()));
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
         state.board_prices.extend(board_prices);

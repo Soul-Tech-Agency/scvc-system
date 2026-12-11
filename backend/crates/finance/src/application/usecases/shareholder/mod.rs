@@ -11,16 +11,19 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::stock_directory::GrainBalance;
 use crate::application::repositories::traits::shareholder_repository::{
-    Lines, PaidBillLine, PartnerLines, PositionSnapshot, TitleLine,
+    Lines, PaidBillLine, PartnerLines, PositionSnapshot, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
 };
+use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Ports, Repositories, rule};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::shareholder_position::{
     checked_total, debt_grams, net, reference_value, to_cents,
 };
@@ -30,6 +33,51 @@ pub const READ: &str = "shareholder_account:read";
 pub const POST: &str = "shareholder_account:post";
 
 pub const NOT_A_SHAREHOLDER: &str = "Só um sócio cadastrado nas configurações tem conta corrente.";
+
+pub fn title_has_mark() -> UseCaseError {
+    rule("title_has_shareholder_mark", TITLE_HAS_MARK)
+}
+
+/// ADR 0042 D8.5: a title purged on its own. A live mark refuses it; each unmarked mark is
+/// audited and named in `changes`, so the commit deletes exactly those with the title.
+pub async fn audit_purged_marks(
+    repositories: &Repositories,
+    actor: &Actor,
+    title: &Title,
+    changes: &mut Changes,
+) -> Result<(), UseCaseError> {
+    let marks = repositories
+        .shareholders
+        .marks_of_title(actor.company_id(), title.id())
+        .await?;
+    if marks.iter().any(ShareholderBillMark::is_live) {
+        return Err(title_has_mark());
+    }
+    for mark in marks {
+        changes.purged_title_marks.push(mark.id());
+        changes.actions.push(
+            ActionPerformed::new(
+                actor,
+                "finance.shareholder_bill_mark.purge",
+                "shareholder_bill_mark",
+                mark.id(),
+            )
+            .before(mark_json(&mark, title.description()))
+            .personal_fields(MARK_PERSONAL_FIELDS)
+            .subject_ids([mark.partner_id()])
+            .read_permission(READ),
+        );
+    }
+    Ok(())
+}
+
+/// A purge's commit refused because a mark became live meanwhile answers the same 422.
+pub fn purge_refusal(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(name) if name == TITLE_HAS_SHAREHOLDER_MARK => title_has_mark(),
+        other => other.into(),
+    }
+}
 
 pub fn not_a_shareholder() -> UseCaseError {
     rule("not_a_shareholder", NOT_A_SHAREHOLDER)
@@ -70,12 +118,16 @@ pub fn price_json(price: &ShareholderReferencePrice) -> Value {
     })
 }
 
+pub const PRICE_PERSONAL_FIELDS: [&str; 2] = ["/price_per_sack", "/partner_id"];
+pub const MARK_PERSONAL_FIELDS: [&str; 3] = ["/partner_id", "/description", "/unmark_reason"];
+pub const TITLE_HAS_MARK: &str = "Esta conta está marcada como paga em nome de um sócio. Desmarque antes de excluir definitivamente.";
+
 pub fn mark_json(mark: &ShareholderBillMark, title_description: &str) -> Value {
     let unmarking = mark.unmarking();
     json!({
         "id": mark.id(),
         "title_id": mark.title_id(),
-        "title_description": title_description,
+        "description": title_description,
         "partner_id": mark.partner_id(),
         "marked_by": mark.marked_by(),
         "marked_at": mark.marked_at(),
@@ -195,10 +247,93 @@ fn section<T>(lines: Lines<T>) -> Result<Section<T>, UseCaseError> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionPurchase {
+    pub purchase_id: Uuid,
+    pub occurred_on: chrono::NaiveDate,
+    pub gross_value: i64,
+    pub withheld: i64,
+    pub net_value: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionTitleLine {
+    pub title_id: Uuid,
+    pub description: String,
+    pub origin: crate::enterprise::value_objects::title_origin::TitleOriginKind,
+    pub category_name: Option<String>,
+    pub next_due_on: Option<chrono::NaiveDate>,
+    pub amount: i64,
+    pub settled_amount: i64,
+    pub open_amount: i64,
+    pub purchase: Option<PositionPurchase>,
+}
+
+fn title_line(line: TitleLine) -> Result<PositionTitleLine, UseCaseError> {
+    let purchase = line
+        .purchase
+        .map(|purchase| {
+            Ok::<_, UseCaseError>(PositionPurchase {
+                purchase_id: purchase.purchase_id,
+                occurred_on: purchase.occurred_on,
+                gross_value: to_cents(purchase.gross_value)?,
+                withheld: to_cents(purchase.withheld)?,
+                net_value: to_cents(purchase.gross_value - purchase.withheld)?,
+            })
+        })
+        .transpose()?;
+    Ok(PositionTitleLine {
+        title_id: line.title_id,
+        description: line.description,
+        origin: line.origin,
+        category_name: line.category_name,
+        next_due_on: line.next_due_on,
+        amount: to_cents(line.amount)?,
+        settled_amount: to_cents(line.settled_amount)?,
+        open_amount: to_cents(line.open_amount)?,
+        purchase,
+    })
+}
+
+fn title_section(lines: Lines<TitleLine>) -> Result<Section<PositionTitleLine>, UseCaseError> {
+    let section = section(lines)?;
+    Ok(Section {
+        total: section.total,
+        truncated: section.truncated,
+        items: section
+            .items
+            .into_iter()
+            .map(title_line)
+            .collect::<Result<Vec<_>, _>>()?,
+    })
+}
+
+fn last_when_missing<T: Ord>(value: Option<T>) -> (bool, Option<T>) {
+    (value.is_none(), value)
+}
+
+type GrainOrder<'a> = (
+    (bool, Option<&'a str>),
+    Uuid,
+    bool,
+    (bool, Option<&'a str>),
+    Option<Uuid>,
+);
+
+fn grain_order(debt: &GrainDebt) -> GrainOrder<'_> {
+    (
+        last_when_missing(debt.product_name.as_deref()),
+        debt.product_id,
+        debt.harvest_id.is_none(),
+        last_when_missing(debt.harvest_name.as_deref()),
+        debt.harvest_id,
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionDetail {
-    pub open_payables: Section<TitleLine>,
+    pub open_payables: Section<PositionTitleLine>,
     pub paid_bills: Section<PaidBill>,
-    pub open_receivables: Section<TitleLine>,
+    pub open_receivables: Section<PositionTitleLine>,
     pub grain_debts: Section<GrainDebt>,
     pub totals: Totals,
 }
@@ -316,20 +451,7 @@ pub fn detail(
             reference_value: debt.value,
         })
         .collect();
-    grain.sort_by(|one, other| {
-        (
-            one.product_name.as_deref(),
-            one.product_id,
-            one.harvest_name.as_deref(),
-            one.harvest_id,
-        )
-            .cmp(&(
-                other.product_name.as_deref(),
-                other.product_id,
-                other.harvest_name.as_deref(),
-                other.harvest_id,
-            ))
-    });
+    grain.sort_by(|one, other| grain_order(one).cmp(&grain_order(other)));
     let grain_truncated = grain.len() > LINE_LIMIT;
     grain.truncate(LINE_LIMIT);
     let bills = section(lines.paid_bills)?;
@@ -352,9 +474,9 @@ pub fn detail(
             .collect::<Result<Vec<_>, UseCaseError>>()?,
     };
     Ok(PositionDetail {
-        open_payables: section(lines.open_payables)?,
+        open_payables: title_section(lines.open_payables)?,
         paid_bills,
-        open_receivables: section(lines.open_receivables)?,
+        open_receivables: title_section(lines.open_receivables)?,
         grain_debts: Section {
             total: totals.grain_value,
             truncated: grain_truncated,

@@ -166,6 +166,9 @@ pub struct Changes {
     /// The document links of `purged_titles` the use case audited (DBA L-4): only these are
     /// deleted; any other link committed meanwhile makes the purge a conflict.
     pub purged_title_links: Vec<Uuid>,
+    /// ADR 0042 D8.5: the unmarked shareholder marks of `purged_titles` the use case audited; a
+    /// live mark refuses the purge (`TITLE_HAS_SHAREHOLDER_MARK`), any other mark is a conflict.
+    pub purged_title_marks: Vec<Uuid>,
     pub settlements: Vec<Stored<Settlement>>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,

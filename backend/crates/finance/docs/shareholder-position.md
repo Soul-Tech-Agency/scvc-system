@@ -43,13 +43,13 @@ All computed at the request, from one read-only `REPEATABLE READ` read of `finan
 
 - **"A Cerealista deve ao sócio"** (`company_owes`): his payables not removed with something open, except origin `employee_payment` (salaries, E-6); each line with `amount`, `settled_amount`, `open_amount`, `next_due_on`, the category name, and for origin `purchase` the purchase's `occurred_on` (`purchased_on`), `gross_value` (its items' values), `withheld` (its withholdings `withheld`) and `net_value` (AC-29). `ledger_balance` is `null` until #128 S1. Total: Σ `open_amount`.
 - **"O sócio deve à Cerealista"** (`shareholder_owes`):
-  - `paid_bills`: his live marks whose title is not removed; `paid_amount` = Σ `amount + interest − discount` of the title's live settlements of kinds `payment` and `intercompany` (a reversed settlement lowers it, a barter offset never counts); `last_settled_on`; the payee's name (`null` = "Sem favorecido"); who marked it.
+  - `paid_bills`: his live marks whose title is not removed; `paid_amount` = Σ `amount + interest − discount` of the title's live settlements of kinds `payment` and `intercompany` (a reversed settlement lowers it, a barter offset never counts); `last_settled_on`; the payee's name (`null` for a payable without payee, and also when the payee was removed in `party`, since `PartnerDirectory.names` reads live partners only; the screen shows "Sem favorecido" for both); who marked it.
   - `open_receivables`: his receivables not removed with something open, except origins `withdrawal`, `service_statement` and `waiver_shortfall_charge` (sócios pay no drying, cleaning or storage, E-5, E-9); a manual receivable (a quirera charge) counts.
-  - `grain_debts`: each negative balance of his of a `Grain` product (product × harvest, sem safra included), `quantity_grams` = −balance as is (E-11), valued at the current reference price as `quantity_grams × price_per_sack / 60_000`, half up to the cent; `null` without a price.
+  - `grain_debts`: each negative balance of his of a `Grain` product (product × harvest, sem safra included), `quantity_grams` = −balance as is (E-11), valued at the current reference price as `quantity_grams × price_per_sack / 60_000`, half up to the cent; `null` without a price. Ordered by product name, then sem safra after the harvests, then harvest name; an unknown product or harvest name comes last.
   - Total: Σ `paid_amount` + Σ `open_amount` + Σ non-null `reference_value`.
 - **`net`** = company owes − sócio owes (> 0 "A favor de {sócio}", < 0 "A favor da empresa", 0 "Zerado"; AC-27), and `grain_value_missing` when a grain line has no price ("Saldo sem o valor do grão").
 - **`not_charged`**: empty until the waiver slices (ADR 0042 M1, #127) ship; never in a sum.
-- **Size and arithmetic:** each list answers at most 500 lines (titles by `next_due_on`, paid bills by `last_settled_on`, grain debts by product and harvest name; the id last) with its `truncated` flag; the totals and `net` always cover every line (SQL sums for `finance`'s lists, the port's whole answer for the grain). Sums run in `i128` with checked additions; a result above the largest `BIGINT` answers 422 `invalid` on `position`.
+- **Size and arithmetic:** each list answers at most 500 lines (titles by `next_due_on`, paid bills by `last_settled_on`, grain debts by product and harvest name; the id last) with its `truncated` flag; the totals and `net` always cover every line (SQL sums for `finance`'s lists, the port's whole answer for the grain). Every money expression in the SQL (each title's sums, each settlement's `amount + interest − discount`, a purchase's gross and withheld) runs in `numeric`, and the Rust sums in `i128` with checked additions; any figure answered (a line's amounts, a purchase's net = gross − withheld, a total, `net`) above the largest `BIGINT` answers 422 `invalid` on `position`, never a 500.
 
 ## Routes
 
@@ -66,18 +66,19 @@ All computed at the request, from one read-only `REPEATABLE READ` read of `finan
 | `shareholder_bill_own_payable` | 422 | Esta conta é a pagar ao próprio sócio: ela já entra na posição. (proposed) | mark `register` |
 | `shareholder_bill_unpaid` | 422 | Esta conta ainda não foi paga. (proposed) | mark `register` |
 | `shareholder_bill_already_marked` | 409 | Esta conta já está marcada para {sócio}. | mark `register` |
+| `title_has_shareholder_mark` | 422 | Esta conta está marcada como paga em nome de um sócio. Desmarque antes de excluir definitivamente. (proposed) | title `purge`, fixation `remove`: the title has a live mark |
 | `invalid` on `position` | 422 | Os valores da posição passam do limite de cálculo. | a position whose sums overflow |
 
 ## Audit
 
-`finance.shareholder_reference_price.set` (before: the previous current price or `null`; after: the new one), `finance.shareholder_bill_mark.create` (after; `/title_description` personal), `finance.shareholder_bill_mark.unmark` (before and after; `/title_description` and `/unmark_reason` personal). Subjects: the sócio (and, on `create`, the title's payee). `read_permission` `shareholder_account:read` on every record. Reads write none.
+`finance.shareholder_reference_price.set` (before: the previous current price or `null`; after: the new one; `/price_per_sack` and `/partner_id` personal), `finance.shareholder_bill_mark.create` (after), `.unmark` (before and after) and `.purge` (before; one per unmarked mark deleted with a title), each with `/partner_id`, `/description` (the title's) and `/unmark_reason` personal, so a reader with only `change_record:read` sees neither amounts nor who the sócio is. Subjects: the sócio (and, on `create`, the title's payee). `read_permission` `shareholder_account:read` on every record. Reads write none.
 
 ## Tables
 
 | Table | Description |
 |---|---|
 | `finance.shareholder_reference_prices` | `price_per_sack > 0`; index `(company_id, partner_id, product_id, created_at DESC, id DESC)`; a `BEFORE UPDATE` trigger (`finance.refuse_reference_price_update`) refuses every update with `restrict_violation`; no delete trigger (the company purge deletes by `company_id`) |
-| `finance.shareholder_bill_marks` | composite FK `(title_id, company_id)` → `finance.titles (id, company_id)`; unique live mark per title (`shareholder_bill_marks_live_title_key`, `WHERE unmarked_at IS NULL`); the three unmark columns all null or all set; `unmark_reason` 1 to 200 characters; index `(company_id, partner_id) WHERE unmarked_at IS NULL`. A title with a mark (live or not) can't be purged on its own (the FK answers 409) |
+| `finance.shareholder_bill_marks` | composite FK `(title_id, company_id)` → `finance.titles (id, company_id)`; unique live mark per title (`shareholder_bill_marks_live_title_key`, `WHERE unmarked_at IS NULL`); the three unmark columns all null or all set; `unmark_reason` 1 to 200 characters; index `(company_id, partner_id) WHERE unmarked_at IS NULL`. A title purged on its own (`purge_title`: the owner's title purge and a fixation's removal): a live mark refuses it before any write with 422 `title_has_shareholder_mark` (also when the mark became live after the use case's check: the commit locks the title row and checks again); unmarked marks are deleted with the title, each audited as `finance.shareholder_bill_mark.purge`. `unmark` works on a live mark whatever its title's state, removed included |
 
 ## Export and purge
 

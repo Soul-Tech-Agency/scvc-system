@@ -571,6 +571,7 @@ async fn purge_title(
     conn: &mut PgConnection,
     title: &Title,
     audited_links: &[Uuid],
+    audited_marks: &[Uuid],
 ) -> Result<(), RepositoryError> {
     super::document_repository::delete_title_links(
         conn,
@@ -579,6 +580,7 @@ async fn purge_title(
         audited_links,
     )
     .await?;
+    super::shareholder_repository::purge_title_marks(conn, title, audited_marks).await?;
     // installments_title_company_fkey (composite, NO ACTION) can fire before the legacy CASCADE
     // trigger: delete the installments explicitly, never rely on the RI trigger order. A title
     // with a live settlement is refused below and the whole unit of work rolls back.
@@ -2436,7 +2438,13 @@ impl PgUnitOfWork {
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
         write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
         for title in &changes.purged_titles {
-            purge_title(&mut tx, title, &changes.purged_title_links).await?;
+            purge_title(
+                &mut tx,
+                title,
+                &changes.purged_title_links,
+                &changes.purged_title_marks,
+            )
+            .await?;
         }
         for change in &changes.offsets {
             write_offset(&mut tx, change).await?;

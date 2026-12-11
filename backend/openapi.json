@@ -71107,6 +71107,13 @@
           }
         }
       },
+      "NotChargedKind": {
+        "type": "string",
+        "enum": [
+          "title",
+          "grain_debt"
+        ]
+      },
       "NotChargedLine": {
         "type": "object",
         "required": [
@@ -71136,8 +71143,7 @@
             ]
           },
           "kind": {
-            "type": "string",
-            "example": "grain_debt"
+            "$ref": "#/components/schemas/NotChargedKind"
           },
           "quantity_grams": {
             "type": [

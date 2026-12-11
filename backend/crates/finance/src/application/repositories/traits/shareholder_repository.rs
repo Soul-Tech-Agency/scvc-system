@@ -12,6 +12,8 @@ use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 
 pub const LIVE_MARK_KEY: &str = "shareholder_bill_marks_live_title_key";
 
+pub const TITLE_HAS_SHAREHOLDER_MARK: &str = "finance.title_has_shareholder_mark";
+
 #[derive(Debug, Clone, Default)]
 pub struct ShareholderChanges {
     pub reference_prices: Vec<ShareholderReferencePrice>,
@@ -22,8 +24,8 @@ pub struct ShareholderChanges {
 pub struct PurchaseBreakdown {
     pub purchase_id: Uuid,
     pub occurred_on: NaiveDate,
-    pub gross_value: i64,
-    pub withheld: i64,
+    pub gross_value: i128,
+    pub withheld: i128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,9 +36,9 @@ pub struct TitleLine {
     pub origin: TitleOriginKind,
     pub category_name: Option<String>,
     pub next_due_on: Option<NaiveDate>,
-    pub amount: i64,
-    pub settled_amount: i64,
-    pub open_amount: i64,
+    pub amount: i128,
+    pub settled_amount: i128,
+    pub open_amount: i128,
     pub purchase: Option<PurchaseBreakdown>,
 }
 
@@ -132,6 +134,13 @@ pub trait ShareholderRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<ShareholderBillMark>, RepositoryError>;
+
+    /// Every mark of the title, live and unmarked.
+    async fn marks_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<ShareholderBillMark>, RepositoryError>;
 
     async fn live_mark_of_title(
         &self,
