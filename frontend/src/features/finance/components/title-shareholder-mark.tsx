@@ -59,7 +59,7 @@ export function useTitleShareholderMark(title: TitleWithPaymentAccount): {
   }
 
   const row =
-    eligible && mark ? (
+    eligible && mark && (access.isOwner || access.canRead) ? (
       <LabeledValue
         label={TITLE_MARK_TEXTS.mark}
         value={

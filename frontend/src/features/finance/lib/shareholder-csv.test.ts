@@ -76,4 +76,15 @@ describe("the position CSV (AC-29a)", () => {
   it("names the file after the sócio and the date", () => {
     expect(positionCsvFileName(aPosition())).toBe("posicao-marco-antonio-martins-ramos-2026-12-11.csv");
   });
+
+  it("protects cells whose formula starts after spaces or with full-width signs", () => {
+    expect(csvText(" =1+1")).toBe("' =1+1");
+    expect(csvText("\u00a0\u00a0+1")).toBe("'\u00a0\u00a0+1");
+    expect(csvText("\uff1dSUM(A1)")).toBe("'\uff1dSUM(A1)");
+    expect(csvText("\uff0b1")).toBe("'\uff0b1");
+    expect(csvText("\uff0d1")).toBe("'\uff0d1");
+    expect(csvText("\uff20x")).toBe("'\uff20x");
+    expect(csvText("Energia fazenda")).toBe("Energia fazenda");
+    expect(csvText("Conta 2-1")).toBe("Conta 2-1");
+  });
 });

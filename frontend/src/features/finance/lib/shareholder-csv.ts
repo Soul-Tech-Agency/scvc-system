@@ -5,7 +5,7 @@ import type { ShareholderPosition } from "../api/shareholder-positions";
 import { SHAREHOLDER_TEXTS, favorOf, grainLineName, partnerNameOf } from "./shareholder-texts";
 
 const HEADER = ["Bloco", "Linha", "Detalhe", "Data", "Quantidade (sc)", "Valor (R$)"];
-const FORMULA_START = /^[=+\-@\t\r]/;
+const FORMULA_START = /^[\s\u00a0]*[=+\-@\uff1d\uff0b\uff0d\uff20]|^[\t\r\n]/;
 
 type Cell = string;
 type Row = [Cell, Cell, Cell, Cell, Cell, Cell];

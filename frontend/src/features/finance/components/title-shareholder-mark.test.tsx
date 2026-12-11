@@ -218,4 +218,12 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     expect(await screen.findByText("Marco Antônio Martins Ramos, desde 11/12/2026")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
   });
+
+  it("shows no mark row to a member with only title:read, even if the API sends a mark", async () => {
+    serveTitle(() => paidTitle({}, MARK));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+    expect(await screen.findByRole("heading", { level: 1, name: "Energia de setembro" })).toBeInTheDocument();
+    expect(screen.queryByText("Marco Antônio Martins Ramos, desde 11/12/2026")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pago em nome do sócio")).not.toBeInTheDocument();
+  });
 });
