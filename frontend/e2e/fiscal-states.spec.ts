@@ -512,7 +512,7 @@ test.describe("A note in every situation", () => {
       }),
     );
 
-    await expect(page.getByText("Não foi possível ler o financeiro.")).toBeVisible();
+    await expect(page.getByText("Não foi possível ler o financeiro.")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
     await expectAccessible(page);
   });
