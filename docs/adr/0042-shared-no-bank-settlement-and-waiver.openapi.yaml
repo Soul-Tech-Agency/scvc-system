@@ -1,6 +1,6 @@
 # OpenAPI 3.1 fragment for ADR 0042 D8 (#128 S0, "Posição do sócio"), for the backend, MSW and the frontend.
 # Routes mounted by app behind the GrainMerchant gate (a farm gets 404). Money in cents, quantities in grams, dates ISO 8601.
-# Reads: owner or shareholder_account:read. Marks: owner, or shareholder_account:post + title:read. Reference price: owner only.
+# Reads: owner or shareholder_account:read. Marks: owner, or shareholder_account:read + shareholder_account:post + title:read. Reference price: owner only.
 # Both permissions are owner-granted and never on an integration key. Synthetic ids. Texts marked "proposed" go to the PO/designer.
 openapi: 3.1.0
 info: { title: ADR 0042 S0 shareholder position (fragment), version: 0.1.0 }
@@ -130,7 +130,7 @@ paths:
       tags: [finance]
       description: >-
         Marks an existing company payable as paid on the sócio's behalf ("Pago em nome do sócio"). The title, its settlements
-        and every report stay unchanged. Checks in order: 403; not_a_shareholder (422); title 404; shareholder_bill_not_payable
+        and every report stay unchanged. Owner, or shareholder_account:read + shareholder_account:post + title:read (the same for unmark). Checks in order: 403; not_a_shareholder (422); title 404; shareholder_bill_not_payable
         (422; also origins monthly_withholding and intercompany_payable); shareholder_bill_salary (422); shareholder_bill_own_payable
         (422); shareholder_bill_unpaid (422); shareholder_bill_already_marked (409).
       requestBody:
