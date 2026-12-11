@@ -63,11 +63,13 @@ sequenceDiagram
 | Data da fixação | `DateInput` | yes | today | "Informe a data da fixação." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." · "A fixação não pode ser antes da compra ({dd/mm/aaaa})." | `fixed_on` |
 | Lousa usada | `BoardPriceSelect` for the product and `fixed_on` (the entries in effect that day; preselected: the one in effect at the end of the day, "a última do dia"; today: "em vigor agora"); the cases of `purchase-form.md` (several entries, one, none with "Lançar lousa" as a link to `/comercial/lousa?produto={id}`, loading) | yes | the entry in effect at the end of `fixed_on` | "Escolha a lousa." · from the API: `board_price_missing`, `board_price_not_in_effect` | `board_price_id` |
 | Adicional do contrato | read-only text "Adicional do contrato: R$ 1,00 / sc" | — | the contract's `premium` | — | `contract_premium` (not sent) |
+| Preço combinado | `MoneyInput`, addon "por saca". **Prefilled with the reference price** (lousa + adicional) and follows it while the clerk has not typed (changing the date or the lousa updates it). **Editable only with `price:negotiate`** (the owner has it); for anyone else it is read-only text "Preço por saca: R$ 126,00 (lousa mais adicional do contrato)" with the line "Para fixar por outro preço, peça a quem pode negociar preço." Under it, when the typed price differs from the reference: "R$ 4,00 acima da lousa" or "R$ 3,50 abaixo da lousa" (`text-muted-foreground`, never color alone), with the reference as "Lousa R$ 125,00 + adicional R$ 1,00 = R$ 126,00". A `link` button "Usar o preço da lousa" restores the reference | yes | the reference price | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents); **sent only when it differs from the reference** (equal or untouched: not sent, so `purchase:update` is enough) |
+| Observação do preço (opcional) | `Textarea`, 2 rows, counter "{n}/500"; shown **only when the price differs** from the reference (and the member may negotiate) | no | empty | "Use até 500 caracteres." | `price_note` |
 | Impostos retidos | `WithholdingTaxesField`: the producer's setting preselected; shown only when the company has an active tax and with `withholding_tax:read` (without it: "Os impostos do produtor serão retidos como o cadastro dele manda. Você não tem permissão para ver quais são.") | no | the producer's setting (the taxes already chosen on the purchase are not kept: it had none computed) | "Os impostos retidos somam 100% ou mais do valor da compra." · `withholding_tax_inactive` | `withholding_tax_ids` |
 | Como pagar | `RadioGroup` "Uma conta, no vencimento" / "Parcelar" | yes | "Uma conta, no vencimento" | — | `installments` present or absent |
 | Parcelas | `InstallmentsField` (6.14), expected total = the **net** value | when "Parcelar" | one parcela | 6.14 · `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | `installments[]` |
 
-**The price is not typed.** It is the lousa entry plus the contract's adicional, as a `ToBeFixed` purchase is priced today. A price agreed outside the lousa ("Preço combinado") arrives with #97 on this same route (`price:negotiate`): until then the dialog says nothing about it; see Open points.
+**The price may be agreed outside the lousa** (user, 2026-12-11; ADR 0041 rev 4/5, PS4, `price:negotiate` brought forward for this route only). The reference is the lousa entry plus the contract's adicional; "Preço combinado" starts there. A price different from the reference needs `price:negotiate` and may carry a note; the API stores the reference, the price used and `negotiated_difference` for audit. The lousa field stays (it is the reference and the entry saved with the purchase); Valor, taxes, parcelas and the summary use the typed price. The hidden polite status adds "Preço combinado R$ 130,00, R$ 4,00 acima da lousa." when it differs.
 
 **The summary** (a `LabeledValue` and the due line) is worked out on the screen as the backend does (7.1 `valueOf`; the taxes as `purchase-form.md`): Preço = lousa + adicional; Valor = quantity × price ÷ 60.000 rounded half up; with taxes: "Impostos retidos" and "A pagar a {produtor}". A hidden polite status repeats it in one sentence at most once per second.
 
@@ -77,7 +79,7 @@ sequenceDiagram
 
 | Action | What it does | Call |
 |---|---|---|
-| Registrar fixação (submit; pending "Registrando…") | on 200 the dialog closes, toast "Fixação registrada.", and the purchase, its list row, the contract and the ticket's panel are read again; focus goes to the heading of the status block of the purchase (or to the row's menu button on a list) | `POST /purchases/{id}/fixation` with `{ fixed_on, board_price_id, withholding_tax_ids?, installments? }` (`finance_purchase_fix`) |
+| Registrar fixação (submit; pending "Registrando…") | on 200 the dialog closes, toast "Fixação registrada.", and the purchase, its list row, the contract and the ticket's panel are read again; focus goes to the heading of the status block of the purchase (or to the row's menu button on a list) | `POST /purchases/{id}/fixation` with `{ fixed_on, board_price_id, price_per_sack?, price_note?, withholding_tax_ids?, installments? }` (`finance_purchase_fix`) |
 | Cancelar, `X`, Esc | closes with no question (the values can be typed again) | none |
 
 ## States and texts
@@ -93,7 +95,8 @@ sequenceDiagram
 | 404 `not_found` (purchase removed or another company's) | `Alert` destructive with the API's message and "Atualizar" |
 | 409 `conflict` (the purchase changed meanwhile, e.g. reversed) | `Alert` destructive with the API's message and "Atualizar"; typed values stay |
 | The purchase was reversed (`Cancelada`/`Desfeita`) | the dialog is not offered; if open, "Esta compra não está esperando fixação." as above |
-| 403 | `Alert` destructive; permissions refreshed (section 8) |
+| 403 `forbidden` **on a typed price** (the member lacks `price:negotiate`, e.g. it was removed while the dialog was open) | `Alert` destructive at the top: "Você não tem permissão para negociar o preço. Use o preço da lousa ou peça a quem pode." The price field goes back to the reference and read-only, the typed note is kept; permissions are refreshed (section 8) |
+| 403 (other) | `Alert` destructive; permissions refreshed (section 8) |
 | Network failure | "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the dialog closes; toast "Fixação registrada." |
 
@@ -111,11 +114,11 @@ sequenceDiagram
 
 | AC (`purchase-split.md`) | Where |
 |---|---|
-| AC-3a (a part a fixar is priced only when the user registers its fixação, at the lousa in effect plus the contract's premium by default; the price a user types follows "Negociar preço") | the whole dialog; the typed price is Open points, Q-2 of the report |
+| AC-3a (a part a fixar is priced only when the user registers its fixação, at the lousa in effect plus the contract's premium by default; the price a user types follows "Negociar preço") | the whole dialog; "Preço combinado" with `price:negotiate` |
 | US-5 (a part waits for the producer's fixação) | the dialog is offered whenever the purchase is "A fixar", also on a closed contract |
 | AC-12 (a fixação later is audited) | written by the API |
 
 ## Open points
 
-- **The user decided the fixação "may be outside the lousa"** (2026-12-11); ADR 0041 PS4 builds only lousa + premium until #97 (`price:negotiate`) and says AC-3a's typed price is met only for its default. When #97 arrives, the field "Lousa usada" gains the alternative "Preço combinado" (`MoneyInput` "por saca", needs `price:negotiate`; the summary and the commission use it). Q-2 of the report asks whether to bring it forward.
+- The typed price is built now (ADR 0041 rev 4/5). Which role presets get `price:negotiate` by default is #97's; until then the owner grants it per member. #97's other routes (spot purchase, harvest closing) keep their own screens.
 - The fixação prices the **whole** part (ADR 0041 Q-1 (a), not answered): the dialog says so; no field for a partial quantity.
