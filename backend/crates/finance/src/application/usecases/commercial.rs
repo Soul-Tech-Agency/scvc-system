@@ -151,6 +151,33 @@ pub fn purchase_title(
     })?))
 }
 
+pub fn sale_title_origin(sale: &Sale) -> TitleOrigin {
+    sale.whole_allocation_id()
+        .map_or(TitleOrigin::Sale(sale.id()), TitleOrigin::SaleAllocation)
+}
+
+pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {
+    std::iter::once(TitleOrigin::Sale(sale.id()))
+        .chain(
+            sale.allocations()
+                .active()
+                .iter()
+                .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+        )
+        .collect()
+}
+
+fn describe_sale(sale: &Sale, contract: Option<&Contract>, product_name: Option<&str>) -> String {
+    let description = describe("Venda", product_name, sale.sold_on());
+    match (
+        sale.whole_allocation_id(),
+        contract.and_then(Contract::number),
+    ) {
+        (Some(_), Some(number)) => format!("{description} · contrato {}", number.as_str()),
+        _ => description,
+    }
+}
+
 pub fn sale_title(
     sale: &Sale,
     contract: Option<&Contract>,
@@ -170,9 +197,9 @@ pub fn sale_title(
         company_id: sale.company_id(),
         kind: TitleKind::Receivable,
         partner_id: buyer_id,
-        description: &describe("Venda", product_name, sale.sold_on()),
+        description: &describe_sale(sale, contract, product_name),
         category_id,
-        origin: TitleOrigin::Sale(sale.id()),
+        origin: sale_title_origin(sale),
         installments: vec![InstallmentDraft {
             due_on: contract.map_or(sale.sold_on(), |contract| contract.due_date(sale.sold_on())),
             amount: value,
@@ -327,7 +354,7 @@ pub async fn undo_sale(
             None => sale.undo(true),
         }
     } else {
-        let mut title = title_of(repositories, company_id, TitleOrigin::Sale(sale.id())).await?;
+        let mut title = title_of(repositories, company_id, sale_title_origin(&sale)).await?;
         let mut offset = false;
         if let Some(title) = title.as_mut() {
             offset = barter::undo_offsets(repositories, actor, &sale, title, changes).await?;

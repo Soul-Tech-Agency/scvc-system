@@ -9,7 +9,6 @@ use crate::application::usecases::brokerage::{self, books_json, brokers, write_b
 use crate::application::usecases::commercial::{fixation_titles, release_fixation_items};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
-use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 
 pub struct CancelSaleRequest {
     pub id: Uuid,
@@ -46,7 +45,7 @@ impl CancelSaleUseCase {
         let mut books: Vec<_> = brokerage::undo(
             &self.repositories,
             actor.company_id(),
-            CommissionOrigin::Sale(sale.id()),
+            brokerage::sale_commission_origin(&sale),
         )
         .await?
         .into_iter()

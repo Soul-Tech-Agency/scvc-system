@@ -17,6 +17,7 @@ pub enum TitleOriginKind {
     IntercompanyPayable,
     ServiceStatement,
     WaiverShortfallCharge,
+    SaleAllocation,
 }
 
 text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
@@ -34,6 +35,7 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     IntercompanyPayable => "intercompany_payable",
     ServiceStatement => "service_statement",
     WaiverShortfallCharge => "waiver_shortfall_charge",
+    SaleAllocation => "sale_allocation",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -54,6 +56,8 @@ pub enum TitleOrigin {
     IntercompanyPayable(Uuid),
     ServiceStatement(Uuid),
     WaiverShortfallCharge(Uuid),
+    /// ADR 0037 D7.a: the receivable of one share of a sale; the id is the allocation's.
+    SaleAllocation(Uuid),
 }
 
 impl TitleOrigin {
@@ -87,6 +91,7 @@ impl TitleOrigin {
             (TitleOriginKind::WaiverShortfallCharge, Some(id)) => {
                 Ok(TitleOrigin::WaiverShortfallCharge(id))
             }
+            (TitleOriginKind::SaleAllocation, Some(id)) => Ok(TitleOrigin::SaleAllocation(id)),
         }
     }
 
@@ -106,6 +111,7 @@ impl TitleOrigin {
             TitleOrigin::IntercompanyPayable(_) => TitleOriginKind::IntercompanyPayable,
             TitleOrigin::ServiceStatement(_) => TitleOriginKind::ServiceStatement,
             TitleOrigin::WaiverShortfallCharge(_) => TitleOriginKind::WaiverShortfallCharge,
+            TitleOrigin::SaleAllocation(_) => TitleOriginKind::SaleAllocation,
         }
     }
 
@@ -124,7 +130,8 @@ impl TitleOrigin {
             | TitleOrigin::IntercompanyReceivable(id)
             | TitleOrigin::IntercompanyPayable(id)
             | TitleOrigin::ServiceStatement(id)
-            | TitleOrigin::WaiverShortfallCharge(id) => Some(*id),
+            | TitleOrigin::WaiverShortfallCharge(id)
+            | TitleOrigin::SaleAllocation(id) => Some(*id),
         }
     }
 
@@ -171,6 +178,7 @@ mod tests {
             TitleOrigin::IntercompanyPayable(id),
             TitleOrigin::ServiceStatement(id),
             TitleOrigin::WaiverShortfallCharge(id),
+            TitleOrigin::SaleAllocation(id),
         ] {
             assert_eq!(
                 TitleOrigin::new(origin.kind(), origin.id()).unwrap(),

@@ -523,6 +523,21 @@ mod tests {
             .unwrap()
     }
 
+    fn receivable_of(kit: &Kit, sale_id: Uuid) -> Title {
+        let sale = kit
+            .store
+            .state()
+            .sales
+            .iter()
+            .find(|sale| sale.id() == sale_id)
+            .cloned()
+            .unwrap();
+        title_of(
+            kit,
+            crate::application::usecases::commercial::sale_title_origin(&sale),
+        )
+    }
+
     async fn view_of(kit: &Kit, contract: &Contract) -> BarterView {
         GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), GetContractRequest { id: contract.id() })
@@ -700,7 +715,7 @@ mod tests {
 
         let first = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
 
-        let receivable = title_of(&kit, TitleOrigin::Sale(first.id()));
+        let receivable = receivable_of(&kit, first.id());
         let payable = title_of(&kit, TitleOrigin::InputPurchase(purchase.id()));
         assert_eq!(receivable.amount(), 7_200_000);
         assert_eq!(receivable.open_amount(), 0);
@@ -729,7 +744,7 @@ mod tests {
 
         let second = deliver(&kit, &contract, 700, "2026-04-02T15:00:00Z").await;
 
-        let receivable = title_of(&kit, TitleOrigin::Sale(second.id()));
+        let receivable = receivable_of(&kit, second.id());
         let payable = title_of(&kit, TitleOrigin::InputPurchase(purchase.id()));
         assert_eq!(receivable.amount(), 8_400_000);
         assert_eq!(receivable.open_amount(), 3_600_000);
@@ -740,10 +755,7 @@ mod tests {
         assert_eq!(view.remaining_quantity, 0);
 
         let third = deliver(&kit, &contract, 100, "2026-04-03T15:00:00Z").await;
-        assert_eq!(
-            title_of(&kit, TitleOrigin::Sale(third.id())).open_amount(),
-            1_200_000
-        );
+        assert_eq!(receivable_of(&kit, third.id()).open_amount(), 1_200_000);
         assert!(kit.store.state().transactions.is_empty());
     }
 
@@ -772,10 +784,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            title_of(&kit, TitleOrigin::Sale(sale.id())).open_amount(),
-            7_200_000
-        );
+        assert_eq!(receivable_of(&kit, sale.id()).open_amount(), 7_200_000);
         assert_eq!(
             title_of(&kit, TitleOrigin::InputPurchase(purchase.id())).open_amount(),
             12_000_000
@@ -805,10 +814,7 @@ mod tests {
 
         let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
 
-        assert_eq!(
-            title_of(&kit, TitleOrigin::Sale(sale.id())).open_amount(),
-            6_200_000
-        );
+        assert_eq!(receivable_of(&kit, sale.id()).open_amount(), 6_200_000);
         assert_eq!(
             title_of(&kit, TitleOrigin::InputPurchase(purchase.id())).open_amount(),
             0
@@ -935,7 +941,7 @@ mod tests {
 
         let sooner_payable = title_of(&kit, TitleOrigin::InputPurchase(sooner.id()));
         let later_payable = title_of(&kit, TitleOrigin::InputPurchase(later.id()));
-        let receivable = title_of(&kit, TitleOrigin::Sale(sale.id()));
+        let receivable = receivable_of(&kit, sale.id());
         assert_eq!(sooner_payable.open_amount(), 0);
         assert_eq!(later_payable.open_amount(), 4_800_000);
         let sides = offset_sides(&kit);
@@ -965,10 +971,7 @@ mod tests {
 
         let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
 
-        assert_eq!(
-            title_of(&kit, TitleOrigin::Sale(sale.id())).open_amount(),
-            7_200_000
-        );
+        assert_eq!(receivable_of(&kit, sale.id()).open_amount(), 7_200_000);
         assert!(kit.store.state().offsets.is_empty());
         assert!(
             !kit.store
@@ -985,7 +988,7 @@ mod tests {
         let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
 
         let payable = title_of(&kit, TitleOrigin::InputPurchase(purchase.id()));
-        let receivable = title_of(&kit, TitleOrigin::Sale(sale.id()));
+        let receivable = receivable_of(&kit, sale.id());
         let state = kit.store.state();
         let action = state
             .actions
@@ -1008,7 +1011,7 @@ mod tests {
         let kit = Kit::new();
         let (contract, purchase) = with_barter(&kit).await;
         let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
-        let receivable_id = title_of(&kit, TitleOrigin::Sale(sale.id())).id();
+        let receivable_id = receivable_of(&kit, sale.id()).id();
         let side = offset_sides(&kit)
             .into_iter()
             .find(|side| side.title_id() == receivable_id)
@@ -1029,10 +1032,7 @@ mod tests {
         assert_eq!(offset.sale_id(), sale.id());
         assert!(removed.is_removed());
         assert_eq!(removed.id(), side.id());
-        assert_eq!(
-            title_of(&kit, TitleOrigin::Sale(sale.id())).open_amount(),
-            7_200_000
-        );
+        assert_eq!(receivable_of(&kit, sale.id()).open_amount(), 7_200_000);
         assert_eq!(
             title_of(&kit, TitleOrigin::InputPurchase(purchase.id())).open_amount(),
             12_000_000

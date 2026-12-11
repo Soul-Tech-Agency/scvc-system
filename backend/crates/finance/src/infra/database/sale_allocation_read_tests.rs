@@ -28,6 +28,12 @@ const DOWN: &str =
     include_str!("../../../migrations/20261211120000_add_offsets_sale_company_fkey.down.sql");
 const VALIDATE: &str =
     include_str!("../../../migrations/20261211120100_validate_offsets_sale_company_fkey.up.sql");
+const ORIGINS_UP: &str =
+    include_str!("../../../migrations/20261211130000_add_sale_allocation_origins.up.sql");
+const ORIGINS_DOWN: &str =
+    include_str!("../../../migrations/20261211130000_add_sale_allocation_origins.down.sql");
+const ORIGINS_VALIDATE: &str =
+    include_str!("../../../migrations/20261211130100_validate_sale_allocation_origins.up.sql");
 
 struct Pg {
     pool: PgPool,
@@ -931,16 +937,6 @@ async fn find_sales_lists_the_sale_title_and_each_active_allocation_title_in_pos
     pool: PgPool,
 ) {
     let pg = Pg::new(&pool).await;
-    sqlx::raw_sql(
-        "ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check;
-         ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (origin IN
-           ('manual', 'purchase', 'sale', 'fixation', 'withdrawal', 'freight', 'input_purchase',
-            'brokerage', 'monthly_withholding', 'employee_payment', 'intercompany_receivable',
-            'intercompany_payable', 'service_statement', 'sale_allocation'))",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
     let category = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
@@ -1132,4 +1128,240 @@ mod purge {
         );
         assert_eq!(other.store.state().sales.len(), 1);
     }
+}
+
+async fn sale_title(pg: &Pg, origin: &str, origin_id: Uuid) -> Uuid {
+    let category = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+         VALUES ($1, $2, $3, 'income', now())",
+    )
+    .bind(category)
+    .bind(pg.company())
+    .bind(format!("Vendas {category}"))
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    let title = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.titles
+           (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+            created_at)
+         VALUES ($1, $2, 'receivable', $3, 'Venda', $4, $5, $6, now())",
+    )
+    .bind(title)
+    .bind(pg.company())
+    .bind(pg.kit.buyer)
+    .bind(category)
+    .bind(origin)
+    .bind(origin_id)
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    title
+}
+
+async fn sale_note(pg: &Pg, company_id: Uuid, sale_id: Uuid, status: &str) -> Uuid {
+    let invoice = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.fiscal_notes
+           (invoice_id, company_id, direction, status, operation, operation_id, source_version,
+            updated_at)
+         VALUES ($1, $2, 'issued', $3, 'sale', $4, 1, now())",
+    )
+    .bind(invoice)
+    .bind(company_id)
+    .bind(status)
+    .bind(sale_id)
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    invoice
+}
+
+async fn missing_invoice(pg: &Pg, title_id: Uuid) -> bool {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM finance.titles_missing_invoice
+                        WHERE company_id = $1 AND title_id = $2)",
+    )
+    .bind(pg.company())
+    .bind(title_id)
+    .fetch_one(&pg.pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_allocation_receivable_has_its_nota_fiscal_when_its_sale_has_a_live_note(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.sale_contract(1_000).await;
+    let invoiced = pg
+        .whole(contract.id(), &[(sacks(10), Some(13_000))], "priced")
+        .await;
+    let plain = pg
+        .whole(contract.id(), &[(sacks(10), Some(13_000))], "priced")
+        .await;
+    let foreign = pg
+        .whole(contract.id(), &[(sacks(10), Some(13_000))], "priced")
+        .await;
+    let allocation_of = |sale: Uuid| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM finance.sale_allocations WHERE sale_id = $1",
+            )
+            .bind(sale)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let covered = sale_title(&pg, "sale_allocation", allocation_of(invoiced).await).await;
+    let uncovered = sale_title(&pg, "sale_allocation", allocation_of(plain).await).await;
+    let other_company = sale_title(&pg, "sale_allocation", allocation_of(foreign).await).await;
+    let note = sale_note(&pg, pg.company(), invoiced, "active").await;
+    sale_note(&pg, Uuid::now_v7(), foreign, "active").await;
+
+    assert!(!missing_invoice(&pg, covered).await);
+    assert!(missing_invoice(&pg, uncovered).await);
+    assert!(missing_invoice(&pg, other_company).await);
+    let notes = pg
+        .repositories
+        .documents
+        .title_fiscal_notes(pg.company(), covered)
+        .await
+        .unwrap();
+    assert_eq!(notes, vec![(note, None)]);
+
+    sqlx::query("UPDATE finance.fiscal_notes SET status = 'inactive' WHERE invoice_id = $1")
+        .bind(note)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(missing_invoice(&pg, covered).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sale_priced_by_a_fixed_contract_stores_the_receivable_and_commission_origin_of_its_allocation(
+    pool: PgPool,
+) {
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    let pg = Pg::new(&pool).await;
+    let contract = pg
+        .contract(ContractKind::Sale, Pricing::Fixed(13_000), 1_000)
+        .await;
+    let free = pg.sale(sacks(10), None, "pending").await;
+    pg.item(free, 1, sacks(10), None, None).await;
+
+    let sale = UpdateSaleUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            UpdateSaleRequest {
+                id: free,
+                buyer_id: None,
+                price_per_sack: None,
+                contract_id: Some(contract.id()),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+    let allocation_id = sale.whole_allocation_id().unwrap();
+    let titles = pg
+        .repositories
+        .titles
+        .by_origins(pg.company(), &[TitleOrigin::SaleAllocation(allocation_id)])
+        .await
+        .unwrap();
+    assert_eq!(titles.len(), 1);
+    assert_eq!(titles[0].amount(), 130_000);
+    let old_origin: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.titles WHERE origin = 'sale' AND origin_id = $1",
+    )
+    .bind(free)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(old_origin, 0);
+    let statuses = pg
+        .repositories
+        .titles
+        .origin_statuses(pg.company(), &[TitleOrigin::SaleAllocation(allocation_id)])
+        .await
+        .unwrap();
+    assert_eq!(
+        statuses.get(&allocation_id).map(String::as_str),
+        Some("priced")
+    );
+    let commission_origin: Option<String> = sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+         WHERE conrelid = 'finance.commissions'::regclass AND conname = 'commissions_origin_check'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(commission_origin.unwrap().contains("sale_allocation"));
+}
+
+async fn check_of(pool: &PgPool, table: &str, name: &str) -> String {
+    sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+         WHERE conrelid = $1::regclass AND conname = $2",
+    )
+    .bind(table)
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_origin_migration_runs_again_and_reverts_only_without_allocation_titles(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.sale_contract(100).await;
+    let sale = pg
+        .whole(contract.id(), &[(sacks(10), Some(13_000))], "priced")
+        .await;
+    let allocation: Uuid =
+        sqlx::query_scalar("SELECT id FROM finance.sale_allocations WHERE sale_id = $1")
+            .bind(sale)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    run(&pool, ORIGINS_UP).await.unwrap();
+    run(&pool, ORIGINS_VALIDATE).await.unwrap();
+    let title = sale_title(&pg, "sale_allocation", allocation).await;
+    let refused = run(&pool, ORIGINS_DOWN).await.unwrap_err().to_string();
+    assert!(refused.contains("cannot be reverted"), "{refused}");
+    assert!(
+        check_of(&pool, "finance.commissions", "commissions_origin_check")
+            .await
+            .contains("sale_allocation")
+    );
+
+    sqlx::query("DELETE FROM finance.titles WHERE id = $1")
+        .bind(title)
+        .execute(&pool)
+        .await
+        .unwrap();
+    run(&pool, ORIGINS_DOWN).await.unwrap();
+
+    let titles = check_of(&pool, "finance.titles", "titles_origin_check").await;
+    assert!(!titles.contains("sale_allocation"), "{titles}");
+    assert!(titles.contains("waiver_shortfall_charge"), "{titles}");
+    assert!(
+        !check_of(&pool, "finance.commissions", "commissions_origin_check")
+            .await
+            .contains("sale_allocation")
+    );
+    run(&pool, ORIGINS_UP).await.unwrap();
+    run(&pool, ORIGINS_VALIDATE).await.unwrap();
+    assert!(
+        check_of(&pool, "finance.titles", "titles_origin_check")
+            .await
+            .contains("sale_allocation")
+    );
 }

@@ -2380,7 +2380,10 @@ mod tests {
 
             let commissions = kit.commissions();
             assert_eq!(commissions.len(), 1);
-            assert!(matches!(commissions[0].origin(), CommissionOrigin::Sale(_)));
+            assert!(matches!(
+                commissions[0].origin(),
+                CommissionOrigin::SaleAllocation(_)
+            ));
             assert_eq!(commissions[0].value(), Some(5_000));
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
         }

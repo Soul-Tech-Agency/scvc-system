@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::application::ports::product_catalog::GRAIN;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    self, Book, books_json, brokers, settle_books, write_books,
+    self, Book, books_json, brokers, sale_commission_origin, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
     sale_title, title_of, undo_sale, undo_title, withdrawal_title,
@@ -435,7 +435,7 @@ impl ApplyMovementUseCase {
             }
             let sale = undo_sale(&self.repositories, actor, stored.clone(), changes).await?;
             let books = self
-                .undo_commission(actor, sale.status(), CommissionOrigin::Sale(sale.id()))
+                .undo_commission(actor, sale.status(), sale_commission_origin(&sale))
                 .await?;
             let mut after = sale_json(&sale);
             if let Some(object) = after.as_object_mut()
@@ -2817,7 +2817,6 @@ mod tests {
         use crate::enterprise::entities::commission::Commission;
         use crate::enterprise::value_objects::commission_rate::CommissionRate;
         use crate::enterprise::value_objects::commission_status::CommissionStatus;
-        use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
         async fn brokered_sales(kit: &Kit) -> (Brokerage, Vec<MovementRegistered>) {
             let contract = kit.contract(
@@ -2904,12 +2903,14 @@ mod tests {
         async fn a_sale_that_ends_reverted_keeps_its_commission() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
-            let sale_id = kit.store.state().sales[1].id();
+            let origin = crate::application::usecases::commercial::sale_title_origin(
+                &kit.store.state().sales[1],
+            );
             let receivable = kit
                 .store
                 .live_titles()
                 .into_iter()
-                .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+                .find(|title| title.origin() == origin)
                 .unwrap();
             kit.pay(&receivable, 100_000);
 
@@ -3245,11 +3246,14 @@ mod tests {
             )
             .await
             .unwrap();
+        let origin = crate::application::usecases::commercial::sale_title_origin(
+            &kit.store.state().sales[0],
+        );
         let receivable = kit
             .store
             .live_titles()
             .into_iter()
-            .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+            .find(|title| title.origin() == origin)
             .unwrap();
         crate::application::usecases::settlement::register::RegisterSettlementUseCase::new(
             kit.repositories.clone(),

@@ -98,12 +98,44 @@ pub fn purchase_delivery(purchase: &Purchase) -> Delivery {
     }
 }
 
+pub fn sale_commission_origin(sale: &Sale) -> CommissionOrigin {
+    sale.whole_allocation_id().map_or(
+        CommissionOrigin::Sale(sale.id()),
+        CommissionOrigin::SaleAllocation,
+    )
+}
+
 pub fn sale_delivery(sale: &Sale) -> Delivery {
-    Delivery {
-        origin: CommissionOrigin::Sale(sale.id()),
-        date: sale.sold_on(),
-        quantity: sale.quantity(),
-        gross: sale.value(),
+    match sale.whole_allocation_id() {
+        Some(allocation_id) => Delivery {
+            origin: CommissionOrigin::SaleAllocation(allocation_id),
+            date: sale.sold_on(),
+            quantity: sale.quantity(),
+            gross: sale.allocation_value(allocation_id),
+        },
+        None => Delivery {
+            origin: CommissionOrigin::Sale(sale.id()),
+            date: sale.sold_on(),
+            quantity: sale.quantity(),
+            gross: sale.value(),
+        },
+    }
+}
+
+fn contract_sale_delivery(sale: &Sale, contract_id: Uuid) -> Delivery {
+    match sale
+        .allocations()
+        .active()
+        .iter()
+        .find(|allocation| allocation.target_id() == contract_id)
+    {
+        Some(allocation) => Delivery {
+            origin: CommissionOrigin::SaleAllocation(allocation.id()),
+            date: sale.sold_on(),
+            quantity: allocation.quantity(),
+            gross: sale.allocation_value(allocation.id()),
+        },
+        None => sale_delivery(sale),
     }
 }
 
@@ -649,7 +681,7 @@ async fn contract_deliveries(
             .of_contract(company_id, contract.id())
             .await?
             .iter()
-            .map(|sale| (sale_delivery(sale), sale.status()))
+            .map(|sale| (contract_sale_delivery(sale, contract.id()), sale.status()))
             .collect(),
     })
 }

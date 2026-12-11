@@ -528,7 +528,10 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
     let titles = kit.store.state().titles.clone();
     let title = titles
         .iter()
-        .find(|title| title.origin() == TitleOrigin::Sale(of_supplier.id()))
+        .find(|title| {
+            title.origin()
+                == TitleOrigin::SaleAllocation(allocated.data.whole_allocation_id().unwrap())
+        })
         .unwrap();
     assert_eq!(title.partner_id(), Some(kit.supplier));
 

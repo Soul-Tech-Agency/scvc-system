@@ -8,7 +8,8 @@ use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::offset_sale;
 use crate::application::usecases::brokerage::{
-    books_json, brokers, earn, release, sale_delivery, settle_books, write_books,
+    books_json, brokers, earn, release, sale_commission_origin, sale_delivery, settle_books,
+    write_books,
 };
 use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
@@ -19,7 +20,6 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
-use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -95,7 +95,7 @@ impl UpdateSaleUseCase {
                 release(
                     &self.repositories,
                     actor.company_id(),
-                    CommissionOrigin::Sale(stored.id()),
+                    sale_commission_origin(&stored),
                 )
                 .await?,
             );
@@ -293,6 +293,54 @@ mod tests {
         assert_eq!(
             kit.store.titles()[0].installments()[0].due_on(),
             date("2026-04-09")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fixed_contract_gives_the_allocation_its_own_receivable_named_after_the_contract() {
+        use crate::enterprise::value_objects::contract_number::ContractNumber;
+
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.store.seed(|state| {
+            for stored in &mut state.contracts {
+                stored.set_number(ContractNumber::new("007/2026").unwrap());
+            }
+        });
+
+        let allocated = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    contract_id: Some(contract.id()),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let allocation_id = allocated.whole_allocation_id().unwrap();
+        let titles = kit.store.titles();
+        assert_eq!(titles.len(), 1);
+        assert_eq!(
+            titles[0].origin(),
+            TitleOrigin::SaleAllocation(allocation_id)
+        );
+        assert_eq!(titles[0].amount(), 650_000);
+        assert_eq!(titles[0].partner_id(), Some(kit.buyer));
+        assert_eq!(titles[0].installments()[0].due_on(), date("2026-03-10"));
+        assert_eq!(
+            titles[0].description(),
+            "Venda de Soja em 10/03/2026 · contrato 007/2026"
         );
     }
 
@@ -563,6 +611,26 @@ mod tests {
                 kit.commissions().iter().map(Commission::value).collect();
             assert_eq!(values, [Some(5_000), Some(4_575)]);
             assert_eq!(kit.commissions()[0].earned_on(), date("2026-03-10"));
+        }
+
+        #[tokio::test]
+        async fn the_commission_is_earned_by_the_sales_allocation_to_the_contract() {
+            use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::Fixed(13_000));
+            kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+
+            let allocated = allocate(&kit, &sale, &contract).await;
+
+            let commissions = kit.commissions();
+            assert_eq!(commissions.len(), 1);
+            assert_eq!(
+                commissions[0].origin(),
+                CommissionOrigin::SaleAllocation(allocated.whole_allocation_id().unwrap())
+            );
+            assert_eq!(commissions[0].value(), Some(5_000));
         }
 
         #[tokio::test]

@@ -122,9 +122,9 @@ mod tests {
         assert_eq!(
             origins,
             [
-                CommissionOrigin::Sale(scenario.sales[2]),
-                CommissionOrigin::Sale(scenario.sales[1]),
-                CommissionOrigin::Sale(scenario.sales[0]),
+                CommissionOrigin::SaleAllocation(scenario.deliveries[2]),
+                CommissionOrigin::SaleAllocation(scenario.deliveries[1]),
+                CommissionOrigin::SaleAllocation(scenario.deliveries[0]),
             ]
         );
         let latest = &listed.data[2];
@@ -355,7 +355,7 @@ mod tests {
         assert_eq!(first.totals.earned, 15_000);
         assert_eq!(
             second.data[0].commission.origin(),
-            CommissionOrigin::Sale(scenario.sales[0])
+            CommissionOrigin::SaleAllocation(scenario.deliveries[0])
         );
     }
 

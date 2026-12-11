@@ -28,7 +28,7 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | brokerage_id | `Uuid` | |
-| origin | `CommissionOrigin` | `Purchase(id)`, `Sale(id)`, or `Fixed` (the brokerage's fixed amount) |
+| origin | `CommissionOrigin` | `Purchase(id)`, `Sale(id)`, `SaleAllocation(id)` (a sale's allocation to the contract, #121 B3), or `Fixed` (the brokerage's fixed amount) |
 | earned_on | `NaiveDate` | the purchase's `purchased_on` or the sale's `sold_on`; for `Fixed`, the date the brokerage started |
 | rate | `CommissionRate` | the rate it was valued with |
 | value | `Option<i64>` | cents; `None` while a `Percentage` commission waits for its delivery's price |
@@ -38,7 +38,7 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 ### Value objects
 
 - `CommissionRate`: `PerSack`, `Percentage`, or `Fixed`, with its value. Stored as two columns: `rate_kind` (`per_sack` / `percentage` / `fixed`) and `rate_value`.
-- `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `fixed`) and `origin_id` (`NULL` for `fixed`).
+- `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, `SaleAllocation(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `sale_allocation` / `fixed`; `commissions_origin_check` widened by `20261211130000`) and `origin_id` (`NULL` for `fixed`).
 - `CommissionStatus`: stored as `pending` / `earned` / `canceled` / `reverted`.
 
 ## Commissions

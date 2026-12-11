@@ -111,10 +111,17 @@ impl ReceivingCapacityUseCase {
         let sale_titles = self
             .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Sale)
             .await?;
+        let allocation_titles = self
+            .open_amount(
+                company_id,
+                TitleKind::Receivable,
+                TitleOriginKind::SaleAllocation,
+            )
+            .await?;
         let fixation_titles = self
             .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Fixation)
             .await?;
-        let receivable_titles = sum([sale_titles, fixation_titles].into_iter())?;
+        let receivable_titles = sum([sale_titles, allocation_titles, fixation_titles].into_iter())?;
         let contracts_to_deliver = self.contracts_to_deliver(company_id).await?;
         let receivable = sum([receivable_titles, contracts_to_deliver].into_iter())?;
         let producer_payable_titles = self
@@ -724,6 +731,27 @@ mod tests {
         assert_eq!(figures.contracts_to_deliver, 6_250_000);
         assert_eq!(figures.receivable_titles, 300_000);
         assert_eq!(figures.receivable, 6_550_000);
+    }
+
+    #[tokio::test]
+    async fn the_receivables_of_sale_allocations_count_as_a_receber() {
+        let kit = Kit::new();
+        title(
+            &kit,
+            TitleKind::Receivable,
+            TitleOrigin::Sale(Uuid::now_v7()),
+            100_000,
+        );
+        title(
+            &kit,
+            TitleKind::Receivable,
+            TitleOrigin::SaleAllocation(Uuid::now_v7()),
+            250_000,
+        );
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(figures.receivable_titles, 350_000);
     }
 
     #[tokio::test]

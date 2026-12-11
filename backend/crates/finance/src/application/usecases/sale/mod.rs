@@ -7,8 +7,8 @@ use serde_json::json;
 use shared_kernel::Actor;
 
 use crate::application::usecases::LabelIds;
+use crate::application::usecases::commercial::sale_title_origins;
 use crate::enterprise::entities::sale::Sale;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub fn sale_json(sale: &Sale) -> serde_json::Value {
     let allocations: Vec<serde_json::Value> = sale
@@ -64,6 +64,12 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
     for sale in sales {
         if commissions {
             ids.commissions.push(sale.id());
+            ids.commissions.extend(
+                sale.allocations()
+                    .active()
+                    .iter()
+                    .map(|allocation| allocation.id()),
+            );
         }
         ids.partners.extend(sale.buyer_id());
         ids.products.push(sale.product_id());
@@ -76,7 +82,7 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
             ids.board_prices.extend(item.board_price_id());
             ids.fixations.extend(item.fixation_id());
         }
-        ids.titles.push(TitleOrigin::Sale(sale.id()));
+        ids.titles.extend(sale_title_origins(sale));
     }
     ids
 }
