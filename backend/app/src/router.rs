@@ -10493,9 +10493,10 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            employees,
-            json!({ "data": [{ "id": id, "name": "José da Silva", "document": "11144477735" }] })
+            employees["data"],
+            json!([{ "id": id, "name": "José da Silva", "document": "11144477735" }])
         );
+        assert_eq!(employees["payroll_record_ids"], json!([]));
         let (status, _, _) = api
             .call(
                 "GET",
