@@ -8,6 +8,7 @@ use crate::enterprise::value_objects::invoice::{
     InvoiceDirection, InvoiceKind, InvoiceOperation, IssueStatus, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::note_basis::NoteBasis;
 use crate::enterprise::value_objects::text::{ISSUER_NAME, NUMBER, REASON, SERIES};
 
 const MIN_REASON: usize = 15;
@@ -75,6 +76,7 @@ pub struct IssueData {
     pub answers: Vec<SefazAnswer>,
     pub cancellation: Option<Cancellation>,
     pub additional_info: Option<String>,
+    pub basis: NoteBasis,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,7 +209,12 @@ impl Invoice {
         })
     }
 
+    #[cfg(test)]
     pub fn issued(draft: IssuedDraft) -> Result<Self, DomainError> {
+        Self::issued_on_basis(draft, NoteBasis::Ticket)
+    }
+
+    pub fn issued_on_basis(draft: IssuedDraft, basis: NoteBasis) -> Result<Self, DomainError> {
         Ok(Self {
             id: Uuid::now_v7(),
             company_id: draft.company_id,
@@ -230,6 +237,7 @@ impl Invoice {
                 answers: Vec::new(),
                 cancellation: None,
                 additional_info: draft.additional_info,
+                basis,
             }),
             created_at: Utc::now(),
             deleted_at: None,
@@ -322,6 +330,10 @@ impl Invoice {
 
     pub fn status(&self) -> Option<IssueStatus> {
         self.issue.as_ref().map(|issue| issue.status)
+    }
+
+    pub fn basis(&self) -> Option<NoteBasis> {
+        self.issue.as_ref().map(|issue| issue.basis)
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {

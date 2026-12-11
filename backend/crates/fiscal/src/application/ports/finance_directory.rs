@@ -47,11 +47,19 @@ pub struct SaleInfo {
     pub value: i64,
     pub installments: Vec<InstallmentInfo>,
     pub freight: Option<FreightInfo>,
+    pub contract_buyer_ids: Vec<Uuid>,
+    pub version: i64,
 }
 
 impl SaleInfo {
     pub fn is_priced(&self) -> bool {
         self.status == PRICED && self.fully_priced && !self.items.is_empty()
+    }
+
+    pub fn is_priced_part(&self) -> bool {
+        !matches!(self.status.as_str(), "canceled" | "reverted")
+            && self.fully_priced
+            && !self.items.is_empty()
     }
 
     pub fn status_label(&self) -> &'static str {
@@ -121,6 +129,13 @@ pub struct TitleRef {
 #[async_trait]
 pub trait FinanceDirectory: Send + Sync {
     async fn sales(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<SaleInfo>, UseCaseError>;
+
+    async fn sale_part(
+        &self,
+        company_id: Uuid,
+        sale_id: Uuid,
+        contract_id: Option<Uuid>,
+    ) -> Result<Option<SaleInfo>, UseCaseError>;
 
     async fn operation_ids(
         &self,

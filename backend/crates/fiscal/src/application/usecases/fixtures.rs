@@ -184,6 +184,8 @@ pub fn sale(id: Uuid, buyer_id: Uuid, product_id: Uuid) -> SaleInfo {
             amount: 6_500_000,
         }],
         freight: None,
+        contract_buyer_ids: Vec::new(),
+        version: 1,
     }
 }
 

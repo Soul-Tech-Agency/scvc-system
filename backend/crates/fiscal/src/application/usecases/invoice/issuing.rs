@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -24,7 +25,7 @@ use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
 use crate::application::repositories::traits::invoice_repository::{
-    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile,
+    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile, SaleGuard,
 };
 use crate::application::repositories::traits::partner_tax_profile_repository::PartnerTaxProfileRepository;
 use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
@@ -43,6 +44,7 @@ use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceOperation, IssueStatus, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::note_basis::{ALREADY_INVOICED, NoteBasis};
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::unit_price::price_per_kilogram;
@@ -50,7 +52,7 @@ use crate::enterprise::value_objects::unit_price::price_per_kilogram;
 pub const HOMOLOGATION_RECIPIENT: &str =
     "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
 
-const ALREADY_INVOICED: &str = "Esta venda já tem uma nota emitida em processamento ou autorizada.";
+const SALE_CHANGED: &str = "A venda mudou enquanto a nota era montada. Monte a nota de novo.";
 
 pub struct IssuingDeps {
     pub profiles: Arc<dyn FiscalProfileRepository>,
@@ -115,24 +117,63 @@ pub async fn already_invoiced(
     deps: &IssuingDeps,
     company_id: Uuid,
     sale_id: Uuid,
+    basis: NoteBasis,
     except: Option<Uuid>,
 ) -> Result<(), UseCaseError> {
-    let blocking = deps
+    let live: Vec<NoteBasis> = deps
         .invoices
         .issued_for(company_id, InvoiceOperation::Sale(sale_id))
         .await?
         .into_iter()
-        .any(|invoice| {
+        .filter(|invoice| {
             Some(invoice.id()) != except
                 && matches!(
                     invoice.status(),
                     Some(IssueStatus::Processing | IssueStatus::Authorized)
                 )
-        });
-    if blocking {
-        return Err(rule("sale_already_invoiced", ALREADY_INVOICED));
-    }
+        })
+        .filter_map(|invoice| invoice.basis())
+        .collect();
+    basis.claim(&live)?;
     Ok(())
+}
+
+pub struct SaleVersion {
+    pub finance: Arc<dyn FinanceDirectory>,
+    pub company_id: Uuid,
+    pub sale_id: Uuid,
+    pub version: i64,
+}
+
+impl SaleVersion {
+    pub fn of(deps: &IssuingDeps, company_id: Uuid, sale: &SaleInfo) -> Self {
+        Self {
+            finance: deps.finance.clone(),
+            company_id,
+            sale_id: sale.id,
+            version: sale.version,
+        }
+    }
+}
+
+#[async_trait]
+impl SaleGuard for SaleVersion {
+    async fn unchanged(&self) -> Result<(), UseCaseError> {
+        let current = self
+            .finance
+            .sales(self.company_id, &[self.sale_id])
+            .await?
+            .into_iter()
+            .next()
+            .map(|sale| sale.version);
+        if current != Some(self.version) {
+            return Err(UseCaseError::Conflict {
+                code: "sale_changed",
+                message: SALE_CHANGED.to_string(),
+            });
+        }
+        Ok(())
+    }
 }
 
 pub async fn ready_profile(
@@ -150,6 +191,50 @@ pub async fn ready_profile(
 }
 
 pub async fn priced_sale(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    sale_id: Uuid,
+    basis: NoteBasis,
+) -> Result<SaleInfo, UseCaseError> {
+    match basis {
+        NoteBasis::Ticket => priced_ticket(deps, company_id, sale_id).await,
+        NoteBasis::Sacas { contract_id } => {
+            priced_part(deps, company_id, sale_id, contract_id).await
+        }
+    }
+}
+
+async fn priced_part(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    sale_id: Uuid,
+    contract_id: Option<Uuid>,
+) -> Result<SaleInfo, UseCaseError> {
+    let part = deps
+        .finance
+        .sale_part(company_id, sale_id, contract_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("sale_part"))?;
+    if !part.is_priced_part() {
+        return Err(rule(
+            "sale_not_priced",
+            "A nota por sacas só é emitida para uma parte da venda com todo o preço definido.",
+        ));
+    }
+    if contract_id.is_some()
+        && !part
+            .buyer_id
+            .is_some_and(|buyer_id| part.contract_buyer_ids.contains(&buyer_id))
+    {
+        return Err(rule(
+            "recipient_not_contract_buyer",
+            "O cliente da nota não é comprador do contrato desta parte da venda.",
+        ));
+    }
+    Ok(part)
+}
+
+async fn priced_ticket(
     deps: &IssuingDeps,
     company_id: Uuid,
     sale_id: Uuid,
@@ -742,6 +827,7 @@ impl PreviewOperation {
 pub struct Fingerprinted<'a> {
     pub company_id: Uuid,
     pub operation: PreviewOperation,
+    pub basis: NoteBasis,
     pub sale_id: Uuid,
     pub invoice_id: Option<Uuid>,
     pub tax_rule_id: Uuid,
@@ -749,7 +835,7 @@ pub struct Fingerprinted<'a> {
 }
 
 pub fn fingerprint(input: Fingerprinted<'_>) -> String {
-    let value = json!({
+    let mut value = json!({
         "company_id": input.company_id,
         "operation": input.operation.as_str(),
         "sale_id": input.sale_id,
@@ -757,6 +843,10 @@ pub fn fingerprint(input: Fingerprinted<'_>) -> String {
         "tax_rule_id": input.tax_rule_id,
         "document": input.document,
     });
+    if let (NoteBasis::Sacas { contract_id }, Value::Object(map)) = (input.basis, &mut value) {
+        map.insert("basis".to_string(), json!(input.basis.as_str()));
+        map.insert("part_contract_id".to_string(), json!(contract_id));
+    }
     Sha256::digest(canonical(&value).as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))

@@ -6,14 +6,15 @@ use uuid::Uuid;
 
 use super::invoice_json;
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, already_invoiced,
-    changed_action, prepare, preview_document, priced_sale, read_fingerprint, ready_profile,
-    sale_conflict, same_as_preview, sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, SaleVersion,
+    already_invoiced, changed_action, prepare, preview_document, priced_sale, read_fingerprint,
+    ready_profile, sale_conflict, same_as_preview, sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{InvoiceOperation, IssueStatus};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::note_basis::NoteBasis;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 
 pub struct RetryInvoiceRequest {
@@ -40,6 +41,7 @@ pub(super) fn not_rejected() -> UseCaseError {
 pub(super) struct RejectedNote {
     pub invoice: Invoice,
     pub sale_id: Uuid,
+    pub basis: NoteBasis,
     pub number: i64,
     pub series: i32,
     pub environment: NfeEnvironment,
@@ -67,13 +69,20 @@ pub(super) async fn rejected_note(
         .series()
         .and_then(|series| series.parse().ok())
         .ok_or_else(not_rejected)?;
-    let (environment, stored_info) = invoice
+    let (environment, stored_info, basis) = invoice
         .issue()
-        .map(|issue| (issue.environment, issue.additional_info.clone()))
+        .map(|issue| {
+            (
+                issue.environment,
+                issue.additional_info.clone(),
+                issue.basis,
+            )
+        })
         .ok_or_else(not_rejected)?;
     Ok(RejectedNote {
         invoice,
         sale_id,
+        basis,
         number,
         series,
         environment,
@@ -100,6 +109,7 @@ impl RetryInvoiceUseCase {
         let RejectedNote {
             mut invoice,
             sale_id,
+            basis,
             number,
             series,
             environment,
@@ -109,8 +119,9 @@ impl RetryInvoiceUseCase {
 
         let now = Utc::now();
         let profile = ready_profile(deps, company_id, now).await?;
-        let sale = priced_sale(deps, company_id, sale_id).await?;
-        already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
+        let sale = priced_sale(deps, company_id, sale_id, basis).await?;
+        already_invoiced(deps, company_id, sale_id, basis, Some(invoice.id())).await?;
+        let guard = SaleVersion::of(deps, company_id, &sale);
         let mut prepared = prepare(
             deps,
             actor,
@@ -133,6 +144,7 @@ impl RetryInvoiceUseCase {
             Fingerprinted {
                 company_id,
                 operation: PreviewOperation::Retry,
+                basis,
                 sale_id,
                 invoice_id: Some(invoice.id()),
                 tax_rule_id: prepared.rule.id(),
@@ -144,10 +156,14 @@ impl RetryInvoiceUseCase {
         let before = invoice_json(&invoice);
         invoice.retry(prepared.rule.id(), today(now), now, additional_info)?;
         let action = changed_action(actor, "fiscal.invoice.retry", before, &invoice);
-        deps.invoices
-            .save(&invoice, previous, &[], &action)
+        match deps
+            .invoices
+            .save_retried(&invoice, previous, &action, &guard)
             .await
-            .map_err(sale_conflict)?;
+        {
+            Err(UseCaseError::Repository(error)) => return Err(sale_conflict(error)),
+            other => other?,
+        }
 
         let data = sign_and_send_detached(
             &self.deps,
@@ -225,6 +241,8 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: None,
                     document_sha256: None,
                 },
@@ -385,6 +403,8 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: None,
                     document_sha256: None,
                 },
@@ -559,6 +579,8 @@ mod tests {
                 &actor,
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: None,
                 },

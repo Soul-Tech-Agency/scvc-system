@@ -11,6 +11,7 @@ use super::issuing::{
 };
 use super::retry::{RejectedNote, rejected_note};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::note_basis::NoteBasis;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 
 pub const PLATES_NOTE: &str = "A placa do caminhão ainda não vai na nota.";
@@ -19,6 +20,8 @@ pub const RULE_NOTE: &str = "O sistema escolhe a regra fiscal pelo tipo do clien
 pub enum PreviewInvoiceRequest {
     Issue {
         sale_id: Uuid,
+        basis: Option<String>,
+        part: Option<Option<Uuid>>,
         additional_info: Option<String>,
     },
     Retry {
@@ -31,6 +34,7 @@ pub enum PreviewInvoiceRequest {
 pub struct InvoicePreview {
     pub operation: PreviewOperation,
     pub sale_id: Uuid,
+    pub basis: NoteBasis,
     pub invoice_id: Option<Uuid>,
     pub environment: NfeEnvironment,
     pub series: i32,
@@ -54,6 +58,7 @@ pub struct PreviewInvoiceUseCase {
 struct Previewed {
     operation: PreviewOperation,
     sale_id: Uuid,
+    basis: NoteBasis,
     invoice_id: Option<Uuid>,
     expected_number: i64,
     has_ticket: bool,
@@ -74,8 +79,13 @@ impl PreviewInvoiceUseCase {
         let previewed = match request {
             PreviewInvoiceRequest::Issue {
                 sale_id,
+                basis,
+                part,
                 additional_info,
-            } => self.issue(actor, sale_id, additional_info).await?,
+            } => {
+                let basis = NoteBasis::read(basis.as_deref(), part)?;
+                self.issue(actor, sale_id, basis, additional_info).await?
+            }
             PreviewInvoiceRequest::Retry {
                 id,
                 additional_info,
@@ -84,6 +94,7 @@ impl PreviewInvoiceUseCase {
         let Previewed {
             operation,
             sale_id,
+            basis,
             invoice_id,
             expected_number,
             has_ticket,
@@ -93,6 +104,7 @@ impl PreviewInvoiceUseCase {
         let document_sha256 = fingerprint(Fingerprinted {
             company_id: actor.company_id(),
             operation,
+            basis,
             sale_id,
             invoice_id,
             tax_rule_id: prepared.rule.id(),
@@ -107,6 +119,7 @@ impl PreviewInvoiceUseCase {
             data: InvoicePreview {
                 operation,
                 sale_id,
+                basis,
                 invoice_id,
                 environment: prepared.document.environment,
                 series: prepared.document.series,
@@ -125,6 +138,7 @@ impl PreviewInvoiceUseCase {
         &self,
         actor: &Actor,
         sale_id: Uuid,
+        basis: NoteBasis,
         additional_info: Option<String>,
     ) -> Result<Previewed, UseCaseError> {
         let user_info = ADDITIONAL_INFO.optional(additional_info.as_deref())?;
@@ -133,8 +147,8 @@ impl PreviewInvoiceUseCase {
         let now = Utc::now();
 
         let profile = ready_profile(deps, company_id, now).await?;
-        let sale = priced_sale(deps, company_id, sale_id).await?;
-        already_invoiced(deps, company_id, sale.id, None).await?;
+        let sale = priced_sale(deps, company_id, sale_id, basis).await?;
+        already_invoiced(deps, company_id, sale.id, basis, None).await?;
         let has_ticket = sale.ticket_id.is_some();
         let prepared = prepare(
             deps,
@@ -156,6 +170,7 @@ impl PreviewInvoiceUseCase {
         Ok(Previewed {
             operation: PreviewOperation::Issue,
             sale_id,
+            basis,
             invoice_id: None,
             expected_number,
             has_ticket,
@@ -176,6 +191,7 @@ impl PreviewInvoiceUseCase {
         let RejectedNote {
             invoice,
             sale_id,
+            basis,
             number,
             series,
             environment,
@@ -185,8 +201,8 @@ impl PreviewInvoiceUseCase {
 
         let now = Utc::now();
         let profile = ready_profile(deps, company_id, now).await?;
-        let sale = priced_sale(deps, company_id, sale_id).await?;
-        already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
+        let sale = priced_sale(deps, company_id, sale_id, basis).await?;
+        already_invoiced(deps, company_id, sale_id, basis, Some(invoice.id())).await?;
         let has_ticket = sale.ticket_id.is_some();
         let mut prepared = prepare(
             deps,
@@ -208,6 +224,7 @@ impl PreviewInvoiceUseCase {
         Ok(Previewed {
             operation: PreviewOperation::Retry,
             sale_id,
+            basis,
             invoice_id: Some(invoice.id()),
             expected_number: number,
             has_ticket,
@@ -257,6 +274,8 @@ mod tests {
                 &actor(world),
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: Some("Pedido 123".to_string()),
                 },
             )
@@ -283,6 +302,8 @@ mod tests {
                 &actor(world),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: hash,
                 },
@@ -723,6 +744,8 @@ mod tests {
                 &member(world.company_id, &["invoice:read", "invoice:update"]),
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: None,
                 },
             )
@@ -735,6 +758,7 @@ mod tests {
         fingerprint(Fingerprinted {
             company_id,
             operation: PreviewOperation::Issue,
+            basis: NoteBasis::Ticket,
             sale_id: Uuid::nil(),
             invoice_id: None,
             tax_rule_id: rule,

@@ -69,8 +69,25 @@ pub struct AttachInvoiceBody {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+pub struct NotePartBody {
+    #[serde(deserialize_with = "double_option")]
+    #[schema(value_type = Option<Uuid>, required = true)]
+    contract_id: Option<Option<Uuid>>,
+}
+
+impl NotePartBody {
+    fn contract_id(self) -> Option<Uuid> {
+        self.contract_id.flatten()
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct IssueInvoiceBody {
     sale_id: Uuid,
+    #[schema(example = "ticket")]
+    basis: Option<String>,
+    part: Option<NotePartBody>,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
     #[schema(
@@ -95,6 +112,9 @@ pub struct RetryInvoiceBody {
 #[serde(deny_unknown_fields)]
 pub struct IssuePreviewBody {
     sale_id: Uuid,
+    #[schema(example = "ticket")]
+    basis: Option<String>,
+    part: Option<NotePartBody>,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
 }
@@ -117,6 +137,10 @@ pub struct InvoicePreviewData {
     #[schema(example = "issue")]
     operation: String,
     sale_id: Uuid,
+    #[schema(example = "ticket")]
+    basis: String,
+    #[schema(required = true)]
+    part_contract_id: Option<Uuid>,
     #[schema(required = true)]
     invoice_id: Option<Uuid>,
     #[schema(example = "homologation")]
@@ -146,6 +170,8 @@ impl InvoicePreviewBody {
             data: InvoicePreviewData {
                 operation: preview.operation.as_str().to_string(),
                 sale_id: preview.sale_id,
+                basis: preview.basis.as_str().to_string(),
+                part_contract_id: preview.basis.part_contract_id(),
                 invoice_id: preview.invoice_id,
                 environment: preview.environment.as_str().to_string(),
                 series: preview.series,
@@ -221,6 +247,10 @@ pub struct IssueData {
     tax_rule_id: Uuid,
     #[schema(required = true, example = "Venda a produtor rural dentro do estado")]
     tax_rule_name: Option<String>,
+    #[schema(example = "ticket")]
+    basis: String,
+    #[schema(required = true)]
+    part_contract_id: Option<Uuid>,
     answers: Vec<SefazAnswerData>,
     #[schema(required = true)]
     cancellation: Option<InvoiceCancellationData>,
@@ -304,6 +334,8 @@ impl InvoiceData {
                 environment: issue.environment.as_str().to_string(),
                 tax_rule_id: issue.tax_rule_id,
                 tax_rule_name: labels.tax_rule(invoice).map(str::to_string),
+                basis: issue.basis.as_str().to_string(),
+                part_contract_id: issue.basis.part_contract_id(),
                 answers: issue
                     .answers
                     .iter()
@@ -647,16 +679,16 @@ pub async fn attach(
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = IssueInvoiceBody,
-        description = "Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it"
+        description = "Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). `basis` is `ticket` (default: one note for the whole sale, which must be fully priced) or `sacas` (one note for one part of the sale, `part.contract_id` the allocation's contract or `null` for the priced remainder; until the index swap a sale takes one live note by sacas). With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it"
     ),
     responses(
         (status = 201, description = "The issued note: `authorized` (with its XML and DANFE), `rejected` or `denied` (SEFAZ's answer in `issue.answers`), or `processing` when SEFAZ has not answered yet (the 5-minute check resolves it)", body = InvoiceBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256`", body = ErrorBody),
-        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another note took the number at the same time, three times (`conflict`), or the note changed after its preview (`invoice_preview_changed`; no number is taken)", body = ErrorBody),
-        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken", body = ErrorBody),
+        (status = 404, description = "No such sale, part of the sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another note took the number at the same time, three times (`conflict`), the note changed after its preview (`invoice_preview_changed`; no number is taken), or the sale changed while the note was built (`sale_changed`; no number is taken)", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_note_basis_conflict` (the sale has a live note on the other basis), `sale_part_already_invoiced`, `recipient_not_contract_buyer`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken", body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -672,6 +704,8 @@ pub async fn issue(
             &actor,
             IssueInvoiceRequest {
                 sale_id: body.sale_id,
+                basis: body.basis,
+                part: body.part.map(NotePartBody::contract_id),
                 additional_info: body.additional_info,
                 document_sha256: body.document_sha256,
             },
@@ -680,7 +714,7 @@ pub async fn issue(
     Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
 }
 
-const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
+const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_note_basis_conflict`, `sale_part_already_invoiced`, `recipient_not_contract_buyer`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
 
 #[utoipa::path(
     post,
@@ -690,14 +724,14 @@ const PREVIEW_422: &str = "The check that fails first, in the issue's order, wit
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = IssuePreviewBody,
-        description = "The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ"
+        description = "The issue's body (with its `basis` and `part`) without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ"
     ),
     responses(
         (status = 200, description = "The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, and `document_sha256`, to send with the issue", body = InvoicePreviewBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such sale, part of the sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 422, description = PREVIEW_422, body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -714,6 +748,8 @@ pub async fn issue_preview(
             &actor,
             PreviewInvoiceRequest::Issue {
                 sale_id: body.sale_id,
+                basis: body.basis,
+                part: body.part.map(NotePartBody::contract_id),
                 additional_info: body.additional_info,
             },
         )
@@ -738,7 +774,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_note_basis_conflict`, `sale_part_already_invoiced`, `recipient_not_contract_buyer`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -951,9 +987,9 @@ pub async fn remove(
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256`", body = ErrorBody),
-        (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Changed at the same time (`conflict`), or the note changed after its preview (`invoice_preview_changed`; nothing is sent)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 404, description = "No such note, sale, part of the sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`), the note changed after its preview (`invoice_preview_changed`; nothing is sent), or the sale changed while the note was built (`sale_changed`; nothing is sent)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_note_basis_conflict`, `sale_part_already_invoiced`, `recipient_not_contract_buyer`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

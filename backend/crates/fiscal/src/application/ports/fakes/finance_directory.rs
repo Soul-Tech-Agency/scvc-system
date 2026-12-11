@@ -12,6 +12,8 @@ use crate::enterprise::value_objects::invoice::OperationKind;
 #[derive(Default)]
 pub struct FakeFinanceDirectory {
     sales: Mutex<Vec<(Uuid, SaleInfo)>>,
+    parts: Mutex<Vec<(Uuid, Option<Uuid>, SaleInfo)>>,
+    changing: Mutex<Option<(usize, i64)>>,
     operations: Vec<(Uuid, OperationKind, Uuid)>,
     candidates: Vec<(Uuid, Uuid, i64, OperationRef, bool)>,
     titles: Vec<(Uuid, Uuid, TitleRef)>,
@@ -21,6 +23,32 @@ impl FakeFinanceDirectory {
     pub fn with_sale(self, company_id: Uuid, sale: SaleInfo) -> Self {
         self.sales.lock().unwrap().push((company_id, sale));
         self
+    }
+
+    pub fn with_part(self, company_id: Uuid, contract_id: Option<Uuid>, part: SaleInfo) -> Self {
+        self.parts
+            .lock()
+            .unwrap()
+            .push((company_id, contract_id, part));
+        self
+    }
+
+    pub fn version_after_reads(self, reads: usize, version: i64) -> Self {
+        *self.changing.lock().unwrap() = Some((reads, version));
+        self
+    }
+
+    pub fn change_sale(&self, sale_id: Uuid, change: impl Fn(&mut SaleInfo)) {
+        for (_, sale) in self.sales.lock().unwrap().iter_mut() {
+            if sale.id == sale_id {
+                change(sale);
+            }
+        }
+        for (_, _, part) in self.parts.lock().unwrap().iter_mut() {
+            if part.id == sale_id {
+                change(part);
+            }
+        }
     }
 
     pub fn with_operation(mut self, company_id: Uuid, kind: OperationKind, id: Uuid) -> Self {
@@ -55,6 +83,18 @@ impl FakeFinanceDirectory {
 #[async_trait]
 impl FinanceDirectory for FakeFinanceDirectory {
     async fn sales(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<SaleInfo>, UseCaseError> {
+        let mut changing = self.changing.lock().unwrap();
+        match *changing {
+            Some((0, version)) => {
+                *changing = None;
+                drop(changing);
+                for (_, sale) in self.sales.lock().unwrap().iter_mut() {
+                    sale.version = version;
+                }
+            }
+            Some((reads, version)) => *changing = Some((reads - 1, version)),
+            None => drop(changing),
+        }
         Ok(self
             .sales
             .lock()
@@ -63,6 +103,23 @@ impl FinanceDirectory for FakeFinanceDirectory {
             .filter(|(company, sale)| *company == company_id && ids.contains(&sale.id))
             .map(|(_, sale)| sale.clone())
             .collect())
+    }
+
+    async fn sale_part(
+        &self,
+        company_id: Uuid,
+        sale_id: Uuid,
+        contract_id: Option<Uuid>,
+    ) -> Result<Option<SaleInfo>, UseCaseError> {
+        Ok(self
+            .parts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(company, contract, part)| {
+                *company == company_id && *contract == contract_id && part.id == sale_id
+            })
+            .map(|(_, _, part)| part.clone()))
     }
 
     async fn operation_ids(

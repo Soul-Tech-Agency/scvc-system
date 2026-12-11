@@ -125,7 +125,8 @@ impl CheckProcessingInvoicesUseCase {
                     .series()
                     .and_then(|series| series.parse().ok())
                     .ok_or_else(unusable)?;
-                let sale = priced_sale(deps, actor.company_id(), sale_id).await?;
+                let basis = invoice.basis().unwrap_or_default();
+                let sale = priced_sale(deps, actor.company_id(), sale_id, basis).await?;
                 let mut prepared = prepare(
                     deps,
                     actor,
@@ -182,6 +183,8 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: None,
                     document_sha256: None,
                 },
@@ -275,6 +278,8 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        basis: None,
+                        part: None,
                         additional_info: None,
                         document_sha256: None,
                     },
@@ -311,6 +316,8 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        basis: None,
+                        part: None,
                         additional_info: None,
                         document_sha256: None,
                     },
@@ -415,6 +422,8 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        basis: None,
+                        part: None,
                         additional_info: None,
                         document_sha256: None,
                     },
@@ -465,6 +474,8 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        basis: None,
+                        part: None,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
                     },

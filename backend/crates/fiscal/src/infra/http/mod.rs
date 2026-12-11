@@ -463,6 +463,7 @@ fn router_with(
         tax_rule::TaxRuleListBody,
         invoice::AttachInvoiceForm,
         invoice::IssueInvoiceBody,
+        invoice::NotePartBody,
         invoice::RetryInvoiceBody,
         invoice::IssuePreviewBody,
         invoice::RetryPreviewBody,
@@ -816,6 +817,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_issue_takes_its_basis_and_answers_it(pool: PgPool) {
+        let api = api(&pool).await;
+        api.ready().await;
+        api.producer_rule().await;
+        let (status, _) = api
+            .owner(
+                Method::PATCH,
+                &format!("/product-taxes/{}", api.product_id),
+                Some(json!({ "ncm": "1005.90.10" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, without_contract) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id, "basis": "sacas", "part": {} })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{without_contract}");
+        let (status, part_by_ticket) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue/preview",
+                Some(json!({
+                    "sale_id": api.sale_id,
+                    "basis": "ticket",
+                    "part": { "contract_id": null }
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(part_by_ticket["error"]["field"], "part");
+
+        let (status, issued) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id, "basis": "ticket" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        assert_eq!(issued["data"]["issue"]["basis"], "ticket");
+        assert_eq!(issued["data"]["issue"]["part_contract_id"], Value::Null);
     }
 
     #[sqlx::test(migrations = false)]

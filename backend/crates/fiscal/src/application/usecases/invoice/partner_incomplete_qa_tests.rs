@@ -33,6 +33,8 @@ async fn issue(world: &World) -> Result<Invoice, UseCaseError> {
             &actor(world),
             IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                basis: None,
+                part: None,
                 additional_info: None,
                 document_sha256: None,
             },

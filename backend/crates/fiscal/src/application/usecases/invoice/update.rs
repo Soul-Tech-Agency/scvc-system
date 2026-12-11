@@ -315,6 +315,8 @@ mod tests {
             &member(world.company_id, &["invoice:create"]),
             crate::application::usecases::invoice::issue::IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                basis: None,
+                part: None,
                 additional_info: None,
                 document_sha256: None,
             },

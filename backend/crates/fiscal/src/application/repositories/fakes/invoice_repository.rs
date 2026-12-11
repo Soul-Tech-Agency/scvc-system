@@ -5,19 +5,20 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    ReceivedDetails, StoredFile,
+    ReceivedDetails, SaleGuard, StoredFile,
 };
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind,
 };
+use crate::enterprise::value_objects::note_basis::NoteBasis;
 
 #[derive(Default)]
 pub struct FakeInvoiceRepository {
@@ -115,6 +116,86 @@ impl FakeInvoiceRepository {
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
         self.actions.lock().unwrap().clone()
+    }
+
+    fn claim(&self, invoice: &Invoice) -> Result<(), UseCaseError> {
+        let (Some(InvoiceOperation::Sale(sale_id)), Some(basis)) =
+            (invoice.operation(), invoice.basis())
+        else {
+            return Ok(());
+        };
+        let live: Vec<NoteBasis> = self
+            .invoices
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|stored| {
+                stored.company_id() == invoice.company_id()
+                    && stored.id() != invoice.id()
+                    && stored.operation() == Some(InvoiceOperation::Sale(sale_id))
+                    && matches!(
+                        stored.status(),
+                        Some(IssueStatus::Processing | IssueStatus::Authorized)
+                    )
+            })
+            .filter_map(Invoice::basis)
+            .collect();
+        match basis.claim(&live) {
+            Err(error) if NoteBasis::is_already_invoiced(&error) => {
+                Err(RepositoryError::Conflict(ACTIVE_SALE_CONFLICT.to_string()).into())
+            }
+            other => Ok(other?),
+        }
+    }
+
+    fn register(
+        &self,
+        invoice: &Invoice,
+        number: i64,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut conflicts = self.number_conflicts.lock().unwrap();
+        if *conflicts > 0 {
+            *conflicts -= 1;
+            return Err(RepositoryError::Conflict(
+                "fiscal.profiles.next_number".to_string(),
+            ));
+        }
+        drop(conflicts);
+        let profiles = self.profiles.lock().unwrap().clone();
+        let rival = self.rival.lock().unwrap().take();
+        if let Some(rival) = rival {
+            if let Some(profiles) = &profiles {
+                profiles.advance(rival.company_id(), number);
+            }
+            self.invoices.lock().unwrap().push(rival);
+            return Err(RepositoryError::Conflict(
+                "fiscal.profiles.next_number".to_string(),
+            ));
+        }
+        let mut invoices = self.invoices.lock().unwrap();
+        if invoices.iter().any(|stored| {
+            stored.company_id() == invoice.company_id()
+                && stored.direction() == InvoiceDirection::Issued
+                && stored.series() == invoice.series()
+                && stored.number() == invoice.number()
+        }) {
+            return Err(RepositoryError::Conflict("invoices_number_key".to_string()));
+        }
+        if Self::active_sale_conflict(&invoices, invoice) {
+            return Err(RepositoryError::Conflict(ACTIVE_SALE_CONFLICT.to_string()));
+        }
+        if let Some(profiles) = profiles
+            && !profiles.advance(invoice.company_id(), number)
+        {
+            return Err(RepositoryError::Conflict(
+                "fiscal.profiles.next_number".to_string(),
+            ));
+        }
+        invoices.push(invoice.clone());
+        drop(invoices);
+        self.actions.lock().unwrap().push(action.clone());
+        Ok(())
     }
 
     fn key_conflict(invoices: &[Invoice], invoice: &Invoice) -> bool {
@@ -432,49 +513,23 @@ impl InvoiceRepository for FakeInvoiceRepository {
         invoice: &Invoice,
         number: i64,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        let mut conflicts = self.number_conflicts.lock().unwrap();
-        if *conflicts > 0 {
-            *conflicts -= 1;
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
-        }
-        drop(conflicts);
-        let profiles = self.profiles.lock().unwrap().clone();
-        let rival = self.rival.lock().unwrap().take();
-        if let Some(rival) = rival {
-            if let Some(profiles) = &profiles {
-                profiles.advance(rival.company_id(), number);
-            }
-            self.invoices.lock().unwrap().push(rival);
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
-        }
-        let mut invoices = self.invoices.lock().unwrap();
-        if invoices.iter().any(|stored| {
-            stored.company_id() == invoice.company_id()
-                && stored.direction() == InvoiceDirection::Issued
-                && stored.series() == invoice.series()
-                && stored.number() == invoice.number()
-        }) {
-            return Err(RepositoryError::Conflict("invoices_number_key".to_string()));
-        }
-        if Self::active_sale_conflict(&invoices, invoice) {
-            return Err(RepositoryError::Conflict(ACTIVE_SALE_CONFLICT.to_string()));
-        }
-        if let Some(profiles) = profiles
-            && !profiles.advance(invoice.company_id(), number)
-        {
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
-        }
-        invoices.push(invoice.clone());
-        drop(invoices);
-        self.actions.lock().unwrap().push(action.clone());
-        Ok(())
+        guard: &dyn SaleGuard,
+    ) -> Result<(), UseCaseError> {
+        self.claim(invoice)?;
+        guard.unchanged().await?;
+        Ok(self.register(invoice, number, action)?)
+    }
+
+    async fn save_retried(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        action: &ActionPerformed,
+        guard: &dyn SaleGuard,
+    ) -> Result<(), UseCaseError> {
+        self.claim(invoice)?;
+        guard.unchanged().await?;
+        Ok(self.save(invoice, previous, &[], action).await?)
     }
 
     async fn save(

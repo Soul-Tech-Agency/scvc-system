@@ -47,6 +47,7 @@ pub mod import;
 pub mod invoice;
 pub mod ncm;
 pub mod nfe_environment;
+pub mod note_basis;
 pub mod sealed_secret;
 pub mod state_registration;
 pub mod system_tax_profile;

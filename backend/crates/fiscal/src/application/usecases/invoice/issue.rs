@@ -5,18 +5,21 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, already_invoiced,
-    prepare, preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
-    sale_conflict, same_as_preview, sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, SaleVersion,
+    already_invoiced, prepare, preview_document, priced_sale, read_fingerprint, ready_profile,
+    registered_action, sale_conflict, same_as_preview, sign_and_send_detached, today,
 };
 use crate::application::repositories::traits::invoice_repository::ACTIVE_SALE_CONFLICT;
 use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
+use crate::enterprise::value_objects::note_basis::NoteBasis;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 
 const ATTEMPTS: usize = 3;
 
 pub struct IssueInvoiceRequest {
     pub sale_id: Uuid,
+    pub basis: Option<String>,
+    pub part: Option<Option<Uuid>>,
     pub additional_info: Option<String>,
     pub document_sha256: Option<String>,
 }
@@ -41,14 +44,16 @@ impl IssueInvoiceUseCase {
     ) -> Result<IssueInvoiceResponse, UseCaseError> {
         actor.require("invoice:create")?;
         let user_info = ADDITIONAL_INFO.optional(request.additional_info.as_deref())?;
+        let basis = NoteBasis::read(request.basis.as_deref(), request.part)?;
         let expected = read_fingerprint(request.document_sha256)?;
         let deps = self.deps.as_ref();
         let company_id = actor.company_id();
         let now = Utc::now();
 
         let profile = ready_profile(deps, company_id, now).await?;
-        let sale = priced_sale(deps, company_id, request.sale_id).await?;
-        already_invoiced(deps, company_id, sale.id, None).await?;
+        let sale = priced_sale(deps, company_id, request.sale_id, basis).await?;
+        already_invoiced(deps, company_id, sale.id, basis, None).await?;
+        let guard = SaleVersion::of(deps, company_id, &sale);
         let total = sale.value;
         let mut prepared = prepare(
             deps,
@@ -71,6 +76,7 @@ impl IssueInvoiceUseCase {
             Fingerprinted {
                 company_id,
                 operation: PreviewOperation::Issue,
+                basis,
                 sale_id: request.sale_id,
                 invoice_id: None,
                 tax_rule_id: prepared.rule.id(),
@@ -82,24 +88,27 @@ impl IssueInvoiceUseCase {
         loop {
             let number = prepared.profile.clone().issued_number()?;
             prepared.document.number = number;
-            let invoice = Invoice::issued(IssuedDraft {
-                company_id,
-                number,
-                series: prepared.profile.series(),
-                issuer_document: prepared.issuer_document.clone(),
-                issuer_name: prepared.profile.legal_name().to_string(),
-                recipient_document: prepared.recipient_document.clone(),
-                issued_on: today(now),
-                total,
-                sale_id: request.sale_id,
-                environment: prepared.document.environment,
-                tax_rule_id: prepared.rule.id(),
-                additional_info: user_info.clone(),
-            })?;
+            let invoice = Invoice::issued_on_basis(
+                IssuedDraft {
+                    company_id,
+                    number,
+                    series: prepared.profile.series(),
+                    issuer_document: prepared.issuer_document.clone(),
+                    issuer_name: prepared.profile.legal_name().to_string(),
+                    recipient_document: prepared.recipient_document.clone(),
+                    issued_on: today(now),
+                    total,
+                    sale_id: request.sale_id,
+                    environment: prepared.document.environment,
+                    tax_rule_id: prepared.rule.id(),
+                    additional_info: user_info.clone(),
+                },
+                basis,
+            )?;
             let action = registered_action(actor, "fiscal.invoice.issue", &invoice);
             match deps
                 .invoices
-                .register_issued(&invoice, number, &action)
+                .register_issued(&invoice, number, &action, &guard)
                 .await
             {
                 Ok(()) => {
@@ -114,13 +123,14 @@ impl IssueInvoiceUseCase {
                     .await?;
                     return Ok(IssueInvoiceResponse { data });
                 }
-                Err(RepositoryError::Conflict(name))
+                Err(UseCaseError::Repository(RepositoryError::Conflict(name)))
                     if name != ACTIVE_SALE_CONFLICT && attempt < ATTEMPTS =>
                 {
                     attempt += 1;
                     prepared.profile = ready_profile(deps, company_id, now).await?;
                 }
-                Err(error) => return Err(sale_conflict(error)),
+                Err(UseCaseError::Repository(error)) => return Err(sale_conflict(error)),
+                Err(error) => return Err(error),
             }
         }
     }
@@ -171,12 +181,14 @@ pub(crate) mod tests {
         pub gateway: Arc<FakeNfeGateway>,
         pub tax_profiles: Arc<FakeCustomerTaxProfileRepository>,
         pub partners: Arc<FakePartnerDirectory>,
+        pub finance: Arc<FakeFinanceDirectory>,
         pub deps: Arc<IssuingDeps>,
     }
 
     pub struct Options {
         pub profile: Option<FiscalProfile>,
         pub sale: Option<SaleInfo>,
+        pub parts: Vec<(Option<Uuid>, SaleInfo)>,
         pub buyer: Option<PartnerInfo>,
         pub partners: Vec<PartnerInfo>,
         pub rules: Vec<TaxRule>,
@@ -194,6 +206,7 @@ pub(crate) mod tests {
             Self {
                 profile: None,
                 sale: None,
+                parts: Vec::new(),
                 buyer: None,
                 partners: Vec::new(),
                 rules: Vec::new(),
@@ -271,6 +284,17 @@ pub(crate) mod tests {
             ),
             |directory, extra| directory.with(company_id, extra),
         ));
+        let finance = Arc::new(
+            options.parts.into_iter().fold(
+                FakeFinanceDirectory::default().with_sale(
+                    company_id,
+                    options
+                        .sale
+                        .unwrap_or_else(|| sale(sale_id, buyer_id, product_id)),
+                ),
+                |directory, (contract_id, part)| directory.with_part(company_id, contract_id, part),
+            ),
+        );
         let deps = Arc::new(IssuingDeps {
             profiles: profiles.clone(),
             invoices: invoices.clone(),
@@ -278,14 +302,7 @@ pub(crate) mod tests {
             tax_profiles: tax_profiles.clone(),
             partner_tax_profiles: Arc::new(FakePartnerTaxProfileRepository::with(options.set)),
             tax_rules: Arc::new(FakeTaxRuleRepository::with(rules)),
-            finance: Arc::new(
-                FakeFinanceDirectory::default().with_sale(
-                    company_id,
-                    options
-                        .sale
-                        .unwrap_or_else(|| sale(sale_id, buyer_id, product_id)),
-                ),
-            ),
+            finance: finance.clone(),
             partners: partners.clone(),
             catalog: Arc::new(FakeProductCatalog::default().with(
                 company_id,
@@ -307,6 +324,7 @@ pub(crate) mod tests {
             gateway,
             tax_profiles,
             partners,
+            finance,
             deps,
         }
     }
@@ -322,6 +340,8 @@ pub(crate) mod tests {
                     &actor(self.company_id),
                     IssueInvoiceRequest {
                         sale_id: self.sale_id,
+                        basis: None,
+                        part: None,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
                     },
@@ -844,6 +864,8 @@ pub(crate) mod tests {
                 &actor(company_id),
                 IssueInvoiceRequest {
                     sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: None,
                     document_sha256: None,
                 },
@@ -1323,6 +1345,8 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice:read"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        basis: None,
+                        part: None,
                         additional_info: None,
                         document_sha256: None,
                     }
@@ -1336,6 +1360,8 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice_import:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        basis: None,
+                        part: None,
                         additional_info: None,
                         document_sha256: None,
                     }
@@ -1362,6 +1388,8 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: Uuid::now_v7(),
+                        basis: None,
+                        part: None,
                         additional_info: None,
                         document_sha256: None,
                     }

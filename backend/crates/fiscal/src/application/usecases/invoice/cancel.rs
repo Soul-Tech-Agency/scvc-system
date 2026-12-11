@@ -152,6 +152,8 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    basis: None,
+                    part: None,
                     additional_info: None,
                     document_sha256: None,
                 },
@@ -338,6 +340,8 @@ mod tests {
         tokio::select! {
             _ = issuing.handle(&creator, IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                basis: None,
+                part: None,
                 additional_info: None,
                 document_sha256: None,
             }) => panic!("the issue ended before SEFAZ answered"),

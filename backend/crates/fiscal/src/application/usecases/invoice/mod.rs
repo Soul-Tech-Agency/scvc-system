@@ -79,6 +79,8 @@ pub fn invoice_json(invoice: &Invoice) -> Value {
             "environment": issue.environment.as_str(),
             "tax_rule_id": issue.tax_rule_id,
             "additional_info": issue.additional_info,
+            "basis": issue.basis.as_str(),
+            "part_contract_id": issue.basis.part_contract_id(),
             "answers": issue.answers.iter().map(|answer| json!({
                 "step": answer.step.as_str(),
                 "result": answer.result.as_str(),
@@ -240,6 +242,8 @@ pub async fn load_labels(
     })
 }
 
+#[cfg(test)]
+mod basis_tests;
 #[cfg(test)]
 mod hotfix_xml_qa_tests;
 

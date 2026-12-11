@@ -15,6 +15,11 @@ use crate::enterprise::value_objects::invoice::{
 
 pub const ACTIVE_SALE_CONFLICT: &str = "issued_invoices_active_sale_key";
 
+#[async_trait]
+pub trait SaleGuard: Send + Sync {
+    async fn unchanged(&self) -> Result<(), UseCaseError>;
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceFilter {
     pub direction: Option<InvoiceDirection>,
@@ -140,7 +145,16 @@ pub trait InvoiceRepository: Send + Sync {
         invoice: &Invoice,
         number: i64,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+        guard: &dyn SaleGuard,
+    ) -> Result<(), UseCaseError>;
+
+    async fn save_retried(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        action: &ActionPerformed,
+        guard: &dyn SaleGuard,
+    ) -> Result<(), UseCaseError>;
 
     async fn save(
         &self,

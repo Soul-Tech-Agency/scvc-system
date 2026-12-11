@@ -18,6 +18,39 @@ pub async fn find_fiscal_notes_by_access_key(
         .await?)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct SaleNote {
+    pub sale_id: Uuid,
+    pub invoice_id: Uuid,
+    pub number: String,
+    pub basis: String,
+    pub part_contract_id: Option<Uuid>,
+    pub status: String,
+}
+
+pub async fn find_sale_notes(
+    pool: &PgPool,
+    company_id: Uuid,
+    sale_ids: &[Uuid],
+) -> Result<Vec<SaleNote>, UseCaseError> {
+    if sale_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as::<_, SaleNote>(
+        "SELECT s.sale_id, i.id AS invoice_id, i.number, s.basis, s.part_contract_id, s.status
+         FROM fiscal.issued_invoices s
+         JOIN fiscal.invoices i ON i.id = s.invoice_id
+         WHERE i.company_id = $1 AND s.sale_id = ANY($2)
+           AND s.status IN ('processing', 'authorized')
+         ORDER BY s.sale_id, i.created_at, i.id",
+    )
+    .bind(company_id)
+    .bind(sale_ids)
+    .fetch_all(pool)
+    .await
+    .map_err(RepositoryError::from)?)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicataRef {
     pub position: i16,

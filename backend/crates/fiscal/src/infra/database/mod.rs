@@ -4,6 +4,7 @@ pub mod export;
 pub mod fiscal_profile_repository;
 pub mod import_repository;
 pub mod invoice_repository;
+pub mod locks;
 pub mod note_maintenance;
 pub mod note_writes;
 pub mod partner_tax_profile_repository;
