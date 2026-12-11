@@ -47,6 +47,21 @@ pub struct ServiceTicketSummary {
     pub second_weighing_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurchaseTicketSummary {
+    pub id: Uuid,
+    pub scale_code: String,
+    pub direction: String,
+    pub third_party: bool,
+    pub final_weight_grams: Option<i64>,
+    pub owner_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub stock_status: String,
+    pub stock_movement_id: Option<Uuid>,
+    pub removed: bool,
+    pub second_weighing_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceTicketCursor {
     pub second_weighing_at: DateTime<Utc>,

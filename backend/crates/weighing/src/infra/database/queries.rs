@@ -5,8 +5,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::queries::ticket::{
-    InboundTotal, MAX_SERVICE_TICKET_PAGE, RefusedExitSummary, ServiceTicketSearch,
-    ServiceTicketSummary, TicketSummary,
+    InboundTotal, MAX_SERVICE_TICKET_PAGE, PurchaseTicketSummary, RefusedExitSummary,
+    ServiceTicketSearch, ServiceTicketSummary, TicketSummary,
 };
 
 #[derive(sqlx::FromRow)]
@@ -233,6 +233,63 @@ pub async fn find_service_tickets(
     .await?;
 
     Ok(rows.into_iter().map(ServiceTicketSummary::from).collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct PurchaseTicketRow {
+    id: Uuid,
+    scale_code: String,
+    direction: String,
+    third_party: bool,
+    final_weight_grams: Option<i64>,
+    owner_id: Option<Uuid>,
+    product_id: Option<Uuid>,
+    stock_status: String,
+    stock_movement_id: Option<Uuid>,
+    removed: bool,
+    second_weighing_at: DateTime<Utc>,
+}
+
+pub async fn find_purchase_tickets(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<PurchaseTicketSummary>, RepositoryError> {
+    let rows: Vec<PurchaseTicketRow> = sqlx::query_as(
+        "SELECT t.id, t.scale_code, t.direction, t.third_party, t.final_weight_grams,
+                pra.partner_id AS owner_id, pa.product_id, k.stock_status, k.stock_movement_id,
+                t.deleted_at IS NOT NULL AS removed, t.second_weighing_at
+         FROM weighing.tickets t
+         JOIN weighing.ticket_stock k ON k.ticket_id = t.id
+         LEFT JOIN weighing.ticket_participants pp
+           ON pp.ticket_id = t.id AND pp.partner_type = 'producer'
+         LEFT JOIN weighing.participant_aliases pra ON pra.id = pp.alias_id AND pra.company_id = $1
+         LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
+         LEFT JOIN weighing.product_aliases pa ON pa.id = p.alias_id AND pa.company_id = $1
+         WHERE t.company_id = $1 AND t.id = ANY($2)
+         ORDER BY t.second_weighing_at, t.id",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| PurchaseTicketSummary {
+            id: row.id,
+            scale_code: row.scale_code,
+            direction: row.direction,
+            third_party: row.third_party,
+            final_weight_grams: row.final_weight_grams,
+            owner_id: row.owner_id,
+            product_id: row.product_id,
+            stock_status: row.stock_status,
+            stock_movement_id: row.stock_movement_id,
+            removed: row.removed,
+            second_weighing_at: row.second_weighing_at,
+        })
+        .collect())
 }
 
 pub async fn search_service_tickets(
@@ -1639,6 +1696,166 @@ mod service_ticket_tests {
 
         assert!(
             find_service_tickets(&pool, c.id, &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn finds_the_purchase_summary_with_owner_product_weight_and_stock(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let (partner, soy) = (Uuid::now_v7(), Uuid::now_v7());
+        let producer = c.producer(Some(partner), false).await;
+        let product = c.product(Some(soy)).await;
+        let id = c
+            .ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[id]).await.unwrap();
+
+        assert_eq!(
+            found,
+            [PurchaseTicketSummary {
+                id,
+                scale_code: "48213".to_string(),
+                direction: "inbound".to_string(),
+                third_party: false,
+                final_weight_grams: Some(29_399_500),
+                owner_id: Some(partner),
+                product_id: Some(soy),
+                stock_status: "posted".to_string(),
+                stock_movement_id: Some(c.movement(id).await),
+                removed: false,
+                second_weighing_at: "2026-03-01T12:00:00-03:00".parse().unwrap(),
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_includes_removed_tickets_marked_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let partner = Uuid::now_v7();
+        let producer = c.producer(Some(partner), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let removed = c
+            .ticket(Weighing {
+                removed: true,
+                stock_status: "reverted",
+                ..posted("2026-03-01T12:00:00-03:00", producer, product)
+            })
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[removed])
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert!(found[0].removed);
+        assert_eq!(found[0].stock_status, "reverted");
+        assert_eq!(found[0].owner_id, Some(partner));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_leaves_out_tickets_of_another_company_and_nonexistent_ids(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let other = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let other_producer = other.producer(Some(Uuid::now_v7()), false).await;
+        let other_product = other.product(Some(Uuid::now_v7())).await;
+        let own = c
+            .ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+        let foreign = other
+            .ticket(posted(
+                "2026-03-01T12:00:00-03:00",
+                other_producer,
+                other_product,
+            ))
+            .await;
+        let foreign_removed = other
+            .ticket(Weighing {
+                removed: true,
+                ..posted("2026-03-01T12:00:00-03:00", other_producer, other_product)
+            })
+            .await;
+
+        let found = find_purchase_tickets(
+            &pool,
+            c.id,
+            &[own, foreign, foreign_removed, Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            found.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+            [own]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_never_reads_another_company_s_aliases_through_a_ticket(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let other = Company::new(&pool).await;
+        let other_producer = other.producer(Some(Uuid::now_v7()), false).await;
+        let other_product = other.product(Some(Uuid::now_v7())).await;
+        let id = c
+            .ticket(posted(
+                "2026-03-01T12:00:00-03:00",
+                other_producer,
+                other_product,
+            ))
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[id]).await.unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].owner_id, None);
+        assert_eq!(found[0].product_id, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_orders_by_weighing_time_then_id(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+        let producer = c.producer(Some(Uuid::now_v7()), false).await;
+        let product = c.product(Some(Uuid::now_v7())).await;
+        let late = c
+            .ticket(posted("2026-03-02T12:00:00-03:00", producer, product))
+            .await;
+        let first_tie = c
+            .ticket(posted("2026-03-01T12:00:00-03:00", producer, product))
+            .await;
+        let second_tie = c
+            .ticket(Weighing {
+                removed: true,
+                ..posted("2026-03-01T12:00:00-03:00", producer, product)
+            })
+            .await;
+
+        let found = find_purchase_tickets(&pool, c.id, &[late, second_tie, first_tie])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+            [first_tie, second_tie, late]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchase_find_returns_nothing_for_an_empty_id_list(pool: PgPool) {
+        migrate(&pool).await;
+        let c = Company::new(&pool).await;
+
+        assert!(
+            find_purchase_tickets(&pool, c.id, &[])
                 .await
                 .unwrap()
                 .is_empty()

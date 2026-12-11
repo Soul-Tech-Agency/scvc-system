@@ -16,13 +16,14 @@ pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::RefusedExitSummary;
 pub use application::queries::ticket::TicketSummary;
 pub use application::queries::ticket::{
-    MAX_SERVICE_TICKET_PAGE, ServiceTicketCursor, ServiceTicketSearch, ServiceTicketSummary,
+    MAX_SERVICE_TICKET_PAGE, PurchaseTicketSummary, ServiceTicketCursor, ServiceTicketSearch,
+    ServiceTicketSummary,
 };
 pub use enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
-    find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
-    search_service_tickets,
+    find_inbound_totals, find_purchase_tickets, find_refused_own_stock_exits, find_service_tickets,
+    find_tickets, search_service_tickets,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
