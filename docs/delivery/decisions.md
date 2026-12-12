@@ -862,3 +862,22 @@ Leveling (Q-W15) runs on every drop of the uncovered quantity, a cancelled waive
   - backlog items: fix 1.F-13 (contrast) so main goes green, and fix the load-only failures instead of tolerating them;
   - the Maestro proposes per-PR affected-area specs plus a nightly full run.
 - **PRs:** the user is merging #12 and #13.
+
+## 2026-12-12 (evening) — ADR 0037 R2 rev 2 and item 9 answers
+
+Canonical: `docs/adr/0037-sale-allocations-r2-append-only.md` on agent/adr0037r2 (Architect to fold these in).
+
+1. **R2:** option (S) chosen, a link table that only receives inserts. Options (A, dual read forever) and (B, reversal + relaunch) were rejected.
+2. **A part leaving a split:**
+   - its receivable becomes "Estornado" through a reversal without bank movement;
+   - its commission gets a reversal entry;
+   - an already-paid commission becomes a broker debit.
+3. **"Vendas estornadas com recebimento":** approved, with the three choices (relaunch, buyer credit, refund). If such cases are rare, it may ship right after B4 instead of blocking it. The user asked how many exist today; DR-16 of the dry run answers that.
+4. **Broker debit:** always proposed for the user's confirmation, never applied automatically.
+5. **A growing broker payable:** need not be insert-only, but every change is audited (who, when, old value, new value).
+6. **A paid commission:** keeps blocking split changes for now.
+7. **One account per origin + sequence:** approved, with a database-enforced rule that at most one active (non-reversed) account exists per origin at any time, through a partial unique index or equivalent. No double billing.
+8. **Settlement reversals append-only:** yes in principle. Planned separately with an effort estimate; does not block B4.
+
+- **Release order:** the ADR 0042 migration (`offsets.purpose`) lands before or with B4.
+- **Reports to the user:** plain business language, with technical details in a separate final section.
