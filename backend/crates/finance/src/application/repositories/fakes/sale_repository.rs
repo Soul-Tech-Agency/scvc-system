@@ -134,18 +134,22 @@ impl SaleRepository for FakeFinance {
         company_id: Uuid,
         allocation_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
-        Ok(self
-            .state()
+        let state = self.state();
+        let mut found: HashMap<Uuid, Uuid> = state.allocation_sales.clone();
+        for sale in &state.sales {
+            for allocation in sale.allocations().active() {
+                found.insert(allocation.id(), sale.id());
+            }
+        }
+        let company_sales: Vec<Uuid> = state
             .sales
             .iter()
             .filter(|sale| sale.company_id() == company_id)
-            .flat_map(|sale| {
-                sale.allocations()
-                    .active()
-                    .iter()
-                    .map(move |allocation| (allocation.id(), sale.id()))
-            })
-            .filter(|(allocation_id, _)| allocation_ids.contains(allocation_id))
-            .collect())
+            .map(|sale| sale.id())
+            .collect();
+        found.retain(|allocation_id, sale_id| {
+            allocation_ids.contains(allocation_id) && company_sales.contains(sale_id)
+        });
+        Ok(found)
     }
 }

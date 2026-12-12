@@ -245,6 +245,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_sale_of_an_allocation_is_found_for_a_moved_one_too() {
+        use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let mut allocations = Vec::new();
+        for (pricing, modality, days) in [
+            (Pricing::ToBeFixed, PaymentModality::OnFixation, Some(5)),
+            (Pricing::Fixed(7_000), PaymentModality::OnDelivery, None),
+        ] {
+            let contract = kit.contract(ContractKind::Sale, 1_000, pricing, modality, days, None);
+            let moved = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSaleRequest {
+                        id: sale.id(),
+                        buyer_id: None,
+                        price_per_sack: None,
+                        contract_id: Some(contract.id()),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            allocations.push(moved.whole_allocation_id().unwrap());
+        }
+
+        let found = kit
+            .repositories
+            .sales
+            .sales_of_allocations(kit.company_id, &allocations)
+            .await
+            .unwrap();
+
+        assert_eq!(found.get(&allocations[1]), Some(&sale.id()));
+        assert_eq!(found.get(&allocations[0]), Some(&sale.id()));
+        assert!(
+            kit.repositories
+                .sales
+                .sales_of_allocations(Uuid::now_v7(), &allocations)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
     async fn open_includes_partial_and_overdue_and_the_totals_cover_the_filtered_set() {
         let kit = Kit::new();
         let overdue = seed(&kit, TitleKind::Payable, "2020-01-10", 1_000, 0);

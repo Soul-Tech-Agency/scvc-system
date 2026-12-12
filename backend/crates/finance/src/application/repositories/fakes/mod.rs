@@ -85,6 +85,7 @@ pub struct State {
     pub links: Vec<ContractLink>,
     pub purchases: Vec<Purchase>,
     pub sales: Vec<Sale>,
+    pub allocation_sales: std::collections::HashMap<Uuid, Uuid>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
     pub employee_payments: Vec<EmployeePayment>,

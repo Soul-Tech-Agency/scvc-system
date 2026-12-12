@@ -1209,6 +1209,17 @@ impl UnitOfWork for FakeFinance {
         });
         apply_versioned!(state.purchases, purchases);
         apply_versioned!(state.sales, sales);
+        let allocated: Vec<(uuid::Uuid, uuid::Uuid)> = state
+            .sales
+            .iter()
+            .flat_map(|sale| {
+                sale.allocations()
+                    .active()
+                    .iter()
+                    .map(move |allocation| (allocation.id(), sale.id()))
+            })
+            .collect();
+        state.allocation_sales.extend(allocated);
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
         apply_versioned!(state.employee_payments, employee_payments);
