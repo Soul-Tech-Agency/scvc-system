@@ -1,6 +1,6 @@
 # ADR 0037 amendment: Delta 7 R2 rev (append-only)
 
-**Status:** **Proposed (2026-12-12, America/Sao_Paulo)**, waiting for the user. Software Architect with the Database Architect view. Amends ADR 0037 D3 "R2" steps 1 and 3 (`docs/adr/0037-sale-allocations.md`; text quoted from its latest form on `agent/adr0041` @ `6e7dc169`, lines 225-244; the same text is on `main` at lines 224-243). Steps 2 and 4 are unchanged.
+**Status:** **Accepted (2026-12-12 evening, America/Sao_Paulo)** for option (S) (section 8) and item 9 (section 9) with the user's answers folded in section 10 (`docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-12 (evening) — ADR 0037 R2 rev 2 and item 9 answers"); section 11 (settlement reversals) is **proposed**, approved in principle only. R2 still ships only after the user's "pode aplicar" on a named dry run. Software Architect with the Database Architect view. Amends ADR 0037 D3 "R2" steps 1 and 3 (`docs/adr/0037-sale-allocations.md`; text quoted from its latest form on `agent/adr0041` @ `6e7dc169`, lines 225-244; the same text is on `main` at lines 224-243). Steps 2 and 4 are unchanged.
 
 - **Revision 2 (2026-12-12, the user's answers):** a third option, **(S) satellite link**, is compared with (A) and (B) in section 8 and is now the recommendation (it replaces section 3's). The user decided item 9 (Q-19) rule (a), "a commission follows its part's receivable", and that a retired receivable or commission is **reversed, append-only, never removed**: designed in section 9; Q-R2-3 is answered "no" and revised there. Dry-run script: `origin/agent/prodchecks` @ `f35efe15`, `docs/ops/checks/r2-dry-run.sql`; its added checks are DR-11 to DR-16 (section 8.5).
 
@@ -308,7 +308,7 @@ If A has an authorized NF-e, the note must be canceled (within the SEFAZ window)
 
 - **Q-19a:** Is the worklist with the three outcomes right? Recommended: yes; the default is to do nothing until the user chooses.
 
-### 9.5 Slices and cost
+### 9.5 Slices and cost (superseded by section 10.10)
 
 - **B4 changes before it ships** (Full track, `finance`; ADR 0042 M1 first):
   - the `reversal` purpose, `commission_reversals`, `broker_debit` origin, `origin_seq` (if Q-19e) and the buyer-change re-allocation of 9.3;
@@ -321,7 +321,7 @@ If A has an authorized NF-e, the note must be canceled (within the SEFAZ window)
   - the drop of `titles_origin_key` only with Q-19e;
   - each under `lock_timeout = '5s'`, checks `NOT VALID` then `VALIDATE` in a separate migration, and downs that refuse while a new value or row exists.
 
-### 9.6 Questions for the user (with the dry-run results)
+### 9.6 Questions for the user (answered 2026-12-12 evening; see section 10)
 
 - **Q-R2-4:** Option (S), the satellite link (8.4)? **Recommended: yes.** Alternatives: (A) dual read, (B) estorno and relançamento.
 - **Q-R2-3r (replaces Q-R2-3):** a retired receivable is shown as **"Estornado"**: the title stays with its amount, and a no-bank "estorno" closes what was open (it counts as a revenue deduction in the month of the event, not as money received). A commission gets an "estorno" entry, and if it was already paid, a **débito do corretor**: a receivable from the broker, offset against his next payment with the member's confirmation. **Recommended: yes.**
@@ -331,3 +331,176 @@ If A has an authorized NF-e, the note must be canceled (within the SEFAZ window)
 - **Q-19d:** Should a paid commission still block a split? **Recommended: yes for now** (Q-5 (a)).
 - **Q-19e:** To re-issue a receivable for the same sale (remainder repriced), replace the "one title per origin" index with "one per origin and sequence"? **Recommended: yes.**
 - **Outside this design:** a settlement's "estorno da baixa" today also marks the settlement removed (`deleted_at`). Does the append-only rule reach settlements too? To ask; nothing changes until the user answers.
+
+## 10. Revision 3: the user's answers (2026-12-12 evening) and what they change
+
+| Q | Answer | Where |
+|---|---|---|
+| Q-R2-4 | (S), the insert-only link table, is chosen. (A) and (B) are rejected | section 8 is the design; section 3 and 2.1's resolver are history |
+| Q-R2-3r | Approved. A retired receivable is "Estornado" through a no-bank `reversal`; a commission gets a reversal entry; an already-paid commission becomes a broker debit | 9.1, 9.2, 10.2 |
+| Q-19a | Approved (relaunch, buyer credit, refund). If such cases are rare, it ships **right after B4, as its own slice**, and does not block B4. DR-16 gives the count from production | 10.10 slice W |
+| Q-19b | A growing brokerage payable need not be insert-only, but every change is audited: who, when, old value, new value | 10.4 |
+| Q-19c | The broker debit is **always proposed** for confirmation, never applied automatically | 10.3 |
+| Q-19d | A paid commission keeps blocking split changes | 9.3 unchanged (refused `title_has_settlements`) |
+| Q-19e | Approved, with a database-enforced rule: **at most one active (not reversed) title per origin at any time** | 10.5 |
+| Settlements | Settlement reversals become append-only in principle. They are planned separately and **do not block B4** | section 11 |
+| Release order | ADR 0042's M1 migration (`offsets.purpose`) lands before B4 or with it | 10.1 |
+
+### 10.1 ADR 0042 M1: where it stands, and who builds it
+
+- **Status:** designed, **not built**. ADR 0042 is "proposed (2026-12-11)" on `agent/adr0042` @ `6058eb94`. Its D9 lists M1 (`<v>_generalize_offsets`, `<v>_validate_offsets`); its CHECKs over existing rows (`offsets_purpose_shape`, `offsets_reversal_shape`, `offsets_reversal_reason_check`) were approved by the user as Q-A on 2026-12-11.
+- No branch has a migration that adds `offsets.purpose`; I searched every remote branch's `backend/crates/finance/migrations`. The board lists #126 as "specified" with the code after #123 is in production. ADR 0042's slice table makes M1 a 2-day `finance` slice (M1a mechanism + encontro; M1b waiver + reports) that depends on S0-F and ADR 0041's B2.
+- **Who builds it: the B4-item9 developer, as step 1 (10.10), named "M1-schema".** It is ADR 0042's two M1 migrations exactly as D9 writes them, plus the `reversal` purpose of 10.2, and the `Offset` domain's `purpose` (load, save, `barter` default). It does **not** build `POST /offsets`, the encontro, the waivers or the reports; those stay ADR 0042's M1a and M1b, built later on top.
+  - Reasons: `finance` has one owner at a time; the schema part depends only on B2 (DBA D1), not on S0-F; and splitting the schema from the features is the smallest step that satisfies "M1 lands before or with B4".
+- **ADR 0042's Architect folds in** the `reversal` purpose (10.2) and the note that M1's migrations are built by B4-item9. That is a change to their ADR; the Maestro routes it to them, and until it lands, ADR 0042's D9 shape plus 10.2 is the contract.
+
+### 10.2 The `reversal` purpose in ADR 0042's shape
+
+ADR 0042's `offsets_purpose_shape` requires every non-barter row to have `contract_id`, `sale_id` and `allocation_id` NULL, a `reason` and a `created_by`. A `reversal` row needs three differences, so the widened CHECKs (`NOT VALID`, then the `DO` proof, then `VALIDATE`, as M1) read:
+
+- `offsets_purpose_check`: `purpose IN ('barter','encontro','waiver','reversal')`. Two-company purposes are added later by S-P, by content.
+- `offsets_purpose_shape` gains a branch `OR (purpose = 'reversal' AND contract_id IS NULL AND reason IS NOT NULL)`:
+  - `sale_id` and `allocation_id` **may** be set: they say which sale or part was reversed (NULL for a brokerage payable or a fixation receivable);
+  - `created_by` may be NULL: a ticket reversal arrives as an event and has no member.
+  - The composite FKs of `sale_id` and `allocation_id` (B2) hold as for barter rows.
+- `offsets_reversal_shape` gains `AND (purpose <> 'reversal' OR deleted_at IS NULL)`: **a reversal is final**, never itself reversed. Re-establishing a receivable is a new title (10.5).
+- **A trigger `offsets_reversal_insert_only`** refuses `UPDATE` and `DELETE` of a `purpose = 'reversal'` row and of its settlements (the company purge excepted, through `finance`'s purge setting). It is the same pattern as `payroll`'s guard.
+- **`reason`** carries a fixed pt-BR text written by the system: "Ticket estornado", "Parte encerrada na divisão", "Venda cancelada", "Comprador alterado", "Preço da sobra alterado", "Fixação liberada", "Comissão estornada". The audit action names the cause.
+- **Exceptions to ADR 0042 D2 for `reversal`:**
+  - D2.3: the date is the event's date, not typed by the user;
+  - D2.6: no `/reverse`;
+  - D2.7: a `reversal` is the undo itself, so it never blocks the operation under it, and a reversed title blocks nothing;
+  - D2.10: `baixas.csv` type "Estorno".
+
+### 10.3 The broker debit, always proposed (Q-19c)
+
+- **Created** by B4-item9 as in 9.2: a `Receivable` from the broker, origin `broker_debit(commission_reversal_id)`. `titles_origin_check` is widened by content with `'broker_debit'`.
+- **Consumed** only through an **encontro** (ADR 0042 purpose `encontro`, slice M1a) that the member confirms.
+  - The brokerage payable's settlement screen (and `GET /titles/{id}` of a payable to that broker) answers `broker_debits: [{ title_id, open_amount }]`.
+  - The screen shows "Este corretor tem débito de R$ X (comissão estornada). Abater deste pagamento?" with the encontro pre-filled and nothing saved until the member confirms.
+  - The assistant shows the same in its preview and never writes it in the same batch as the payment.
+- **Until M1a exists,** the debit is an open receivable from the broker. The screen shows the warning with no action; the broker can pay it in cash, or the member waits for M1a. Nothing is applied automatically, ever.
+
+### 10.4 Audit of a growing brokerage payable (Q-19b)
+
+- **Where it lives.** Every finance write produces an `ActionPerformed` (outbox) that the `audit` module stores as a `ChangeRecord` (`backend/docs/gateways-and-audit.md`): who (`actor_kind`, `actor_id`), when (`occurred_at`), the action and `before`/`after` JSON.
+  - The commission and payable changes ride on the action that caused them: `finance.sale.*`, `finance.fixation.register`, `finance.contract.update` (brokerage), `finance.purchase.*`.
+  - In those actions the `commissions` key is `books_json` (`brokerage.rs` `Book::json`).
+- **What already exists:** who and when (the `ChangeRecord`), the brokerage terms, each changed commission's JSON (value, status), the removed commission ids, and the payable's `title_id`.
+- **What is missing:** the payable's **old and new amount**. `Book::json` names the payable but not its amount before and after.
+- **Fix (B4-item9 step 3):** `Book::json` adds `"payable": { "title_id", "amount_before", "amount_after", "due_on_before", "due_on_after" }`, written whenever the payable is generated, grows, shrinks (by a `reversal`, 10.2) or is removed.
+  - It applies to every action that writes a book, so a payable's amount history is complete in the audit.
+  - Test: a sale priced on a brokered contract writes the book with `amount_before` 0 → `amount_after` = the commission; a second delivery grows it, before = after of the first.
+
+### 10.5 At most one active title per origin, enforced by the database (Q-19e)
+
+**The problem.** A partial unique index's `WHERE` can read only the columns of its own row. A reversal is an `offsets` row with its settlements, so the index can't see it, and "not reversed" must be a column on the title.
+
+**Design: a write-once pointer to the reversal.**
+
+```sql
+ALTER TABLE finance.titles
+  ADD COLUMN origin_seq SMALLINT NOT NULL DEFAULT 1,          -- catalog only
+  ADD COLUMN reversed_by_offset_id UUID;                      -- NULL = active
+CREATE UNIQUE INDEX titles_origin_active_key ON finance.titles (origin, origin_id)
+  WHERE origin_id IS NOT NULL AND deleted_at IS NULL AND reversed_by_offset_id IS NULL;
+CREATE UNIQUE INDEX titles_origin_seq_key ON finance.titles (origin, origin_id, origin_seq)
+  WHERE origin_id IS NOT NULL AND deleted_at IS NULL;
+```
+
+- **`titles_origin_active_key` is the rule the user asked for:** at most one live, not reversed title per `(origin, origin_id)` at any time. Two concurrent re-issues collide on it and one gets 409; double billing is impossible at the database level. `titles_origin_seq_key` numbers the history: a re-issue takes `max(origin_seq) + 1` under the origin's titles `FOR UPDATE`.
+- **Why a column, and why it's still append-only friendly.** `reversed_by_offset_id` is not the reversal; it points to the append-only `reversal` row. Two triggers keep it honest:
+  - `titles_reversed_by_write_once` (`BEFORE UPDATE`): the column may go only from NULL to a value, never back and never to another value. Every other column keeps its rules (amount, debtor and origin are never touched by a reversal).
+  - `titles_reversed_by_valid` (`CONSTRAINT TRIGGER ... DEFERRABLE INITIALLY DEFERRED`, on insert or update of the column): the offset exists, has `purpose = 'reversal'`, `deleted_at IS NULL`, the title's company, and a settlement on this title; and the title's open amount is 0 at commit. So a title is "reversed" only when a real reversal closed it.
+  - The reversal and the pointer are written in the same transaction by `Title::reverse` (domain) and the unit of work. This is the one column a reversal writes on the title, written once.
+  - Rejected: a trigger only, with no column (a `BEFORE INSERT` that looks for an active sibling through `offsets`, under an advisory lock). It is not an index, it depends on the lock taken by every writer, and it can't be shown as a constraint; the user asked for an index "or equivalent", and the index is stronger.
+- **Migrations, in this order** (`SET LOCAL lock_timeout = '5s'` each; `finance.titles` is not among the large tables of `production-data.md`, so a normal `CREATE UNIQUE INDEX` inside the migration is fine; it holds a `SHARE` lock on titles for the build, seconds at this size):
+  1. `add_titles_reversal_pointer`: the two columns, the two triggers, the two new indexes. Every existing row has `reversed_by_offset_id` NULL and `origin_seq` 1, and `titles_origin_key` already makes `(origin, origin_id)` unique among them, so both indexes build without a failure. A `DO` block counts duplicates first and raises if any.
+  2. `drop_titles_origin_key` (a later migration, same release): `DROP INDEX finance.titles_origin_key`. This loosens a guard, and `titles_origin_active_key` takes its place; **approved by the user (Q-19e, 2026-12-12 evening).** Down: recreates it, refusing (`DO`) while two live titles share an origin.
+  - Downs: drop the triggers, indexes and columns only while no `reversed_by_offset_id` is set and no `origin_seq > 1` exists (`DO` raises otherwise). Production rolls forward.
+- **Readers.** `by_origin(s)` answers the active title of each origin (`reversed_by_offset_id IS NULL`). History screens list the reversed ones too, labelled "Estornado". Readers that sum receivables need no change: a reversed title's open amount is 0, and its `reversal` settlements are excluded from "received" by purpose (ADR 0042 D3).
+
+### 10.6 Item 9's other sections, as decided
+
+- 9.1 and 9.2 stand, with 10.2 (shape) and 10.5 (pointer).
+- 9.3 stands. Buyer change: the allocation is ended and recreated (new id). Remainder repriced: a new title with `origin_seq + 1`. A paid commission blocks the split (Q-19d).
+- 9.4: the automatic parts (an open receivable reversed with its commission; settled parts untouched and the sale `Reverted`) are B4-item9. The worklist with relaunch, buyer credit and refund is slice W (10.10), after B4.
+
+## 11. Settlement reversals append-only (approved in principle; separate plan, does not block B4)
+
+**Today.**
+- "Estorno da baixa" (`DELETE /settlements/{id}`, `settlement:delete`) marks the settlement removed (`deleted_at`) and also removes its account transaction, and the installment's `settled` drops.
+- The settlement correction (ADR 0022 S2, `PATCH /settlements/{id}`) edits a settlement in place: account, amount, interest, discount, date.
+- Barter offsets are removed on both sides (ADR 0003), and ADR 0042's `POST /offsets/{id}/reverse` marks the offset and its settlements removed with a reason.
+
+**Options:**
+
+| Option | What it stores | Bank side | Verdict |
+|---|---|---|---|
+| S1: a negative settlement | a settlement with `amount < 0` | a negative transaction | rejected: it breaks `amount > 0` and every sum, receipt and status rule |
+| S2: `finance.settlement_reversals` (insert-only: `settlement_id`, `reason`, `reversed_on`, `created_by`, `action_id`) + a **counter-transaction** on the account (origin `settlement_reversal`, opposite direction, same amount) | the settlement and its transaction stay; the reversal is a new row; the installment's `settled` drops as today (a derived running sum) | the statement shows the payment and its estorno, as a bank does | **recommended** |
+| S3: a status on the settlement (`reversed_at`, reason) and a flag on its transaction | an `UPDATE` of a money row | the transaction disappears from the balance by flag | rejected (the same reason as Q-R2-3) |
+
+**S2's choices:**
+- **The counter-transaction's date:** the reversal's date. The original month is never edited, and if the payment was a typo inside an open month, both lines fall in that month and cancel out.
+- **A correction** (`PATCH /settlements/{id}`) becomes a reversal plus a new settlement. ADR 0022's checks stay; the screen still says "Corrigir".
+- **No-bank offsets** (barter, encontro, waiver): ADR 0042's `/reverse` becomes a row in `offset_reversals` instead of `deleted_at`, and a barter reversal reverses both sides by inserts.
+- **A `reversal` (10.2)** stays final.
+
+**Affected paths:**
+- `finance`:
+  - settlement `register`, `remove`, `update`; `Title::settle` / `unsettle` and the derived `settled`;
+  - the `transactions` repository, account balance and statements; receipts (`NO_RECEIPT_KINDS`);
+  - documents linked to settlements (comprovantes);
+  - the barter `undo_offsets` and `reverse_offset`; the ticket reversal and the cancel when they reverse offsets;
+  - ADR 0042's `/reverse` and its pair purposes (D5);
+  - intercompany settlements (ADR 0025: removed only through their payment);
+  - employee payments and monthly withholdings, which settle titles;
+  - exports `baixas.csv`, `movimentacoes.csv`, `compensacoes.csv`; reports (cash flow, received/paid, DRE);
+  - purge order; the assistant's settlement tools and their previews.
+- Elsewhere:
+  - `payroll` guides paid through titles;
+  - the future bank reconciliation and period close (#129: counter-entries match the statement's estorno lines);
+  - the frontend: settlement history, account statement, "Estornar baixa" dialogs, the title detail.
+
+**Effort:** an ADR of its own (Architect + DBA, ½ day). Backend about 4 to 5 days in `finance` (Full track), as ≤ 1-day branches: reversal table and domain; counter-transactions and balances; correction as reversal + new; offsets (barter, encontro, waiver); exports, reports, assistant. Frontend about 2 days. QA, Code Reviewer, DBA and QA [Security] on each. It **does not block B4**: B4-item9's `reversal` purpose is already insert-only (10.2) and never removed.
+
+**Production data:** existing removed settlements stay as they are (rules change forward). The dry run of that slice counts them per company for the user.
+
+## 10.10 Slices (supersede 9.5)
+
+### B4-item9: what the B4 developer builds, in order
+
+- Owns: `finance`, branch per step, each ≤ 1 day (delivery policy). Full track.
+- Before step 1: B4's open review round (Code Reviewer and DBA CHANGES REQUESTED on `498eaeb8`/`c0182b94`) is closed, and B2 and B3 are merged into the branch base.
+- Rules for every step:
+  - `cargo check` while editing; `cargo test -p finance <filter>` only at the end, through the queue;
+  - every migration with `SET LOCAL lock_timeout = '5s'`, CHECKs `NOT VALID` then `DO` then `VALIDATE` in a separate migration, downs that refuse while new data exists;
+  - timestamps after B3's `20261211130100`.
+
+| Step | Builds | Tests (affected only) | Estimate |
+|---|---|---|---|
+| 1. M1-schema | ADR 0042 D9's `generalize_offsets` and `validate_offsets` with 10.2's `reversal` branch and the `offsets_reversal_insert_only` trigger; `Offset.purpose` in the domain (barter default); this ADR's offset readers filter `purpose = 'barter'` (ADR 0037 §7.8: R2 relink, barter per allocation, `offset_value`, the lock read) | migration over a database with barter rows (unchanged, CHECKs valid); a non-barter offset on the same sale ignored by the barter readers; a `reversal` row refuses `UPDATE` and `DELETE` | 1 day |
+| 2. Title reversal | 10.5's columns, triggers and indexes (migration 1), then `drop_titles_origin_key` (migration 2); `Title::reverse(reason, date)` producing a `reversal` offset over the open installments and setting the pointer; `by_origin(s)` answers the active title; the "Estornado" status in the title answer | Postgres: two concurrent re-issues of one origin, one 409; a pointer to a non-reversal offset refused at commit; the pointer never changes once set; reversing leaves amount, debtor and origin untouched | 1 day |
+| 3. Commission reversal and broker debit | `finance.commission_reversals` (insert-only), the commission's net and "Estornada"; `Book`: a shrink of the net reverses the payable's open part (`reversal`), and the rest becomes a `broker_debit` receivable (origin widened by content); `Book::json` payable `amount_before`/`amount_after`/`due_on_*` (10.4); the debit's warning field on payables to that broker (no action until M1a) | fully paid commission reversed → debit = paid share; partly paid → payable reversed for the open part plus a debit for the rest; audit JSON before/after on growth and shrink | 1 day |
+| 4. B4's removals become reversals | 9.3's table: split/PATCH ending a part, cancel, buyer change (end and recreate the allocation), remainder repriced (`origin_seq + 1`), fixation release (partial `reversal`, Q-9 (b) floor); ticket reversal per part (9.4 automatic parts: an open receivable reversed with its commission; a settled one kept with its commission; sale `Reverted`); the paid-commission refusal kept (Q-19d) | the user's example (A settled stays with its commission; B reversed with its commission; B's paid commission becomes a debit); every row of 9.3 with an open and a settled receivable; nothing removed (`deleted_at` never set by these paths) | 1 day |
+| 5. (S) links and the read path | 8.1's table, trigger, insert migration with its `DO` checks, the view `finance.sale_allocation_money`; `allocation_money(X)` in Rust; 2.1's rows 5 to 9 through it (fixation pricing, retune, uncovered deliveries, sale and contract screens); the export file; the purge order | each of rows 5-9 with a legacy `sale` receivable and commission seeded and linked; the link migration over a seeded legacy database (counts and sums equal DR-11) | 1.5 days |
+| 6. Guard and docs | the guard migration of section 5 (DR-1 and DR-5 raise); module docs: "Removed" → "Estornado" in `purchases-sales-withdrawals.md`, `brokerage.md` (Undoing a delivery, the payable, broker debit), `stock-and-pricing.md` step 5, `titles-and-settlements.md` (the `reversal` purpose, `broker_debit` origin, the active-title rule); OpenAPI | `cargo test -p finance` filters of steps 1-5 again on the final branch | ½ day |
+
+- **Total:** about 6 days of backend.
+- **Then:** `backend-qa`, the Code Reviewer, the DBA and QA [Security] on the whole of B4 + B4-item9.
+- **Frontend (F3):** "Estornado" and "Estornada" labels, the broker-debit warning on payments, and the reason lines, about 1 day.
+- **The dry run** (`docs/ops/checks/r2-dry-run.sql`, DR-0 to DR-16) is run on production before the release; the user's "pode aplicar" names that run.
+
+### Slice W (after B4, does not block it): "Vendas estornadas com recebimento"
+
+The list and the three choices of 9.4:
+- relaunch: an encontro between a buyer credit and the new receivable;
+- buyer credit: a `Payable` to the buyer, origin `sale_refund`, widened by content;
+- refund: that payable, paid from an account.
+
+A's commission is reversed when the buyer credit or refund payable is created. W depends on M1a (encontro) for "relançar" and for using a credit; the refund needs only the payable. Backend about 2 days, frontend about 1½ days, plus the accountant's word on a part with an authorized NF-e. DR-16 gives the production count: if it is 0 or a handful, W follows B4 in the next release; until then those sales stay `Reverted`, as today, and are listed.
+
+### ADR 0042 M1a / M1b
+
+Built later on top of step 1 (encontro, waivers, reports). M1a also enables the broker-debit proposal of 10.3 and slice W's encontros.
