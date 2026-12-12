@@ -208,3 +208,69 @@ async fn s1b_register_reverse_and_the_live_shared_owner_through_the_real_party_a
         "a restricted member without settlement:read"
     );
 }
+
+#[sqlx::test]
+async fn s0_an_integration_key_is_refused_the_shareholder_account_with_its_own_message(
+    pool: PgPool,
+) {
+    let w = World::start(pool).await;
+    let api = &w.api;
+    let own = "Chaves de integração não acessam a conta corrente de sócios.";
+    let shared = "Chaves de integração não usam conta de outra companhia.";
+    for (permission, message) in [
+        ("shareholder_account:read", own),
+        ("shareholder_account:post", own),
+        ("shared_account:use", shared),
+    ] {
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&w.dora.token),
+                Some(&w.a),
+                Some(json!({ "name": "ERP", "permissions": ["partner:read", permission] })),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{permission}: {body}"
+        );
+        assert_eq!(body["error"]["field"], "permissions", "{body}");
+        assert_eq!(body["error"]["message"], message, "{permission}: {body}");
+    }
+    let (status, _, body) = api
+        .call(
+            "POST",
+            "/integration-keys",
+            Some(&w.dora.token),
+            Some(&w.a),
+            Some(json!({ "name": "ERP", "permissions": ["shared_account:use", "shareholder_account:read"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["message"], shared, "{body}");
+
+    let (status, _, body) = api
+        .call(
+            "POST",
+            "/integration-keys",
+            Some(&w.dora.token),
+            Some(&w.a),
+            Some(json!({ "name": "ERP", "permissions": ["partner:read"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_string();
+    let (status, _, body) = api
+        .call(
+            "PATCH",
+            &format!("/integration-keys/{id}"),
+            Some(&w.dora.token),
+            Some(&w.a),
+            Some(json!({ "permissions": ["partner:read", "shareholder_account:post"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["message"], own, "{body}");
+}
