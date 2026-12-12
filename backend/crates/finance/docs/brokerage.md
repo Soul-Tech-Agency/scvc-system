@@ -38,7 +38,7 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 ### Value objects
 
 - `CommissionRate`: `PerSack`, `Percentage`, or `Fixed`, with its value. Stored as two columns: `rate_kind` (`per_sack` / `percentage` / `fixed`) and `rate_value`.
-- `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, `SaleAllocation(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `sale_allocation` / `fixed`; `commissions_origin_check` widened by `20261211130000`) and `origin_id` (`NULL` for `fixed`).
+- `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, `SaleAllocation(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `sale_allocation` / `fixed`; `commissions_origin_check` widened by `20261211130000`); a commission answers `origin_sale_id`, the sale of a `sale_allocation` commission, `null` otherwise and `origin_id` (`NULL` for `fixed`).
 - `CommissionStatus`: stored as `pending` / `earned` / `canceled` / `reverted`.
 
 ## Commissions

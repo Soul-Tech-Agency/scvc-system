@@ -108,6 +108,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_commission_of_a_sale_allocation_names_its_sale() {
+        let kit = Kit::new();
+        let scenario = build(&kit).await;
+
+        let listed = list(&kit, request()).await;
+
+        for delivery in &scenario.deliveries {
+            let sale_id = kit
+                .store
+                .state()
+                .sales
+                .iter()
+                .find(|sale| sale.whole_allocation_id() == Some(*delivery))
+                .map(|sale| sale.id());
+            assert!(sale_id.is_some());
+            assert_eq!(listed.labels.sale_of_allocation(*delivery), sale_id);
+        }
+    }
+
+    #[tokio::test]
     async fn lists_the_commissions_latest_first_with_their_contract_delivery_and_brokerage() {
         let kit = Kit::new();
         let scenario = build(&kit).await;

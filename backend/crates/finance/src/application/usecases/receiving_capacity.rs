@@ -111,17 +111,10 @@ impl ReceivingCapacityUseCase {
         let sale_titles = self
             .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Sale)
             .await?;
-        let allocation_titles = self
-            .open_amount(
-                company_id,
-                TitleKind::Receivable,
-                TitleOriginKind::SaleAllocation,
-            )
-            .await?;
         let fixation_titles = self
             .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Fixation)
             .await?;
-        let receivable_titles = sum([sale_titles, allocation_titles, fixation_titles].into_iter())?;
+        let receivable_titles = sum([sale_titles, fixation_titles].into_iter())?;
         let contracts_to_deliver = self.contracts_to_deliver(company_id).await?;
         let receivable = sum([receivable_titles, contracts_to_deliver].into_iter())?;
         let producer_payable_titles = self

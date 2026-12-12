@@ -3,6 +3,7 @@ use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -44,7 +45,7 @@ pub trait CommissionRepository: Send + Sync {
     async fn of_deliveries(
         &self,
         company_id: Uuid,
-        delivery_ids: &[Uuid],
+        origins: &[CommissionOrigin],
     ) -> Result<Vec<Commission>, RepositoryError>;
 
     async fn list(

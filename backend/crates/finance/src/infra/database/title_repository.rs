@@ -39,7 +39,7 @@ macro_rules! filtered_titles {
              AND ($2::text IS NULL OR t.kind = $2)
              AND ($3::uuid IS NULL OR t.partner_id = $3)
              AND ($4::uuid IS NULL OR t.category_id = $4)
-             AND ($5::text IS NULL OR t.origin = $5)
+             AND ($5::text IS NULL OR t.origin = $5 OR ($5 = 'sale' AND t.origin = 'sale_allocation'))
              AND ($6::uuid IS NULL OR t.origin_id = $6)
              AND ($11::uuid IS NULL OR t.planting_id = $11)
            GROUP BY t.id

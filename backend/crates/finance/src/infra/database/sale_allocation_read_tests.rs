@@ -1341,6 +1341,39 @@ async fn a_sale_priced_by_a_fixed_contract_stores_the_receivable_and_commission_
         statuses.get(&allocation_id).map(String::as_str),
         Some("priced")
     );
+    let sales = pg
+        .repositories
+        .sales
+        .sales_of_allocations(pg.company(), &[allocation_id, Uuid::now_v7()])
+        .await
+        .unwrap();
+    assert_eq!(
+        sales,
+        std::collections::HashMap::from([(allocation_id, free)])
+    );
+    let foreign = pg
+        .repositories
+        .sales
+        .sales_of_allocations(Uuid::now_v7(), &[allocation_id])
+        .await
+        .unwrap();
+    assert!(foreign.is_empty());
+    let listed = pg
+        .repositories
+        .titles
+        .list(
+            pg.company(),
+            &crate::application::repositories::traits::title_repository::TitleFilter {
+                origin: Some(crate::enterprise::value_objects::title_origin::TitleOriginKind::Sale),
+                ..Default::default()
+            },
+            date("2026-03-20"),
+            &PageRequest::new(Some(1), Some(20)).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.items.len(), 1);
+    assert_eq!(listed.items[0].id(), titles[0].id());
     let commission_origin: Option<String> = sqlx::query_scalar(
         "SELECT pg_get_constraintdef(oid) FROM pg_constraint
          WHERE conrelid = 'finance.commissions'::regclass AND conname = 'commissions_origin_check'",
@@ -1410,4 +1443,62 @@ async fn the_origin_migration_runs_again_and_reverts_only_without_allocation_tit
             .await
             .contains("sale_allocation")
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn find_sales_gives_a_share_priced_by_fixations_only_its_fixation_installments(pool: PgPool) {
+    use crate::application::usecases::fixation::register::{
+        RegisterFixationRequest, RegisterFixationUseCase,
+    };
+
+    let pg = Pg::new(&pool).await;
+    let contract = pg.sale_contract(1_000).await;
+    RegisterFixationUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            RegisterFixationRequest {
+                contract_id: contract.id(),
+                quantity: sacks(600),
+                price_per_sack: 13_000,
+                fixed_on: date("2026-03-10"),
+            },
+        )
+        .await
+        .unwrap();
+    let free = pg.sale(sacks(10), None, "pending").await;
+    pg.item(free, 1, sacks(10), None, None).await;
+
+    let sale = UpdateSaleUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            UpdateSaleRequest {
+                id: free,
+                buyer_id: None,
+                price_per_sack: None,
+                contract_id: Some(contract.id()),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+    assert!(sale.is_priced_by_fixations());
+    let allocation_id = sale.whole_allocation_id().unwrap();
+    let own: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.titles
+         WHERE (origin = 'sale' AND origin_id = $1) OR (origin = 'sale_allocation' AND origin_id = $2)",
+    )
+    .bind(free)
+    .bind(allocation_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(own, 0);
+    let summaries = find_sales(&pool, pg.company(), &[free]).await.unwrap();
+    let amounts: Vec<i64> = summaries[0]
+        .installments
+        .iter()
+        .map(|installment| installment.amount)
+        .collect();
+    assert_eq!(amounts, vec![130_000]);
 }

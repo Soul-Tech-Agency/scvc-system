@@ -752,14 +752,14 @@ pub async fn earn(
 async fn books_of_deliveries(
     repositories: &Repositories,
     company_id: Uuid,
-    delivery_ids: &[Uuid],
+    origins: &[CommissionOrigin],
 ) -> Result<Vec<Book>, UseCaseError> {
-    if delivery_ids.is_empty() {
+    if origins.is_empty() {
         return Ok(Vec::new());
     }
     let mut brokerage_ids: Vec<Uuid> = repositories
         .commissions
-        .of_deliveries(company_id, delivery_ids)
+        .of_deliveries(company_id, origins)
         .await?
         .iter()
         .filter(|commission| commission.status() != CommissionStatus::Canceled)
@@ -803,11 +803,12 @@ pub async fn price(
         .iter()
         .filter(|delivery| delivery.gross.is_some())
         .collect();
-    let ids: Vec<Uuid> = priced
+    let origins: Vec<CommissionOrigin> = priced
         .iter()
-        .filter_map(|delivery| delivery.origin.id())
+        .map(|delivery| delivery.origin)
+        .filter(|origin| origin.id().is_some())
         .collect();
-    let mut books = books_of_deliveries(repositories, company_id, &ids).await?;
+    let mut books = books_of_deliveries(repositories, company_id, &origins).await?;
     for book in &mut books {
         for delivery in &priced {
             book.price(delivery)?;
@@ -822,10 +823,10 @@ pub async fn undo(
     company_id: Uuid,
     origin: CommissionOrigin,
 ) -> Result<Option<Book>, UseCaseError> {
-    let Some(id) = origin.id() else {
+    if origin.id().is_none() {
         return Ok(None);
-    };
-    for mut book in books_of_deliveries(repositories, company_id, &[id]).await? {
+    }
+    for mut book in books_of_deliveries(repositories, company_id, &[origin]).await? {
         if book.undo(origin).is_some() {
             return Ok(Some(book));
         }

@@ -170,6 +170,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_sale_filter_keeps_the_allocation_receivables_and_names_their_sale() {
+        use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let allocated = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let typed = kit.sale(kit.buyer, 10, "2026-03-10T15:00:00Z");
+        let update = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let allocation_id = update
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: allocated.id(),
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .whole_allocation_id()
+            .unwrap();
+        update
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: typed.id(),
+                    buyer_id: None,
+                    price_per_sack: Some(6_500),
+                    contract_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        seed(&kit, TitleKind::Receivable, "2999-01-10", 9_000, 0);
+
+        let response = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["title:read"]),
+                ListTitlesRequest {
+                    origin: Some("sale".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        let mut origins: Vec<TitleOrigin> = response.data.iter().map(Title::origin).collect();
+        origins.sort_by_key(|origin| origin.kind().as_str());
+        assert_eq!(
+            origins,
+            [
+                TitleOrigin::Sale(typed.id()),
+                TitleOrigin::SaleAllocation(allocation_id)
+            ]
+        );
+        assert_eq!(
+            response.labels.sale_of_allocation(allocation_id),
+            Some(allocated.id())
+        );
+        assert_eq!(response.labels.sale_of_allocation(typed.id()), None);
+    }
+
+    #[tokio::test]
     async fn open_includes_partial_and_overdue_and_the_totals_cover_the_filtered_set() {
         let kit = Kit::new();
         let overdue = seed(&kit, TitleKind::Payable, "2020-01-10", 1_000, 0);

@@ -14,6 +14,9 @@ BEGIN
   END IF;
   SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
   WHERE conrelid = 'finance.titles'::regclass AND conname = 'titles_origin_check' AND contype = 'c';
+  IF def IS NULL THEN
+    RAISE EXCEPTION 'titles_origin_check is missing on finance.titles or not a CHECK';
+  END IF;
   SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO live
   FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
   ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check;

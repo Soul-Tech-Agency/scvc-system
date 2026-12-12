@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +30,16 @@ pub async fn views(
     } else {
         repositories.brokerages.find_many(company_id, &ids).await?
     };
-    let mut label_ids = LabelIds::default();
+    let mut label_ids = LabelIds {
+        allocation_sales: commissions
+            .iter()
+            .filter_map(|commission| match commission.origin() {
+                CommissionOrigin::SaleAllocation(id) => Some(id),
+                _ => None,
+            })
+            .collect(),
+        ..LabelIds::default()
+    };
     for brokerage in &brokerages {
         label_ids.partners.push(brokerage.broker_id());
         label_ids.contracts.push(brokerage.contract_id());

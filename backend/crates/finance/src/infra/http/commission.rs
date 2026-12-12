@@ -15,6 +15,7 @@ use crate::application::usecases::commission::get::{GetCommissionRequest, GetCom
 use crate::application::usecases::commission::list::{
     ListCommissionsRequest, ListCommissionsUseCase,
 };
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CommissionData {
@@ -38,6 +39,8 @@ pub struct CommissionData {
     origin: String,
     #[schema(required = true)]
     origin_id: Option<Uuid>,
+    #[schema(required = true)]
+    origin_sale_id: Option<Uuid>,
     earned_on: NaiveDate,
     rate: RateData,
     #[schema(required = true, example = 5_000)]
@@ -81,6 +84,10 @@ impl CommissionData {
             broker_name: labels.partner(brokerage.broker_id()).map(str::to_string),
             origin: commission.origin().kind().as_str().to_string(),
             origin_id: commission.origin().id(),
+            origin_sale_id: match commission.origin() {
+                CommissionOrigin::SaleAllocation(id) => labels.sale_of_allocation(id),
+                _ => None,
+            },
             earned_on: commission.earned_on(),
             rate: RateData::of(commission.rate()),
             value: commission.value(),
@@ -160,7 +167,7 @@ pub struct CommissionListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(CommissionListQuery),
     responses(
-        (status = 200, description = "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)", body = CommissionListBody),
+        (status = 200, description = "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount; `origin_sale_id` the sale of a `sale_allocation` commission, `null` otherwise), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)", body = CommissionListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `commission:read` (`forbidden`)", body = ErrorBody),

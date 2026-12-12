@@ -10,7 +10,7 @@ use crate::application::repositories::traits::title_repository::{
     TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
 fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
     filter.kind.is_none_or(|kind| title.kind() == kind)
@@ -20,9 +20,11 @@ fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
         && filter
             .category_id
             .is_none_or(|id| title.category_id() == id)
-        && filter
-            .origin
-            .is_none_or(|kind| title.origin().kind() == kind)
+        && filter.origin.is_none_or(|kind| {
+            title.origin().kind() == kind
+                || (kind == TitleOriginKind::Sale
+                    && title.origin().kind() == TitleOriginKind::SaleAllocation)
+        })
         && filter
             .origin_id
             .is_none_or(|id| title.origin().id() == Some(id))

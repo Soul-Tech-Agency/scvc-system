@@ -99,6 +99,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -416,6 +417,7 @@ pub struct Labels {
     board_prices: HashMap<Uuid, BoardPrice>,
     titles: HashMap<Uuid, Title>,
     origin_statuses: HashMap<Uuid, String>,
+    allocation_sales: HashMap<Uuid, Uuid>,
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
     offsets: HashMap<Uuid, Offset>,
@@ -498,6 +500,10 @@ impl Labels {
         self.origin_statuses.get(&origin_id).map(String::as_str)
     }
 
+    pub fn sale_of_allocation(&self, allocation_id: Uuid) -> Option<Uuid> {
+        self.allocation_sales.get(&allocation_id).copied()
+    }
+
     pub fn planting(&self, id: Uuid) -> Option<String> {
         let planting = self.plantings.get(&id)?;
         let harvest = self.harvest(planting.harvest_id)?;
@@ -536,7 +542,8 @@ pub struct LabelIds {
     pub board_prices: Vec<Uuid>,
     pub titles: Vec<TitleOrigin>,
     pub origin_statuses: Vec<TitleOrigin>,
-    pub commissions: Vec<Uuid>,
+    pub allocation_sales: Vec<Uuid>,
+    pub commissions: Vec<CommissionOrigin>,
     pub plantings: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
     pub intercompany_payments: Vec<Uuid>,
@@ -717,6 +724,25 @@ pub async fn load_labels(
             }
         }
     }
+    let allocation_ids = unique(
+        ids.allocation_sales
+            .into_iter()
+            .chain(
+                ids.origin_statuses
+                    .iter()
+                    .filter_map(|origin| match origin {
+                        TitleOrigin::SaleAllocation(id) => Some(*id),
+                        _ => None,
+                    }),
+            )
+            .collect(),
+    );
+    if !allocation_ids.is_empty() {
+        labels.allocation_sales = repositories
+            .sales
+            .sales_of_allocations(company_id, &allocation_ids)
+            .await?;
+    }
     let mut origins = ids.origin_statuses;
     origins.sort_by_key(|origin| origin.id());
     origins.dedup();
@@ -726,11 +752,13 @@ pub async fn load_labels(
             .origin_statuses(company_id, &origins)
             .await?;
     }
-    let delivery_ids = unique(ids.commissions);
-    if !delivery_ids.is_empty() {
+    let mut deliveries = ids.commissions;
+    deliveries.sort_by_key(|origin| (origin.id(), origin.kind().as_str()));
+    deliveries.dedup();
+    if !deliveries.is_empty() {
         let mut found = repositories
             .commissions
-            .of_deliveries(company_id, &delivery_ids)
+            .of_deliveries(company_id, &deliveries)
             .await?;
         found.sort_by_key(|commission| {
             (

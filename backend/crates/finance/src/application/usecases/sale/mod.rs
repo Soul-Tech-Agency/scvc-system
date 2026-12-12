@@ -9,6 +9,7 @@ use shared_kernel::Actor;
 use crate::application::usecases::LabelIds;
 use crate::application::usecases::commercial::sale_title_origins;
 use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 
 pub fn sale_json(sale: &Sale) -> serde_json::Value {
     let allocations: Vec<serde_json::Value> = sale
@@ -63,12 +64,12 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
     let commissions = actor.has("commission:read");
     for sale in sales {
         if commissions {
-            ids.commissions.push(sale.id());
+            ids.commissions.push(CommissionOrigin::Sale(sale.id()));
             ids.commissions.extend(
                 sale.allocations()
                     .active()
                     .iter()
-                    .map(|allocation| allocation.id()),
+                    .map(|allocation| CommissionOrigin::SaleAllocation(allocation.id())),
             );
         }
         ids.partners.extend(sale.buyer_id());
