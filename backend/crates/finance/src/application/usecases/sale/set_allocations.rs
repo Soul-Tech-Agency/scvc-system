@@ -60,9 +60,7 @@ impl SetSaleAllocationsUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("sale"))?;
-        if stored.is_undone() {
-            stored.check_pending()?;
-        }
+        stored.check_pending()?;
         if request.version != stored.version() {
             return Err(UseCaseError::Repository(RepositoryError::Conflict(
                 "finance.sales".to_string(),
@@ -372,7 +370,7 @@ mod tests {
             &t.kit,
             request(
                 &t.sale,
-                vec![line(&t.c007, 19_819_800), line(&t.c008, 58_900_200)],
+                vec![line(&t.c007, 19_819_800), line(&t.c008, 57_900_200)],
             ),
         )
         .await
@@ -383,7 +381,7 @@ mod tests {
             &t.kit,
             request(
                 &first,
-                vec![line(&t.c007, 20_819_800), line(&t.c008, 57_900_200)],
+                vec![line(&t.c007, 20_819_800), line(&t.c008, 56_900_200)],
             ),
         )
         .await
@@ -393,12 +391,12 @@ mod tests {
         assert!(receivable_of(&t.kit, TitleOrigin::SaleAllocation(old_share)).is_none());
         let commissions = t.kit.commissions();
         assert_eq!(commissions[0].status(), CommissionStatus::Canceled);
-        assert_eq!(commissions[1].value(), Some(9_650));
+        assert_eq!(commissions[1].value(), Some(9_483));
         assert_eq!(
             commissions[1].origin(),
             CommissionOrigin::SaleAllocation(share(&moved, &t.c008))
         );
-        assert_eq!(delivered(&t.kit, &t.c008).await, 57_900_200);
+        assert_eq!(delivered(&t.kit, &t.c008).await, 56_900_200);
         assert_eq!(t.kit.store.live_titles().len(), 3);
         let action = t
             .kit
@@ -425,7 +423,7 @@ mod tests {
             &t.kit,
             request(
                 &t.sale,
-                vec![line(&t.c007, 19_819_800), line(&t.c008, 58_900_200)],
+                vec![line(&t.c007, 19_819_800), line(&t.c008, 57_900_200)],
             ),
         )
         .await
@@ -438,7 +436,7 @@ mod tests {
             &t.kit,
             request(
                 &first,
-                vec![line(&t.c007, 20_819_800), line(&t.c008, 57_900_200)],
+                vec![line(&t.c007, 20_819_800), line(&t.c008, 56_900_200)],
             ),
         )
         .await;
@@ -453,6 +451,39 @@ mod tests {
         assert_eq!(field, Some(Cow::Borrowed("allocations[1].quantity")));
         assert_eq!(keys.title_id, Some(receivable.id()));
         assert_eq!(keys.contract_id, Some(t.c008.id()));
+    }
+
+    #[tokio::test]
+    async fn a_priced_sale_is_not_split_again_until_the_note_locks_exist() {
+        let t = ticket_832();
+        let priced = set(
+            &t.kit,
+            request(
+                &t.sale,
+                vec![line(&t.c007, 19_819_800), line(&t.c008, 58_900_200)],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(priced.status(), CommercialStatus::Priced);
+
+        let result = set(
+            &t.kit,
+            request(
+                &priced,
+                vec![line(&t.c007, 20_819_800), line(&t.c008, 57_900_200)],
+            ),
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "sale_not_pending",
+                ..
+            }))
+        ));
+        assert_eq!(t.kit.store.live_titles().len(), 3);
     }
 
     #[tokio::test]
@@ -910,7 +941,7 @@ mod tests {
             None,
         );
         let fixation = kit.fixation(&to_be_fixed, 100, 60_000, "2026-03-01");
-        let sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
+        let sale = kit.sale(kit.buyer, 120, "2026-03-05T15:00:00Z");
         let first = set(&kit, request(&sale, vec![line(&to_be_fixed, sacks(100))]))
             .await
             .unwrap();
@@ -932,7 +963,7 @@ mod tests {
         assert_eq!(code, "title_has_settlements");
         assert_eq!(keys.title_id, Some(receivable.id()));
         assert_eq!(field, Some(Cow::Borrowed("allocations[0].quantity")));
-        assert_eq!(accepted.unallocated_quantity(), sacks(30));
+        assert_eq!(accepted.unallocated_quantity(), sacks(50));
         assert_eq!(
             receivable_of(&kit, TitleOrigin::Fixation(fixation.id()))
                 .unwrap()

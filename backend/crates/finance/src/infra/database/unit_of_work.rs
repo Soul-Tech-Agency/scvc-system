@@ -566,6 +566,40 @@ pub(super) async fn write_title(
     }
 }
 
+async fn check_titles_cover_settlements(
+    conn: &mut PgConnection,
+    titles: &[Stored<Title>],
+) -> Result<(), RepositoryError> {
+    let ids: Vec<Uuid> = titles
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(title) => Some(title.id()),
+            Stored::New(_) => None,
+        })
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let short: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.titles t
+           JOIN finance.settlements s ON s.title_id = t.id AND s.deleted_at IS NULL
+           LEFT JOIN finance.installments i
+             ON i.title_id = t.id AND i.number = s.installment_number
+           WHERE t.id = ANY($1)
+           GROUP BY t.id, s.installment_number
+           HAVING bool_or(t.deleted_at IS NOT NULL)
+               OR SUM(s.amount) > COALESCE(MAX(i.amount), 0))",
+    )
+    .bind(&ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if short {
+        return Err(conflict("titles"));
+    }
+    Ok(())
+}
+
 async fn purge_title(
     conn: &mut PgConnection,
     title: &Title,
@@ -2466,6 +2500,7 @@ impl PgUnitOfWork {
         for entry in &changes.deleted_board_prices {
             delete_board_price(&mut tx, entry).await?;
         }
+        check_titles_cover_settlements(&mut tx, &changes.titles).await?;
         let settled = settled_salaries(&mut tx, &changes).await?;
         let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
         if settled.is_empty() {

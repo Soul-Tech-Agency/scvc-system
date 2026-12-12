@@ -268,6 +268,40 @@ impl ContractRepository for FakeFinance {
             .collect())
     }
 
+    async fn sale_candidates(
+        &self,
+        company_id: Uuid,
+        buyer_id: Uuid,
+        product_id: Uuid,
+        harvest_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<Contract>, RepositoryError> {
+        let mut found: Vec<Contract> = self
+            .state()
+            .contracts
+            .iter()
+            .filter(|contract| {
+                contract.company_id() == company_id
+                    && contract.deleted_at().is_none()
+                    && contract.closed_at().is_none()
+                    && contract.kind() == ContractKind::Sale
+                    && contract.product_id() == product_id
+                    && contract.harvest_id() == harvest_id
+                    && contract.is_buyer(buyer_id)
+            })
+            .cloned()
+            .collect();
+        found.sort_by_key(|contract| {
+            (
+                contract.delivery_from(),
+                contract.created_at(),
+                contract.id(),
+            )
+        });
+        found.truncate(usize::try_from(limit).unwrap_or(0));
+        Ok(found)
+    }
+
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         let state = self.state();
         Ok(state.purchases.iter().any(|purchase| {

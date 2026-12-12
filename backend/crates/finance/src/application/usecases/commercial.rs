@@ -347,10 +347,11 @@ pub async fn undo_sale(
 ) -> Result<Sale, UseCaseError> {
     let company_id = actor.company_id();
     let mut kept = false;
+    let mut released = Vec::new();
     if sale.is_priced_by_fixations() {
         let titles = fixation_titles(repositories, company_id, &sale).await?;
         match release_fixation_items(sale.fixation_items(), &titles) {
-            Ok(released) => changes.titles.extend(released),
+            Ok(titles) => released = titles,
             Err(_) => kept = true,
         }
     }
@@ -373,6 +374,9 @@ pub async fn undo_sale(
             title.remove();
             changes.titles.push(Stored::Changed(title));
         }
+    }
+    if !kept {
+        changes.titles.extend(released);
     }
     sale.undo(kept);
     changes.sales.push(Stored::Changed(sale.clone()));

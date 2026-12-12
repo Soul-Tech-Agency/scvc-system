@@ -1,19 +1,18 @@
 use std::collections::HashSet;
 
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Actor, PageRequest, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::services::fill_in_order::{FillCandidate, fill_in_order};
 use crate::enterprise::value_objects::allocation::{Allocation, AllocationLine};
-use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
-const PAGE_SIZE: u32 = 100;
+const MAX_CANDIDATES: i64 = 100;
 
 pub struct SuggestAllocationsRequest {
     pub id: Uuid,
@@ -80,7 +79,7 @@ impl SuggestAllocationsUseCase {
                 .collect();
             (totals, brokered)
         };
-        let counted = !sale.is_undone();
+        let counted = sale.status() != CommercialStatus::Canceled;
         let candidates: Vec<SuggestionCandidate> = contracts
             .into_iter()
             .map(|contract| {
@@ -144,41 +143,17 @@ impl SuggestAllocationsUseCase {
         if sale.movement_kind() == MovementKind::Transfer {
             return Ok(Vec::new());
         }
-        let filter = ContractFilter {
-            kind: Some(ContractKind::Sale),
-            product_id: Some(sale.product_id()),
-            harvest_id: Some(harvest_id),
-            open: Some(true),
-            ..ContractFilter::default()
-        };
-        let mut contracts = Vec::new();
-        let mut page = 1;
-        loop {
-            let found = self
-                .repositories
-                .contracts
-                .list(
-                    company_id,
-                    &filter,
-                    &PageRequest::new(Some(page), Some(PAGE_SIZE))?,
-                )
-                .await?;
-            let read = found.items.len();
-            contracts.extend(found.items);
-            if read < PAGE_SIZE as usize || contracts.len() as i64 >= found.total {
-                break;
-            }
-            page += 1;
-        }
-        contracts.retain(|contract| contract.deleted_at().is_none() && contract.is_buyer(buyer_id));
-        contracts.sort_by_key(|contract| {
-            (
-                contract.delivery_from(),
-                contract.created_at(),
-                contract.id(),
+        Ok(self
+            .repositories
+            .contracts
+            .sale_candidates(
+                company_id,
+                buyer_id,
+                sale.product_id(),
+                harvest_id,
+                MAX_CANDIDATES,
             )
-        });
-        Ok(contracts)
+            .await?)
     }
 }
 
@@ -186,6 +161,7 @@ impl SuggestAllocationsUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
 

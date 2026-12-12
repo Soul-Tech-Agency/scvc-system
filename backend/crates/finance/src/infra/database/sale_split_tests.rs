@@ -1,6 +1,6 @@
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Actor, Caller, PageRequest};
+use shared_kernel::{Actor, Caller, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -9,6 +9,7 @@ use super::testing::migrate;
 use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::commercial::undo_sale;
 use crate::application::usecases::fixtures::{Kit, date, moment, sacks};
 use crate::application::usecases::sale::reallocation::LineRequest;
 use crate::application::usecases::sale::set_allocations::{
@@ -17,6 +18,8 @@ use crate::application::usecases::sale::set_allocations::{
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -109,6 +112,15 @@ impl Pg {
     }
 
     async fn split(&self, sale: &Sale, lines: &[(&Contract, i64)]) -> Sale {
+        self.try_split(sale, lines, None).await.unwrap()
+    }
+
+    async fn try_split(
+        &self,
+        sale: &Sale,
+        lines: &[(&Contract, i64)],
+        remainder_price_per_sack: Option<i64>,
+    ) -> Result<Sale, UseCaseError> {
         SetSaleAllocationsUseCase::new(self.repositories.clone(), self.kit.ports.clone())
             .handle(
                 &self.owner,
@@ -122,13 +134,69 @@ impl Pg {
                             quantity: *quantity,
                         })
                         .collect(),
-                    remainder_price_per_sack: None,
+                    remainder_price_per_sack,
                     confirm_over_contract: false,
                 },
             )
             .await
+            .map(|response| response.data)
+    }
+
+    async fn fixation(&self, contract: &Contract, sacks_count: i64, price: i64) -> Fixation {
+        let fixation = Fixation::new(
+            self.kit.company_id,
+            contract.id(),
+            sacks(sacks_count),
+            price,
+            date("2026-03-10"),
+        )
+        .unwrap();
+        self.save(fixation.id(), |changes| {
+            changes.fixations.push(fixation.clone())
+        })
+        .await;
+        fixation
+    }
+
+    async fn receivable(&self, origin: TitleOrigin) -> Option<Title> {
+        self.repositories
+            .titles
+            .by_origins(self.kit.company_id, &[origin])
+            .await
             .unwrap()
-            .data
+            .into_iter()
+            .next()
+    }
+
+    async fn find_sale(&self, id: Uuid) -> Sale {
+        self.repositories
+            .sales
+            .find(self.kit.company_id, id)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn settle_behind_its_back(&self, title: &Title, amount: i64) {
+        let account = self.kit.account("Caixa", 0);
+        self.save(account.id(), |changes| {
+            changes.accounts.push(Stored::New(account.clone()))
+        })
+        .await;
+        sqlx::query(
+            "INSERT INTO finance.settlements
+               (id, company_id, title_id, installment_number, account_id, amount, interest,
+                discount, settled_on, created_at, kind)
+             VALUES ($1, $2, $3, 1, $4, $5, 0, 0, '2026-03-21', now(), 'payment')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(self.kit.company_id)
+        .bind(title.id())
+        .bind(account.id())
+        .bind(amount)
+        .execute(&self.pool)
+        .await
+        .unwrap();
     }
 
     async fn items(&self, sale_id: Uuid) -> Vec<(Option<Uuid>, i64, bool)> {
@@ -241,7 +309,7 @@ async fn moving_quantity_ends_the_changed_share_and_keeps_the_unchanged_one(pool
     let pg = Pg::new(&pool).await;
     let first = pg.contract(Pricing::Fixed(12_000)).await;
     let second = pg.contract(Pricing::Fixed(12_500)).await;
-    let sale = pg.sale(sacks(100)).await;
+    let sale = pg.sale(sacks(110)).await;
     let saved = pg
         .split(&sale, &[(&first, sacks(40)), (&second, sacks(60))])
         .await;
@@ -324,4 +392,166 @@ async fn a_whole_share_whose_items_were_saved_without_it_reads_them_as_its_own(p
 
     assert_eq!(loaded.allocation_items(share).count(), 1);
     assert_eq!(loaded.remainder_items().count(), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_kept_by_a_settled_share_leaves_the_fixation_receivables_as_they_are(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let fixed = pg.contract(Pricing::Fixed(12_000)).await;
+    let to_be_fixed = pg.contract(Pricing::ToBeFixed).await;
+    let fixation = pg.fixation(&to_be_fixed, 30, 13_000).await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg
+        .split(&sale, &[(&fixed, sacks(40)), (&to_be_fixed, sacks(30))])
+        .await;
+    let share = saved.allocation_of(fixed.id()).unwrap().id();
+    let mut own = pg
+        .receivable(TitleOrigin::SaleAllocation(share))
+        .await
+        .unwrap();
+    own.settle(1, 1_000).unwrap();
+    pg.save(own.id(), |changes| {
+        changes.titles.push(Stored::Changed(own.clone()))
+    })
+    .await;
+
+    let mut changes = Changes::default();
+    let undone = undo_sale(&pg.repositories, &pg.owner, saved, &mut changes)
+        .await
+        .unwrap();
+    pg.save(sale.id(), |all| {
+        all.titles.extend(changes.titles);
+        all.sales.extend(changes.sales);
+    })
+    .await;
+
+    assert_eq!(undone.status(), CommercialStatus::Reverted);
+    let receivable = pg
+        .receivable(TitleOrigin::Fixation(fixation.id()))
+        .await
+        .unwrap();
+    assert_eq!(receivable.amount(), 30 * 13_000);
+    let used = pg
+        .repositories
+        .fixations
+        .used(pg.kit.company_id, &[fixation.id()])
+        .await
+        .unwrap();
+    assert_eq!(used[&fixation.id()], sacks(30));
+    assert!(
+        pg.receivable(TitleOrigin::SaleAllocation(share))
+            .await
+            .is_some()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_receivable_settled_after_it_was_read_is_never_removed_by_the_split(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let fixed = pg.contract(Pricing::Fixed(12_000)).await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&fixed, sacks(40))]).await;
+    let share = saved.allocation_of(fixed.id()).unwrap().id();
+    let receivable = pg
+        .receivable(TitleOrigin::SaleAllocation(share))
+        .await
+        .unwrap();
+    pg.settle_behind_its_back(&receivable, 1_000).await;
+
+    let result = pg.try_split(&saved, &[(&fixed, sacks(30))], None).await;
+
+    assert!(matches!(
+        result,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+    assert!(
+        pg.receivable(TitleOrigin::SaleAllocation(share))
+            .await
+            .is_some()
+    );
+    assert_eq!(pg.find_sale(sale.id()).await, saved);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_fixation_receivable_settled_after_it_was_read_never_shrinks_below_it(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let to_be_fixed = pg.contract(Pricing::ToBeFixed).await;
+    let fixation = pg.fixation(&to_be_fixed, 100, 60_000).await;
+    let sale = pg.sale(sacks(120)).await;
+    let saved = pg.split(&sale, &[(&to_be_fixed, sacks(100))]).await;
+    let receivable = pg
+        .receivable(TitleOrigin::Fixation(fixation.id()))
+        .await
+        .unwrap();
+    assert_eq!(receivable.amount(), 6_000_000);
+    pg.settle_behind_its_back(&receivable, 4_200_000).await;
+
+    let result = pg
+        .try_split(&saved, &[(&to_be_fixed, sacks(50))], None)
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+    assert_eq!(
+        pg.receivable(TitleOrigin::Fixation(fixation.id()))
+            .await
+            .unwrap()
+            .amount(),
+        6_000_000
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_legacy_sale_receivable_and_the_remainders_new_one_are_swapped_in_one_commit(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let fixed = pg.contract(Pricing::Fixed(12_000)).await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&fixed, sacks(100))]).await;
+    let share = saved.allocation_of(fixed.id()).unwrap().id();
+    let legacy = pg
+        .receivable(TitleOrigin::SaleAllocation(share))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE finance.titles SET origin = 'sale', origin_id = $2 WHERE id = $1")
+        .bind(legacy.id())
+        .bind(sale.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE finance.sales SET status = 'pending' WHERE id = $1")
+        .bind(sale.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let pending = pg.find_sale(sale.id()).await;
+
+    let split = pg
+        .try_split(&pending, &[(&fixed, sacks(60))], Some(6_000))
+        .await
+        .unwrap();
+
+    let remainder = pg.receivable(TitleOrigin::Sale(sale.id())).await.unwrap();
+    assert_ne!(remainder.id(), legacy.id());
+    assert_eq!(remainder.amount(), 40 * 6_000);
+    let new_share = split.allocation_of(fixed.id()).unwrap().id();
+    assert_eq!(
+        pg.receivable(TitleOrigin::SaleAllocation(new_share))
+            .await
+            .unwrap()
+            .amount(),
+        60 * 12_000
+    );
+    let removed: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT deleted_at FROM finance.titles WHERE id = $1")
+            .bind(legacy.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(removed.is_some());
 }

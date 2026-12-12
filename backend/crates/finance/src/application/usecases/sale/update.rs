@@ -95,7 +95,7 @@ impl UpdateSaleUseCase {
             Target {
                 lines: &lines,
                 remainder,
-                confirm_over_contract: None,
+                confirm_over_contract: Some(false),
                 paths: false,
             },
         )
@@ -299,6 +299,38 @@ mod tests {
         assert_eq!(titles[0].origin(), TitleOrigin::Fixation(fixation.id()));
         assert_eq!(titles[0].amount(), 7_800_000);
         assert_eq!(titles[0].installments()[0].due_on(), date("2026-03-15"));
+    }
+
+    #[tokio::test]
+    async fn a_contract_taken_past_its_quantity_is_refused_without_the_confirmation_of_the_put() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 150, "2026-03-10T15:00:00Z");
+        let contract = kit.contract(
+            ContractKind::Sale,
+            100,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+
+        let result = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    contract_id: Some(contract.id()),
+                    ..request(sale.id())
+                },
+            )
+            .await;
+
+        let Err(UseCaseError::Detailed { code, keys, .. }) = result else {
+            panic!("expected allocation_over_contract");
+        };
+        assert_eq!(code, "allocation_over_contract");
+        assert_eq!(keys.over_contract[0].contract_id, contract.id());
+        assert_eq!(keys.over_contract[0].excess, sacks(50));
+        assert!(kit.store.live_titles().is_empty());
     }
 
     #[tokio::test]

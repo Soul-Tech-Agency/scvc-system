@@ -90,6 +90,17 @@ pub trait ContractRepository: Send + Sync {
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 
+    /// The open, not removed sale contracts of the product and harvest of which the buyer is a
+    /// buyer (principal or additional), by `delivery_from`, `created_at`, `id`, at most `limit`.
+    async fn sale_candidates(
+        &self,
+        company_id: Uuid,
+        buyer_id: Uuid,
+        product_id: Uuid,
+        harvest_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<Contract>, RepositoryError>;
+
     async fn sale_buyers(&self, company_id: Uuid, id: Uuid) -> Result<Vec<Uuid>, RepositoryError>;
 
     async fn highest_sequence(
