@@ -847,3 +847,18 @@ Leveling (Q-W15) runs on every drop of the uncovered quantity, a cancelled waive
   - position overflow becomes "Não foi possível calcular a posição: os valores ultrapassam o limite suportado. Fale com o suporte.";
   - export label "Alocação de vendas" (several sales) or "Alocação de venda".
 - **PRs:** the user merges #12 then #13. #11 needs the full local verification on its head first. Canonical product docs: agent/po-1212 (pending).
+
+## 2026-12-12 (afternoon) — User answers, second round
+
+- **Commission on a reversal that keeps the sale valid (Q-19):** rule (a). A commission follows its part's receivable: a part that lost its receivable has its commission undone, and a part that keeps it keeps its commission.
+  - The receivable and commission are reversed (append-only), never removed.
+  - A commission already paid to the broker becomes a broker debit that offsets the next payment.
+  - Open: what happens to a settled part's receivable when the ticket is reversed (credit or refund). If that part is refunded, its commission is reversed too. The Architect is preparing a proposal.
+- **#111 F-5:** the assistant keeps seeing totals that include payroll. The per-row running balance (`balance_after`) is removed from every movement list the assistant receives; it gets only the opening and closing balance of the period. Optional, if cheap: fold "personnel" into "other" for the assistant when the company has fewer than 3 employees in the period.
+- **#111 AC-3:** same 403, with two messages: one for the HR exclusion and one generic message for any other denial. Texts in the spec update on agent/lgpd111.
+- **R2:** the Architect must also evaluate a third option, a single-part allocation per legacy sale plus a satellite link table (insert-only). The three options are compared on rows created, report noise, query complexity and rollback, and brought to the user together with the dry-run results.
+- **Server queue (`heavy`):** the user installs it after the Maestro's corrections: nullglob, refusal when the slots are missing, and a separate e2e lane.
+- **E2E:**
+  - backlog items: fix 1.F-13 (contrast) so main goes green, and fix the load-only failures instead of tolerating them;
+  - the Maestro proposes per-PR affected-area specs plus a nightly full run.
+- **PRs:** the user is merging #12 and #13.
