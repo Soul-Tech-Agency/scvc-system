@@ -3,7 +3,7 @@
 **Status:** **proposed (2026-12-11, America/Sao_Paulo)**, Software Architect. Track **Full** (money, two companies at once, permissions, migrations). Reviews needed: Database Architect (D9), QA [Security] (D5.6 reopens #78 AC-33; D8 exposure), Code Reviewer on each slice.
 **Design reviews (2026-12-11, folded in this revision; see "Review record" at the end):** Database Architect: approved with corrections (D1–D5 folded). QA [Security]: S0 approved (L-1 folded); M1 approved on condition of M-1 and L-3 (folded); S-P approved on condition of L-2 and L-3 (folded); M-2 decided by the user as Q-D (D4.6); M-3 is a binding condition on #127's ADR. Both reviewers approved `9c90e3a6`.
 **User decisions (2026-12-11):** Q-A approved (D9); Q-D decided: option (a) plus the filter of (c) (D4.6).
-**Revision R (2026-12-12, America/Sao_Paulo; Software Architect of ADR 0037, routed by the Maestro because this ADR's architect session ended):** these changes come from ADR 0037's append-only amendment (`docs/adr/0037-sale-allocations-r2-append-only.md` on `agent/adr0037r2`, §10.1, §10.2 and §12; user decisions of 2026-12-12 evening, `docs/delivery/decisions.md` on `agent/delivery-1210`).
+**Revision R (2026-12-12, America/Sao_Paulo; Software Architect of ADR 0037, routed by the Maestro because this ADR's architect session ended; R2 of it folds the Database Architect's round on `3f4a1174`: R-M1, R-M2, R-L1, R-L2, R-L3):** these changes come from ADR 0037's append-only amendment (`docs/adr/0037-sale-allocations-r2-append-only.md` on `agent/adr0037r2`, §10.1, §10.2 and §12; user decisions of 2026-12-12 evening, `docs/delivery/decisions.md` on `agent/delivery-1210`).
 - A seventh purpose, **`reversal`** ("Estornado"), is added (D1, D2.R, D9.R).
 - The M1 migrations are split out as **M1-schema**, which ADR 0037's B4-item9 builds as its step 1, so that M1 lands before or with B4 (the user's release order).
 - M1a and M1b keep their scope.
@@ -55,21 +55,44 @@ Every settlement that moves no account, compensation or waiver, is a settlement 
 10. **Export.** `baixas.csv` type by purpose: "Compensação na troca" (unchanged), "Encontro de contas", "Não cobrado", "Encontro entre companhias", "Não cobrado entre companhias"; `compensacoes.csv` gains, appended, purpose, reason, created by, reversed by, reversal reason, and the pair id.
 11. **Concurrency.** As `settlement register`: each title saved with its version, titles locked in id order inside the commit (#126 AC-10), so an installment's settled amount never passes its amount.
 
-### D2.R The `reversal` purpose: the rules of D2 it keeps and its exceptions (revision R)
+### D2.R The `reversal` purpose: one contract for ADRs 0037 and 0042 (revision R, DBA round R-M1)
 
-A `reversal` is written only by `finance` use cases (`Title::reverse`, ADR 0037 amendment §10.5), never through a route of this ADR. It keeps D2.1 (no money moves), D2.5 (never edited: `PATCH /settlements/{id}` answers `settlement_is_offset`), D2.8's exclusions (never on `EmployeePayment`, `MonthlyWithholding` or inter-company titles), and D2.11 (titles locked in `id` order inside the commit). It differs from the others in these points:
+This section is **the** reversal contract. ADR 0037's amendment (§10.2, §10.5, §12) refers here and repeats none of it.
 
-- **D2.2, amount:** always the whole open amount of each open installment of the title, so the title's open amount becomes 0. A settled part stays as it is; a fully settled title is never reversed (ADR 0037 amendment §9.4).
-- **D2.3, date (exception):** `settled_on` is the date the reversal is recorded (today, Brasília), set by the system, not typed. The user's rule "typed, never prefilled" protects a member's choice; a reversal has none. `PeriodGuard::check_month` is still called. Today's month is never closed in practice; if it is, the use case that causes the reversal is refused as a whole, with nothing written.
-- **D2.4, reason:** a fixed pt-BR text written by the system, one per cause: "Ticket estornado", "Parte encerrada na divisão", "Venda cancelada", "Comprador alterado", "Preço da sobra alterado", "Fixação liberada". It is not a personal field. `created_by` is the member who caused it, or `NULL` when it comes from an event (a ticket reversal).
-- **D2.6, reversal (exception):** **a `reversal` is final.**
-  - `POST /offsets/{id}/reverse` answers 422 `reversal_is_final` ("Este estorno é definitivo e não pode ser desfeito.", proposed).
-  - `DELETE /settlements/{id}` on one of its settlements answers the same.
-  - The database enforces it with the trigger of D9.R.
-  - Billing the part again is a new title (ADR 0037 amendment §10.5: at most one active title per origin), never the removal of the reversal.
-- **D2.7, the origin under it (exception):** a `reversal` never blocks undoing or canceling the operation under it; it **is** that undo. Once reversed, a title has nothing open, and a later undo of the same operation finds nothing to reverse. Every other purpose keeps D2.7 as written: a live `encontro` or `waiver` on a title still blocks its operation's undo, and that use case refuses before writing any reversal.
-- **D2.9, audit:** there is no `finance.offset.create`. The reversal rides in the `after` of the action that caused it (`finance.sale.allocations.set`, `finance.sale.cancel`, the movement's sale action, `finance.fixation.*`), with the offset row, its settlements, the title, the amount and the reason. The subject is the title's partner.
-- **D2.10, export (exception):** `baixas.csv` type **"Estorno"**; `compensacoes.csv` rows with purpose "Estorno", reason, `created_by` (empty for an event), and no reversal columns (it is never reversed).
+A `reversal` is written only by `finance` use cases (`Title::reverse`), never through a route of this ADR. It keeps D2.1 (no money moves), D2.5 (never edited: `PATCH /settlements/{id}` answers `settlement_is_offset`), D2.8's exclusions (never on `EmployeePayment`, `MonthlyWithholding` or inter-company titles) and D2.11 (titles locked in `id` order inside the commit).
+
+1. **Full or partial (R-M1).**
+   - **Full reversal:** the reversal settles every open installment of the title for its whole open amount, on a title with no other live settlement. It is the only kind that **retires** a title: in the same commit it sets the title's `reversed_by_offset_id` (ADR 0037 amendment §10.5), and from then on the title can never reopen. Titles allowed: `sale`, `sale_allocation` (an ended part, a canceled sale, a reversed ticket's open part, a buyer change, a repriced remainder).
+   - **Partial reversal:** it settles only part of the open amount and **never sets the pointer**; the title stays active. Titles allowed: `fixation` receivables (items released, Q-9 (b)'s floor: never below what is settled), and **only if the user picks option 2 of ADR 0037 amendment §13** the `brokerage` payable (a reversed commission).
+   - Every other origin and kind is refused by `Title::reverse` (`invalid`, a programming error, never a user's).
+   - A title partly settled by payments is never fully reversed: it stays as it is (ADR 0037 amendment §9.4).
+2. **One date rule (R-M1).**
+   - `settled_on` = the business date of the cause, in America/Sao_Paulo:
+     - for a use case (split, PATCH, cancel, fixation release), the date of the request;
+     - for an event (a ticket reversal arriving through the outbox, possibly days late), the `occurred_at` of the reversal movement, never the processing date.
+   - If `PeriodGuard::check_month` says that month is closed (#129), `settled_on` = the first day of the first open month after it, and the reason text gains " (mês fechado: lançado em dd/mm/aaaa)".
+   - An event is **never refused** for a closed month: the outbox would retry it forever, and the stock already moved. A use case started by a member keeps D2.3's refusal (`invalid` on the date), since the member can reopen or choose.
+   - Never after today.
+3. **One reason format (R-M1).** A `reason_code` (new column, D9.R) plus the pt-BR `reason` text, both written by the system from this table:
+
+   | `reason_code` | `reason` |
+   |---|---|
+   | `ticket_reversed` | Ticket estornado |
+   | `allocation_ended` | Parte encerrada na divisão |
+   | `sale_canceled` | Venda cancelada |
+   | `buyer_changed` | Comprador alterado |
+   | `remainder_repriced` | Preço da sobra alterado |
+   | `fixation_released` | Fixação liberada |
+   | `commission_reversed` | Comissão estornada (only with ADR 0037 amendment §13 option 2, on a brokerage payable) |
+
+   `created_by` is the member who caused it, or `NULL` for an event. Neither field is personal.
+4. **Final (D2.6 exception).**
+   - `POST /offsets/{id}/reverse`, `DELETE /settlements/{id}` and the settlement correction on a `reversal` answer 422 `reversal_is_final` ("Este estorno é definitivo e não pode ser desfeito.", proposed).
+   - On a **retired title**, removing or correcting any of its settlements, or reversing a barter offset on it, answers 422 `title_reversed` ("Esta conta foi estornada e não pode ser reaberta.", proposed).
+   - The database enforces both (D9.R; ADR 0037 amendment §10.5).
+5. **The origin under it (D2.7 exception).** A `reversal` never blocks undoing or canceling the operation under it; it **is** that undo. Every other purpose keeps D2.7 as written, and the use case refuses before writing any reversal.
+6. **Audit (D2.9).** There is no `finance.offset.create`. The reversal rides in the `after` of the action that caused it, with the offset row, its settlements, the title, `reason_code`, `reason` and `settled_on`.
+7. **Export (D2.10 exception).** `baixas.csv` type **"Estorno"**; `compensacoes.csv` purpose "Estorno", with `reason_code` and `reason` appended.
 
 ### D3. Reports and the barter's figures (K-8, #126 AC-13, AC-26)
 
@@ -243,7 +266,7 @@ All additive. Versions are taken at build time, unique across every unreleased b
 | M1 | `<v>_generalize_offsets` | `finance.offsets`: `ADD COLUMN purpose TEXT NOT NULL DEFAULT 'barter'` (catalog only), `reason`, `created_by`, `reversed_by`, `reversal_reason` (nullable), `ALTER COLUMN contract_id DROP NOT NULL`, `ALTER COLUMN sale_id DROP NOT NULL` (widening); `offsets_purpose_check CHECK (purpose IN ('barter','encontro','waiver'))` and `offsets_reason_check CHECK (reason IS NULL OR length(reason) BETWEEN 1 AND 200)` on the new columns, `NOT VALID`; **`offsets_purpose_shape`** `NOT VALID`: `(purpose = 'barter' AND contract_id IS NOT NULL AND sale_id IS NOT NULL) OR (purpose <> 'barter' AND contract_id IS NULL AND sale_id IS NULL AND allocation_id IS NULL AND reason IS NOT NULL AND created_by IS NOT NULL)`; and (DBA D4) **`offsets_reversal_shape`** `NOT VALID`: `purpose = 'barter' OR deleted_at IS NULL OR (reversed_by IS NOT NULL AND reversal_reason IS NOT NULL)` (a removed non-barter row always says who and why) and `offsets_reversal_reason_check CHECK (reversal_reason IS NULL OR length(reversal_reason) BETWEEN 1 AND 200)` `NOT VALID` | **yes, CHECKs** over existing rows (Q-A, approved 2026-12-11); they constrain only non-barter rows and new columns, so no existing row can fail them |
 | M1 | `<v>_validate_offsets` | a `DO` block proving every existing row is `barter` with its contract and sale (raises otherwise), then `VALIDATE` every CHECK above | proof only |
 | M1-schema (= the two M1 rows above; revision R) | — | the two M1 migrations exactly as written above, built by ADR 0037's B4-item9 step 1 (the slice table) | as above (Q-A) |
-| M1-schema | `<v>_add_offsets_reversal_purpose` (revision R; D9.R) | by content, like S-P: `offsets_purpose_check` widened with `'reversal'`; `offsets_purpose_shape` widened with the branch `OR (purpose = 'reversal' AND contract_id IS NULL AND reason IS NOT NULL)` (`sale_id` and `allocation_id` may be set, `created_by` may be `NULL`); both renamed, added `NOT VALID`, old ones dropped; then the trigger `offsets_reversal_insert_only` | no: widening only; every row the approved CHECKs accept is still accepted, and no row has the new value |
+| M1-schema | `<v>_add_offsets_reversal_purpose` (revision R; D9.R) | `ADD COLUMN reason_code TEXT` (nullable, catalog only) with `offsets_reason_code_check` on the new column only; **by content** (R-L3): `offsets_purpose_check` widened with `'reversal'`, and `offsets_purpose_shape` widened with the branch of D9.R; both renamed, added `NOT VALID`, old ones dropped; the trigger functions and triggers of D9.R | no: a new column, and widenings that every existing row still passes |
 | M1-schema | `<v>_validate_offsets_reversal_purpose` | the same `DO` proof as `validate_offsets`, then `VALIDATE` the two widened CHECKs | proof only |
 | M1a | `<v>_add_titles_created_by` | `finance.titles ADD COLUMN created_by_kind TEXT`, `ADD COLUMN created_by UUID` (nullable, catalog only, no backfill: existing titles stay `NULL` = "autor desconhecido", user decision 2026-12-11; D4.6) and `titles_created_by_kind_check CHECK (created_by_kind IS NULL OR created_by_kind IN ('user','system','integration'))` and `titles_created_by_shape` (D4.6), in the same `ALTER TABLE` as the columns | no: new nullable columns; both CHECKs name only the new columns, `NULL` on every existing row |
 | S-P | `<v>_add_intercompany_settlements` | `finance.intercompany_settlements` (D5.1, pairwise side CHECKs as `intercompany_payments`), `offsets.intercompany_settlement_id` (nullable FK, `NOT VALID` then validated), `offsets_purpose_check` widened **by content** with `intercompany_offset`, `intercompany_waiver`, and the shape CHECK widened with their branch; (DBA D4) **`offsets_intercompany_shape`** `NOT VALID`: `(intercompany_settlement_id IS NOT NULL) = (purpose IN ('intercompany_offset','intercompany_waiver'))`, then the same `DO` proof and `VALIDATE` | no: widening, plus a CHECK no existing row can fail (every existing row has no pair and is not an inter-company purpose) |
@@ -256,16 +279,26 @@ All additive. Versions are taken at build time, unique across every unreleased b
 - S-P adds the partial index `offsets (intercompany_settlement_id) WHERE intercompany_settlement_id IS NOT NULL` (pair reverse, purge).
 - No existing title, settlement, offset, transaction, purchase, withdrawal or balance changes in any slice (#128 AC-24, #131 AC-16, #126 AC-27). Every existing offset reads as `barter`.
 - **Approved by the user (Q-A, 2026-12-11):** `offsets_purpose_shape`, `offsets_reversal_shape` and `offsets_reversal_reason_check` (M1) and `offsets_intercompany_shape` (S-P) are CHECKs added over existing rows (`backend/docs/production-data.md`), each `NOT VALID`, proven by the `DO` block, then `VALIDATE`. The agent tasks of M1 and S-P state this approval.
-- **D9.R (revision R): the `reversal` purpose, and why Q-A stays intact.**
-  - `generalize_offsets` and `validate_offsets` are built **unchanged**: Q-A's three CHECKs keep their names, text and proof.
-  - `reversal` arrives in a later migration that **widens** `offsets_purpose_check` (one more value) and `offsets_purpose_shape` (one more `OR` branch). Widening a CHECK is not a narrowing change (`backend/docs/production-data.md`), so it needs no new approval. Its `DO` proof shows no existing row fails, which is trivially true because no row has `reversal`.
-  - `offsets_reversal_shape` is **not** touched. The finality of a `reversal` is enforced by a trigger instead, so no approved CHECK is rewritten.
-  - **The content guards of both widenings,** this one and S-P's, accept the base set with or without the other's values (ADR 0025 Delta 11 rule; the same pattern as ADR 0037's `titles_origin_check`), so their order does not matter.
-  - **Trigger `offsets_reversal_insert_only`** (`BEFORE INSERT OR UPDATE OR DELETE` on `finance.offsets`, and on `finance.settlements` for rows whose `offset_id` is a `reversal`):
-    - an insert of a `reversal` row with `deleted_at` set is refused;
-    - any `UPDATE` or `DELETE` of a `reversal` row, or of one of its settlements, is refused, except in the company purge. The exception is bound to the purging transaction, like `payroll`'s `purging_company` setting (`production-data.md`), under a `finance` setting of its own.
-    - Its down drops the trigger and refuses while any `reversal` row exists. The widening's down narrows the two CHECKs back by content and refuses while any `reversal` row exists. Neither ever loses data.
-  - **Order:** after `validate_offsets`, after ADR 0041/0037's B2 and B3 migrations (`20261211120000` … `20261211130100`), before ADR 0037 B4-item9 step 2 (the titles' `reversed_by_offset_id` points at a `reversal` row).
+- **D9.R (revision R, DBA round R-M2, R-L1, R-L2, R-L3): the `reversal` purpose, and why Q-A stays intact.**
+  - **Q-A is untouched.** `generalize_offsets` and `validate_offsets` are built **unchanged**, and Q-A's three CHECKs keep their names, text and proof. `reversal` arrives in a later migration that only **widens** two CHECKs (a value, an `OR` branch) and adds a nullable column with a CHECK on that column only. None of these is a narrowing change (`backend/docs/production-data.md`), so no new approval is needed. `offsets_reversal_shape` is not touched.
+  - **The widened definitions (R-M2):**
+    - `offsets_purpose_check`: `purpose IN ('barter','encontro','waiver','reversal')` (plus S-P's two values when S-P is already in).
+    - `offsets_purpose_shape` = Q-A's expression `OR (purpose = 'reversal' AND contract_id IS NULL AND reason IS NOT NULL AND reason_code IS NOT NULL AND (allocation_id IS NULL OR sale_id IS NOT NULL) AND deleted_at IS NULL AND reversed_by IS NULL AND reversal_reason IS NULL)` (plus S-P's branch when present).
+    - `offsets_reason_code_check` (new column): `reason_code IS NULL OR (purpose = 'reversal' AND reason_code IN ('ticket_reversed','allocation_ended','sale_canceled','buyer_changed','remainder_repriced','fixation_released','commission_reversed'))`.
+  - **Content guards (R-L3).**
+    - **Up:** read `pg_get_constraintdef` of each CHECK and compare the **full text** against the set of accepted definitions: Q-A's as built; Q-A's with S-P's widening; and, to be idempotent, each of those with `reversal`. Any other text raises, naming the definition found. Then prove `SELECT count(*) FROM finance.offsets WHERE (<new expression>) IS NOT TRUE` = 0 (`IS NOT TRUE` also catches `NULL`), raising otherwise. Then `NOT VALID`, and the `validate_` migration validates.
+    - **Down:** the same full-text comparison, then a refusal while any row has `purpose = 'reversal'` or a `reason_code`, then the old text restored by content (with or without S-P's values).
+    - S-P's own up and down guards gain the `reversal` variants. Tests run both orders (this one first, S-P first) on up and on down.
+  - **Triggers (R-L1, R-L2).** One function `finance.guard_reversal()`:
+    - on `finance.offsets`: `BEFORE UPDATE OR DELETE FOR EACH ROW WHEN (OLD.purpose = 'reversal')`;
+    - on `finance.settlements`: `BEFORE UPDATE OR DELETE FOR EACH ROW WHEN (OLD.offset_id IS NOT NULL)`, where the function looks up the offset's purpose and returns at once for every other purpose;
+    - `BEFORE TRUNCATE` (statement level) on both tables, always refused;
+    - `UPDATE` is never allowed;
+    - `DELETE` is allowed only in the company purge, **exactly as `payroll`**: the purge first runs `SELECT set_config('finance.purging_company', $1::text || ':' || txid_current()::text, true)` as the **first statement of `finance`'s `PURGE_ORDER`** (`company_data_repository.rs`), in the purge's transaction, and the function allows the delete only when `OLD.company_id::text || ':' || txid_current()::text = coalesce(current_setting('finance.purging_company', true), '')`. A session-level `SET`, or a value left by another transaction, opens nothing. Tests cover both.
+  - **No later settlements on a reversal (R-L2).** `finance.check_reversal_amount()`, a `CONSTRAINT TRIGGER ... AFTER INSERT ON finance.settlements DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.offset_id IS NOT NULL)`, checks that, for a `reversal` offset, Σ `amount` of its live settlements = `offsets.amount` at commit. A settlement added later to an existing reversal breaks the sum and is refused. An insert-time check of `amount > 0` on the row itself is already in the base CHECKs.
+  - **Downs:** each refuses while any `reversal` row exists. The trigger migration's down drops only the triggers and functions. Neither ever loses data.
+  - **Locks:** the widening takes `ACCESS EXCLUSIVE` on `finance.offsets` (and on `finance.settlements` for the trigger) for a catalog change under `lock_timeout = '5s'`. This is acceptable because the deploy stops the app before migrating (stop-then-start); `VALIDATE` takes `SHARE UPDATE EXCLUSIVE`.
+  - **Versions and order:** all versions are assigned at build time, after every `finance` migration on `main` and on open branches (Delta 11 rule 1). The order is the one in ADR 0037 amendment §10.10: B1 → main → S0 → B2 → B3 → **M1-schema** (`generalize_offsets`, `validate_offsets`, `add_offsets_reversal_purpose`, `validate_offsets_reversal_purpose`) → B4-item9 step 2 → step 3 → step 5 (S).
 - Deploy: migrate first. Forward-fix only after the first non-barter offset (an old binary can't decode its purpose).
 
 ## Slices, owners, order
@@ -300,7 +333,20 @@ All additive. Versions are taken at build time, unique across every unreleased b
 - **S0-F arithmetic and size (L-4):** an overflowing sum answers 422 `invalid`; a list over 500 lines answers its first 500 lines with `truncated: true` and totals over every line.
 - **S0-F Postgres/API:** isolation between two companies (a mark, a price, a title of company B never in A's position, B's title id answering 404 on mark; a mark row with A's `company_id` and B's title refused by the composite FK); the reference-price `UPDATE` refused by its trigger; the unique live mark under two concurrent marks (one 409); permissions (403 without read; mark and unmark need `shareholder_account:read` + `shareholder_account:post` + `title:read`, 403 with any one missing; price owner only); the `GrainMerchant` gate (404 on a farm, in S0-A); the audit records with `read_permission`; export rows; purge order; the single-title purge (a title with a live mark → 422 `title_has_shareholder_mark`, nothing deleted; after unmarking → purged, the unmarked mark deleted and audited as `.purge`; a title with only unmarked marks → purged; never the generic 409); the personal fields of each audit record (`/price_per_sack`, `/partner_id`, `/description`, `/unmark_reason` hidden from a `change_record:read`-only reader); the AC-28 guarantee: after every S0 write, no title, settlement, transaction, stock or report figure changed.
 - **S0-I:** only negative balances, only `Grain`, only the owners asked, the company's only.
-- **M1-schema (revision R):** the migrations over a database with barter rows (rows unchanged, every CHECK valid, the barter's figures, `DELETE /settlements/{id}` and export label unchanged); the widening and its down in both orders with S-P's widening (Delta 11); the trigger refuses `UPDATE`/`DELETE` of a `reversal` row and of its settlements, and an insert with `deleted_at`; the company purge still deletes them; a non-barter row on the same sale ignored by every barter reader.
+- **M1-schema (revision R):**
+  - the migrations over a database with barter rows: rows unchanged, every CHECK valid; the barter's figures, `DELETE /settlements/{id}` and export label unchanged;
+  - the widening's guards with an unknown definition (raises) and a failing row (raises);
+  - up and down in both orders with S-P's widening;
+  - the shape refuses a `reversal` with `allocation_id` and no `sale_id`, or with `deleted_at`, `reversed_by` or `reversal_reason` set;
+  - `guard_reversal`:
+    - `UPDATE` refused always, including inside the purge;
+    - `DELETE` refused outside the purge;
+    - `DELETE` allowed by the purge for its own company only;
+    - refused after a session-level `SET finance.purging_company`;
+    - refused with a value from another transaction;
+    - `TRUNCATE` refused;
+  - a settlement added to an existing reversal refused at commit;
+  - a non-barter row on the same sale ignored by every barter reader.
 - **M1:** every D2 rule; the barter untouched (its figures, its `DELETE /settlements/{id}`, its export label); reports split (`encontro_done`, `waived`); D2.7's blocks; the migration over a database with barter offsets (rows unchanged, CHECKs valid), in both orders with ADR 0041's B2 (Delta 11); ADR 0037's allocation readers ignoring non-barter rows; each new CHECK refusing its bad row (non-barter with `allocation_id`, removed non-barter without `reversed_by`/`reversal_reason`, a 201-character reversal reason); D4.2's launch-and-waive authorization (M-1); D4.6's tests (M1a); the D5.6 single-company path matrix (L-3), for the paths M1 builds.
 - **S-P:** the lock order (pair create vs payment reversal, two pair creates on one installment: one 409 or one `settlement_exceeds_installment`, never above the amount; pair create vs link removal; pair reverse vs purge); a diverged mirror capping the pair; owner of one company only: 403; the other company removed, `exporting` or purged: 422 `intercompany_settlement_side_purged` on create and reverse (L-2); `offsets_intercompany_shape`; the full D5.6 matrix with both inter-company purposes; purge A then B, B then A, concurrently; both-companies audit; no other-company id in any answer or refusal.
 
