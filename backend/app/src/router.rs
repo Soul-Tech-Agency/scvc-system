@@ -123,6 +123,11 @@ pub async fn permissions(
 #[derive(Serialize, ToSchema)]
 pub struct AssistantEmployeesBody {
     data: Vec<AssistantEmployee>,
+    /// The company's payroll titles (an employee's pay or a payroll category) and their
+    /// settlements, removed ones included (#111, AC-8c)
+    payroll_record_ids: Vec<uuid::Uuid>,
+    /// The company's payroll categories, removed ones included (#111, AC-8c)
+    payroll_category_ids: Vec<uuid::Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -141,7 +146,7 @@ pub struct AssistantEmployee {
     tag = "app",
     security(("integration_key" = [])),
     responses(
-        (status = 200, description = "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = AssistantEmployeesBody),
+        (status = 200, description = "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included, with the ids of the company's payroll titles, their settlements and its payroll categories; only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = AssistantEmployeesBody),
         (status = 401, description = "Not authenticated (`unauthenticated`)", body = ErrorBody),
         (status = 404, description = "Not an assistant caller, or the assistant is off (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -154,8 +159,9 @@ pub async fn assistant_employees(
     if actor.caller().assistant_connection_id().is_none() {
         return Err(UseCaseError::NotFound("route"));
     }
+    let company_id = actor.company_id();
     Ok(Json(AssistantEmployeesBody {
-        data: middleware::employee_partner_ids(&pool, actor.company_id())
+        data: middleware::employee_partner_ids(&pool, company_id)
             .await?
             .into_iter()
             .map(|partner| AssistantEmployee {
@@ -164,6 +170,8 @@ pub async fn assistant_employees(
                 document: partner.document,
             })
             .collect(),
+        payroll_record_ids: finance::find_payroll_record_ids(&pool, company_id).await?,
+        payroll_category_ids: finance::find_payroll_category_ids(&pool, company_id).await?,
     }))
 }
 
@@ -6975,6 +6983,436 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_full_assistant_never_writes_an_employee_or_a_payroll_title_or_settles_one(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let call = |method: &'static str, path: String, body: Value| {
+            let (api, session, company) = (&api, &session, &company);
+            async move {
+                let (status, _, answer) = api
+                    .call(method, &path, Some(session), Some(company), Some(body))
+                    .await;
+                assert!(status.is_success(), "{path} {answer}");
+                answer
+            }
+        };
+        let employee = call(
+            "POST",
+            "/partners".to_string(),
+            json!({
+                "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                "document": "111.444.777-35", "types": ["employee"]
+            }),
+        )
+        .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category_named = |name: &str| {
+            categories["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|category| category["name"] == name)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (energy, salaries) = (category_named("Energia"), category_named("Salários"));
+        call(
+            "PATCH",
+            format!("/categories/{salaries}"),
+            json!({ "is_payroll": true }),
+        )
+        .await;
+        let title = |partner: Option<&str>, description: &str, category: &str| {
+            json!({
+                "kind": "payable", "partner_id": partner, "description": description,
+                "category_id": category, "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+            })
+        };
+        let employee_title = call(
+            "POST",
+            "/titles".to_string(),
+            title(Some(&employee_id), "Adiantamento", &energy),
+        )
+        .await;
+        let payroll_title = call(
+            "POST",
+            "/titles".to_string(),
+            title(None, "INSS da folha", &salaries),
+        )
+        .await;
+        let energy_title = call(
+            "POST",
+            "/titles".to_string(),
+            title(None, "Conta de luz", &energy),
+        )
+        .await;
+        let settle = |title: &Value| {
+            json!({
+                "title_id": title["data"]["id"], "version": title["data"]["version"],
+                "installment_number": 1, "account_id": Uuid::now_v7(), "amount": 100,
+                "settled_on": "2026-11-05"
+            })
+        };
+        let edit = |title: &Value| json!({ "description": "Mudado pelo assistente", "version": title["data"]["version"] });
+        let path_of = |title: &Value| format!("/titles/{}", title["data"]["id"].as_str().unwrap());
+        let cases = [
+            (
+                "PATCH",
+                format!("/partners/{employee_id}"),
+                json!({ "phone": "(14) 97777-6666" }),
+            ),
+            (
+                "POST",
+                "/titles".to_string(),
+                title(Some(&employee_id), "Salário", &energy),
+            ),
+            ("PATCH", path_of(&employee_title), edit(&employee_title)),
+            ("PATCH", path_of(&payroll_title), edit(&payroll_title)),
+            ("POST", "/settlements".to_string(), settle(&employee_title)),
+            ("POST", "/settlements".to_string(), settle(&payroll_title)),
+        ];
+
+        for (method, path, body) in cases {
+            let (status, answer) = confirmed_send(&api, &access, method, &path, body.clone()).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{method} {path} {body} {answer}"
+            );
+            assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
+        }
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &path_of(&energy_title),
+            edit(&energy_title),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let changed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.titles WHERE description = 'Mudado pelo assistente'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(changed, 1);
+        let settlements: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.settlements")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(settlements, 0);
+    }
+
+    #[sqlx::test]
+    async fn the_full_assistant_never_removes_an_employee_or_the_title_of_one(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let (_, _, employee) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                    "document": "111.444.777-35", "types": ["employee"]
+                })),
+            )
+            .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "DELETE",
+            &format!("/partners/{employee_id}"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        let removed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.partners WHERE id = $1::uuid AND deleted_at IS NOT NULL",
+        )
+        .bind(&employee_id)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(removed, 0);
+    }
+
+    #[sqlx::test]
+    async fn the_full_assistant_never_corrects_or_reverses_a_settlement_of_an_employee_or_payroll_title(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let call = |method: &'static str, path: String, body: Value| {
+            let (api, session, company) = (&api, &session, &company);
+            async move {
+                let (status, _, answer) = api
+                    .call(method, &path, Some(session), Some(company), Some(body))
+                    .await;
+                assert!(status.is_success(), "{path} {answer}");
+                answer
+            }
+        };
+        let account = call(
+            "POST",
+            "/accounts".to_string(),
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+        let employee = call(
+            "POST",
+            "/partners".to_string(),
+            json!({
+                "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                "document": "111.444.777-35", "types": ["employee"]
+            }),
+        )
+        .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category_named = |name: &str| {
+            categories["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|category| category["name"] == name)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (energy, salaries) = (category_named("Energia"), category_named("Salários"));
+        call(
+            "PATCH",
+            format!("/categories/{salaries}"),
+            json!({ "is_payroll": true }),
+        )
+        .await;
+        let mut settlements = Vec::new();
+        for (partner, description, category) in [
+            (Some(employee_id.as_str()), "Adiantamento", &energy),
+            (None, "INSS da folha", &salaries),
+            (None, "Conta de luz", &energy),
+        ] {
+            let title = call(
+                "POST",
+                "/titles".to_string(),
+                json!({
+                    "kind": "payable", "partner_id": partner, "description": description,
+                    "category_id": category, "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+                }),
+            )
+            .await;
+            let settlement = call(
+                "POST",
+                "/settlements".to_string(),
+                json!({
+                    "title_id": title["data"]["id"], "installment_number": 1,
+                    "account_id": account["data"]["id"], "amount": 100, "settled_on": "2026-11-05"
+                }),
+            )
+            .await;
+            settlements.push(settlement["data"]["id"].as_str().unwrap().to_string());
+        }
+        let correction = json!({ "settled_on": "2026-11-06" });
+
+        for settlement in &settlements[..2] {
+            let path = format!("/settlements/{settlement}");
+            for (method, body) in [("PATCH", correction.clone()), ("DELETE", Value::Null)] {
+                let (status, answer) =
+                    confirmed_send(&api, &access, method, &path, body.clone()).await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
+                assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
+            }
+        }
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/settlements/{}", settlements[2]),
+            correction,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let untouched: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.settlements
+             WHERE settled_on = '2026-11-05' AND deleted_at IS NULL",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(untouched, 2);
+    }
+
+    #[sqlx::test]
+    async fn the_full_assistant_never_classifies_payroll_links_it_or_names_an_employee_anywhere(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let call = |method: &'static str, path: String, body: Value| {
+            let (api, session, company) = (&api, &session, &company);
+            async move {
+                let (status, _, answer) = api
+                    .call(method, &path, Some(session), Some(company), Some(body))
+                    .await;
+                assert!(status.is_success(), "{path} {answer}");
+                answer
+            }
+        };
+        let employee = call(
+            "POST",
+            "/partners".to_string(),
+            json!({
+                "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                "document": "111.444.777-35", "types": ["employee"]
+            }),
+        )
+        .await;
+        let employee_id = employee["data"]["id"].as_str().unwrap().to_string();
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category_named = |name: &str| {
+            categories["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|category| category["name"] == name)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (energy, salaries) = (category_named("Energia"), category_named("Salários"));
+        call(
+            "PATCH",
+            format!("/categories/{salaries}"),
+            json!({ "is_payroll": true }),
+        )
+        .await;
+        let title = |description: &str, category: &str| {
+            json!({
+                "kind": "payable", "description": description, "category_id": category,
+                "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+            })
+        };
+        let payroll_title = call("POST", "/titles".to_string(), title("INSS", &salaries)).await;
+        let energy_title = call("POST", "/titles".to_string(), title("Luz", &energy)).await;
+        let energy_title_id = energy_title["data"]["id"].as_str().unwrap();
+        let cases = [
+            (
+                "PATCH",
+                format!("/categories/{energy}"),
+                json!({ "is_payroll": true }),
+            ),
+            (
+                "PATCH",
+                format!("/categories/{salaries}"),
+                json!({ "is_payroll": false }),
+            ),
+            ("POST", "/titles".to_string(), title("FGTS", &salaries)),
+            (
+                "PATCH",
+                format!("/titles/{energy_title_id}"),
+                json!({ "category_id": salaries, "version": energy_title["data"]["version"] }),
+            ),
+            (
+                "POST",
+                format!("/documents/{}/links", Uuid::now_v7()),
+                json!({ "links": [{ "target": "title", "id": payroll_title["data"]["id"] }] }),
+            ),
+            (
+                "POST",
+                "/contracts".to_string(),
+                json!({ "partner_id": employee_id }),
+            ),
+            (
+                "POST",
+                "/service-contracts".to_string(),
+                json!({ "parties": [{ "provider": { "partner_id": employee_id } }] }),
+            ),
+        ];
+
+        for (method, path, body) in cases {
+            let (status, answer) = confirmed_send(&api, &access, method, &path, body.clone()).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{method} {path} {body} {answer}"
+            );
+            assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
+        }
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/categories/{energy}"),
+            json!({ "name": "Energia elétrica" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let payroll_categories: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM finance.categories WHERE is_payroll ORDER BY name",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(payroll_categories, vec!["Salários".to_string()]);
+        let titles: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.titles")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(titles, 2);
+    }
+
+    #[sqlx::test]
     async fn the_assistant_never_edits_a_former_employee_s_title_in_any_spelling(pool: PgPool) {
         let Connected {
             api,
@@ -8659,10 +9097,12 @@ mod tests {
         employee["data"]["id"].as_str().unwrap().to_string()
     }
 
+    const EMPLOYEE_DATA: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+
+    /// AC-8c: a full connection gets no preview for any employee or time-clock write, salary or
+    /// not, and stores nothing.
     #[sqlx::test]
-    async fn the_full_assistant_gets_no_preview_for_a_salary_write_and_the_rest_is_unchanged(
-        pool: PgPool,
-    ) {
+    async fn the_full_assistant_gets_no_preview_for_any_employee_or_time_clock_write(pool: PgPool) {
         let Connected {
             api,
             session,
@@ -8672,332 +9112,75 @@ mod tests {
         let with_salary =
             salaried_employee(&api, &session, &company, "123.456.789-09", Some(300_000)).await;
         let plain = salaried_employee(&api, &session, &company, "529.982.247-25", None).await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
 
         for item in [
             json!({ "method": "POST", "path": "/employees", "body": {
                 "partner_id": Uuid::now_v7(), "kind": "registered", "job_title": "x",
                 "admitted_on": "2026-01-05", "salary": 300_000 } }),
-            json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "pay_day": 10 } }),
-            json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "salary_category_id": null } }),
-            json!({ "method": "PATCH", "path": format!("/employees/{with_salary}"), "body": { "job_title": "Chefe" } }),
-            json!({ "method": "POST", "path": format!("/employees/{with_salary}/terminate"), "body": {} }),
-            json!({ "method": "DELETE", "path": format!("/employees/{with_salary}"), "body": null }),
-        ] {
-            let (status, answer) = register_items(&api, &access, json!([item.clone()])).await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "{item} {answer}");
-            assert_eq!(answer["error"]["message"], message, "{item}");
-        }
-        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.assistant_confirmations")
-            .fetch_one(&api.pool)
-            .await
-            .unwrap();
-        assert_eq!(stored, 0);
-
-        for item in [
             json!({ "method": "POST", "path": "/employees", "body": {
                 "partner_id": Uuid::now_v7(), "kind": "day_laborer", "job_title": "x",
                 "admitted_on": "2026-01-05" } }),
             json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "job_title": "Chefe" } }),
+            json!({ "method": "PATCH", "path": format!("/employees/{with_salary}"), "body": { "pay_day": 10 } }),
             json!({ "method": "POST", "path": format!("/employees/{plain}/terminate"), "body": {} }),
+            json!({ "method": "DELETE", "path": format!("/employees/{plain}"), "body": null }),
         ] {
             let (status, answer) = register_items(&api, &access, json!([item.clone()])).await;
-            assert_eq!(status, StatusCode::CREATED, "{item} {answer}");
-        }
-    }
-
-    #[sqlx::test]
-    async fn a_confirmation_made_before_the_salary_exists_is_refused_at_execution(pool: PgPool) {
-        let Connected {
-            api,
-            session,
-            company,
-            access,
-        } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        // A `Registrado` registered before the salary feature has no terms row.
-        let employee =
-            salaried_employee(&api, &session, &company, "529.982.247-25", Some(300_000)).await;
-        sqlx::query("DELETE FROM staff.employee_salaries")
-            .execute(&api.pool)
-            .await
-            .unwrap();
-        let terminate = format!("/employees/{employee}/terminate");
-        let (token, batch) =
-            preview(&api.router, &access, &[("POST", &terminate, json!({}))]).await;
-        let (_, _, category) = api
-            .call(
-                "POST",
-                "/categories",
-                Some(&session),
-                Some(&company),
-                Some(json!({ "name": "Salários depois", "kind": "expense" })),
-            )
-            .await;
-        let (status, _, updated) = api
-            .call(
-                "PATCH",
-                &format!("/employees/{employee}"),
-                Some(&session),
-                Some(&company),
-                Some(json!({
-                    "salary": 250_000,
-                    "salary_category_id": category["data"]["id"]
-                })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{updated}");
-        let before = confirmation_items_started(&api.pool).await;
-        let header = format!("{token}; item=0; batch={batch}");
-        let (status, answer) = mcp_send(
-            &api.router,
-            "POST",
-            &terminate,
-            &access,
-            Some(&header),
-            &json!({}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-        assert_eq!(answer["error"]["message"], message);
-        assert_eq!(confirmation_items_started(&api.pool).await, before);
-        let (_, _, stored) = api
-            .call(
-                "GET",
-                &format!("/employees/{employee}"),
-                Some(&session),
-                Some(&company),
-                None,
-            )
-            .await;
-        assert_ne!(stored["data"]["status"], "terminated", "{stored}");
-    }
-
-    /// The salary gate runs before the NF-e approval flow: a batch that would need the
-    /// member's approval (a note with no homologation profile) is still refused whole, and
-    /// stores nothing, when one of its items writes a salaried employee, in either order.
-    #[sqlx::test]
-    async fn a_salary_write_is_refused_before_the_approval_flow_at_register(pool: PgPool) {
-        let Connected {
-            api,
-            session,
-            company,
-            access,
-        } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        let with_salary =
-            salaried_employee(&api, &session, &company, "123.456.789-09", Some(300_000)).await;
-        let note = previewed_issue(Uuid::now_v7());
-        let salary_items = [
-            json!({ "method": "PATCH", "path": format!("/employees/{with_salary}"), "body": { "job_title": "Chefe" } }),
-            json!({ "method": "POST", "path": "/employees", "body": {
-                "partner_id": Uuid::now_v7(), "kind": "registered", "job_title": "x",
-                "admitted_on": "2026-01-05", "salary": 300_000 } }),
-        ];
-        for salary_item in &salary_items {
-            for items in [
-                json!([note.clone(), salary_item.clone()]),
-                json!([salary_item.clone(), note.clone()]),
-            ] {
-                let (status, answer) = register_items(&api, &access, items.clone()).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{items} {answer}");
-                assert_eq!(answer["error"]["message"], message, "{items}");
-            }
+            assert_eq!(status, StatusCode::FORBIDDEN, "{item} {answer}");
+            assert_eq!(answer["error"]["message"], EMPLOYEE_DATA, "{item}");
         }
         assert_eq!(confirmations_stored(&api.pool).await, 0);
-
-        // The approval path is live in this setup: the note alone awaits approval.
-        let registered = register_one(&api, &access, note).await;
-        assert_eq!(registered.answer["data"]["approval"]["required"], true);
-    }
-
-    /// An approval never bypasses the salary gate: a batch registered (with the member's
-    /// approval required) while its employee had no salary terms, then approved after the
-    /// salary was set, is refused when the assistant applies the employee item.
-    #[sqlx::test]
-    async fn an_approved_confirmation_is_still_refused_when_the_employee_gets_a_salary(
-        pool: PgPool,
-    ) {
-        let Connected {
-            api,
-            session,
-            company,
-            access,
-        } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        let employee =
-            salaried_employee(&api, &session, &company, "529.982.247-25", Some(300_000)).await;
-        sqlx::query("DELETE FROM staff.employee_salaries")
-            .execute(&api.pool)
-            .await
-            .unwrap();
-        let terminate = format!("/employees/{employee}/terminate");
-        let (status, answer) = register_items(
-            &api,
-            &access,
-            json!([
-                previewed_issue(Uuid::now_v7()),
-                { "method": "POST", "path": terminate, "body": {},
-                  "summary": ["Desligar funcionário"] },
-            ]),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CREATED, "{answer}");
-        let data = &answer["data"];
-        assert_eq!(data["approval"]["required"], true, "{answer}");
-        let token = data["confirmation"].as_str().unwrap().to_string();
-        let batch = data["batch_sha256"].as_str().unwrap().to_string();
-        let id = data["approval"]["url"]
-            .as_str()
-            .and_then(|url| url.split_once("?c="))
-            .map(|(_, id)| id.to_string())
-            .unwrap();
-
-        let (_, _, category) = api
-            .call(
-                "POST",
-                "/categories",
-                Some(&session),
-                Some(&company),
-                Some(json!({ "name": "Salários depois", "kind": "expense" })),
-            )
-            .await;
-        let (status, _, updated) = api
-            .call(
-                "PATCH",
-                &format!("/employees/{employee}"),
-                Some(&session),
-                Some(&company),
-                Some(json!({
-                    "salary": 250_000,
-                    "salary_category_id": category["data"]["id"]
-                })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{updated}");
-        let (status, _, approved) = api
-            .call(
-                "POST",
-                &format!("/assistant/confirmations/{id}/approve"),
-                Some(&session),
-                None,
-                None,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{approved}");
-        assert_eq!(approved["data"]["state"], "approved", "{approved}");
-
-        let before = confirmation_items_started(&api.pool).await;
-        let header = format!("{token}; item=1; batch={batch}");
-        let (status, answer) = mcp_send(
-            &api.router,
-            "POST",
-            &terminate,
-            &access,
-            Some(&header),
-            &json!({}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-        assert_eq!(answer["error"]["message"], message);
-        assert_eq!(confirmation_items_started(&api.pool).await, before);
         let (_, _, stored) = api
             .call(
                 "GET",
-                &format!("/employees/{employee}"),
+                &format!("/employees/{plain}"),
                 Some(&session),
                 Some(&company),
                 None,
             )
             .await;
+        assert_eq!(stored["data"]["job_title"], "Operador", "{stored}");
         assert_ne!(stored["data"]["status"], "terminated", "{stored}");
     }
 
-    /// QA [Integration & E2E] (#74 rerun): a batch confirmed while the employee had no salary,
-    /// an update and a remove, is refused item by item at execution once the salary exists; nothing
-    /// is changed or canceled, and a confirmed write on an employee without a salary still runs.
+    /// AC-8c: a full connection reads no employee, punch, sheet or employee payment, and a
+    /// write sent with a confirmation header is refused before it runs.
     #[sqlx::test]
-    async fn qa_e2e_a_batch_confirmed_before_the_salary_runs_no_salaried_item(pool: PgPool) {
+    async fn the_full_assistant_never_reads_or_writes_employees_or_the_time_clock(pool: PgPool) {
         let Connected {
             api,
             session,
             company,
             access,
         } = connect_assistant_with(pool, "full").await;
-        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-        let target = salaried_employee(&api, &session, &company, "529.982.247-25", None).await;
-        let other = salaried_employee(&api, &session, &company, "111.444.777-35", None).await;
-        sqlx::query("UPDATE staff.employees SET kind = 'registered' WHERE id = $1")
-            .bind(Uuid::parse_str(&target).unwrap())
-            .execute(&api.pool)
-            .await
-            .unwrap();
-        let update = format!("/employees/{target}");
-        let other_update = format!("/employees/{other}");
-        let (token, batch) = preview(
+        let employee = salaried_employee(&api, &session, &company, "529.982.247-25", None).await;
+        for path in [
+            "/employees".to_string(),
+            format!("/employees/{employee}"),
+            "/time-punches".to_string(),
+            "/employee-payments".to_string(),
+        ] {
+            let (status, answer) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
+            assert_eq!(answer["error"]["message"], EMPLOYEE_DATA, "{path}");
+        }
+        let update = format!("/employees/{employee}");
+        let header = format!("{}; item=0; batch={}", Uuid::now_v7(), "0".repeat(64));
+        let (status, answer) = mcp_send(
             &api.router,
+            "PATCH",
+            &update,
             &access,
-            &[
-                ("PATCH", &update, json!({ "job_title": "Chefe" })),
-                ("DELETE", &update, Value::Null),
-                ("PATCH", &other_update, json!({ "job_title": "Colheita" })),
-            ],
+            Some(&header),
+            &json!({ "job_title": "Chefe" }),
         )
         .await;
-        let (_, _, category) = api
-            .call(
-                "POST",
-                "/categories",
-                Some(&session),
-                Some(&company),
-                Some(json!({ "name": "Salários QA", "kind": "expense" })),
-            )
-            .await;
-        let (status, _, updated) = api
-            .call(
-                "PATCH",
-                &update,
-                Some(&session),
-                Some(&company),
-                Some(json!({ "salary": 250_000, "salary_category_id": category["data"]["id"] })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{updated}");
-
-        for (item, method, body) in [
-            (0, "PATCH", json!({ "job_title": "Chefe" })),
-            (1, "DELETE", Value::Null),
-        ] {
-            let header = format!("{token}; item={item}; batch={batch}");
-            let (status, answer) =
-                mcp_send(&api.router, method, &update, &access, Some(&header), &body).await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "item {item}: {answer}");
-            assert_eq!(answer["error"]["message"], message, "item {item}");
-        }
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["error"]["message"], EMPLOYEE_DATA);
         let (_, _, stored) = api
             .call("GET", &update, Some(&session), Some(&company), None)
             .await;
         assert_eq!(stored["data"]["job_title"], "Operador", "{stored}");
-        assert!(stored["data"]["deleted_at"].is_null(), "{stored}");
-        let withdrawn: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM staff.salary_launches WHERE status IN ('withdrawing', 'withdrawn')",
-        )
-        .fetch_one(&api.pool)
-        .await
-        .unwrap();
-        assert_eq!(withdrawn, 0);
-
-        let header = format!("{token}; item=2; batch={batch}");
-        let (status, answer) = mcp_send(
-            &api.router,
-            "PATCH",
-            &other_update,
-            &access,
-            Some(&header),
-            &json!({ "job_title": "Colheita" }),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
     async fn an_employee_write_is_refused_in_scope(pool: PgPool, scope: &str) {
@@ -9021,6 +9204,11 @@ mod tests {
     #[sqlx::test]
     async fn the_partners_titles_scope_still_reaches_no_employee_write(pool: PgPool) {
         an_employee_write_is_refused_in_scope(pool, "partners_titles").await;
+    }
+
+    #[sqlx::test]
+    async fn the_full_scope_reaches_no_employee_write_either(pool: PgPool) {
+        an_employee_write_is_refused_in_scope(pool, "full").await;
     }
 
     async fn confirmations_stored(pool: &PgPool) -> i64 {
@@ -10305,9 +10493,10 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            employees,
-            json!({ "data": [{ "id": id, "name": "José da Silva", "document": "11144477735" }] })
+            employees["data"],
+            json!([{ "id": id, "name": "José da Silva", "document": "11144477735" }])
         );
+        assert_eq!(employees["payroll_record_ids"], json!([]));
         let (status, _, _) = api
             .call(
                 "GET",

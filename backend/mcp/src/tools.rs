@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, TOO_LARGE, TOO_MANY, ToolFailure};
 use crate::attach;
 use crate::catalog::{Catalog, Operation};
+use crate::enrichers;
 use crate::limits::{Directory, Limiter, Rejected};
 use crate::operations::Class;
 use crate::privacy::{self, Employees};
@@ -410,6 +411,9 @@ impl Assistant {
             .get("operation_id")
             .and_then(Value::as_str)
             .ok_or_else(|| ToolFailure::new("Informe operation_id."))?;
+        if privacy::is_employee_operation(operation_id) {
+            return Err(ToolFailure::new(privacy::EMPLOYEE_DATA));
+        }
         let operation = self
             .state
             .catalog
@@ -425,27 +429,80 @@ impl Assistant {
             Some(Value::Object(map)) => Ok(map),
             Some(_) => Err(ToolFailure::new(format!("{name} deve ser um objeto."))),
         };
-        if !full
-            && operation_id == "party_partner_list"
+        if operation_id == "party_partner_list"
             && args("query")?.get("type").and_then(Value::as_str) == Some("employee")
         {
             return Err(unavailable());
         }
+        if privacy::asks_for_payroll(operation_id, args("query")?) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
         let (path, query) = operation
             .build_request(args("path")?, args("query")?)
             .map_err(ToolFailure::new)?;
-        if full {
-            let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
-            privacy::apply_full(operation_id, &mut body).map_err(ToolFailure::new)?;
-            return Ok(body);
-        }
         let employees = self.employees(identity).await?;
         if employees.mentioned_in(args("path")?) || employees.mentioned_in(args("query")?) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
-        privacy::apply(operation_id, &mut body, &employees).map_err(ToolFailure::new)?;
+        self.refuse_payroll_title(
+            identity,
+            &employees,
+            operation_id,
+            args("path")?,
+            args("query")?,
+            &body,
+        )
+        .await?;
+        if full {
+            privacy::filter_employees(operation_id, &mut body, &employees)
+                .map_err(ToolFailure::new)?;
+            privacy::apply_full(operation_id, &mut body).map_err(ToolFailure::new)?;
+        } else {
+            privacy::apply(operation_id, &mut body, &employees).map_err(ToolFailure::new)?;
+        }
         Ok(body)
+    }
+
+    /// A read of one settlement, transaction or title's documents is refused when its title is a
+    /// payroll title (AC-8c): the record itself does not say so.
+    async fn refuse_payroll_title(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        operation_id: &str,
+        path: &Map<String, Value>,
+        query: &Map<String, Value>,
+        body: &Value,
+    ) -> Result<(), ToolFailure> {
+        let title_id = match operation_id {
+            "finance_settlement_list" => query.get("title_id").cloned(),
+            "finance_title_documents" => path.get("id").cloned(),
+            "finance_settlement_get" | "finance_transaction_get" => {
+                Some(body["data"]["title_id"].clone()).filter(|id| !id.is_null())
+            }
+            "finance_settlement_documents" => {
+                let id = path.get("id").cloned().unwrap_or_default();
+                let settlement = self
+                    .record(
+                        identity,
+                        employees,
+                        &enrichers::record_path("settlements", &id)?,
+                    )
+                    .await?;
+                Some(settlement["title_id"].clone())
+            }
+            _ => None,
+        };
+        if let Some(title_id) = title_id {
+            self.record(
+                identity,
+                employees,
+                &enrichers::record_path("titles", &title_id)?,
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     pub(crate) async fn employees(&self, identity: &Identity) -> Result<Employees, ToolFailure> {
@@ -458,8 +515,16 @@ impl Assistant {
         let found = body["data"]
             .as_array()
             .ok_or_else(|| ToolFailure::new("O sistema respondeu algo inesperado."))?;
+        let unexpected = || ToolFailure::new("O sistema respondeu algo inesperado.");
+        let records = body["payroll_record_ids"]
+            .as_array()
+            .ok_or_else(unexpected)?;
+        let categories = body["payroll_category_ids"]
+            .as_array()
+            .ok_or_else(unexpected)?;
         let mut employees = Employees::default();
         employees.add(found);
+        employees.add_payroll(records, categories);
         Ok(employees)
     }
 }

@@ -233,7 +233,7 @@ impl Catalog {
                 let Some(id) = operation["operationId"].as_str() else {
                     continue;
                 };
-                if id == WHOAMI_ONLY {
+                if id == WHOAMI_ONLY || crate::privacy::is_employee_operation(id) {
                     continue;
                 }
                 let Some(Entry {
@@ -486,6 +486,36 @@ mod tests {
     }
 
     #[test]
+    fn no_scope_offers_employees_the_time_clock_or_the_payroll() {
+        let catalog = catalog();
+        let classes = Operations::embedded().unwrap();
+        let employee_ids: Vec<&str> = classes
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .filter(|id| crate::privacy::is_employee_operation(id))
+            .collect();
+        assert!(employee_ids.contains(&"staff_time_punch_list"));
+        assert!(employee_ids.contains(&"payroll_run_get"));
+        assert!(employee_ids.contains(&"finance_employee_payment_list"));
+        for id in &employee_ids {
+            assert!(
+                matches!(classes.get(id).unwrap().class, Class::Closed | Class::Purge),
+                "{id} must stay closed (AC-8c)"
+            );
+            assert!(catalog.get(id).is_none(), "{id}");
+        }
+        for scope in ["read", "partners_titles", "full"] {
+            let offered = ids(&catalog, scope);
+            assert!(
+                offered
+                    .iter()
+                    .all(|id| !crate::privacy::is_employee_operation(id)),
+                "{scope}"
+            );
+        }
+    }
+
+    #[test]
     fn the_own_account_read_is_no_tool_but_whoami() {
         let catalog = catalog();
         assert_eq!(
@@ -513,7 +543,7 @@ mod tests {
     #[test]
     fn staff_and_payments_are_beyond_the_read_scopes() {
         let catalog = catalog();
-        for scope in ["read", "partners_titles"] {
+        for scope in ["read", "partners_titles", "full"] {
             for id in ids(&catalog, scope) {
                 assert!(
                     !id.starts_with("staff_") && !id.starts_with("finance_employee_payment_"),
@@ -521,15 +551,20 @@ mod tests {
                 );
             }
             for operation in catalog.reachable(scope) {
+                let exempt = operation.method.eq_ignore_ascii_case("GET")
+                    && ["/payroll/charge-profiles", "/payroll/cost-centers"]
+                        .contains(&operation.path.as_str());
                 assert!(
-                    ![
-                        "/employees",
-                        "/time-punches",
-                        "/time-sheets",
-                        "/employee-payments"
-                    ]
-                    .iter()
-                    .any(|prefix| operation.path.starts_with(prefix)),
+                    exempt
+                        || ![
+                            "/employees",
+                            "/time-punches",
+                            "/time-sheets",
+                            "/employee-payments",
+                            "/payroll",
+                        ]
+                        .iter()
+                        .any(|prefix| operation.path.starts_with(prefix)),
                     "{} is reachable by {scope}",
                     operation.id
                 );

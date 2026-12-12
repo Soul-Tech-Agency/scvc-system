@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::api::{Identity, ToolFailure};
 use crate::enrichers::{Enriched, brl, capped, cents, date, record_path, text};
 use crate::import_confirm::clean;
+use crate::privacy::Employees;
 use crate::tools::Assistant;
 
 pub const SETTLEMENT_REGISTER: &str = "finance_settlement_register";
@@ -191,6 +192,7 @@ impl Assistant {
     async fn title_in(
         &self,
         identity: &Identity,
+        employees: &Employees,
         batch: &mut Batch,
         id: &Value,
     ) -> Result<(Uuid, Value), ToolFailure> {
@@ -199,7 +201,7 @@ impl Assistant {
         if let Some(title) = batch.titles.get(&id) {
             return Ok((id, title.clone()));
         }
-        let title = self.record(identity, &path).await?;
+        let title = self.record(identity, employees, &path).await?;
         batch.titles.insert(id, title.clone());
         Ok((id, title))
     }
@@ -207,6 +209,7 @@ impl Assistant {
     async fn account_name(
         &self,
         identity: &Identity,
+        employees: &Employees,
         batch: &mut Batch,
         id: &Value,
     ) -> Result<String, ToolFailure> {
@@ -215,7 +218,7 @@ impl Assistant {
         if let Some(name) = batch.names.get(&id) {
             return Ok(name.clone());
         }
-        let account = self.record(identity, &path).await?;
+        let account = self.record(identity, employees, &path).await?;
         let name = clean(&account["name"]);
         batch.names.insert(id, name.clone());
         Ok(name)
@@ -224,10 +227,13 @@ impl Assistant {
     async fn name_at(
         &self,
         identity: &Identity,
+        employees: &Employees,
         collection: &str,
         id: &Value,
     ) -> Result<String, ToolFailure> {
-        let record = self.record(identity, &record_path(collection, id)?).await?;
+        let record = self
+            .record(identity, employees, &record_path(collection, id)?)
+            .await?;
         Ok(clean(&record["name"]))
     }
 
@@ -235,13 +241,16 @@ impl Assistant {
     pub(crate) async fn settlement_register(
         &self,
         identity: &Identity,
+        employees: &Employees,
         body: &Value,
         batch: &mut Batch,
     ) -> Result<Enriched, ToolFailure> {
         capped(&[&body["amount"], &body["interest"], &body["discount"]])?;
-        let (title_id, title) = self.title_in(identity, batch, &body["title_id"]).await?;
+        let (title_id, title) = self
+            .title_in(identity, employees, batch, &body["title_id"])
+            .await?;
         let account = self
-            .account_name(identity, batch, &body["account_id"])
+            .account_name(identity, employees, batch, &body["account_id"])
             .await?;
         let number = body["installment_number"].as_i64().unwrap_or_default();
         let installment = installment_of(&title, number)?;
@@ -300,6 +309,7 @@ impl Assistant {
     pub(crate) async fn settlement_update(
         &self,
         identity: &Identity,
+        employees: &Employees,
         body: &Value,
         before: Option<&Value>,
         batch: &mut Batch,
@@ -322,7 +332,9 @@ impl Assistant {
             });
         }
         capped(&[&body["amount"], &body["interest"], &body["discount"]])?;
-        let (title_id, title) = self.title_in(identity, batch, &saved["title_id"]).await?;
+        let (title_id, title) = self
+            .title_in(identity, employees, batch, &saved["title_id"])
+            .await?;
         let number = saved["installment_number"].as_i64().unwrap_or_default();
         let installment = installment_of(&title, number)?;
         let pick = |key: &str| changed(body, saved, key).unwrap_or(&saved[key]).clone();
@@ -338,7 +350,7 @@ impl Assistant {
             .saturating_sub(cents(&discount));
         let saved_account = clean(&saved["account_name"]);
         let account = match changed(body, saved, "account_id") {
-            Some(id) => self.account_name(identity, batch, id).await?,
+            Some(id) => self.account_name(identity, employees, batch, id).await?,
             None => saved_account.clone(),
         };
         let partner = partner_of(&title);
@@ -429,6 +441,7 @@ impl Assistant {
     async fn side(
         &self,
         identity: &Identity,
+        employees: &Employees,
         body: &Value,
         field: &str,
         id: &str,
@@ -437,19 +450,24 @@ impl Assistant {
         match body.get(field).filter(|value| !value.is_null()) {
             Some(given) if key_of(given) != id => Ok((
                 key_of(given),
-                self.name_at(identity, "accounts", given).await?,
+                self.name_at(identity, employees, "accounts", given).await?,
             )),
             _ => Ok((id.to_owned(), name.to_owned())),
         }
     }
 
     /// "{talhão} ({safra})" of a planting, "nenhum" for none.
-    async fn planting_label(&self, identity: &Identity, id: &Value) -> Result<String, ToolFailure> {
+    async fn planting_label(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        id: &Value,
+    ) -> Result<String, ToolFailure> {
         if id.is_null() {
             return Ok(NO_PLANTING.to_owned());
         }
         let planting = self
-            .record(identity, &record_path("plantings", id)?)
+            .record(identity, employees, &record_path("plantings", id)?)
             .await?;
         Ok(match planting["harvest_name"].as_str() {
             Some(_) => format!(
@@ -467,6 +485,7 @@ impl Assistant {
     pub(crate) async fn transaction_update(
         &self,
         identity: &Identity,
+        employees: &Employees,
         body: &Value,
         before: Option<&Value>,
     ) -> Result<Enriched, ToolFailure> {
@@ -507,10 +526,17 @@ impl Assistant {
                 (counterpart, account_name)
             };
             let (new_from_id, new_from) = self
-                .side(identity, body, "from_account_id", &from_id, &from)
+                .side(
+                    identity,
+                    employees,
+                    body,
+                    "from_account_id",
+                    &from_id,
+                    &from,
+                )
                 .await?;
             let (new_to_id, new_to) = self
-                .side(identity, body, "to_account_id", &to_id, &to)
+                .side(identity, employees, body, "to_account_id", &to_id, &to)
                 .await?;
             if new_from_id != from_id {
                 fields.push(format!("  Sai da conta: {from} → {new_from}"));
@@ -531,7 +557,7 @@ impl Assistant {
             let (new_id, new_account) =
                 match body.get("account_id").filter(|value| !value.is_null()) {
                     Some(given) if key_of(given) != account_id => {
-                        let name = self.name_at(identity, "accounts", given).await?;
+                        let name = self.name_at(identity, employees, "accounts", given).await?;
                         fields.push(format!("  Conta: {account_name} → {name}"));
                         (key_of(given), name)
                     }
@@ -557,15 +583,19 @@ impl Assistant {
         }
         if !transfer {
             if let Some(id) = changed(body, saved, "category_id") {
-                let name = self.name_at(identity, "categories", id).await?;
+                let name = self.name_at(identity, employees, "categories", id).await?;
                 fields.push(format!(
                     "  Categoria: {} → {name}",
                     clean(&saved["category_name"])
                 ));
             }
             if body.get("planting_id").is_some() && body["planting_id"] != saved["planting_id"] {
-                let old = self.planting_label(identity, &saved["planting_id"]).await?;
-                let new = self.planting_label(identity, &body["planting_id"]).await?;
+                let old = self
+                    .planting_label(identity, employees, &saved["planting_id"])
+                    .await?;
+                let new = self
+                    .planting_label(identity, employees, &body["planting_id"])
+                    .await?;
                 fields.push(format!("  Talhão: {old} → {new}"));
             }
         }

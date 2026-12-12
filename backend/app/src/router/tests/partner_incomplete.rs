@@ -175,8 +175,8 @@ async fn a_partner_without_a_document_reads_in_invoice_labels_the_employee_gate_
     .await;
     assert_eq!(status, StatusCode::OK, "{employees}");
     assert_eq!(
-        employees,
-        json!({ "data": [{ "id": customer, "name": "Maria Compradora", "document": null }] })
+        employees["data"],
+        json!([{ "id": customer, "name": "Maria Compradora", "document": null }])
     );
     let (status, answer) = send_with_another_item_s_confirmation(
         &journey.api,

@@ -53,8 +53,9 @@ pub use infra::database::payroll_queries::{
 pub use infra::database::queries::{
     DocumentNoteRef, find_categories, find_category_expenses, find_document_by_access_key,
     find_employee_payment_partner_ids, find_harvests_with_closing_in_force, find_operation_ids,
-    find_payroll_title_ids, find_planting_expenses, find_salary_payment_months,
-    find_salary_payments_since, find_sales, find_scheduled_salary_payment_states, find_settings,
+    find_payroll_category_ids, find_payroll_record_ids, find_payroll_title_ids,
+    find_planting_expenses, find_salary_payment_months, find_salary_payments_since, find_sales,
+    find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
     find_title_partner_id,
 };
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};

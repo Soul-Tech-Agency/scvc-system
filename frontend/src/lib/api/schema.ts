@@ -5866,6 +5866,13 @@ export interface components {
         };
         AssistantEmployeesBody: {
             data: components["schemas"]["AssistantEmployee"][];
+            /** @description The company's payroll categories, removed ones included (#111, AC-8c) */
+            payroll_category_ids: string[];
+            /**
+             * @description The company's payroll titles (an employee's pay or a payroll category) and their
+             *     settlements, removed ones included (#111, AC-8c)
+             */
+            payroll_record_ids: string[];
         };
         AttachDocumentForm: {
             /**
@@ -17426,7 +17433,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
+            /** @description The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included, with the ids of the company's payroll titles, their settlements and its payroll categories; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -286,6 +286,9 @@ fn with_query(path: &str, query: &[(String, String)]) -> String {
 impl Assistant {
     fn write_operation(&self, identity: &Identity, id: &str) -> Result<&Operation, &'static str> {
         let catalog = &self.state.catalog;
+        if privacy::is_employee_operation(id) && catalog.class_of(id) != Some(Class::Purge) {
+            return Err(privacy::EMPLOYEE_DATA);
+        }
         match catalog.get(id) {
             Some(operation)
                 if operation.is_write() && operation.class.reached_by(&identity.scope) =>
@@ -329,18 +332,18 @@ impl Assistant {
                 Value::Null
             }
         };
-        if !identity.scope.split(' ').any(|scope| scope == "full") {
-            if is_employee_type(&body) {
-                return Err(NO_EMPLOYEES.to_owned());
-            }
-            let partner = body["partner_id"]
-                .as_str()
-                .map(|id| Map::from_iter([("id".to_owned(), Value::String(id.to_owned()))]));
-            if employees.mentioned_in(path_args)
-                || partner.is_some_and(|partner| employees.mentioned_in(&partner))
-            {
-                return Err(privacy::UNAVAILABLE.to_owned());
-            }
+        if is_employee_type(&body) {
+            return Err(NO_EMPLOYEES.to_owned());
+        }
+        let partner = body["partner_id"]
+            .as_str()
+            .map(|id| Map::from_iter([("id".to_owned(), Value::String(id.to_owned()))]));
+        if employees.mentioned_in(path_args)
+            || partner.is_some_and(|partner| employees.mentioned_in(&partner))
+            || employees.referenced_in(&body)
+            || employees.payroll_write(&path, path_args, &body)
+        {
+            return Err(privacy::UNAVAILABLE.to_owned());
         }
         Ok(Prepared {
             operation,
@@ -380,7 +383,14 @@ impl Assistant {
             });
         }
         let mut body = response.json()?;
+        if body["data"].is_object() && employees.referenced_in(&body["data"]) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
+        if let Some(items) = body["data"].as_array_mut() {
+            items.retain(|item| !employees.referenced_in(item));
+        }
         if identity.scope.split(' ').any(|scope| scope == "full") {
+            privacy::filter_employees(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
             privacy::apply_full(&read.id, &mut body).map_err(ToolFailure::new)?;
         } else {
             privacy::apply(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
@@ -469,13 +479,14 @@ impl Assistant {
     async fn memo_name(
         &self,
         identity: &Identity,
+        employees: &Employees,
         names: &mut Names,
         path: String,
     ) -> Option<String> {
         if let Some(name) = names.get(&path) {
             return name.clone();
         }
-        let name = self.name_of(identity, &path).await.ok();
+        let name = self.name_of(identity, employees, &path).await.ok();
         names.insert(path, name.clone());
         name
     }
@@ -485,12 +496,14 @@ impl Assistant {
     async fn negative_balance_line(
         &self,
         identity: &Identity,
+        employees: &Employees,
         names: &mut Names,
         balance: &Value,
     ) -> Option<String> {
         let partner = self
             .memo_name(
                 identity,
+                employees,
                 names,
                 format!("/partners/{}", balance["owner_id"].as_str()?),
             )
@@ -498,13 +511,14 @@ impl Assistant {
         let product = self
             .memo_name(
                 identity,
+                employees,
                 names,
                 format!("/products/{}", balance["product_id"].as_str()?),
             )
             .await?;
         let harvest = match balance["harvest_id"].as_str() {
             Some(harvest) => Some(
-                self.memo_name(identity, names, format!("/harvests/{harvest}"))
+                self.memo_name(identity, employees, names, format!("/harvests/{harvest}"))
                     .await?,
             ),
             None => None,
@@ -523,29 +537,42 @@ impl Assistant {
     /// or above. It is never left out (Peneira N-1): a name that cannot be read
     /// is shown as its id with the unknown-name marker, and an entry without
     /// its quantities gets the AC-24 line.
-    async fn taken_line(&self, identity: &Identity, names: &mut Names, balance: &Value) -> String {
+    async fn taken_line(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        names: &mut Names,
+        balance: &Value,
+    ) -> String {
         let (Some(current), Some(resulting)) =
             (balance["current"].as_i64(), balance["resulting"].as_i64())
         else {
             let partner = self
-                .partner_name(identity, names, balance["owner_id"].as_str())
+                .partner_name(identity, employees, names, balance["owner_id"].as_str())
                 .await;
             return crate::stock::unread_line(partner.as_deref());
         };
         let owner = match balance["owner_id"].as_str() {
-            Some(owner) => Some(self.name_or_id(identity, names, "partners", owner).await),
+            Some(owner) => Some(
+                self.name_or_id(identity, employees, names, "partners", owner)
+                    .await,
+            ),
             None => None,
         };
         let product = self
             .name_or_id(
                 identity,
+                employees,
                 names,
                 "products",
                 balance["product_id"].as_str().unwrap_or_default(),
             )
             .await;
         let harvest = match balance["harvest_id"].as_str() {
-            Some(harvest) => Some(self.name_or_id(identity, names, "harvests", harvest).await),
+            Some(harvest) => Some(
+                self.name_or_id(identity, employees, names, "harvests", harvest)
+                    .await,
+            ),
             None => None,
         };
         crate::stock::balance_line(
@@ -562,11 +589,12 @@ impl Assistant {
     async fn name_or_id(
         &self,
         identity: &Identity,
+        employees: &Employees,
         names: &mut Names,
         collection: &str,
         id: &str,
     ) -> String {
-        self.memo_name(identity, names, format!("/{collection}/{id}"))
+        self.memo_name(identity, employees, names, format!("/{collection}/{id}"))
             .await
             .unwrap_or_else(|| crate::stock::unknown_name(id))
     }
@@ -574,11 +602,17 @@ impl Assistant {
     async fn partner_name(
         &self,
         identity: &Identity,
+        employees: &Employees,
         names: &mut Names,
         partner: Option<&str>,
     ) -> Option<String> {
-        self.memo_name(identity, names, format!("/partners/{}", partner?))
-            .await
+        self.memo_name(
+            identity,
+            employees,
+            names,
+            format!("/partners/{}", partner?),
+        )
+        .await
     }
 
     /// ADR 0031 D4/D5: a preview of stock movements only. The API's
@@ -632,7 +666,9 @@ impl Assistant {
                         if balance["below_zero"] != false {
                             continue;
                         }
-                        let line = self.taken_line(identity, &mut names, balance).await;
+                        let line = self
+                            .taken_line(identity, employees, &mut names, balance)
+                            .await;
                         lines[index].push(line);
                     }
                     for balance in data["negative_balances"].as_array().into_iter().flatten() {
@@ -644,7 +680,7 @@ impl Assistant {
                             continue;
                         };
                         match self
-                            .negative_balance_line(identity, &mut names, balance)
+                            .negative_balance_line(identity, employees, &mut names, balance)
                             .await
                         {
                             Some(line) => {
@@ -657,6 +693,7 @@ impl Assistant {
                                 let partner = self
                                     .partner_name(
                                         identity,
+                                        employees,
                                         &mut names,
                                         balance["owner_id"].as_str(),
                                     )
@@ -668,7 +705,9 @@ impl Assistant {
                 } else {
                     for (index, body) in bodies.iter().enumerate() {
                         if let Some(partner) = crate::stock::takes_from_partner(body) {
-                            let name = self.partner_name(identity, &mut names, Some(partner)).await;
+                            let name = self
+                                .partner_name(identity, employees, &mut names, Some(partner))
+                                .await;
                             lines[index].push(crate::stock::hidden_line(name.as_deref()));
                         }
                     }
@@ -752,6 +791,7 @@ impl Assistant {
             "summary": [format!("{} ({})", operation.label, bodies.len())],
             "items": items,
         });
+        privacy::check_preview(&shown, employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
@@ -811,11 +851,7 @@ impl Assistant {
     ) -> Result<Value, ToolFailure> {
         let items = items_of(arguments)?;
         let full = identity.scope.split(' ').any(|scope| scope == "full");
-        let employees = if full {
-            Employees::default()
-        } else {
-            self.employees(identity).await?
-        };
+        let employees = self.employees(identity).await?;
         let mut prepared = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             prepared.push(
@@ -911,6 +947,7 @@ impl Assistant {
             let extra = self
                 .enrich(
                     identity,
+                    &employees,
                     operation,
                     &item.path_args,
                     &item.body,
@@ -1022,6 +1059,7 @@ impl Assistant {
             summary.push(total);
         }
         let mut shown = json!({ "summary": summary, "items": shown });
+        privacy::check_preview(&shown, &employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {

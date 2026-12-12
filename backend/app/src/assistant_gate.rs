@@ -18,9 +18,10 @@ const ENABLE_MESSAGE: &str = "O assistente não pode ativar o assistente da empr
 const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
 const SALARY_MESSAGE: &str = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
-const PAYROLL_MESSAGE: &str =
-    "Folha de pagamento não pode ser lançada nem alterada pelo assistente. Use a tela Folha.";
-const PAYROLL_PREFIX: &str = "payroll_";
+const EMPLOYEE_DATA_MESSAGE: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+const EMPLOYEE_DATA_PREFIXES: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
+const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
+    ["payroll_charge_profile_list", "payroll_cost_center_list"];
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
 const PREVIEW_MESSAGE: &str = "Gere a prévia da nota antes de emitir.";
 const PRODUCTION_MESSAGE: &str =
@@ -67,7 +68,7 @@ pub enum Refusal {
     GrantsOwnerOrMembers,
     BodyNotTaken,
     EmployeeSalary,
-    Payroll,
+    EmployeeData,
     PreviewRequired,
     SwitchesToProduction,
     NotAllowed,
@@ -84,7 +85,7 @@ impl IntoResponse for Refusal {
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
             Self::EmployeeSalary => forbidden(SALARY_MESSAGE),
-            Self::Payroll => forbidden(PAYROLL_MESSAGE),
+            Self::EmployeeData => forbidden(EMPLOYEE_DATA_MESSAGE),
             Self::PreviewRequired => forbidden(PREVIEW_MESSAGE),
             Self::SwitchesToProduction => forbidden(PRODUCTION_MESSAGE),
             Self::TooManyItems => error_response(
@@ -108,14 +109,20 @@ pub fn is_write(class: Class) -> bool {
 pub fn admits(scope: Scope, operation: Option<&Operation>) -> Result<(), Refusal> {
     match operation {
         Some(operation) if operation.class == Class::Purge => Err(Refusal::Purge),
-        Some(operation)
-            if operation.class == Class::Closed && operation.id.starts_with(PAYROLL_PREFIX) =>
-        {
-            Err(Refusal::Payroll)
-        }
+        Some(operation) if is_employee_data(&operation.id) => Err(Refusal::EmployeeData),
         Some(operation) if scope.reaches(operation.class) => Ok(()),
         _ => Err(Refusal::Closed),
     }
+}
+
+/// Employees' data, the time clock and the payroll stay out of the assistant in every scope
+/// (AC-8c), whatever the operation's class. The company's charge profiles and cost centers name
+/// no employee.
+pub fn is_employee_data(operation_id: &str) -> bool {
+    EMPLOYEE_DATA_PREFIXES
+        .iter()
+        .any(|prefix| operation_id.starts_with(prefix))
+        && !WITHOUT_EMPLOYEE_DATA.contains(&operation_id)
 }
 
 pub fn check_member(actor: &Actor, operation: &Operation) -> Result<(), Refusal> {
@@ -335,15 +342,36 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_payroll_operation_points_to_the_folha_screen() {
+    fn employees_the_time_clock_and_the_payroll_are_refused_in_every_scope_whatever_the_class() {
+        let ids = [
+            "staff_employee_list",
+            "staff_employee_get",
+            "staff_employee_register",
+            "staff_time_punch_list",
+            "staff_time_punch_add",
+            "staff_time_sheet_get",
+            "payroll_run_record",
+            "payroll_charges_get",
+            "finance_employee_payment_list",
+            "finance_employee_payment_register",
+        ];
+        let classes = [
+            Class::Read,
+            Class::FullRead,
+            Class::Write,
+            Class::WriteS,
+            Class::Closed,
+        ];
         for scope in [Scope::Read, Scope::PartnersTitles, Scope::Full] {
-            assert_eq!(
-                admits(
-                    scope,
-                    Some(&operation("payroll_run_record", Class::Closed, true))
-                ),
-                Err(Refusal::Payroll)
-            );
+            for id in ids {
+                for class in classes {
+                    assert_eq!(
+                        admits(scope, Some(&operation(id, class, true))),
+                        Err(Refusal::EmployeeData),
+                        "{scope:?} {id} {class:?}"
+                    );
+                }
+            }
             assert_eq!(
                 admits(
                     scope,
@@ -354,13 +382,19 @@ mod tests {
             assert_eq!(
                 admits(
                     scope,
-                    Some(&operation("payroll_charges_get", Class::Read, false))
+                    Some(&operation("staff_employee_purge", Class::Purge, false))
                 ),
-                Ok(())
+                Err(Refusal::Purge)
             );
+            for id in WITHOUT_EMPLOYEE_DATA {
+                assert_eq!(
+                    admits(scope, Some(&operation(id, Class::Read, false))),
+                    Ok(())
+                );
+            }
         }
         assert_eq!(
-            Refusal::Payroll.into_response().status(),
+            Refusal::EmployeeData.into_response().status(),
             StatusCode::FORBIDDEN
         );
     }
@@ -579,26 +613,21 @@ mod tests {
     }
 
     #[test]
-    fn a_salary_field_in_an_employee_body_is_refused_even_when_null() {
-        for id in ["staff_employee_register", "staff_employee_update"] {
+    fn a_full_write_of_an_employee_or_a_punch_is_refused_salary_or_not() {
+        for id in [
+            "staff_employee_register",
+            "staff_employee_update",
+            "staff_employee_terminate",
+            "staff_time_punch_add",
+            "staff_time_sheet_close",
+        ] {
             for body in [
                 json!({ "salary": 300000 }),
-                json!({ "pay_day": 10 }),
-                json!({ "salary_category_id": null }),
-                json!({ "job_title": "Operador", "salary": null }),
+                json!({ "job_title": "Operador" }),
             ] {
-                assert_eq!(
-                    write(id, &body),
-                    Err(Refusal::EmployeeSalary),
-                    "{id} {body}"
-                );
+                assert_eq!(write(id, &body), Err(Refusal::EmployeeData), "{id} {body}");
             }
-            assert!(
-                write(id, &json!({ "job_title": "Operador" })).is_ok(),
-                "{id}"
-            );
         }
-        assert!(write("staff_employee_terminate", &json!({ "salary": 1 })).is_ok());
     }
 
     #[test]
