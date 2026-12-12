@@ -1,10 +1,11 @@
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::repositories as pg_repositories;
 use super::testing::migrate;
+use crate::application::repositories::traits::transaction_repository::TransactionFilter;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::account::remove::{RemoveAccountRequest, RemoveAccountUseCase};
@@ -711,4 +712,122 @@ async fn qa_a_row_on_a_removed_account_accepts_category_and_date_but_not_a_balan
     assert_eq!(on, date("2026-10-12"));
     assert_eq!(description, "Luz corrigida");
     assert_eq!(pg.balance(&saved).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_period_balances_agree_with_the_listed_balance_after_at_every_edge(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let sicredi = pg.account("Sicredi PJ", 100_000).await;
+    let caixa = pg.account("Caixa", -2_500).await;
+    let removed_account = pg.account("Antiga", 7_000).await;
+    pg.spend(&sicredi, 1_000, "2026-09-30").await;
+    pg.spend(&sicredi, 2_000, "2026-10-01").await;
+    pg.spend(&sicredi, 3_000, "2026-10-01").await;
+    pg.spend(&caixa, 400, "2026-10-10").await;
+    pg.transfer(&sicredi, &caixa).await;
+    pg.spend(&sicredi, 8_000, "2026-10-31").await;
+    pg.spend(&caixa, 16_000, "2026-11-01").await;
+    pg.spend(&removed_account, 99, "2026-10-05").await;
+    RemoveAccountUseCase::new(pg.repositories.clone())
+        .handle(
+            &pg.owner(),
+            RemoveAccountRequest {
+                id: removed_account.id(),
+            },
+        )
+        .await
+        .ok();
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(removed_account.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let all = pg
+        .repositories
+        .transactions
+        .list(
+            pg.kit.company_id,
+            &TransactionFilter::default(),
+            &PageRequest::new(Some(1), Some(100)).unwrap(),
+        )
+        .await
+        .unwrap()
+        .items;
+    let balance_before =
+        |account: Uuid, opening: i64, until: &dyn Fn(chrono::NaiveDate) -> bool| {
+            all.iter()
+                .filter(|entry| entry.transaction.account_id() == account)
+                .filter(|entry| until(entry.transaction.occurred_on()))
+                .max_by_key(|entry| {
+                    (
+                        entry.transaction.occurred_on(),
+                        entry.transaction.created_at(),
+                        entry.transaction.id(),
+                    )
+                })
+                .map_or(opening, |entry| entry.balance_after)
+        };
+
+    let days = [
+        None,
+        Some("2026-09-30"),
+        Some("2026-10-01"),
+        Some("2026-10-10"),
+        Some("2026-10-31"),
+        Some("2026-11-01"),
+        Some("2026-12-31"),
+    ];
+    for from in days {
+        for to in days {
+            let (from, to) = (from.map(date), to.map(date));
+            let Ok(period) = DatePeriod::new(from, to) else {
+                continue;
+            };
+            let balances = pg
+                .repositories
+                .transactions
+                .period_balances(pg.kit.company_id, None, &period)
+                .await
+                .unwrap();
+            let names: Vec<&str> = balances.iter().map(|b| b.account_name.as_str()).collect();
+            assert_eq!(names, ["Caixa", "Sicredi PJ"], "{from:?} {to:?}");
+            for (account, opening) in [(&caixa, -2_500), (&sicredi, 100_000)] {
+                let seen = balances
+                    .iter()
+                    .find(|balance| balance.account_id == account.id())
+                    .unwrap();
+                let expected_opening = balance_before(account.id(), opening, &|day| {
+                    from.is_some_and(|from| day < from)
+                });
+                let expected_closing =
+                    balance_before(account.id(), opening, &|day| to.is_none_or(|to| day <= to));
+                assert_eq!(seen.opening, expected_opening, "opening {from:?} {to:?}");
+                assert_eq!(seen.closing, expected_closing, "closing {from:?} {to:?}");
+            }
+        }
+    }
+
+    let removed = pg
+        .repositories
+        .transactions
+        .period_balances(
+            pg.kit.company_id,
+            Some(removed_account.id()),
+            &DatePeriod::default(),
+        )
+        .await
+        .unwrap();
+    assert!(removed.is_empty());
+    let unknown = pg
+        .repositories
+        .transactions
+        .period_balances(
+            pg.kit.company_id,
+            Some(Uuid::now_v7()),
+            &DatePeriod::default(),
+        )
+        .await
+        .unwrap();
+    assert!(unknown.is_empty());
 }

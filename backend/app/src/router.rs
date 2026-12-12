@@ -10341,6 +10341,62 @@ mod tests {
         assert!(screen.get("period_balances").is_none(), "{screen}");
     }
 
+    /// QA [Backend] of #111 AC-3: only the assistant's token gets the new generic text; the same
+    /// denial for a screen and for an integration key keeps the kernel's.
+    #[sqlx::test]
+    async fn qa_the_same_denial_keeps_the_generic_text_for_a_screen_and_an_integration_key(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        let (status, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&session),
+                Some(&company),
+                Some(json!({ "name": "k", "permissions": ["partner:read"] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let key = format!("Bearer {}", created["key"].as_str().unwrap());
+        make_restricted(&api.pool, &["partner:read"]).await;
+
+        for path in ["/transactions", "/employees"] {
+            let (status, _, screen) = api
+                .call("GET", path, Some(&session), Some(&company), None)
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {screen}");
+            assert_eq!(screen["error"]["code"], "forbidden", "{path}");
+            assert_eq!(
+                screen["error"]["message"], "Você não tem permissão para esta ação.",
+                "{path} {screen}"
+            );
+        }
+        let (status, _, by_key) = api
+            .call("GET", "/transactions", Some(&key), None, None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{by_key}");
+        assert_eq!(by_key["error"]["code"], "forbidden");
+        assert_eq!(
+            by_key["error"]["message"],
+            "Você não tem permissão para esta ação."
+        );
+
+        let (status, answer) =
+            mcp_get(&api.router, "/transactions", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["error"]["code"], "forbidden");
+        assert_eq!(answer["error"]["message"], ASSISTANT_FORBIDDEN);
+        let (status, answer) = mcp_get(&api.router, "/employees", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["error"]["message"], EMPLOYEE_DATA);
+    }
+
     const MARCH_EXPENSES: &str = "/finance/reports/expenses?from=2026-03-01&to=2026-03-31";
 
     #[sqlx::test]

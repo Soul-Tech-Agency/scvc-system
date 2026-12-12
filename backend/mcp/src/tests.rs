@@ -25,6 +25,7 @@ mod payroll_records;
 mod qa_ac8c;
 mod qa_inline_depth;
 mod qa_partner_incomplete;
+mod qa_running_balance;
 mod qa_shortfall_charges;
 mod running_balance;
 mod salary_settlements;
