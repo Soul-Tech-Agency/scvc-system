@@ -364,7 +364,7 @@ ADR 0042's `offsets_purpose_shape` requires every non-barter row to have `contra
   - `sale_id` and `allocation_id` **may** be set: they say which sale or part was reversed (NULL for a brokerage payable or a fixation receivable);
   - `created_by` may be NULL: a ticket reversal arrives as an event and has no member.
   - The composite FKs of `sale_id` and `allocation_id` (B2) hold as for barter rows.
-- `offsets_reversal_shape` gains `AND (purpose <> 'reversal' OR deleted_at IS NULL)`: **a reversal is final**, never itself reversed. Re-establishing a receivable is a new title (10.5).
+- **A reversal is final**, never itself reversed. Re-establishing a receivable is a new title (10.5). This is enforced by the trigger below, **not** by rewriting `offsets_reversal_shape`. ADR 0042 revision R (`agent/adr0042r` @ `3f4a1174`, D9.R) keeps Q-A's CHECKs unchanged and adds `reversal` by widening only; ADR 0042 D1, D2.R and D9.R are the canonical text of this section.
 - **A trigger `offsets_reversal_insert_only`** refuses `UPDATE` and `DELETE` of a `purpose = 'reversal'` row and of its settlements (the company purge excepted, through `finance`'s purge setting). It is the same pattern as `payroll`'s guard.
 - **`reason`** carries a fixed pt-BR text written by the system: "Ticket estornado", "Parte encerrada na divisão", "Venda cancelada", "Comprador alterado", "Preço da sobra alterado", "Fixação liberada", "Comissão estornada". The audit action names the cause.
 - **Exceptions to ADR 0042 D2 for `reversal`:**
