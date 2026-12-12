@@ -407,6 +407,7 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("links a code from the participants list and sends the focus to the heading when the row leaves", async ({ page }) => {
+    test.slow();
     let linked = false;
     await openAs(
       page,
@@ -435,8 +436,15 @@ test.describe("Balança with the keyboard only", () => {
     await expect(own).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
     await expect(picker).toContainText("Estoque da companhia");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(picker).toBeFocused();
     await dialog.getByRole("button", { name: "Vincular" }).focus();
+    const refreshed = page.waitForResponse(
+      (response) =>
+        linked && response.request().method() === "GET" && new URL(response.url()).pathname === "/participant-aliases",
+    );
     await page.keyboard.press("Enter");
+    await refreshed;
 
     await expect(page.getByText("Código vinculado.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Participantes da balança" })).toBeFocused();
