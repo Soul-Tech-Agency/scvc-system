@@ -713,21 +713,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_lines_of_one_contract_are_one_share() {
+    async fn a_contract_on_two_lines_is_refused_on_the_later_line() {
         let t = ticket_832();
 
-        let sale = set(
+        let result = set(
             &t.kit,
             request(
                 &t.sale,
-                vec![line(&t.c007, 10_000_000), line(&t.c007, 9_819_800)],
+                vec![
+                    line(&t.c007, 10_000_000),
+                    line(&t.c008, 1_000_000),
+                    line(&t.c007, 9_819_800),
+                ],
             ),
         )
-        .await
-        .unwrap();
+        .await;
 
-        assert_eq!(sale.allocations().active().len(), 1);
-        assert_eq!(sale.allocations().active()[0].quantity(), 19_819_800);
+        let Err(UseCaseError::Detailed {
+            code, field, keys, ..
+        }) = result
+        else {
+            panic!("expected a refusal on the later line, got {result:?}");
+        };
+        assert_eq!(code, "invalid");
+        assert_eq!(field, Some(Cow::Borrowed("allocations[2].contract_id")));
+        assert_eq!(keys.contract_id, Some(t.c007.id()));
+        assert!(t.kit.store.actions().is_empty());
     }
 
     #[tokio::test]

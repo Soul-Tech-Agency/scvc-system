@@ -9,7 +9,8 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::offset_sale;
 use crate::application::usecases::brokerage::{Book, move_deliveries, settle_books};
 use crate::application::usecases::commercial::{
-    FixationPool, GeneratedTitle, describe, generated, sale_contract_fit,
+    FixationPool, GeneratedTitle, allocation_commission_origins, allocation_title_origins,
+    describe, generated, sale_contract_fit,
 };
 use crate::application::usecases::{Ports, Repositories, product_name, system_category};
 use crate::enterprise::entities::commission::Delivery;
@@ -77,17 +78,31 @@ impl Lines {
                     },
                 ));
             }
-            first_index.entry(line.contract_id).or_insert(index);
-            match merged
-                .iter_mut()
-                .find(|kept| kept.target_id == line.contract_id)
-            {
-                Some(kept) => kept.quantity = kept.quantity.saturating_add(line.quantity),
-                None => merged.push(AllocationLine {
-                    target_id: line.contract_id,
-                    quantity: line.quantity,
-                }),
+            if first_index.contains_key(&line.contract_id) {
+                let message =
+                    "Este contrato já está em outra linha. Junte as quantidades numa linha só.";
+                if !paths {
+                    return Err(DomainError::Invalid {
+                        field: "allocations",
+                        message: message.to_string(),
+                    }
+                    .into());
+                }
+                return Err(UseCaseError::Detailed {
+                    code: "invalid",
+                    message: message.to_string(),
+                    field: Some(Cow::Owned(format!("allocations[{index}].contract_id"))),
+                    keys: Box::new(ErrorKeys {
+                        contract_id: Some(line.contract_id),
+                        ..ErrorKeys::default()
+                    }),
+                });
             }
+            first_index.insert(line.contract_id, index);
+            merged.push(AllocationLine {
+                target_id: line.contract_id,
+                quantity: line.quantity,
+            });
         }
         Ok(Self {
             merged,
@@ -122,10 +137,7 @@ fn at(field: Option<String>, error: DomainError) -> UseCaseError {
     }
 }
 
-fn settled(paths: bool, part: &Part, title_id: Option<Uuid>) -> UseCaseError {
-    if !paths {
-        return title_has_settlements().into();
-    }
+fn settled(part: &Part, title_id: Option<Uuid>) -> UseCaseError {
     let DomainError::Rule { code, message } = title_has_settlements() else {
         return title_has_settlements().into();
     };
@@ -292,27 +304,17 @@ pub async fn reallocate(
     let mut ended_origins: Vec<(CommissionOrigin, Part)> = Vec::new();
     let mut redone: Vec<&Allocation> = Vec::new();
     for allocation in &diff.ended {
-        dropped.push((
-            TitleOrigin::SaleAllocation(allocation.id()),
-            part_of(allocation),
-        ));
-        ended_origins.push((
-            CommissionOrigin::SaleAllocation(allocation.id()),
-            part_of(allocation),
-        ));
-        if whole_before == Some(allocation.id()) {
-            dropped.push((TitleOrigin::Sale(stored.id()), part_of(allocation)));
-            ended_origins.push((CommissionOrigin::Sale(stored.id()), part_of(allocation)));
+        for origin in allocation_title_origins(stored, allocation.id()) {
+            dropped.push((origin, part_of(allocation)));
+        }
+        for origin in allocation_commission_origins(stored, allocation.id()) {
+            ended_origins.push((origin, part_of(allocation)));
         }
     }
     if buyer_changed {
         for allocation in &diff.kept {
-            dropped.push((
-                TitleOrigin::SaleAllocation(allocation.id()),
-                part_of(allocation),
-            ));
-            if whole_before == Some(allocation.id()) {
-                dropped.push((TitleOrigin::Sale(stored.id()), part_of(allocation)));
+            for origin in allocation_title_origins(stored, allocation.id()) {
+                dropped.push((origin, part_of(allocation)));
             }
             redone.push(allocation);
         }
@@ -335,7 +337,7 @@ pub async fn reallocate(
                 .iter()
                 .find(|(origin, _)| *origin == title.origin())
                 .map_or(&NO_PART, |(_, part)| part);
-            return Err(settled(target.paths, part, Some(title.id())));
+            return Err(settled(part, Some(title.id())));
         }
         for mut title in titles {
             title.remove();
@@ -393,7 +395,7 @@ pub async fn reallocate(
                     .field(*contract_id, "quantity")
                     .or_else(|| lines.paths.then(|| "allocations".to_string())),
             };
-            return Err(settled(target.paths, &part, Some(title_id)));
+            return Err(settled(&part, Some(title_id)));
         }
         pool.finish()?;
     }
@@ -410,6 +412,7 @@ pub async fn reallocate(
                         date: sale.sold_on(),
                         quantity: allocation.quantity(),
                         gross: sale.allocation_value(allocation.id()),
+                        legacy: None,
                     },
                 )
             })
@@ -419,7 +422,7 @@ pub async fn reallocate(
     let mut books = move_deliveries(repositories, company_id, &origins, &earned).await?;
     for (origin, part) in &ended_origins {
         if let Some(book) = books.iter().find(|book| book.reverted(*origin)) {
-            return Err(settled(target.paths, part, book.payable().map(Title::id)));
+            return Err(settled(part, book.payable().map(Title::id)));
         }
     }
     settle_books(&mut books, repositories, ports, actor).await?;

@@ -52,6 +52,7 @@ impl SuggestAllocationsUseCase {
         request: SuggestAllocationsRequest,
     ) -> Result<SuggestAllocationsResponse, UseCaseError> {
         actor.require("sale:read")?;
+        actor.require("contract:read")?;
 
         let sale = self
             .repositories
@@ -179,7 +180,7 @@ mod tests {
     async fn suggest(kit: &Kit, sale: &Sale) -> SuggestAllocationsResponse {
         SuggestAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
-                &kit.member(&["sale:read"]),
+                &kit.member(&["sale:read", "contract:read"]),
                 SuggestAllocationsRequest { id: sale.id() },
             )
             .await
@@ -284,7 +285,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn needs_sale_read_and_finds_only_the_companys_sale() {
+    async fn needs_sale_read_and_contract_read_and_finds_only_the_companys_sale() {
         let kit = Kit::new();
         let sale = kit.sale(kit.buyer, 10, "2026-03-05T15:00:00Z");
         let usecase = SuggestAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone());
@@ -302,9 +303,20 @@ mod tests {
             )
             .await;
 
+        let without_contracts = usecase
+            .handle(
+                &kit.member(&["sale:read"]),
+                SuggestAllocationsRequest { id: sale.id() },
+            )
+            .await;
+
         assert!(matches!(
             forbidden,
             Err(UseCaseError::Forbidden("sale:read"))
+        ));
+        assert!(matches!(
+            without_contracts,
+            Err(UseCaseError::Forbidden("contract:read"))
         ));
         assert!(matches!(elsewhere, Err(UseCaseError::NotFound("sale"))));
     }

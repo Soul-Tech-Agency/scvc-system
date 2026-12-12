@@ -391,6 +391,11 @@ impl Sale {
         }
     }
 
+    pub fn holds_legacy_money(&self, allocation_id: Uuid) -> bool {
+        self.whole_allocation()
+            .is_some_and(|whole| whole.id() == allocation_id)
+    }
+
     pub fn allocation_items(&self, allocation_id: Uuid) -> impl Iterator<Item = &SaleItem> {
         self.items
             .iter()

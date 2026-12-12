@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -20,6 +21,7 @@ pub struct SaleFilter {
     pub ticket_id: Option<Uuid>,
     pub movement_id: Option<Uuid>,
     pub unallocated: Option<bool>,
+    pub movement_kind: Option<MovementKind>,
 }
 
 #[async_trait]

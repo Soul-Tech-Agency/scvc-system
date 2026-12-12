@@ -13,6 +13,7 @@ pub struct Delivery {
     pub date: NaiveDate,
     pub quantity: i64,
     pub gross: Option<i64>,
+    pub legacy: Option<CommissionOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,6 +238,7 @@ mod tests {
             date: date("2026-03-10"),
             quantity,
             gross,
+            legacy: None,
         }
     }
 

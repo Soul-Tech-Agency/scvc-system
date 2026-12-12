@@ -213,6 +213,7 @@ mod tests {
                     date: date("2026-03-10"),
                     quantity: sacks(500),
                     gross: None,
+                    legacy: None,
                 },
             )
             .unwrap()

@@ -1,22 +1,42 @@
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, UseCaseError};
+use std::borrow::Cow;
+
+use shared_kernel::{Actor, ErrorKeys, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::reallocation::{LineRequest, Target, reallocate};
 use super::{label_ids, sale_json};
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
+use crate::application::usecases::commercial::{allocation_title_origins, fixation_titles};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner,
 };
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
+use crate::enterprise::entities::title::Title;
 
 pub struct UpdateSaleRequest {
     pub id: Uuid,
     pub buyer_id: Option<Uuid>,
     pub price_per_sack: Option<i64>,
     pub contract_id: Option<Uuid>,
+    pub version: Option<i64>,
+    pub confirm_end_allocations: Option<bool>,
+}
+
+fn ends_allocations(stored: &Sale, request: &UpdateSaleRequest) -> bool {
+    if stored.allocations().active().is_empty() {
+        return false;
+    }
+    if request.price_per_sack.is_some() {
+        return true;
+    }
+    request.contract_id.is_some_and(|contract_id| {
+        stored
+            .whole_allocation()
+            .is_none_or(|whole| whole.target_id() != contract_id)
+    })
 }
 
 pub struct UpdateSaleResponse {
@@ -60,6 +80,28 @@ impl UpdateSaleUseCase {
                 "contract_id",
                 "Informe o preço ou o contrato da venda, não os dois.",
             ));
+        }
+        if request
+            .version
+            .is_some_and(|version| version != stored.version())
+        {
+            return Err(UseCaseError::Repository(RepositoryError::Conflict(
+                "finance.sales".to_string(),
+            )));
+        }
+        let ends_allocations = ends_allocations(&stored, &request);
+        if ends_allocations {
+            self.check_not_locked(actor, &stored, &request).await?;
+            if request.confirm_end_allocations != Some(true) {
+                return Err(UseCaseError::FieldRule {
+                    code: "sale_split_confirmation_required",
+                    message: "Esta mudança desfaz a divisão desta venda entre contratos. Confirme para continuar.".to_string(),
+                    field: "confirm_end_allocations",
+                });
+            }
+            if request.version.is_none() {
+                return Err(invalid("version", "Informe a versão da venda."));
+            }
         }
         let mut sale = stored.clone();
         if let Some(buyer_id) = request.buyer_id {
@@ -119,6 +161,7 @@ impl UpdateSaleUseCase {
                 .after(json!({
                     "sale": sale_json(&sale),
                     "title_id": done.created_title_ids.first(),
+                    "confirm_end_allocations": ends_allocations,
                     "commissions": books_json(&books),
                 }))
                 .subject_ids(subjects),
@@ -127,6 +170,68 @@ impl UpdateSaleUseCase {
         self.repositories.unit_of_work.commit(changes).await?;
 
         self.respond(actor, sale).await
+    }
+
+    async fn check_not_locked(
+        &self,
+        actor: &Actor,
+        stored: &Sale,
+        request: &UpdateSaleRequest,
+    ) -> Result<(), UseCaseError> {
+        let company_id = actor.company_id();
+        let fixation_titles = fixation_titles(&self.repositories, company_id, stored).await?;
+        for allocation in stored.allocations().active() {
+            let own = self
+                .repositories
+                .titles
+                .by_origins(
+                    company_id,
+                    &allocation_title_origins(stored, allocation.id()),
+                )
+                .await?;
+            let mut blocking: Vec<Uuid> = own
+                .iter()
+                .filter(|title| title.has_settlements())
+                .map(Title::id)
+                .chain(
+                    stored
+                        .allocation_items(allocation.id())
+                        .filter_map(|item| item.fixation_id())
+                        .filter_map(|fixation_id| fixation_titles.get(&fixation_id))
+                        .filter(|title| title.has_settlements())
+                        .map(Title::id),
+                )
+                .collect();
+            blocking.sort();
+            let Some(title_id) = blocking.first().copied() else {
+                continue;
+            };
+            let number = self
+                .repositories
+                .contracts
+                .find(company_id, allocation.target_id())
+                .await?
+                .and_then(|contract| contract.number().map(|number| number.as_str().to_string()))
+                .unwrap_or_else(|| "sem número".to_string());
+            let (field, what) = if request.price_per_sack.is_some() {
+                ("price_per_sack", "o preço")
+            } else {
+                ("contract_id", "o contrato")
+            };
+            return Err(UseCaseError::Detailed {
+                code: "sale_split_locked",
+                message: format!(
+                    "Não é possível mudar {what}: a parte do contrato {number} já tem recebimento ou nota autorizada. Estorne as baixas ou cancele a nota antes."
+                ),
+                field: Some(Cow::Borrowed(field)),
+                keys: Box::new(ErrorKeys {
+                    title_id: Some(title_id),
+                    contract_id: Some(allocation.target_id()),
+                    over_contract: Vec::new(),
+                }),
+            });
+        }
+        Ok(())
     }
 
     async fn respond(&self, actor: &Actor, sale: Sale) -> Result<UpdateSaleResponse, UseCaseError> {
@@ -159,6 +264,8 @@ mod tests {
             buyer_id: None,
             price_per_sack: None,
             contract_id: None,
+            version: None,
+            confirm_end_allocations: None,
         }
     }
 
@@ -603,6 +710,197 @@ mod tests {
         );
     }
 
+    fn fixed_contract(kit: &Kit) -> crate::enterprise::entities::contract::Contract {
+        kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        )
+    }
+
+    async fn patch(kit: &Kit, request: UpdateSaleRequest) -> Result<Sale, UseCaseError> {
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request)
+            .await
+            .map(|response| response.data)
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_that_ends_a_share_with_a_settled_receivable_is_blocked() {
+        let kit = Kit::new();
+        let contract = fixed_contract(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&contract, sacks(40))]).await;
+        let receivable = kit.store.live_titles().remove(0);
+        let paid = kit.pay(&receivable, 1_000);
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                version: Some(split.version()),
+                confirm_end_allocations: Some(true),
+                ..request(split.id())
+            },
+        )
+        .await;
+
+        let Err(UseCaseError::Detailed {
+            code, field, keys, ..
+        }) = result
+        else {
+            panic!("expected sale_split_locked");
+        };
+        assert_eq!(code, "sale_split_locked");
+        assert_eq!(field.as_deref(), Some("price_per_sack"));
+        assert_eq!(keys.title_id, Some(paid.id()));
+        assert_eq!(keys.contract_id, Some(contract.id()));
+        let stored = kit
+            .repositories
+            .sales
+            .find(kit.company_id, split.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored, split);
+    }
+
+    #[tokio::test]
+    async fn another_contract_over_a_share_a_fixar_whose_fixation_receivable_is_paid_is_blocked() {
+        let kit = Kit::new();
+        let to_be_fixed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let other = fixed_contract(&kit);
+        let fixation = kit.fixation(&to_be_fixed, 30, 13_000, "2026-03-05");
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&to_be_fixed, sacks(40))]).await;
+        let receivable = kit
+            .store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::Fixation(fixation.id()))
+            .unwrap();
+        let paid = kit.pay(&receivable, 1_000);
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                contract_id: Some(other.id()),
+                ..request(split.id())
+            },
+        )
+        .await;
+
+        let Err(UseCaseError::Detailed {
+            code, field, keys, ..
+        }) = result
+        else {
+            panic!("expected sale_split_locked");
+        };
+        assert_eq!(code, "sale_split_locked");
+        assert_eq!(field.as_deref(), Some("contract_id"));
+        assert_eq!(keys.title_id, Some(paid.id()));
+        assert_eq!(keys.contract_id, Some(to_be_fixed.id()));
+    }
+
+    #[tokio::test]
+    async fn ending_a_split_needs_the_confirmation_and_the_current_version_in_that_order() {
+        let kit = Kit::new();
+        let contract = fixed_contract(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&contract, sacks(40))]).await;
+        let price = |version, confirm| UpdateSaleRequest {
+            price_per_sack: Some(6_500),
+            version,
+            confirm_end_allocations: confirm,
+            ..request(split.id())
+        };
+
+        let stale = patch(&kit, price(Some(split.version() + 1), Some(true))).await;
+        let unconfirmed = patch(&kit, price(None, None)).await;
+        let without_version = patch(&kit, price(None, Some(true))).await;
+
+        assert!(matches!(
+            stale,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(matches!(
+            unconfirmed,
+            Err(UseCaseError::FieldRule {
+                code: "sale_split_confirmation_required",
+                field: "confirm_end_allocations",
+                ..
+            })
+        ));
+        assert!(matches!(
+            without_version,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "version",
+                ..
+            }))
+        ));
+
+        let priced = patch(&kit, price(Some(split.version()), Some(true)))
+            .await
+            .unwrap();
+
+        assert!(priced.allocations().active().is_empty());
+        assert_eq!(priced.price_per_sack(), Some(6_500));
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .rfind(|action| action.action == "finance.sale.update")
+            .unwrap();
+        assert_eq!(action.after.unwrap()["confirm_end_allocations"], true);
+    }
+
+    #[tokio::test]
+    async fn the_same_whole_contract_or_a_buyer_change_ends_nothing_and_needs_no_confirmation() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let whole = patch(
+            &kit,
+            UpdateSaleRequest {
+                contract_id: Some(contract.id()),
+                ..request(sale.id())
+            },
+        )
+        .await
+        .unwrap();
+
+        let again = patch(
+            &kit,
+            UpdateSaleRequest {
+                contract_id: Some(contract.id()),
+                ..request(whole.id())
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(again.whole_allocation_id(), whole.whole_allocation_id());
+    }
+
     #[tokio::test]
     async fn a_new_buyer_is_refused_while_an_allocated_receivable_has_a_settlement() {
         let kit = Kit::new();
@@ -636,13 +934,16 @@ mod tests {
             )
             .await;
 
-        assert!(matches!(
-            result,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "title_has_settlements",
-                ..
-            }))
-        ));
+        let Err(UseCaseError::Detailed {
+            code, field, keys, ..
+        }) = result
+        else {
+            panic!("expected title_has_settlements");
+        };
+        assert_eq!(code, "title_has_settlements");
+        assert_eq!(field, None);
+        assert_eq!(keys.title_id, Some(paid.id()));
+        assert_eq!(keys.contract_id, Some(contract.id()));
         let live = kit.store.live_titles();
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].id(), paid.id());
@@ -687,6 +988,18 @@ mod tests {
         }
 
         async fn update(kit: &Kit, request: UpdateSaleRequest) -> Result<Sale, UseCaseError> {
+            let version = kit
+                .repositories
+                .sales
+                .find(kit.company_id, request.id)
+                .await
+                .unwrap()
+                .map(|sale| sale.version());
+            let request = UpdateSaleRequest {
+                version: request.version.or(version),
+                confirm_end_allocations: request.confirm_end_allocations.or(Some(true)),
+                ..request
+            };
             UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
                 .handle(&kit.owner(), request)
                 .await
@@ -937,10 +1250,10 @@ mod tests {
 
             assert!(matches!(
                 result,
-                Err(UseCaseError::Domain(DomainError::Rule {
+                Err(UseCaseError::Detailed {
                     code: "title_has_settlements",
                     ..
-                }))
+                })
             ));
             assert_eq!(kit.commissions()[0].status(), CommissionStatus::Earned);
         }

@@ -350,7 +350,9 @@ async fn moving_quantity_ends_the_changed_share_and_keeps_the_unchanged_one(pool
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_sales_out(pool: PgPool) {
+async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_and_producer_sales_out(
+    pool: PgPool,
+) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract(Pricing::Fixed(12_000)).await;
     let partial = pg.sale(sacks(100)).await;
@@ -364,10 +366,42 @@ async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_sales_out(pool: 
     })
     .await;
 
+    let transfer = Sale::new(SaleDraft {
+        company_id: pg.kit.company_id,
+        movement_id: Uuid::now_v7(),
+        movement_kind: MovementKind::Transfer,
+        ticket_id: None,
+        buyer_id: Some(pg.kit.producer),
+        product_id: pg.kit.soybean.id,
+        quantity: sacks(10),
+        occurred_at: moment("2026-03-20T15:00:00Z"),
+        harvest_id: Some(pg.kit.harvest.id),
+    })
+    .unwrap();
+    pg.save(transfer.id(), |changes| {
+        changes.sales.push(Stored::New(transfer.clone()))
+    })
+    .await;
+
     assert_eq!(pg.listed(true).await, [partial.id()]);
+    let producers = pg
+        .repositories
+        .sales
+        .list(
+            pg.kit.company_id,
+            &SaleFilter {
+                movement_kind: Some(MovementKind::Transfer),
+                ..SaleFilter::default()
+            },
+            &PageRequest::new(None, Some(100)).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(producers.total, 1);
+    assert_eq!(producers.items[0].id(), transfer.id());
     let mut others = pg.listed(false).await;
     others.sort();
-    let mut expected = vec![whole.id(), canceled.id()];
+    let mut expected = vec![whole.id(), canceled.id(), transfer.id()];
     expected.sort();
     assert_eq!(others, expected);
 }
@@ -795,6 +829,8 @@ async fn a_new_buyer_redoes_a_kept_shares_receivable_under_the_same_origin_in_on
                 buyer_id: Some(pg.kit.producer),
                 price_per_sack: None,
                 contract_id: None,
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
@@ -810,4 +846,183 @@ async fn a_new_buyer_redoes_a_kept_shares_receivable_under_the_same_origin_in_on
     .unwrap();
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].1, Some(pg.kit.producer));
+}
+
+async fn commissions_of_sales(pool: &PgPool) -> Vec<(String, String, Option<i64>)> {
+    sqlx::query_as(
+        "SELECT origin, status, value FROM finance.commissions
+         WHERE origin IN ('sale', 'sale_allocation') ORDER BY created_at, id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn change_brokerage(
+    pg: &Pg,
+    contract: &Contract,
+    input: crate::application::usecases::brokerage::BrokerageInput,
+) {
+    use crate::application::usecases::brokerage::{self, BrokeragePatch, write_books};
+
+    let contract = pg
+        .repositories
+        .contracts
+        .find(pg.kit.company_id, contract.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let books = brokerage::change_brokerage(
+        &pg.repositories,
+        &pg.kit.ports,
+        &pg.owner,
+        &contract,
+        &BrokeragePatch::Set(input),
+    )
+    .await
+    .unwrap();
+    pg.save(contract.id(), |changes| write_books(&books, changes))
+        .await;
+}
+
+fn rate(kind: &str, cents: i64) -> Option<crate::application::usecases::brokerage::RateInput> {
+    use crate::application::usecases::brokerage::{RateInput, RateValueInput};
+
+    Some(RateInput {
+        kind: kind.to_string(),
+        value: Some(RateValueInput::Cents(cents)),
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_fixation_values_a_legacy_percentage_commission_kept_under_origin_sale(pool: PgPool) {
+    use crate::application::usecases::fixation::register::{
+        RegisterFixationRequest, RegisterFixationUseCase,
+    };
+
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::ToBeFixed).await;
+    let brokerage = Brokerage::new(
+        pg.kit.company_id,
+        contract.id(),
+        BrokerageTerms {
+            broker_id: pg.kit.broker,
+            rate: CommissionRate::Percentage(50),
+            due_on: Some(date("2026-06-30")),
+        },
+    );
+    pg.save(brokerage.id(), |changes| {
+        changes.brokerages.push(Stored::New(brokerage.clone()))
+    })
+    .await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&contract, sacks(100))]).await;
+    let share = saved.allocation_of(contract.id()).unwrap().id();
+    sqlx::query(
+        "UPDATE finance.commissions SET origin = 'sale', origin_id = $1
+         WHERE origin = 'sale_allocation' AND origin_id = $2",
+    )
+    .bind(sale.id())
+    .bind(share)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        commissions_of_sales(&pool).await,
+        [("sale".to_string(), "pending".to_string(), None)]
+    );
+
+    RegisterFixationUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.owner,
+            RegisterFixationRequest {
+                contract_id: contract.id(),
+                quantity: sacks(100),
+                price_per_sack: 12_000,
+                fixed_on: date("2026-03-21"),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        commissions_of_sales(&pool).await,
+        [("sale".to_string(), "earned".to_string(), Some(6_000))]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_rate_change_revalues_a_legacy_commission_kept_under_origin_sale(pool: PgPool) {
+    use crate::application::usecases::brokerage::BrokerageInput;
+
+    let pg = Pg::new(&pool).await;
+    let (contract, _) = legacy_whole_sale(&pg).await;
+    assert_eq!(
+        commissions_of_sales(&pool).await,
+        [("sale".to_string(), "earned".to_string(), Some(1_000))]
+    );
+
+    change_brokerage(
+        &pg,
+        &contract,
+        BrokerageInput {
+            rate: rate("per_sack", 20),
+            ..BrokerageInput::default()
+        },
+    )
+    .await;
+
+    assert_eq!(
+        commissions_of_sales(&pool).await,
+        [("sale".to_string(), "earned".to_string(), Some(2_000))]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_brokerage_never_earns_again_a_sale_whose_commission_is_under_origin_sale(
+    pool: PgPool,
+) {
+    use crate::application::usecases::brokerage::BrokerageInput;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin as Origin;
+
+    let pg = Pg::new(&pool).await;
+    let (contract, _) = legacy_whole_sale(&pg).await;
+    let first = pg
+        .repositories
+        .brokerages
+        .of_contract(pg.kit.company_id, contract.id())
+        .await
+        .unwrap()
+        .remove(0);
+    let mut payable = pg.receivable(Origin::Brokerage(first.id())).await.unwrap();
+    payable.settle(1, 1_000).unwrap();
+    pg.save(payable.id(), |changes| {
+        changes.titles.push(Stored::Changed(payable.clone()))
+    })
+    .await;
+    change_brokerage(
+        &pg,
+        &contract,
+        BrokerageInput {
+            broker_id: Some(pg.kit.producer),
+            rate: rate("fixed", 50_000),
+            due_on: None,
+        },
+    )
+    .await;
+
+    change_brokerage(
+        &pg,
+        &contract,
+        BrokerageInput {
+            rate: rate("per_sack", 10),
+            ..BrokerageInput::default()
+        },
+    )
+    .await;
+
+    assert_eq!(
+        commissions_of_sales(&pool).await,
+        [("sale".to_string(), "earned".to_string(), Some(1_000))]
+    );
 }

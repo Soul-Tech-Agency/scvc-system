@@ -8263,6 +8263,25 @@ async fn a_settled_share_refuses_the_move_with_its_title_contract_and_line_and_t
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, without_contracts) = api
+        .call(
+            Some(&["sale:read"]),
+            Method::GET,
+            &format!("/sales/{sale_id}/allocation-suggestion"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{without_contracts}");
+    assert_eq!(without_contracts["error"]["code"], "forbidden");
+    let (status, _) = api
+        .call(
+            Some(&["sale:read", "contract:read"]),
+            Method::GET,
+            &format!("/sales/{sale_id}/allocation-suggestion"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
     let (status, bad) = api
         .owner(Method::GET, "/sales?unallocated=maybe", None)
         .await;
@@ -8332,4 +8351,89 @@ async fn reversing_a_split_ticket_removes_every_receivable_and_leaves_the_unallo
         )
         .await;
     assert_eq!(totals["meta"]["total"], 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_patch_that_ends_a_split_asks_for_its_confirmation_and_is_blocked_by_a_settlement(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let contract = api
+        .contract(
+            "sale",
+            1_000,
+            json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let exit = api.exit_to(Some(api.buyer), 300);
+    let sale_id = api.sale_of(&exit).await;
+    let sale = api
+        .ok(Method::GET, &format!("/sales/{sale_id}"), None)
+        .await["data"]
+        .clone();
+    let saved = api
+        .ok(
+            Method::PUT,
+            &format!("/sales/{sale_id}/allocations"),
+            Some(json!({
+                "version": sale["version"],
+                "allocations": [{ "contract_id": contract["id"], "quantity": 100 * SACK }],
+            })),
+        )
+        .await["data"]
+        .clone();
+    let path = format!("/sales/{sale_id}");
+
+    let (status, unconfirmed) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "price_per_sack": 6_500 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{unconfirmed}");
+    assert_eq!(
+        unconfirmed["error"]["code"],
+        "sale_split_confirmation_required"
+    );
+    assert_eq!(unconfirmed["error"]["field"], "confirm_end_allocations");
+
+    let receivable_id = saved["allocations"][0]["title_id"].clone();
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": receivable_id, "installment_number": 1,
+            "account_id": cash["id"], "amount": 1_000, "settled_on": "2026-03-12"
+        }),
+    )
+    .await;
+    let (status, locked) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({
+                "price_per_sack": 6_500, "version": saved["version"], "confirm_end_allocations": true
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{locked}");
+    assert_eq!(locked["error"]["code"], "sale_split_locked");
+    assert_eq!(locked["error"]["field"], "price_per_sack");
+    assert_eq!(locked["error"]["title_id"], receivable_id);
+    assert_eq!(locked["error"]["contract_id"], contract["id"]);
+
+    let (status, kind) = api
+        .owner(Method::GET, "/sales?movement_kind=entry", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{kind}");
+    assert_eq!(kind["error"]["field"], "movement_kind");
+    assert_eq!(kind["error"]["message"], "Tipo de venda inválido.");
+    let exits = api.ok(Method::GET, "/sales?movement_kind=exit", None).await;
+    assert_eq!(exits["meta"]["total"], 1);
 }

@@ -44837,11 +44837,21 @@
               "type": "boolean"
             },
             "example": true
+          },
+          {
+            "name": "movement_kind",
+            "in": "query",
+            "description": "`exit` (a sale from the company's stock) or `transfer` (a sale to a producer,\n\"Vendas a produtores\")",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "transfer"
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled with a quantity no contract takes (`unallocated_quantity` above 0, \"Com saldo não alocado\"), `unallocated=false` the others, before the page is cut. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`",
+            "description": "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, \"Com saldo não alocado\"), `unallocated=false` the others, before the page is cut; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, \"Vendas a produtores\"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`",
             "content": {
               "application/json": {
                 "schema": {
@@ -44881,7 +44891,7 @@
             }
           },
           "422": {
-            "description": "Invalid page, status, period, or `unallocated` (`invalid`, with `field`)",
+            "description": "Invalid page, status, period, `unallocated`, or `movement_kind` (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45030,7 +45040,7 @@
           }
         ],
         "requestBody": {
-          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity; a contract taken past its quantity is refused with `allocation_over_contract`, and saving it so needs the confirmation of `finance_sale_allocations_set`); `price_per_sack` prices the whole sale with no allocation. A new buyer is re-checked against every allocated contract, and the allocations' own receivables are redone for him. With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)",
+          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity; a contract taken past its quantity is refused with `allocation_over_contract`, and saving it so needs the confirmation of `finance_sale_allocations_set`); `price_per_sack` prices the whole sale with no allocation. When the sale has allocations, a `price_per_sack`, or a `contract_id` other than that of an allocation of the whole quantity, ends them all: it is refused while a part's own receivable, or a fixation receivable a part a fixar feeds, has a settlement or an offset (`sale_split_locked`), and otherwise needs `confirm_end_allocations: true` with the sale's `version` (the list of what it undoes is the sale's `allocations`). `version`, when sent, must be the sale's current one. A new buyer is re-checked against every allocated contract, and the allocations' own receivables are redone for him. With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)",
           "content": {
             "application/json": {
               "schema": {
@@ -45092,7 +45102,7 @@
             }
           },
           "409": {
-            "description": "It, or the contract, changed at the same time (`conflict`)",
+            "description": "`version` is not the sale's current one, or it or a contract changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45102,7 +45112,7 @@
             }
           },
           "422": {
-            "description": "Not pending (`sale_not_pending`), a contract taken past its quantity (`allocation_over_contract`, with `over_contract`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`)",
+            "description": "Not pending (`sale_not_pending`); an edit that ends the sale's allocations while a part's receivable or a fixation receivable it feeds has a settlement or an offset (`sale_split_locked` on `price_per_sack` or `contract_id`, with `contract_id` and `title_id`), or without `confirm_end_allocations: true` (`sale_split_confirmation_required` on `confirm_end_allocations`), or confirmed without `version` (`invalid` on `version`); a contract taken past its quantity (`allocation_over_contract`, with `over_contract`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled, or an ended allocation's receivable with a settlement or its broker's payable paid (`title_has_settlements`, with `title_id` and `contract_id`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45188,7 +45198,7 @@
             }
           },
           "403": {
-            "description": "Missing `sale:read` (`forbidden`)",
+            "description": "Missing `sale:read` or `contract:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45253,7 +45263,7 @@
           }
         ],
         "requestBody": {
-          "description": "Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, two lines of one contract merged into one allocation; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission undone, a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes (\"venda avulsa\", one receivable due on `sold_on`); without it that remainder stays unpriced, with no receivable. `confirm_over_contract: true` saves lines that take a contract past its quantity",
+          "description": "Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, each contract on one line only; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission undone, a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes (\"venda avulsa\", one receivable due on `sold_on`); without it that remainder stays unpriced, with no receivable. `confirm_over_contract: true` saves lines that take a contract past its quantity",
           "content": {
             "application/json": {
               "schema": {
@@ -45325,7 +45335,7 @@
             }
           },
           "422": {
-            "description": "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`); a receivable that would be undone and has a settlement or an offset, a fixation receivable that would fall below what was settled on it, or a broker's payable already settled (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a sale that is not pending (`sale_not_pending`: until the locks after a note exist, only a pending sale is split)",
+            "description": "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; a contract repeated on a later line (`invalid` on that line's `allocations[i].contract_id`, with `contract_id`); lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`); a receivable that would be undone and has a settlement or an offset, a fixation receivable that would fall below what was settled on it, or a broker's payable already settled (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a sale that is not pending (`sale_not_pending`: until the locks after a note exist, only a pending sale is split)",
             "content": {
               "application/json": {
                 "schema": {
@@ -88228,6 +88238,12 @@
             ],
             "format": "uuid"
           },
+          "confirm_end_allocations": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "contract_id": {
             "type": [
               "string",
@@ -88242,6 +88258,14 @@
             ],
             "format": "int64",
             "example": 6500
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 3
           }
         },
         "additionalProperties": false

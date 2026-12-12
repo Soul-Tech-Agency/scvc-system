@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -58,9 +59,13 @@ impl SaleRepository for FakeFinance {
                         .ticket_id
                         .is_none_or(|id| sale.ticket_id() == Some(id))
                     && filter.movement_id.is_none_or(|id| sale.movement_id() == id)
+                    && filter
+                        .movement_kind
+                        .is_none_or(|kind| sale.movement_kind() == kind)
                     && filter.unallocated.is_none_or(|unallocated| {
                         unallocated
                             == (sale.status() != CommercialStatus::Canceled
+                                && sale.movement_kind() == MovementKind::Exit
                                 && sale.unallocated_quantity() > 0)
                     })
             })

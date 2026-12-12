@@ -19,6 +19,7 @@ use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -156,6 +157,24 @@ pub fn purchase_title(
 pub fn sale_title_origin(sale: &Sale) -> TitleOrigin {
     sale.whole_allocation_id()
         .map_or(TitleOrigin::Sale(sale.id()), TitleOrigin::SaleAllocation)
+}
+
+pub fn allocation_title_origins(sale: &Sale, allocation_id: Uuid) -> Vec<TitleOrigin> {
+    std::iter::once(TitleOrigin::SaleAllocation(allocation_id))
+        .chain(
+            sale.holds_legacy_money(allocation_id)
+                .then_some(TitleOrigin::Sale(sale.id())),
+        )
+        .collect()
+}
+
+pub fn allocation_commission_origins(sale: &Sale, allocation_id: Uuid) -> Vec<CommissionOrigin> {
+    std::iter::once(CommissionOrigin::SaleAllocation(allocation_id))
+        .chain(
+            sale.holds_legacy_money(allocation_id)
+                .then_some(CommissionOrigin::Sale(sale.id())),
+        )
+        .collect()
 }
 
 pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {

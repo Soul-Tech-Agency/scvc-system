@@ -38,10 +38,12 @@ macro_rules! filter_sales {
             AND ($9::uuid IS NULL OR s.ticket_id = $9)
             AND ($10::uuid IS NULL OR s.movement_id = $10)
             AND ($11::boolean IS NULL OR $11 = (
-              s.status <> 'canceled' AND s.quantity > COALESCE((
+              s.status <> 'canceled' AND s.movement_kind = 'exit'
+              AND s.quantity > COALESCE((
                 SELECT SUM(a.quantity) FROM finance.sale_allocations a
                 WHERE a.sale_id = s.id AND a.company_id = s.company_id
-                  AND a.ended_at IS NULL), 0)))"
+                  AND a.ended_at IS NULL), 0)))
+            AND ($12::text IS NULL OR s.movement_kind = $12)"
     };
 }
 
@@ -210,7 +212,7 @@ impl SaleRepository for PgSaleRepository {
         let rows = sqlx::query_as::<_, SaleRow>(concat!(
             select_sales!(),
             filter_sales!(),
-            " ORDER BY s.sold_on DESC, s.created_at DESC, s.id DESC LIMIT $12 OFFSET $13"
+            " ORDER BY s.sold_on DESC, s.created_at DESC, s.id DESC LIMIT $13 OFFSET $14"
         ))
         .bind(company_id)
         .bind(filter.buyer_id)
@@ -223,6 +225,7 @@ impl SaleRepository for PgSaleRepository {
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
         .bind(filter.unallocated)
+        .bind(filter.movement_kind.map(|kind| kind.as_str()))
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -242,6 +245,7 @@ impl SaleRepository for PgSaleRepository {
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
         .bind(filter.unallocated)
+        .bind(filter.movement_kind.map(|kind| kind.as_str()))
         .fetch_one(&mut *conn)
         .await?;
         let items = assemble(&mut conn, rows).await?;
