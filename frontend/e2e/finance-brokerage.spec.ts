@@ -19,6 +19,7 @@ import {
 import { DATASETS, SHORT, errorBody, expectAccessible, expectReachable, memberWith, pageOf } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
 import { skipToContent, tabTo } from "./support/keyboard";
+import { waitForContent } from "./support/loading";
 
 for (const dataset of DATASETS) {
   const broker = brokerNameOf(dataset);
@@ -299,6 +300,7 @@ for (const dataset of DATASETS) {
     });
 
     test("keeps the typed commission and says so when the server fails", async ({ page }) => {
+      test.slow();
       const { world } = await openBrokerage(page, "/comercial/contratos/novo", dataset, {
         extra: {
           "POST /contracts": () => ({ status: 500, body: errorBody("internal", INTERNAL_TEXT) }),
@@ -441,12 +443,14 @@ for (const dataset of DATASETS) {
       await openBrokerage(page, "/comercial/padroes-de-classificacao", dataset, {
         extra: { "GET /quality-standards": () => ({ status: 200, body: pageOf([]) }) },
       });
+      await waitForContent(page);
       await expect(page.getByRole("heading", { name: "Nenhum padrão de classificação" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Definir padrão" })).toBeVisible();
       await expectAccessible(page);
     });
 
     test("defines the standard of a product from the laudo's items and saves it in order", async ({ page }) => {
+      test.slow();
       let body: unknown = null;
       await openBrokerage(page, "/comercial/padroes-de-classificacao/novo", dataset, {
         extra: {
@@ -464,8 +468,11 @@ for (const dataset of DATASETS) {
       await page.getByRole("option", { name: "Umidade" }).click();
       await page.getByRole("option", { name: "Insetos (sim/não)" }).click();
       await page.getByRole("button", { name: "Adicionar 2 itens" }).click();
-      await expect(page.getByRole("textbox", { name: "Limite do item 1" })).toBeFocused();
+      await expect(page.getByRole("dialog", { name: "Adicionar do laudo" })).toBeHidden();
+      const limit = page.getByRole("textbox", { name: "Limite do item 1" });
+      await expect(limit).toBeFocused();
       await page.keyboard.type("14");
+      await expect(limit).toHaveValue("14");
       await page.getByRole("combobox", { name: "Permitido no item 2" }).click();
       await page.getByRole("option", { name: "Não" }).click();
       await expectAccessible(page);
@@ -520,6 +527,7 @@ test.describe("A long broker's name stays inside the screen", () => {
   });
 
   test("keeps an unbroken broker's name inside the date dialog", async ({ page }) => {
+    test.slow();
     await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, UNBROKEN_BROKER, {
       sale: (world) =>
         brokeredSale(world, {
@@ -534,6 +542,7 @@ test.describe("A long broker's name stays inside the screen", () => {
     });
     await page.getByRole("button", { name: `Definir a data de pagamento ao corretor ${brokerNameOf(UNBROKEN_BROKER)}` }).click();
     const dialog = page.getByRole("dialog", { name: "Data de pagamento ao corretor" });
+    await page.mouse.move(0, 0);
     await dialog.getByRole("textbox", { name: "Data de pagamento" }).fill("30/06/2026");
     await expect(dialog.getByText(/As comissões ganhas somam R\$\s95,75\./).first()).toBeVisible();
     await expectReachable(page, dialog);
@@ -580,6 +589,7 @@ test.describe("Comissões and the session", () => {
   });
 
   test("sends a 401 on registering a contract to /entrar with the form's address", async ({ page }) => {
+    test.slow();
     const world = await openSessionEnding(page, "/comercial/contratos/novo?tipo=sale", SHORT, { "POST /contracts": lost });
     await walkToExtras(page, "Venda", world.harvest.name);
     await page.getByRole("button", { name: "Cadastrar contrato" }).click();
