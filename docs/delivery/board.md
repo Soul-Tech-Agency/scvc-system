@@ -39,6 +39,24 @@ Work resumed 2026-12-10 after the 2026-12-03 pause; All Win stopped, its build s
 | #129 Bank reconciliation and period close | product-owner (po-close) | specified 4362f2a8 (AC-1..34, Q-1..20) | agent/po-close | — | user answers |
 | #85 slice 2 recordings | — | moved to the end of the queue (user 12-10) | agent/arch85 | — | — |
 
+## Wave 2026-12-11/12 (ticket split #121 part 2 / #130, #128 S0)
+
+Account 1 hit its weekly limit 2026-12-11 ~19:40 (America/Sao_Paulo); its subagents stopped mid-task. Resumed the same evening by the Maestro on account 2 with fresh subagents; uncommitted work was kept and finished. The user is away and asked not to wait for answers: items needing a user decision are held, not built.
+
+| Slice | Status | Branch @ revision | Gates | Blockers | Next step |
+|---|---|---|---|---|---|
+| I-0 shared kernel (ADR 0041 §6c) | reviewed | agent/i0-shared 88658f0d | Code Reviewer APPROVED | — | integration |
+| B2 sale allocations drive contract figures (ADR 0037 Delta 7) | QA verified, reviewed | agent/b2-finance 6e9a6dd3 | backend-qa, Code Reviewer + DBA, QA [Security] APPROVED | FK offsets_sale_company_fkey held for the user's approval | integration with B3 |
+| B3 receivables and commissions per allocation | QA verified, reviewed | agent/b3-finance 0b661315 | backend-qa APPROVED; Code Reviewer + DBA APPROVED except H1; QA [Security] APPROVED | H1: R2 reconcile + re-point (ADR 0037 D3 R2 steps 1, 3) changes existing rows, not written, needs the user's approval; B3 ships only with R2 | user approval, then R2 + review |
+| FX1 fiscal note basis per part | QA verified, reviewed | agent/fx1-fiscal 0461380d | backend-qa, Code Reviewer APPROVED | — | integration |
+| W-1/W-2 weighing purchase-ticket queries | QA verified, reviewed | agent/w2-weighing eb22c2a5 | backend-qa, Code Reviewer APPROVED | — | integration |
+| IN-1 inventory movement harvests | QA verified, reviewed | agent/in1-inventory d8ea0635 | backend-qa, Code Reviewer APPROVED | — | integration |
+| Ticket split frontend | QA verified | agent/fe-split 23665609 | frontend-qa APPROVED | backend B4/P1 not built | Code Reviewer; integration |
+| #128 S0 Posição do sócio, backend | QA verified, reviewed | agent/s0-be f326e77a | backend-qa, Code Reviewer, QA [Security] APPROVED | proposed texts await PO/user | integration |
+| #128 S0 Posição do sócio, frontend | in review | agent/s0-fe c0399bc4 | Code Reviewer APPROVED; frontend-qa running | — | integration |
+
+Open with the user from this wave: R2 approval (B3); FK approval (B2); the "Venda" titles filter also listing allocation receivables (Maestro decision, reversible); proposed texts (integration-key refusal for shareholder_account, title_has_shareholder_mark, position overflow, export label "Alocação de venda"); double-counting risk when bills already represented by a manual receivable are also marked "Pago em nome do sócio"; whether a title-purge screen is wanted; PRs #11/#12 merge.
+
 ## Tracks and step times (policy [docs/ops/delivery-and-resources.md](../ops/delivery-and-resources.md), 2026-11-30)
 
 Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · implementation · review · fixes · integration · suite · GO.
