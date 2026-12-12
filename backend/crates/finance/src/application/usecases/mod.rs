@@ -34,6 +34,7 @@ pub mod service_contract;
 pub mod service_statement;
 pub mod settings;
 pub mod settlement;
+pub mod shareholder;
 pub mod sharing;
 pub mod shortfall_charge;
 pub mod title;
@@ -83,6 +84,7 @@ use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::service_contract_repository::ServiceContractRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::application::repositories::traits::settlement_repository::SettlementRepository;
+use crate::application::repositories::traits::shareholder_repository::ShareholderRepository;
 use crate::application::repositories::traits::sharing_repository::{
     PaymentView, SharingRepository,
 };
@@ -136,6 +138,7 @@ pub struct Repositories {
     pub documents: Arc<dyn DocumentRepository>,
     pub expense_report: Arc<dyn ExpenseReportRepository>,
     pub sharing: Arc<dyn SharingRepository>,
+    pub shareholders: Arc<dyn ShareholderRepository>,
     pub competence:
         Arc<dyn crate::application::repositories::traits::competence_reader::CompetenceReader>,
     pub unit_of_work: Arc<dyn UnitOfWork>,

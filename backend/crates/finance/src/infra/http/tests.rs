@@ -37,6 +37,7 @@ const SACK: i64 = 60_000;
 struct Api {
     pool: PgPool,
     router: Router,
+    shareholders: Router,
     company_id: Uuid,
     user_id: Uuid,
     producer: Uuid,
@@ -159,6 +160,17 @@ async fn api(pool: &PgPool) -> Api {
             plantings.clone(),
             storage.clone(),
         ),
+        shareholders: shareholder_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            tickets.clone(),
+            stock.clone(),
+            members.clone(),
+            plantings.clone(),
+            storage.clone(),
+        ),
         events: subscribers(
             pool.clone(),
             partners.clone(),
@@ -222,7 +234,12 @@ impl Api {
                 .map(|permission| permission.to_string())
                 .collect::<BTreeSet<_>>(),
         ));
-        let response = self.router.clone().oneshot(request).await.unwrap();
+        let router = if uri.starts_with("/shareholder-") {
+            &self.shareholders
+        } else {
+            &self.router
+        };
+        let response = router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         (
@@ -2045,6 +2062,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
                 && !path.ends_with("/dismiss")
+                && !path.ends_with("/unmark")
             {
                 "201"
             } else if method == "delete"
@@ -2130,7 +2148,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 158);
+    assert_eq!(total, 163);
 }
 
 impl Api {
@@ -2138,6 +2156,7 @@ impl Api {
         Api {
             pool: self.pool.clone(),
             router: self.router.clone(),
+            shareholders: self.shareholders.clone(),
             company_id: Uuid::now_v7(),
             user_id: Uuid::now_v7(),
             producer: self.producer,
@@ -8021,4 +8040,509 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
             "{uri}"
         );
     }
+}
+
+struct ShareholderCase {
+    api: Api,
+    title: String,
+}
+
+async fn shareholder_case(pool: &PgPool) -> ShareholderCase {
+    let api = api(pool).await;
+    api.members.set(api.company_id, api.user_id, "Luan");
+    api.ok(
+        Method::PATCH,
+        "/finance/settings",
+        Some(json!({ "shareholder_ids": [api.producer] })),
+    )
+    .await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        -3 * SACK,
+    );
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let energy = api.category("Energia").await;
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Energia de março",
+                "category_id": energy,
+                "installments": [{ "due_on": "2026-05-10", "amount": 30_000 }]
+            }),
+        )
+        .await;
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": title["id"], "version": 0, "installment_number": 1,
+            "account_id": cash["id"], "amount": 30_000, "settled_on": "2026-04-12"
+        }),
+    )
+    .await;
+    ShareholderCase {
+        title: id(&title),
+        api,
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+
+    let price = api
+        .created(
+            "/shareholder-reference-prices",
+            json!({ "partner_id": api.producer, "product_id": api.soybean, "price_per_sack": 6_000 }),
+        )
+        .await;
+    let mark = api
+        .created(
+            "/shareholder-bill-marks",
+            json!({ "title_id": title, "partner_id": api.producer }),
+        )
+        .await;
+    let again = api
+        .error(
+            Method::POST,
+            "/shareholder-bill-marks",
+            Some(json!({ "title_id": title, "partner_id": api.producer })),
+        )
+        .await;
+    let list = api.ok(Method::GET, "/shareholder-positions", None).await;
+    let detail = api
+        .ok(
+            Method::GET,
+            &format!("/shareholder-positions/{}", api.producer),
+            None,
+        )
+        .await;
+    let title_detail = api.ok(Method::GET, &format!("/titles/{title}"), None).await;
+    let unmarked = api
+        .ok(
+            Method::POST,
+            &format!(
+                "/shareholder-bill-marks/{}/unmark",
+                mark["id"].as_str().unwrap()
+            ),
+            Some(json!({ "reason": "Engano" })),
+        )
+        .await;
+    let after = api
+        .ok(
+            Method::GET,
+            &format!("/shareholder-positions/{}", api.producer),
+            None,
+        )
+        .await;
+    let title_after = api.ok(Method::GET, &format!("/titles/{title}"), None).await;
+
+    assert_eq!(price["price_per_sack"], 6_000);
+    assert_eq!(price["set_by_name"], "Luan");
+    assert_eq!(mark["partner_name"], "João da Silva");
+    assert_eq!(mark["marked_by_name"], "Luan");
+    assert_eq!(mark["unmarked_at"], Value::Null);
+    assert_eq!(
+        again,
+        (
+            StatusCode::CONFLICT,
+            "shareholder_bill_already_marked".to_string()
+        )
+    );
+    assert_eq!(list["data"].as_array().unwrap().len(), 1);
+    assert_eq!(list["data"][0]["partner_name"], "João da Silva");
+    assert_eq!(list["data"][0]["company_owes_total"], 0);
+    assert_eq!(list["data"][0]["shareholder_owes_total"], 30_000 + 18_000);
+    assert_eq!(list["data"][0]["net"], -(30_000 + 18_000));
+    assert_eq!(list["data"][0]["grain_value_missing"], false);
+    let owes = &detail["data"]["shareholder_owes"];
+    assert_eq!(owes["paid_bills"]["total"], 30_000);
+    assert_eq!(
+        owes["paid_bills"]["items"][0]["payee_name"],
+        "Posto Estrada"
+    );
+    assert_eq!(owes["paid_bills"]["items"][0]["paid_amount"], 30_000);
+    assert_eq!(owes["grain_debts"]["items"][0]["quantity_grams"], 3 * SACK);
+    assert_eq!(owes["grain_debts"]["items"][0]["reference_value"], 18_000);
+    assert_eq!(owes["grain_debts"]["total_value"], 18_000);
+    assert_eq!(detail["data"]["net"]["amount"], -48_000);
+    assert_eq!(title_detail["data"]["shareholder_mark"]["id"], mark["id"]);
+    assert_eq!(
+        title_detail["data"]["shareholder_mark"]["partner_name"],
+        "João da Silva"
+    );
+    assert_eq!(unmarked["data"]["unmark_reason"], "Engano");
+    assert_eq!(after["data"]["shareholder_owes"]["paid_bills"]["total"], 0);
+    assert_eq!(title_after["data"]["shareholder_mark"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_shareholder_routes_refuse_a_member_without_the_permissions(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+    let partner = api.producer;
+    let mark_body = json!({ "title_id": title, "partner_id": partner });
+    let price_body =
+        json!({ "partner_id": partner, "product_id": api.soybean, "price_per_sack": 6_000 });
+    let read = ["shareholder_account:read"];
+    let post_without_title = ["shareholder_account:read", "shareholder_account:post"];
+    let post_without_read = ["shareholder_account:post", "title:read"];
+    let all = [
+        "shareholder_account:read",
+        "shareholder_account:post",
+        "title:read",
+    ];
+    let position = format!("/shareholder-positions/{partner}");
+    let mut statuses = Vec::new();
+
+    for granted in [&[][..], &["title:read", "settlement:read"][..]] {
+        for (method, uri, body) in [
+            (Method::GET, "/shareholder-positions", None),
+            (Method::GET, position.as_str(), None),
+            (
+                Method::POST,
+                "/shareholder-reference-prices",
+                Some(price_body.clone()),
+            ),
+            (
+                Method::POST,
+                "/shareholder-bill-marks",
+                Some(mark_body.clone()),
+            ),
+        ] {
+            statuses.push(api.call(Some(granted), method, uri, body).await.0);
+        }
+    }
+    let reader_list = api
+        .call(Some(&read), Method::GET, "/shareholder-positions", None)
+        .await;
+    let reader_get = api.call(Some(&read), Method::GET, &position, None).await;
+    let reader_price = api
+        .call(
+            Some(&all),
+            Method::POST,
+            "/shareholder-reference-prices",
+            Some(price_body.clone()),
+        )
+        .await;
+    let reader_mark = api
+        .call(
+            Some(&read),
+            Method::POST,
+            "/shareholder-bill-marks",
+            Some(mark_body.clone()),
+        )
+        .await;
+    let no_title_read = api
+        .call(
+            Some(&post_without_title),
+            Method::POST,
+            "/shareholder-bill-marks",
+            Some(mark_body.clone()),
+        )
+        .await;
+    let no_read = api
+        .call(
+            Some(&post_without_read),
+            Method::POST,
+            "/shareholder-bill-marks",
+            Some(mark_body.clone()),
+        )
+        .await;
+    let title_reader = api
+        .call(
+            Some(&["title:read"]),
+            Method::GET,
+            &format!("/titles/{title}"),
+            None,
+        )
+        .await;
+    let marker = api
+        .call(
+            Some(&all),
+            Method::POST,
+            "/shareholder-bill-marks",
+            Some(mark_body.clone()),
+        )
+        .await;
+    let mark_id = marker.1["data"]["id"].as_str().unwrap().to_string();
+    let unmark_path = format!("/shareholder-bill-marks/{mark_id}/unmark");
+    let unmark_reader = api
+        .call(
+            Some(&read),
+            Method::POST,
+            &unmark_path,
+            Some(json!({ "reason": "Engano" })),
+        )
+        .await;
+    let reader_title = api
+        .call(
+            Some(&["title:read", "shareholder_account:read"]),
+            Method::GET,
+            &format!("/titles/{title}"),
+            None,
+        )
+        .await;
+    let title_only = api
+        .call(
+            Some(&["title:read"]),
+            Method::GET,
+            &format!("/titles/{title}"),
+            None,
+        )
+        .await;
+
+    assert!(
+        statuses
+            .iter()
+            .all(|status| *status == StatusCode::FORBIDDEN)
+    );
+    assert_eq!(reader_list.0, StatusCode::OK);
+    assert_eq!(reader_get.0, StatusCode::OK);
+    assert_eq!(reader_price.0, StatusCode::FORBIDDEN);
+    assert_eq!(reader_mark.0, StatusCode::FORBIDDEN);
+    assert_eq!(no_title_read.0, StatusCode::FORBIDDEN);
+    assert_eq!(no_read.0, StatusCode::FORBIDDEN);
+    assert_eq!(title_reader.1["data"]["shareholder_mark"], Value::Null);
+    assert_eq!(marker.0, StatusCode::CREATED, "{}", marker.1);
+    assert_eq!(unmark_reader.0, StatusCode::FORBIDDEN);
+    assert_eq!(reader_title.1["data"]["shareholder_mark"]["id"], mark_id);
+    assert_eq!(title_only.1["data"]["shareholder_mark"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_shareholder_routes_answer_the_documented_errors(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+    let stranger = Uuid::now_v7();
+    let price = |partner: Uuid, product: Uuid, amount: i64| json!({ "partner_id": partner, "product_id": product, "price_per_sack": amount });
+    let post = |uri: &'static str, body: Value| (Method::POST, uri.to_string(), Some(body));
+    let cases = [
+        (
+            post(
+                "/shareholder-reference-prices",
+                price(api.producer, api.soybean, 0),
+            ),
+            (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
+        ),
+        (
+            post(
+                "/shareholder-reference-prices",
+                price(api.producer, api.soybean, -1),
+            ),
+            (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
+        ),
+        (
+            post(
+                "/shareholder-reference-prices",
+                price(api.producer, api.soybean, i64::MAX),
+            ),
+            (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
+        ),
+        (
+            post(
+                "/shareholder-reference-prices",
+                price(api.buyer, api.soybean, 6_000),
+            ),
+            (StatusCode::UNPROCESSABLE_ENTITY, "not_a_shareholder"),
+        ),
+        (
+            post(
+                "/shareholder-reference-prices",
+                price(stranger, api.soybean, 6_000),
+            ),
+            (StatusCode::UNPROCESSABLE_ENTITY, "not_a_shareholder"),
+        ),
+        (
+            post(
+                "/shareholder-reference-prices",
+                price(api.producer, stranger, 6_000),
+            ),
+            (StatusCode::NOT_FOUND, "not_found"),
+        ),
+        (
+            post(
+                "/shareholder-reference-prices",
+                price(api.producer, api.diesel, 6_000),
+            ),
+            (StatusCode::UNPROCESSABLE_ENTITY, "product_not_grain"),
+        ),
+        (
+            post(
+                "/shareholder-reference-prices",
+                json!({ "partner_id": api.producer, "product_id": api.soybean,
+                        "price_per_sack": 6_000, "extra": 1 }),
+            ),
+            (StatusCode::BAD_REQUEST, "bad_request"),
+        ),
+        (
+            post(
+                "/shareholder-bill-marks",
+                json!({ "title_id": title, "partner_id": api.buyer }),
+            ),
+            (StatusCode::UNPROCESSABLE_ENTITY, "not_a_shareholder"),
+        ),
+        (
+            post(
+                "/shareholder-bill-marks",
+                json!({ "title_id": Uuid::now_v7(), "partner_id": api.producer }),
+            ),
+            (StatusCode::NOT_FOUND, "not_found"),
+        ),
+        (
+            post(
+                "/shareholder-bill-marks",
+                json!({ "title_id": title, "partner_id": api.producer, "extra": 1 }),
+            ),
+            (StatusCode::BAD_REQUEST, "bad_request"),
+        ),
+        (
+            post(
+                "/shareholder-bill-marks",
+                json!({ "partner_id": api.producer }),
+            ),
+            (StatusCode::BAD_REQUEST, "bad_request"),
+        ),
+        (
+            (
+                Method::GET,
+                format!("/shareholder-positions/{}", api.buyer),
+                None,
+            ),
+            (StatusCode::NOT_FOUND, "not_found"),
+        ),
+        (
+            (
+                Method::GET,
+                "/shareholder-positions/not-a-uuid".to_string(),
+                None,
+            ),
+            (StatusCode::BAD_REQUEST, "bad_request"),
+        ),
+        (
+            (
+                Method::POST,
+                format!("/shareholder-bill-marks/{}/unmark", Uuid::now_v7()),
+                Some(json!({ "reason": "Engano" })),
+            ),
+            (StatusCode::NOT_FOUND, "not_found"),
+        ),
+    ];
+
+    for ((method, uri, body), (status, code)) in cases {
+        assert_eq!(
+            api.error(method.clone(), &uri, body).await,
+            (status, code.to_string()),
+            "{method} {uri}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+    let mark = api
+        .created(
+            "/shareholder-bill-marks",
+            json!({ "title_id": title, "partner_id": api.producer }),
+        )
+        .await;
+    let purge = format!("/titles/{title}/purge");
+    let listed = api.ok(Method::GET, "/settlements", None).await;
+    let settlement = id(&listed["data"][0]);
+    let (with_settlement, _) = api.owner(Method::POST, &purge, None).await;
+    api.ok(Method::DELETE, &format!("/settlements/{settlement}"), None)
+        .await;
+
+    let (status, body) = api.owner(Method::POST, &purge, None).await;
+    let (still_there, _) = api
+        .owner(Method::GET, &format!("/titles/{title}"), None)
+        .await;
+    api.ok(
+        Method::POST,
+        &format!(
+            "/shareholder-bill-marks/{}/unmark",
+            mark["id"].as_str().unwrap()
+        ),
+        Some(json!({ "reason": "Engano" })),
+    )
+    .await;
+    let (purged, _) = api.owner(Method::POST, &purge, None).await;
+
+    assert_eq!(with_settlement, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "title_has_shareholder_mark");
+    assert_eq!(
+        body["error"]["message"],
+        "Esta conta está marcada como paga em nome de um sócio. Desmarque antes de excluir definitivamente."
+    );
+    assert_eq!(still_there, StatusCode::OK);
+    assert!(purged.is_success(), "{purged}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn unmarking_over_http_needs_a_reason_and_leaves_the_mark_live(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+    let mark = api
+        .created(
+            "/shareholder-bill-marks",
+            json!({ "title_id": title, "partner_id": api.producer }),
+        )
+        .await;
+    let uri = format!(
+        "/shareholder-bill-marks/{}/unmark",
+        mark["id"].as_str().unwrap()
+    );
+    let too_long = "x".repeat(201);
+
+    let blank = api
+        .error(Method::POST, &uri, Some(json!({ "reason": "   " })))
+        .await;
+    let long = api
+        .error(Method::POST, &uri, Some(json!({ "reason": too_long })))
+        .await;
+    let control = api
+        .error(Method::POST, &uri, Some(json!({ "reason": "a\u{7}b" })))
+        .await;
+    let missing = api.error(Method::POST, &uri, Some(json!({}))).await;
+    let detail = api
+        .ok(
+            Method::GET,
+            &format!("/shareholder-positions/{}", api.producer),
+            None,
+        )
+        .await;
+    api.ok(Method::POST, &uri, Some(json!({ "reason": "Engano" })))
+        .await;
+    let twice = api
+        .error(Method::POST, &uri, Some(json!({ "reason": "Engano" })))
+        .await;
+
+    assert_eq!(
+        blank,
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid".to_string())
+    );
+    assert_eq!(
+        long,
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid".to_string())
+    );
+    assert_eq!(
+        control,
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid".to_string())
+    );
+    assert_eq!(
+        missing,
+        (StatusCode::BAD_REQUEST, "bad_request".to_string())
+    );
+    assert_eq!(
+        detail["data"]["shareholder_owes"]["paid_bills"]["total"],
+        30_000
+    );
+    assert_eq!(twice, (StatusCode::NOT_FOUND, "not_found".to_string()));
 }

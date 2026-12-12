@@ -8,6 +8,7 @@ import {
   impliedLockText,
   lockedCodes,
   parsePermission,
+  permissionLabel,
   permissionLines,
   permissionsForKind,
   resourceLabel,
@@ -234,5 +235,23 @@ describe("lockedCodes", () => {
 
   it("lists an extra permission in the read-only lines", () => {
     expect(permissionLines(["camera:read", "camera:watch"])).toEqual(["Câmeras: Ver", "Assistir às câmeras ao vivo"]);
+  });
+});
+
+describe("the sócio permissions (#128 S0)", () => {
+  it("are labelled, listed after the other lines, and kept only for a cerealista", () => {
+    expect(permissionLabel("shareholder_account:read")).toBe("Ver conta corrente de sócios");
+    expect(permissionLabel("shareholder_account:post")).toBe("Lançar na conta corrente de sócios");
+    expect(
+      permissionLines(["shareholder_account:post", "partner:read", "shared_account:use", "shareholder_account:read"]),
+    ).toEqual([
+      "Parceiros: Ver",
+      "Usar conta de outra companhia",
+      "Ver conta corrente de sócios",
+      "Lançar na conta corrente de sócios",
+    ]);
+    const catalog = ["partner:read", "shareholder_account:read", "shareholder_account:post", "shared_account:use"];
+    expect(permissionsForKind(catalog, "farm")).toEqual(["partner:read", "shared_account:use"]);
+    expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
   });
 });

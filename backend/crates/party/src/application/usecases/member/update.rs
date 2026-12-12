@@ -183,6 +183,93 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_non_owner_never_adds_the_shareholder_account_but_keeps_or_removes_it() {
+        let s = setup(Role::Restricted, &["ticket:read"]);
+        let manager = restricted_in(
+            &s.company,
+            Uuid::now_v7(),
+            &[
+                "member:update",
+                "shareholder_account:read",
+                "shareholder_account:post",
+                "ticket:read",
+                "ticket:update",
+            ],
+        );
+
+        for code in ["shareholder_account:read", "shareholder_account:post"] {
+            let added = s
+                .usecase
+                .handle(
+                    &manager,
+                    request(s.member.id(), None, Some(&["ticket:read", code])),
+                )
+                .await;
+            assert!(
+                matches!(
+                    added,
+                    Err(UseCaseError::ForbiddenBecause { permission, .. }) if permission == code
+                ),
+                "{code}"
+            );
+        }
+        assert!(s.companies.actions().is_empty());
+
+        s.usecase
+            .handle(
+                &owner_of(&s.company, s.owner_id),
+                request(
+                    s.member.id(),
+                    None,
+                    Some(&[
+                        "ticket:read",
+                        "shareholder_account:read",
+                        "shareholder_account:post",
+                    ]),
+                ),
+            )
+            .await
+            .unwrap();
+        let kept = s
+            .usecase
+            .handle(
+                &manager,
+                request(
+                    s.member.id(),
+                    None,
+                    Some(&[
+                        "ticket:read",
+                        "ticket:update",
+                        "shareholder_account:read",
+                        "shareholder_account:post",
+                    ]),
+                ),
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(
+            kept.permissions(),
+            &permissions(&[
+                "ticket:read",
+                "ticket:update",
+                "shareholder_account:read",
+                "shareholder_account:post",
+            ])
+        );
+        let narrowed = s
+            .usecase
+            .handle(
+                &manager,
+                request(s.member.id(), None, Some(&["ticket:read"])),
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(narrowed.permissions(), &permissions(&["ticket:read"]));
+    }
+
+    #[tokio::test]
     async fn the_owner_replaces_the_permissions_and_it_is_audited() {
         let s = setup(Role::Restricted, &["ticket:read"]);
 

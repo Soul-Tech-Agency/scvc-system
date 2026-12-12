@@ -4,6 +4,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
+use crate::application::repositories::traits::shareholder_repository::ShareholderChanges;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -165,6 +166,9 @@ pub struct Changes {
     /// The document links of `purged_titles` the use case audited (DBA L-4): only these are
     /// deleted; any other link committed meanwhile makes the purge a conflict.
     pub purged_title_links: Vec<Uuid>,
+    /// ADR 0042 D8.5: the unmarked shareholder marks of `purged_titles` the use case audited; a
+    /// live mark refuses the purge (`TITLE_HAS_SHAREHOLDER_MARK`), any other mark is a conflict.
+    pub purged_title_marks: Vec<Uuid>,
     pub settlements: Vec<Stored<Settlement>>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
@@ -205,6 +209,8 @@ pub struct Changes {
     pub suggested_partner_numbers: Vec<uuid::Uuid>,
     /// ADR 0034: the service contracts' writes.
     pub service: ServiceChanges,
+    /// ADR 0042 D8.2: the sócio's reference prices (insert only) and bill marks.
+    pub shareholder: ShareholderChanges,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

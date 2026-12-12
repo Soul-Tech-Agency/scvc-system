@@ -460,6 +460,20 @@ fn api_routes(
         ),
         finance::SERVICE_COMPANY_KINDS,
     ));
+    let routes = routes.merge(company_kind::serving(
+        finance::shareholder_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+            Arc::new(InventoryStockDirectory::new(pool.clone())),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            gateways.file_storage.clone(),
+        ),
+        finance::SHAREHOLDER_COMPANY_KINDS,
+    ));
 
     let routes = match &config.assistant {
         Some(settings) => routes
@@ -1849,6 +1863,73 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(pending, 0);
+    }
+
+    #[sqlx::test]
+    async fn the_audit_of_a_reference_price_hides_the_price_and_the_shareholder_from_an_auditor(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let call = |method: &'static str, path: &'static str, body: serde_json::Value| {
+            let (api, token, company) = (&api, token.clone(), company.clone());
+            async move {
+                api.call(method, path, Some(&token), Some(&company), Some(body))
+                    .await
+            }
+        };
+        let (status, _, partner) = call(
+            "POST",
+            "/partners",
+            json!({ "name": "Marco Antônio", "document": "529.982.247-25", "types": ["producer"] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        let partner = partner["data"]["id"].as_str().unwrap().to_string();
+        let (status, _, settings) = call(
+            "PATCH",
+            "/finance/settings",
+            json!({ "shareholder_ids": [partner] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{settings}");
+        let (_, _, corn) = call(
+            "POST",
+            "/products",
+            json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }),
+        )
+        .await;
+        let (status, _, price) = call(
+            "POST",
+            "/shareholder-reference-prices",
+            json!({ "partner_id": partner, "product_id": corn["data"]["id"], "price_per_sack": 6000 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{price}");
+        let (status, _, created) = call(
+            "POST",
+            "/integration-keys",
+            json!({ "name": "Auditoria", "permissions": ["change_record:read"] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let auditor = format!("Bearer {}", created["key"].as_str().unwrap());
+        api.dispatcher.deliver_pending().await;
+        let path = "/change-records?entity=shareholder_reference_price";
+
+        let (status, _, hidden) = api.call("GET", path, Some(&auditor), None, None).await;
+        let (_, _, owner) = api
+            .call("GET", path, Some(&token), Some(&company), None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{hidden}");
+        assert_eq!(hidden["meta"]["total"], 1, "{hidden}");
+        let after = &hidden["data"][0]["after"];
+        assert_eq!(after["price_per_sack"], "[restricted]");
+        assert_eq!(after["partner_id"], "[restricted]");
+        assert_eq!(owner["data"][0]["after"]["price_per_sack"], 6000, "{owner}");
+        assert_eq!(owner["data"][0]["after"]["partner_id"], partner.as_str());
     }
 
     #[sqlx::test]
@@ -5342,6 +5423,66 @@ mod tests {
                 Some(json!({})),
             )
             .await;
+        assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn the_shareholder_position_exists_only_for_grain_merchants(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+
+        let (of_merchant, _, merchant_body) = api
+            .call(
+                "GET",
+                "/shareholder-positions",
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        let (of_farm, _, farm_body) = api
+            .call(
+                "GET",
+                "/shareholder-positions",
+                Some(&token),
+                Some(&farm),
+                None,
+            )
+            .await;
+        let (of_anonymous, _, _) = api
+            .call("GET", "/shareholder-positions", None, None, None)
+            .await;
+        let (write_of_farm, _, _) = api
+            .call(
+                "POST",
+                "/shareholder-reference-prices",
+                Some(&token),
+                Some(&farm),
+                Some(json!({})),
+            )
+            .await;
+
+        assert_eq!(of_merchant, StatusCode::OK, "{merchant_body}");
+        assert_eq!(merchant_body["data"], json!([]));
+        assert_eq!(of_farm, StatusCode::NOT_FOUND);
+        assert_eq!(farm_body["error"]["code"], "not_found");
+        assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED);
         assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
     }
 

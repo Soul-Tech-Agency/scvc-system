@@ -27,6 +27,7 @@ mod service_contract;
 mod service_statement;
 mod settings;
 mod settlement;
+mod shareholder;
 mod sharing;
 mod shortfall_charge;
 mod title;
@@ -431,6 +432,54 @@ pub fn service_contracts_router(
         .with_state(Arc::new(finance))
 }
 
+/// The sócio's position (ADR 0042 D8). `app` mounts this router behind its company-kind gate with
+/// `SHAREHOLDER_COMPANY_KINDS`, so a farm gets 404 on all of them.
+#[allow(clippy::too_many_arguments)]
+pub fn shareholder_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
+    let finance = Finance {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+        },
+        file_storage,
+        competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
+            pool.clone(),
+        )),
+    };
+    Router::new()
+        .route("/shareholder-positions", get(shareholder::list))
+        .route("/shareholder-positions/{partner_id}", get(shareholder::get))
+        .route(
+            "/shareholder-reference-prices",
+            post(shareholder::set_reference_price),
+        )
+        .route(
+            "/shareholder-bill-marks",
+            post(shareholder::register_bill_mark),
+        )
+        .route(
+            "/shareholder-bill-marks/{id}/unmark",
+            post(shareholder::unmark_bill_mark),
+        )
+        .with_state(Arc::new(finance))
+}
+
 /// The documents routes (ADR 0016). `app` merges this router beside `router` and puts the
 /// upload limits and concurrency on `POST /documents` and `POST /documents/{id}/replace`
 /// (slice S3); the body limit is set here.
@@ -639,6 +688,11 @@ pub struct DocumentsApiDoc;
         partner_contract::close,
         partner_contract::reopen,
         partner_contract::remove,
+        shareholder::list,
+        shareholder::get,
+        shareholder::set_reference_price,
+        shareholder::register_bill_mark,
+        shareholder::unmark_bill_mark,
         service_contract::register,
         service_contract::list,
         service_contract::next_number,
@@ -728,6 +782,31 @@ pub struct DocumentsApiDoc;
         quality_standard::update,
     ),
     components(schemas(
+        shareholder::PositionSummaryData,
+        shareholder::ShareholderPositionListBody,
+        shareholder::TitleLineData,
+        shareholder::PayablePurchaseData,
+        shareholder::PayableLineData,
+        shareholder::PaidBillLineData,
+        shareholder::GrainReferencePriceData,
+        shareholder::GrainDebtLineData,
+        shareholder::NotChargedKind,
+        shareholder::NotChargedLineData,
+        shareholder::CompanyOwesData,
+        shareholder::PaidBillsData,
+        shareholder::OpenReceivablesData,
+        shareholder::GrainDebtsData,
+        shareholder::ShareholderOwesData,
+        shareholder::PositionNetData,
+        shareholder::PositionData,
+        shareholder::ShareholderPositionBody,
+        shareholder::ReferencePriceBody,
+        shareholder::ReferencePriceData,
+        shareholder::ReferencePriceResponseBody,
+        shareholder::BillMarkBody,
+        shareholder::UnmarkBillMarkBody,
+        shareholder::BillMarkData,
+        shareholder::BillMarkResponseBody,
         common::TitleSummaryData,
         common::ContractSummaryData,
         common::RateValueData,

@@ -4808,6 +4808,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shareholder-bill-marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_shareholder_bill_mark_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-bill-marks/{id}/unmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_shareholder_bill_mark_unmark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_shareholder_position_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-positions/{partner_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_shareholder_position_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-reference-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_shareholder_reference_price_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sharing-links": {
         parameters: {
             query?: never;
@@ -6143,6 +6223,33 @@ export interface components {
              */
             quantity: number | null;
         };
+        BillMark: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            marked_at: string;
+            /** @example Luan */
+            marked_by_name: string | null;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+            /** Format: uuid */
+            title_id: string;
+            unmark_reason: string | null;
+            /** Format: date-time */
+            unmarked_at: string | null;
+            unmarked_by_name: string | null;
+        };
+        BillMarkInput: {
+            /** Format: uuid */
+            partner_id: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        BillMarkResponseBody: {
+            data: components["schemas"]["BillMark"];
+        };
         BoardPriceBody: {
             data: components["schemas"]["BoardPriceData"];
         };
@@ -6866,6 +6973,21 @@ export interface components {
         CompanyListBody: {
             data: components["schemas"]["CompanyData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        CompanyOwesData: {
+            /**
+             * Format: int64
+             * @description `null` until #128 S1
+             */
+            ledger_balance: number | null;
+            open_payables: components["schemas"]["PayableLine"][];
+            /** @description True when the sócio has more than 500 open payables */
+            open_payables_truncated: boolean;
+            /**
+             * Format: int64
+             * @description Over every line, not only the returned ones
+             */
+            total: number;
         };
         CompanyPurgeData: {
             /** Format: date-time */
@@ -8293,6 +8415,51 @@ export interface components {
             /** Format: int64 */
             value: number;
         };
+        GrainDebtLine: {
+            /**
+             * Format: uuid
+             * @description `null` = sem safra
+             */
+            harvest_id: string | null;
+            /** @example Milho safrinha 2026 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @description The debt, positive
+             * @example 180379800
+             */
+            quantity_grams: number;
+            reference_price: components["schemas"]["GrainReferencePriceData"] | null;
+            /**
+             * Format: int64
+             * @description quantity_grams × price_per_sack / 60000, half up
+             * @example 18037980
+             */
+            reference_value: number | null;
+        };
+        GrainDebtsData: {
+            items: components["schemas"]["GrainDebtLine"][];
+            /**
+             * Format: int64
+             * @description Sum of the non-null reference values, over every line
+             */
+            total_value: number;
+            truncated: boolean;
+        };
+        GrainReferencePriceData: {
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: date-time */
+            set_at: string;
+            set_by_name: string | null;
+        };
         GuideBody: {
             data: components["schemas"]["GuideData"];
         };
@@ -9440,6 +9607,19 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        /** @enum {string} */
+        NotChargedKind: "title" | "grain_debt";
+        NotChargedLine: {
+            /** Format: int64 */
+            amount: number | null;
+            /** Format: date-time */
+            decided_at: string;
+            decided_by_name: string | null;
+            kind: components["schemas"]["NotChargedKind"];
+            /** Format: int64 */
+            quantity_grams: number | null;
+            reason: string;
+        };
         NotVisitedData: {
             area: components["schemas"]["RefData"];
             /** Format: date */
@@ -9508,6 +9688,12 @@ export interface components {
             access_key: string | null;
             /** Format: uuid */
             invoice_id: string;
+        };
+        OpenReceivablesData: {
+            items: components["schemas"]["TitleLine"][];
+            /** Format: int64 */
+            total: number;
+            truncated: boolean;
         };
         OpenedTaskData: {
             caller_is_responsible: boolean;
@@ -9603,6 +9789,36 @@ export interface components {
              * @example 40000
              */
             total_missing: number;
+        };
+        PaidBillLine: {
+            /** @example Energia fazenda */
+            description: string;
+            /** Format: date */
+            last_settled_on: string | null;
+            /** Format: uuid */
+            mark_id: string;
+            /** Format: date-time */
+            marked_at: string;
+            /** @example Luan */
+            marked_by_name: string | null;
+            /**
+             * Format: int64
+             * @example 4000000
+             */
+            paid_amount: number;
+            /**
+             * @description `null` = Sem favorecido
+             * @example Copel
+             */
+            payee_name: string | null;
+            /** Format: uuid */
+            title_id: string;
+        };
+        PaidBillsData: {
+            items: components["schemas"]["PaidBillLine"][];
+            /** Format: int64 */
+            total: number;
+            truncated: boolean;
         };
         PaidFromBody: {
             /** Format: uuid */
@@ -10032,6 +10248,34 @@ export interface components {
         PatchImportFileBody: {
             fields: components["schemas"]["PdfFieldsBody"];
         };
+        PayableLine: components["schemas"]["TitleLine"] & {
+            purchase: components["schemas"]["PayablePurchaseData"] | null;
+        };
+        /**
+         * @description Only for origin `purchase` (AC-29): the gross value, the taxes withheld as registered, and the
+         *     net that counts.
+         */
+        PayablePurchaseData: {
+            /**
+             * Format: int64
+             * @example 15248550
+             */
+            gross_value: number;
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            net_value: number;
+            /** Format: date */
+            occurred_on: string;
+            /** Format: uuid */
+            purchase_id: string;
+            /**
+             * Format: int64
+             * @example 248550
+             */
+            withheld: number;
+        };
         PaymentAccountBody: {
             data: components["schemas"]["PaymentAccountData"];
         };
@@ -10339,6 +10583,14 @@ export interface components {
         PlantingListBody: {
             data: components["schemas"]["PlantingData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        PositionNetData: {
+            /**
+             * Format: int64
+             * @example -7037980
+             */
+            amount: number;
+            grain_value_missing: boolean;
         };
         PossibleDuplicateBody: {
             duplicates: components["schemas"]["DuplicateData"][];
@@ -11305,6 +11557,37 @@ export interface components {
             id: string;
             /** @example Silos e Armazenagem */
             name: string;
+        };
+        ReferencePrice: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            partner_id: string;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: date-time */
+            set_at: string;
+            /** @example Marco Antônio Martins Ramos */
+            set_by_name: string | null;
+        };
+        ReferencePriceInput: {
+            /** Format: uuid */
+            partner_id: string;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: uuid */
+            product_id: string;
+        };
+        ReferencePriceResponseBody: {
+            data: components["schemas"]["ReferencePrice"];
         };
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
@@ -13410,6 +13693,56 @@ export interface components {
             /** @example Marco Antonio Martins Ramos */
             partner_name: string | null;
         };
+        ShareholderOwesData: {
+            grain_debts: components["schemas"]["GrainDebtsData"];
+            open_receivables: components["schemas"]["OpenReceivablesData"];
+            paid_bills: components["schemas"]["PaidBillsData"];
+            /** Format: int64 */
+            total: number;
+        };
+        ShareholderPosition: {
+            /** Format: date */
+            as_of: string;
+            company_owes: components["schemas"]["CompanyOwesData"];
+            net: components["schemas"]["PositionNetData"];
+            /** @description Empty until the waiver slices ship */
+            not_charged: components["schemas"]["NotChargedLine"][];
+            not_charged_truncated: boolean;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+            shareholder_owes: components["schemas"]["ShareholderOwesData"];
+        };
+        ShareholderPositionBody: {
+            data: components["schemas"]["ShareholderPosition"];
+        };
+        ShareholderPositionListBody: {
+            data: components["schemas"]["ShareholderPositionSummary"][];
+        };
+        ShareholderPositionSummary: {
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            company_owes_total: number;
+            grain_value_missing: boolean;
+            /**
+             * Format: int64
+             * @description > 0 a favor do sócio; < 0 a favor da empresa; 0 zerado
+             * @example -7037980
+             */
+            net: number;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+            /**
+             * Format: int64
+             * @example 22037980
+             */
+            shareholder_owes_total: number;
+        };
         SharingLinkBody: {
             data: components["schemas"]["SharingLinkData"];
         };
@@ -14328,6 +14661,24 @@ export interface components {
             /** @example RK */
             partner_name: string | null;
         };
+        TitleLine: {
+            /** Format: int64 */
+            amount: number;
+            /** @example Compra de grão */
+            category_name: string | null;
+            /** @example Compra de milho 23/09/2026 */
+            description: string;
+            /** Format: date */
+            next_due_on: string | null;
+            /** Format: int64 */
+            open_amount: number;
+            /** @example manual */
+            origin: string;
+            /** Format: int64 */
+            settled_amount: number;
+            /** Format: uuid */
+            title_id: string;
+        };
         TitleListBody: {
             data: components["schemas"]["TitleData"][];
             meta: components["schemas"]["TitleListMeta"];
@@ -14382,6 +14733,20 @@ export interface components {
             /** @description Only in `GET /titles/{id}`: an active payment with no receipt; `null` as above */
             receipt_missing?: boolean | null;
         };
+        /**
+         * @description "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
+         *     `shareholder_account:read`; `null` otherwise.
+         */
+        TitleShareholderMark: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            marked_at: string;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+        };
         TitleSummaryData: {
             /** Format: int64 */
             title_amount: number | null;
@@ -14413,6 +14778,7 @@ export interface components {
         };
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
+            shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
         };
         TokenBody: {
             /** @example sca_c2VjcmV0LW9mLTMyLWJ5dGVz */
@@ -14639,6 +15005,10 @@ export interface components {
              * @example retained
              */
             outcome: string;
+        };
+        UnmarkBillMarkBody: {
+            /** @example Conta era da empresa, marcada por engano */
+            reason: string;
         };
         UnmatchedTitleData: {
             /** Format: date */
@@ -52149,6 +52519,426 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_shareholder_bill_mark_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Marks an existing company payable as paid on the sócio's behalf ("Pago em nome do sócio"). The title, its settlements and every report stay unchanged */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillMarkInput"];
+            };
+        };
+        responses: {
+            /** @description The mark */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillMarkResponseBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or it was removed (`not_found`); or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title is already marked for a sócio (`shareholder_bill_already_marked`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description In this order: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_bill_mark_unmark: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The mark's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Unmarks with a required reason (1 to 200 characters, no control character); the mark stays as history */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnmarkBillMarkBody"];
+            };
+        };
+        responses: {
+            /** @description The mark, unmarked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillMarkResponseBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a live mark of the company (`not_found`), or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A missing or invalid reason (`invalid`, field `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_position_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per current sócio of the active company (Settings `shareholder_ids`, partner not removed), ordered by name; empty when there is none. Computed at the request; posts nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareholderPositionListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A sum passes the largest amount (`invalid`, field `position`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_position_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The sócio's partner id */
+                partner_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sócio's position, computed at the request; posts nothing. Each list answers at most 500 lines with a truncated flag; totals and net always cover every line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareholderPositionBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a current sócio of the active company: a removed partner, a former sócio or another company's partner alike (`not_found`); or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A sum passes the largest amount (`invalid`, field `position`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_reference_price_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A new reference price for the sócio and grain product (append-only; the latest is current). Shown only: posts nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferencePriceInput"];
+            };
+        };
+        responses: {
+            /** @description The stored price */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePriceResponseBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The product doesn't exist in the company (`not_found`), or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_sharing_link_list: {
         parameters: {
             query?: never;
@@ -55973,7 +56763,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable */
+            /** @description The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable; and `shareholder_mark`: the live "Pago em nome do sócio" mark, `null` when there is none or the caller is neither an owner nor holds `shareholder_account:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -56356,7 +57146,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A generated title (`title_generated`), or one with settlements (`title_has_settlements`) */
+            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`) */
             422: {
                 headers: {
                     [name: string]: unknown;
