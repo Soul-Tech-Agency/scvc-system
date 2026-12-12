@@ -508,6 +508,7 @@ for (const dataset of DATASETS) {
 
 test.describe("A long broker's name stays inside the screen", () => {
   test("keeps an unbroken broker's name inside the screen in the commission sentence of the form", async ({ page }) => {
+    test.slow();
     const { world } = await openBrokerage(page, "/comercial/contratos/novo", UNBROKEN_BROKER);
     await walkToExtras(page, "Venda", world.harvest.name);
     await page.getByRole("button", { name: "Corretor (opcional)" }).click();

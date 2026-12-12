@@ -1,5 +1,3 @@
-import { appendFileSync } from "node:fs";
-
 import { expect, test, type Page } from "@playwright/test";
 
 import { wcagViolations } from "./support/axe";
@@ -358,7 +356,7 @@ test.describe("contrast of destructive text (measured, for the Designer)", () =>
     return { fg: fg.join(","), bg: bg.join(","), ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 };
   }`;
   const log = (project: string, what: string, m: unknown) =>
-    appendFileSync("/srv/www/scvc-sistemas/logs/prumo-78-s1c.contrast.txt", `${project} | ${what} | ${JSON.stringify(m)}\n`);
+    test.info().annotations.push({ type: "contrast", description: `${project} | ${what} | ${JSON.stringify(m)}` });
 
   test("Desfazer vínculo and refusal messages", async ({ page }, info) => {
     await open(
