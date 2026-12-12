@@ -38,12 +38,13 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .map(|purchase| PurchaseBreakdown {
                 purchase_id: purchase.id(),
                 occurred_on: purchase.purchased_on(),
-                gross_value: purchase.value().unwrap_or(0),
+                gross_value: i128::from(purchase.value().unwrap_or(0)),
                 withheld: purchase
                     .withholdings()
                     .iter()
                     .filter(|withholding| withholding.status() == WithholdingStatus::Withheld)
                     .filter_map(|withholding| withholding.amount())
+                    .map(i128::from)
                     .sum(),
             }),
         _ => None,
@@ -59,9 +60,9 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .find(|category| category.id() == title.category_id())
             .map(|category| category.name().to_string()),
         next_due_on: title.next_due_on(),
-        amount: title.amount(),
-        settled_amount: title.settled(),
-        open_amount: title.open_amount(),
+        amount: i128::from(title.amount()),
+        settled_amount: i128::from(title.settled()),
+        open_amount: i128::from(title.open_amount()),
         purchase,
     }
 }
@@ -150,11 +151,9 @@ fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize
         )
     });
     PartnerLines {
-        open_payables: lines(of_kind(TitleKind::Payable), limit, |line| {
-            i128::from(line.open_amount)
-        }),
+        open_payables: lines(of_kind(TitleKind::Payable), limit, |line| line.open_amount),
         open_receivables: lines(of_kind(TitleKind::Receivable), limit, |line| {
-            i128::from(line.open_amount)
+            line.open_amount
         }),
         paid_bills: lines(bills, limit, |bill| bill.paid_amount),
     }
@@ -250,6 +249,20 @@ impl ShareholderRepository for FakeFinance {
             .iter()
             .find(|mark| mark.company_id() == company_id && mark.id() == id && mark.is_live())
             .cloned())
+    }
+
+    async fn marks_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<ShareholderBillMark>, RepositoryError> {
+        Ok(self
+            .state()
+            .shareholder_marks
+            .iter()
+            .filter(|mark| mark.company_id() == company_id && mark.title_id() == title_id)
+            .cloned()
+            .collect())
     }
 
     async fn live_mark_of_title(

@@ -59,9 +59,9 @@ describe("Posição dos sócios: accessibility, keyboard and states", () => {
     expect(await seriousAxeViolations(empty.container)).toEqual([]);
     empty.unmount();
 
-    serve(() => failure(422, "invalid", "A soma passou do limite."));
+    serve(() => failure(422, "invalid", "Os valores da posição passam do limite de cálculo.", "position"));
     const error = renderInCompany(<ShareholderPositionsPage />);
-    await screen.findByText("A soma passou do limite.");
+    await screen.findByText("Os valores da posição passam do limite de cálculo.");
     expect(await seriousAxeViolations(error.container)).toEqual([]);
   });
 

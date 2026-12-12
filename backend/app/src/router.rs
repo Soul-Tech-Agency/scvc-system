@@ -1866,6 +1866,73 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_audit_of_a_reference_price_hides_the_price_and_the_shareholder_from_an_auditor(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let call = |method: &'static str, path: &'static str, body: serde_json::Value| {
+            let (api, token, company) = (&api, token.clone(), company.clone());
+            async move {
+                api.call(method, path, Some(&token), Some(&company), Some(body))
+                    .await
+            }
+        };
+        let (status, _, partner) = call(
+            "POST",
+            "/partners",
+            json!({ "name": "Marco Antônio", "document": "529.982.247-25", "types": ["producer"] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        let partner = partner["data"]["id"].as_str().unwrap().to_string();
+        let (status, _, settings) = call(
+            "PATCH",
+            "/finance/settings",
+            json!({ "shareholder_ids": [partner] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{settings}");
+        let (_, _, corn) = call(
+            "POST",
+            "/products",
+            json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }),
+        )
+        .await;
+        let (status, _, price) = call(
+            "POST",
+            "/shareholder-reference-prices",
+            json!({ "partner_id": partner, "product_id": corn["data"]["id"], "price_per_sack": 6000 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{price}");
+        let (status, _, created) = call(
+            "POST",
+            "/integration-keys",
+            json!({ "name": "Auditoria", "permissions": ["change_record:read"] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let auditor = format!("Bearer {}", created["key"].as_str().unwrap());
+        api.dispatcher.deliver_pending().await;
+        let path = "/change-records?entity=shareholder_reference_price";
+
+        let (status, _, hidden) = api.call("GET", path, Some(&auditor), None, None).await;
+        let (_, _, owner) = api
+            .call("GET", path, Some(&token), Some(&company), None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{hidden}");
+        assert_eq!(hidden["meta"]["total"], 1, "{hidden}");
+        let after = &hidden["data"][0]["after"];
+        assert_eq!(after["price_per_sack"], "[restricted]");
+        assert_eq!(after["partner_id"], "[restricted]");
+        assert_eq!(owner["data"][0]["after"]["price_per_sack"], 6000, "{owner}");
+        assert_eq!(owner["data"][0]["after"]["partner_id"], partner.as_str());
+    }
+
+    #[sqlx::test]
     async fn the_audit_of_a_payment_account_hides_its_values_from_a_reader_without_its_permission(
         pool: PgPool,
     ) {

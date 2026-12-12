@@ -701,7 +701,7 @@ pub async fn remove(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A settlement was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A generated title (`title_generated`), or one with settlements (`title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

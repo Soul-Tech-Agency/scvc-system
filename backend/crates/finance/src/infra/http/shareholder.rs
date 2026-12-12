@@ -9,7 +9,6 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::common::FinanceState;
-use crate::application::repositories::traits::shareholder_repository::TitleLine;
 use crate::application::usecases::shareholder::get_position::{
     GetShareholderPositionRequest, GetShareholderPositionUseCase, ShareholderPosition,
 };
@@ -25,7 +24,7 @@ use crate::application::usecases::shareholder::set_reference_price::{
 use crate::application::usecases::shareholder::unmark_bill_mark::{
     UnmarkShareholderBillMarkRequest, UnmarkShareholderBillMarkUseCase,
 };
-use crate::application::usecases::shareholder::{GrainDebt, PaidBill};
+use crate::application::usecases::shareholder::{GrainDebt, PaidBill, PositionTitleLine};
 
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = ShareholderPositionSummary)]
@@ -79,7 +78,7 @@ pub struct TitleLineData {
 }
 
 impl TitleLineData {
-    fn new(line: &TitleLine) -> Self {
+    fn new(line: &PositionTitleLine) -> Self {
         Self {
             title_id: line.title_id,
             description: line.description.clone(),
@@ -117,7 +116,7 @@ pub struct PayableLineData {
 }
 
 impl PayableLineData {
-    fn new(line: &TitleLine) -> Self {
+    fn new(line: &PositionTitleLine) -> Self {
         Self {
             line: TitleLineData::new(line),
             purchase: line.purchase.as_ref().map(|purchase| PayablePurchaseData {
@@ -125,7 +124,7 @@ impl PayableLineData {
                 occurred_on: purchase.occurred_on,
                 gross_value: purchase.gross_value,
                 withheld: purchase.withheld,
-                net_value: purchase.gross_value.saturating_sub(purchase.withheld),
+                net_value: purchase.net_value,
             }),
         }
     }
@@ -216,11 +215,18 @@ impl GrainDebtLineData {
     }
 }
 
+#[allow(dead_code)]
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NotChargedKind {
+    Title,
+    GrainDebt,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = NotChargedLine)]
 pub struct NotChargedLineData {
-    #[schema(example = "grain_debt")]
-    kind: String,
+    kind: NotChargedKind,
     #[schema(required = true)]
     amount: Option<i64>,
     #[schema(required = true)]

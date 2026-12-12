@@ -52,18 +52,20 @@ async fn mirror(pool: &PgPool, kit: &Shareholders) -> Repositories {
     let mut second = audited();
     second.titles = titles.into_iter().map(Stored::New).collect();
     second.settlements = settlements.into_iter().map(Stored::New).collect();
-    second.shareholder.bill_marks = marks.iter().cloned().map(Stored::New).collect();
     second.shareholder.reference_prices = prices;
     assert!(repositories.unit_of_work.commit(second).await.unwrap());
-    let unmarked: Vec<_> = marks
-        .into_iter()
-        .filter(|mark| !mark.is_live())
-        .map(Stored::Changed)
-        .collect();
-    if !unmarked.is_empty() {
-        let mut third = audited();
-        third.shareholder.bill_marks = unmarked;
-        assert!(repositories.unit_of_work.commit(third).await.unwrap());
+    for mark in marks {
+        let mut inserted = audited();
+        inserted
+            .shareholder
+            .bill_marks
+            .push(Stored::New(mark.clone()));
+        assert!(repositories.unit_of_work.commit(inserted).await.unwrap());
+        if !mark.is_live() {
+            let mut unmarked = audited();
+            unmarked.shareholder.bill_marks.push(Stored::Changed(mark));
+            assert!(repositories.unit_of_work.commit(unmarked).await.unwrap());
+        }
     }
     for partner in [kit.marco, kit.carlos] {
         sqlx::query(
@@ -566,4 +568,242 @@ async fn the_export_carries_every_price_and_every_mark(pool: PgPool) {
     assert_eq!(marks.lines().count(), 2);
     assert!(marks.contains(&mark.id().to_string()));
     assert!(marks.contains("Engano"));
+}
+
+async fn purge(
+    repositories: &Repositories,
+    kit: &Shareholders,
+    title: &Title,
+) -> Result<(), shared_kernel::UseCaseError> {
+    crate::application::usecases::title::purge::PurgeTitleUseCase::new(repositories.clone())
+        .handle(
+            &kit.kit.owner(),
+            crate::application::usecases::title::purge::PurgeTitleRequest { id: title.id() },
+        )
+        .await
+        .map(|_| ())
+}
+
+async fn count(pool: &PgPool, table: &str, title: &Title) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM finance.{table} WHERE {} = $1",
+        if table == "titles" { "id" } else { "title_id" }
+    )))
+    .bind(title.id())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_live_mark_refuses_the_title_purge_with_nothing_written(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let title = kit.open_payable(kit.kit.supplier, 1_000);
+    kit.mark(&title, kit.marco);
+    let repositories = mirror(&pool, &kit).await;
+
+    let refused = purge(&repositories, &kit, &title).await;
+
+    assert!(matches!(
+        refused,
+        Err(shared_kernel::UseCaseError::Domain(
+            shared_kernel::DomainError::Rule {
+                code: "title_has_shareholder_mark",
+                ..
+            }
+        ))
+    ));
+    assert_eq!(count(&pool, "titles", &title).await, 1);
+    assert_eq!(count(&pool, "shareholder_bill_marks", &title).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_mark_made_live_after_the_check_still_refuses_the_purge_as_a_rule(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let title = kit.open_payable(kit.kit.supplier, 1_000);
+    let repositories = mirror(&pool, &kit).await;
+    let mut late = audited();
+    late.shareholder
+        .bill_marks
+        .push(Stored::New(ShareholderBillMark::new(
+            kit.kit.company_id,
+            title.id(),
+            kit.marco,
+            kit.clerk,
+        )));
+    repositories.unit_of_work.commit(late).await.unwrap();
+    let mut changes = audited();
+    changes.purged_titles.push(title.clone());
+
+    let refused = repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(
+        refused,
+        Err(RepositoryError::Conflict(name))
+            if name == crate::application::repositories::traits::shareholder_repository::TITLE_HAS_SHAREHOLDER_MARK
+    ));
+    assert_eq!(count(&pool, "titles", &title).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn unmarked_marks_go_with_the_purged_title_never_as_a_conflict(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let title = kit.open_payable(kit.kit.supplier, 1_000);
+    for partner in [kit.marco, kit.carlos] {
+        let mut mark = kit.mark(&title, partner);
+        mark.unmark(kit.clerk, "Engano").unwrap();
+        kit.kit.store.seed(|state| {
+            state
+                .shareholder_marks
+                .retain(|stored| stored.id() != mark.id());
+            state.shareholder_marks.push(mark.clone());
+        });
+    }
+    let repositories = mirror(&pool, &kit).await;
+
+    purge(&repositories, &kit, &title).await.unwrap();
+
+    assert_eq!(count(&pool, "titles", &title).await, 0);
+    assert_eq!(count(&pool, "shareholder_bill_marks", &title).await, 0);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'
+           AND payload->'payload'->>'action' = 'finance.shareholder_bill_mark.purge'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_live_mark_on_a_removed_title_is_unmarked(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let mut title = kit.paid_bill(1_000);
+    let mut mark = kit.mark(&title, kit.marco);
+    title.remove();
+    kit.kit.store_title(&title);
+    let repositories = mirror(&pool, &kit).await;
+    mark.unmark(kit.clerk, "Conta removida").unwrap();
+    let mut changes = audited();
+    changes
+        .shareholder
+        .bill_marks
+        .push(Stored::Changed(mark.clone()));
+
+    repositories.unit_of_work.commit(changes).await.unwrap();
+
+    assert!(
+        repositories
+            .shareholders
+            .live_mark(kit.kit.company_id, mark.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+const RAW_MARK: &str = "INSERT INTO finance.shareholder_bill_marks
+    (id, company_id, title_id, partner_id, marked_by, marked_at)
+    VALUES ($1, $2, $3, $4, $5, now())";
+
+async fn wait_for_a_lock_wait(pool: &PgPool) {
+    for _ in 0..20_000 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+               WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("the purge never waited for the uncommitted mark");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purge_that_waits_for_an_uncommitted_mark_is_refused_and_deletes_nothing(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let title = kit.open_payable(kit.kit.supplier, 1_000);
+    let repositories = mirror(&pool, &kit).await;
+    let mut marking = pool.begin().await.unwrap();
+    sqlx::query(RAW_MARK)
+        .bind(Uuid::now_v7())
+        .bind(kit.kit.company_id)
+        .bind(title.id())
+        .bind(kit.marco)
+        .bind(kit.clerk)
+        .execute(&mut *marking)
+        .await
+        .unwrap();
+    let purging = tokio::spawn({
+        let repositories = repositories.clone();
+        let mut changes = audited();
+        changes.purged_titles.push(title.clone());
+        async move { repositories.unit_of_work.commit(changes).await }
+    });
+    wait_for_a_lock_wait(&pool).await;
+
+    marking.commit().await.unwrap();
+    let refused = purging.await.unwrap();
+
+    assert!(matches!(
+        refused,
+        Err(RepositoryError::Conflict(name))
+            if name == crate::application::repositories::traits::shareholder_repository::TITLE_HAS_SHAREHOLDER_MARK
+    ));
+    assert_eq!(count(&pool, "titles", &title).await, 1);
+    assert_eq!(count(&pool, "shareholder_bill_marks", &title).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_mark_that_loses_to_a_committed_purge_is_refused_by_the_foreign_key(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let title = kit.open_payable(kit.kit.supplier, 1_000);
+    mirror(&pool, &kit).await;
+    let mut purging = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.titles WHERE id = $1 FOR UPDATE")
+        .bind(title.id())
+        .fetch_one(&mut *purging)
+        .await
+        .unwrap();
+    let marking = tokio::spawn({
+        let pool = pool.clone();
+        let (company, partner, clerk, title) =
+            (kit.kit.company_id, kit.marco, kit.clerk, title.id());
+        async move {
+            sqlx::query(RAW_MARK)
+                .bind(Uuid::now_v7())
+                .bind(company)
+                .bind(title)
+                .bind(partner)
+                .bind(clerk)
+                .execute(&pool)
+                .await
+        }
+    });
+    wait_for_a_lock_wait(&pool).await;
+
+    sqlx::query("DELETE FROM finance.titles WHERE id = $1")
+        .bind(title.id())
+        .execute(&mut *purging)
+        .await
+        .unwrap();
+    purging.commit().await.unwrap();
+    let refused = marking.await.unwrap();
+
+    assert!(
+        matches!(refused, Err(sqlx::Error::Database(ref error)) if error.is_foreign_key_violation()),
+        "{refused:?}"
+    );
+    assert_eq!(count(&pool, "titles", &title).await, 0);
+    assert_eq!(count(&pool, "shareholder_bill_marks", &title).await, 0);
 }

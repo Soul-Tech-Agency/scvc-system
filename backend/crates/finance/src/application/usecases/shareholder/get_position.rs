@@ -184,6 +184,84 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn grain_debts_without_a_harvest_or_a_known_product_come_last() {
+        let kit = Shareholders::new();
+        let unknown = Uuid::now_v7();
+        kit.kit
+            .stock
+            .set(kit.kit.company_id, unknown, Some(kit.marco), None, -1_000);
+        kit.kit.stock.set(
+            kit.kit.company_id,
+            kit.kit.corn.id,
+            Some(kit.marco),
+            None,
+            -2_000,
+        );
+        kit.grain_debt(kit.marco, -3_000);
+
+        let detail = position(&kit, kit.marco).await.unwrap().detail;
+
+        assert_eq!(
+            detail
+                .grain_debts
+                .items
+                .iter()
+                .map(|debt| (debt.product_id, debt.harvest_id))
+                .collect::<Vec<_>>(),
+            [
+                (kit.kit.corn.id, Some(kit.kit.corn_harvest.id)),
+                (kit.kit.corn.id, None),
+                (unknown, None),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_purchase_line_shows_gross_withheld_and_net() {
+        let kit = Shareholders::new();
+        let purchase =
+            crate::application::repositories::traits::shareholder_repository::PurchaseBreakdown {
+                purchase_id: Uuid::now_v7(),
+                occurred_on: crate::application::usecases::fixtures::date("2026-09-23"),
+                gross_value: 15_248_550,
+                withheld: 248_550,
+            };
+        let line = crate::application::repositories::traits::shareholder_repository::TitleLine {
+            title_id: Uuid::now_v7(),
+            partner_id: kit.marco,
+            description: "Compra".to_string(),
+            origin: TitleOriginKind::Purchase,
+            category_name: None,
+            next_due_on: None,
+            amount: 15_000_000,
+            settled_amount: 0,
+            open_amount: 15_000_000,
+            purchase: Some(purchase),
+        };
+
+        let view = super::super::title_line(line.clone()).unwrap();
+        let too_large = super::super::title_line(
+            crate::application::repositories::traits::shareholder_repository::TitleLine {
+                open_amount: i128::from(i64::MAX) + 1,
+                ..line
+            },
+        );
+
+        let purchase = view.purchase.unwrap();
+        assert_eq!(
+            (purchase.gross_value, purchase.withheld, purchase.net_value),
+            (15_248_550, 248_550, 15_000_000)
+        );
+        assert!(matches!(
+            too_large,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "position",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
     async fn the_latest_reference_price_wins() {
         let kit = Shareholders::new();
         kit.grain_debt(kit.marco, -60_000);

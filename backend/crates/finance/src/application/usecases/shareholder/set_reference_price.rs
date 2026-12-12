@@ -3,7 +3,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{READ, is_current_shareholder, not_a_shareholder, price_json};
+use super::{PRICE_PERSONAL_FIELDS, READ, is_current_shareholder, not_a_shareholder, price_json};
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Ports, Repositories, find_product, rule};
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
@@ -76,6 +76,7 @@ impl SetShareholderReferencePriceUseCase {
         )
         .before(before.as_ref().map_or(Value::Null, price_json))
         .after(price_json(&price))
+        .personal_fields(PRICE_PERSONAL_FIELDS)
         .subject_ids([request.partner_id])
         .read_permission(READ);
         let mut changes = Changes {
@@ -159,6 +160,7 @@ mod tests {
             json!(6_000)
         );
         assert_eq!(action.subject_ids, [kit.marco]);
+        assert_eq!(action.personal_fields, ["/price_per_sack", "/partner_id"]);
         assert_eq!(
             action.read_permission.as_deref(),
             Some("shareholder_account:read")

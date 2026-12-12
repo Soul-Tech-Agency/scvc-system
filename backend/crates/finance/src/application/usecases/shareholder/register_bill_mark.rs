@@ -2,7 +2,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{READ, is_current_shareholder, mark_json, not_a_shareholder, require_mark};
+use super::{
+    MARK_PERSONAL_FIELDS, READ, is_current_shareholder, mark_json, not_a_shareholder, require_mark,
+};
 use crate::application::repositories::traits::shareholder_repository::LIVE_MARK_KEY;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Ports, Repositories, conflict, rule};
@@ -167,7 +169,7 @@ impl RegisterShareholderBillMarkUseCase {
             mark.id(),
         )
         .after(mark_json(&mark, title.description()))
-        .personal_fields(["/title_description"])
+        .personal_fields(MARK_PERSONAL_FIELDS)
         .subject_ids(std::iter::once(request.partner_id).chain(title.partner_id()))
         .read_permission(READ);
         let mut changes = Changes {
@@ -259,9 +261,12 @@ mod tests {
         drop(state);
         let action = &kit.kit.store.actions()[0];
         assert_eq!(action.action, "finance.shareholder_bill_mark.create");
-        assert_eq!(action.personal_fields, ["/title_description"]);
         assert_eq!(
-            action.after.as_ref().unwrap()["title_description"],
+            action.personal_fields,
+            ["/partner_id", "/description", "/unmark_reason"]
+        );
+        assert_eq!(
+            action.after.as_ref().unwrap()["description"],
             json!("Conta do sócio")
         );
         assert_eq!(action.subject_ids, [kit.marco, kit.kit.supplier]);

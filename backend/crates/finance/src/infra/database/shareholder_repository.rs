@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{conflict, corrupt, write_error};
 use crate::application::repositories::traits::shareholder_repository::{
     Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown, ShareholderChanges,
-    ShareholderRepository, TitleLine,
+    ShareholderRepository, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::shareholder_bill_mark::{
@@ -19,14 +19,15 @@ use crate::enterprise::entities::shareholder_bill_mark::{
 use crate::enterprise::entities::shareholder_reference_price::{
     ShareholderReferencePrice, ShareholderReferencePriceRecord,
 };
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 
 const TITLE_LINES: &str = "WITH lines AS (
    SELECT t.id, t.partner_id, t.kind, t.description, t.origin, t.origin_id,
           c.name AS category_name,
-          SUM(i.amount)::bigint AS amount,
-          SUM(i.settled)::bigint AS settled_amount,
-          SUM(i.amount - i.settled)::bigint AS open_amount,
+          SUM(i.amount::numeric) AS amount,
+          SUM(i.settled::numeric) AS settled_amount,
+          SUM(i.amount::numeric - i.settled::numeric) AS open_amount,
           MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on
    FROM finance.titles t
    JOIN finance.installments i ON i.title_id = t.id
@@ -43,7 +44,8 @@ const PAID_BILLS: &str = "WITH bills AS (
    SELECT m.id AS mark_id, m.title_id, m.partner_id, t.partner_id AS payee_id, t.description,
           m.marked_by, m.marked_at,
           MAX(s.settled_on) AS last_settled_on,
-          COALESCE(SUM(s.amount + s.interest - s.discount), 0) AS paid_amount
+          COALESCE(SUM(s.amount::numeric + s.interest::numeric - s.discount::numeric), 0)
+            AS paid_amount
    FROM finance.shareholder_bill_marks m
    JOIN finance.titles t ON t.id = m.title_id AND t.company_id = m.company_id
                         AND t.deleted_at IS NULL
@@ -69,14 +71,14 @@ struct TitleLineRow {
     description: String,
     origin: String,
     category_name: Option<String>,
-    amount: i64,
-    settled_amount: i64,
-    open_amount: i64,
+    amount: Decimal,
+    settled_amount: Decimal,
+    open_amount: Decimal,
     next_due_on: Option<NaiveDate>,
     purchase_id: Option<Uuid>,
     purchased_on: Option<NaiveDate>,
-    gross_value: Option<i64>,
-    withheld: Option<i64>,
+    gross_value: Option<Decimal>,
+    withheld: Option<Decimal>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -154,8 +156,8 @@ fn title_line(row: TitleLineRow) -> Result<TitleLine, RepositoryError> {
         (Some(purchase_id), Some(occurred_on)) => Some(PurchaseBreakdown {
             purchase_id,
             occurred_on,
-            gross_value: row.gross_value.unwrap_or(0),
-            withheld: row.withheld.unwrap_or(0),
+            gross_value: row.gross_value.map(wide).transpose()?.unwrap_or(0),
+            withheld: row.withheld.map(wide).transpose()?.unwrap_or(0),
         }),
         _ => None,
     };
@@ -166,9 +168,9 @@ fn title_line(row: TitleLineRow) -> Result<TitleLine, RepositoryError> {
         origin: row.origin.parse::<TitleOriginKind>().map_err(corrupt)?,
         category_name: row.category_name,
         next_due_on: row.next_due_on,
-        amount: row.amount,
-        settled_amount: row.settled_amount,
-        open_amount: row.open_amount,
+        amount: wide(row.amount)?,
+        settled_amount: wide(row.settled_amount)?,
+        open_amount: wide(row.open_amount)?,
         purchase,
     })
 }
@@ -198,9 +200,9 @@ async fn title_lines(
          SELECT r.id, r.partner_id, r.kind, r.description, r.origin, r.category_name, r.amount,
                 r.settled_amount, r.open_amount, r.next_due_on,
                 p.id AS purchase_id, p.purchased_on,
-                (SELECT COALESCE(SUM(pi.value), 0)::bigint FROM finance.purchase_items pi
+                (SELECT COALESCE(SUM(pi.value::numeric), 0) FROM finance.purchase_items pi
                  WHERE pi.purchase_id = p.id) AS gross_value,
-                (SELECT COALESCE(SUM(pw.amount), 0)::bigint FROM finance.purchase_withholdings pw
+                (SELECT COALESCE(SUM(pw.amount::numeric), 0) FROM finance.purchase_withholdings pw
                  WHERE pw.purchase_id = p.id AND pw.status = 'withheld') AS withheld
          FROM ranked r
          LEFT JOIN finance.purchases p
@@ -428,6 +430,24 @@ impl ShareholderRepository for PgShareholderRepository {
             .transpose()
     }
 
+    async fn marks_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<ShareholderBillMark>, RepositoryError> {
+        let query = format!(
+            "{SELECT_MARKS} WHERE company_id = $1 AND title_id = $2 ORDER BY marked_at, id"
+        );
+        sqlx::query_as::<_, MarkRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(title_id)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(mark_of)
+            .collect()
+    }
+
     async fn live_mark_of_title(
         &self,
         company_id: Uuid,
@@ -505,6 +525,45 @@ pub(super) async fn write_shareholder(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+pub(super) async fn purge_title_marks(
+    conn: &mut PgConnection,
+    title: &Title,
+    audited: &[Uuid],
+) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT id FROM finance.titles WHERE id = $1 AND company_id = $2 FOR UPDATE")
+        .bind(title.id())
+        .bind(title.company_id())
+        .fetch_optional(&mut *conn)
+        .await?;
+    let marks: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, unmarked_at IS NULL FROM finance.shareholder_bill_marks
+         WHERE title_id = $1 AND company_id = $2",
+    )
+    .bind(title.id())
+    .bind(title.company_id())
+    .fetch_all(&mut *conn)
+    .await?;
+    if marks.iter().any(|(_, live)| *live) {
+        return Err(RepositoryError::Conflict(
+            TITLE_HAS_SHAREHOLDER_MARK.to_string(),
+        ));
+    }
+    if marks.iter().any(|(id, _)| !audited.contains(id)) {
+        return Err(conflict("shareholder_bill_marks"));
+    }
+    if !marks.is_empty() {
+        sqlx::query(
+            "DELETE FROM finance.shareholder_bill_marks
+             WHERE title_id = $1 AND company_id = $2 AND unmarked_at IS NOT NULL",
+        )
+        .bind(title.id())
+        .bind(title.company_id())
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }

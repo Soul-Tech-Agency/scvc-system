@@ -370,9 +370,9 @@ describe("Posição do sócio (detail)", () => {
 
   it("keeps the header and shows the API's message on error, such as an overflow", async () => {
     let fail = true;
-    serve(() => (fail ? failure(422, "invalid", "A soma passou do limite.") : aPosition()));
+    serve(() => (fail ? failure(422, "invalid", "Os valores da posição passam do limite de cálculo.", "position") : aPosition()));
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    expect(await screen.findByText("A soma passou do limite.")).toBeInTheDocument();
+    expect(await screen.findByText("Os valores da posição passam do limite de cálculo.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Posição do sócio" })).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));

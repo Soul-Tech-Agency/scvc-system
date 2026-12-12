@@ -56214,7 +56214,7 @@
             }
           },
           "422": {
-            "description": "A generated title (`title_generated`), or one with settlements (`title_has_settlements`)",
+            "description": "A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -71107,6 +71107,13 @@
           }
         }
       },
+      "NotChargedKind": {
+        "type": "string",
+        "enum": [
+          "title",
+          "grain_debt"
+        ]
+      },
       "NotChargedLine": {
         "type": "object",
         "required": [
@@ -71136,8 +71143,7 @@
             ]
           },
           "kind": {
-            "type": "string",
-            "example": "grain_debt"
+            "$ref": "#/components/schemas/NotChargedKind"
           },
           "quantity_grams": {
             "type": [

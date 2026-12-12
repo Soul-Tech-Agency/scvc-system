@@ -77,11 +77,11 @@ describe("Posição dos sócios (list)", () => {
   it("shows the API's message with a retry on error, including an overflow", async () => {
     let fail = true;
     serve(() =>
-      fail ? failure(422, "invalid", "A soma passou do limite.") : [aSummary()],
+      fail ? failure(422, "invalid", "Os valores da posição passam do limite de cálculo.", "position") : [aSummary()],
     );
     renderInCompany(<ShareholderPositionsPage />);
 
-    expect(await screen.findByText("A soma passou do limite.")).toBeInTheDocument();
+    expect(await screen.findByText("Os valores da posição passam do limite de cálculo.")).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("link", { name: /Ver a posição de/ })).toBeInTheDocument();

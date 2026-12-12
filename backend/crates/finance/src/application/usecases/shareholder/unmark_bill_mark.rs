@@ -3,7 +3,7 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::register_bill_mark::{NamedMark, named_mark};
-use super::{READ, mark_json, require_mark};
+use super::{MARK_PERSONAL_FIELDS, READ, mark_json, require_mark};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Ports, Repositories};
 
@@ -61,7 +61,7 @@ impl UnmarkShareholderBillMarkUseCase {
         )
         .before(mark_json(&before, &description))
         .after(mark_json(&mark, &description))
-        .personal_fields(["/title_description", "/unmark_reason"])
+        .personal_fields(MARK_PERSONAL_FIELDS)
         .subject_ids([mark.partner_id()])
         .read_permission(READ);
         let mut changes = Changes {
@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(action.action, "finance.shareholder_bill_mark.unmark");
         assert_eq!(
             action.personal_fields,
-            ["/title_description", "/unmark_reason"]
+            ["/partner_id", "/description", "/unmark_reason"]
         );
         assert_eq!(
             action.before.as_ref().unwrap()["unmark_reason"],
@@ -152,6 +152,25 @@ mod tests {
         assert_eq!(
             action.read_permission.as_deref(),
             Some("shareholder_account:read")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_live_mark_is_unmarked_even_when_its_title_was_removed() {
+        let kit = Shareholders::new();
+        let mut bill = kit.paid_bill(1_000);
+        let mark = kit.mark(&bill, kit.marco);
+        bill.remove();
+        kit.kit.store_title(&bill);
+
+        let named = unmark(&kit, &kit.kit.owner(), mark.id(), "Conta removida")
+            .await
+            .unwrap();
+
+        assert!(!named.mark.is_live());
+        assert_eq!(
+            kit.kit.store.actions()[0].after.as_ref().unwrap()["description"],
+            json!("Conta do sócio")
         );
     }
 

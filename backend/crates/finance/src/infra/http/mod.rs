@@ -790,6 +790,7 @@ pub struct DocumentsApiDoc;
         shareholder::PaidBillLineData,
         shareholder::GrainReferencePriceData,
         shareholder::GrainDebtLineData,
+        shareholder::NotChargedKind,
         shareholder::NotChargedLineData,
         shareholder::CompanyOwesData,
         shareholder::PaidBillsData,

@@ -9607,14 +9607,15 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        /** @enum {string} */
+        NotChargedKind: "title" | "grain_debt";
         NotChargedLine: {
             /** Format: int64 */
             amount: number | null;
             /** Format: date-time */
             decided_at: string;
             decided_by_name: string | null;
-            /** @example grain_debt */
-            kind: string;
+            kind: components["schemas"]["NotChargedKind"];
             /** Format: int64 */
             quantity_grams: number | null;
             reason: string;
@@ -57145,7 +57146,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A generated title (`title_generated`), or one with settlements (`title_has_settlements`) */
+            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`) */
             422: {
                 headers: {
                     [name: string]: unknown;
